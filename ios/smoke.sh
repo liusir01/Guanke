@@ -87,6 +87,19 @@ PY
             exit 1
         fi
         echo "$kind $run: $(cat "$result")"
+        if [[ "$wide" == 1 ]]; then
+            frame="$container/Documents/gk-wide.png"
+            test -s "$frame"
+            mv "$frame" "$out/$kind-wide.png"
+            python3 - "$out/$kind-wide.png" <<'PY'
+import struct,sys
+with open(sys.argv[1],'rb') as f:
+    w,h=struct.unpack('>II',f.read(24)[16:24])
+if not (w>h and w>=975 and h>=515):
+    sys.exit('Incorrect iPad layout bounds')
+print('Validated landscape content size',w,h)
+PY
+        fi
         mv "$result" "$tmp/$kind-$run.txt"
         for view in weeks course; do
             frame="$container/Documents/gk-$view.png"

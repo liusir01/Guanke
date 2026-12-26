@@ -18,8 +18,29 @@
     UIWindowSceneGeometryPreferencesIOS *pref=[[UIWindowSceneGeometryPreferencesIOS alloc]
         initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscapeRight];
     [self.view.window.windowScene requestGeometryUpdateWithPreferences:pref errorHandler:^(NSError *error){
-        NSLog(@"Simulator layout request did not rotate, checking actual bounds (%ld)",(long)error.code);
+        NSLog(@"No scene rotation on this iPad simulator (%ld)",(long)error.code);
     }];
+    [self performSelector:@selector(gkSmokeViewport) withObject:nil afterDelay:1.05];
+}
+// Some iPadOS windowing modes keep the simulator's scene in portrait. Exercise
+// the unmodified app controller at the actual display's transposed dimensions
+// inside a test-only UIKit parent. Report a viewport separately from rotation.
+- (void)gkSmokeViewport {
+    UIWindow *window=self.view.window;
+    CGSize size=window.bounds.size;
+    if(![self gkSmokeLandscape] || size.width>size.height || !size.width ||
+       self.parentViewController || window.rootViewController!=self)return;
+    UIViewController *fixture=[UIViewController new];
+    window.rootViewController=fixture;
+    [fixture addChildViewController:self];
+    self.view.autoresizingMask=UIViewAutoresizingNone;
+    self.view.bounds=CGRectMake(0,0,size.height,size.width);
+    self.view.center=CGPointMake(size.width*.5,size.height*.5);
+    self.view.transform=CGAffineTransformMakeRotation(M_PI_2);
+    [fixture.view addSubview:self.view];
+    [self didMoveToParentViewController:fixture];
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
 }
 - (void)gkSmokeCheck {
     if(!self.started || !self.dock || self.dock.hidden || self.buttons.count!=4 || CGRectIsEmpty(self.dock.bounds)) {
@@ -107,7 +128,9 @@
         [self gkSmokeWrite:@"failed tablet landscape check"];return;
     }
     if(self.inSync||self.site||self.hideDock){[self gkSmokeWrite:@"failed manual-only sync"];return;}
-    [self gkSmokeWrite:[NSString stringWithFormat:@"passed SwiftUI, native timetable, 11 time pairs, Liquid Glass, academic tools, panel, week chooser, course details, manual-only sync and %@ layout %.0fx%.0f",wide?@"landscape":@"portrait",size.width,size.height]];
+    if(wide)[self gkSmokeCapture:@"gk-wide.png"];
+    NSString *mode=wide?(self.parentViewController?@"landscape viewport, scene stayed portrait":@"landscape scene"):@"portrait";
+    [self gkSmokeWrite:[NSString stringWithFormat:@"passed SwiftUI, native timetable, 11 time pairs, Liquid Glass, academic tools, panel, week chooser, course details, manual-only sync and %@ layout %.0fx%.0f",mode,size.width,size.height]];
     if([[[NSProcessInfo processInfo] environment][@"GUANKE_NETWORK"] isEqualToString:@"1"])
         [self performSelector:@selector(gkSmokeProbe) withObject:nil afterDelay:5.0];
 }
