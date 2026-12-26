@@ -1,5 +1,6 @@
 package app.guanke.campus;
 import android.content.*;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.*;
@@ -127,6 +128,14 @@ public final class MainActivity extends BaseScreen {
             });
         }
     }
+    private void systemAppearance(){
+        if(!trusted())return;
+        boolean night=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+        web.evaluateJavascript("window.gkSystemNight&&window.gkSystemNight("+night+")",null);
+    }
+    @Override public void onConfigurationChanged(Configuration state){
+        super.onConfigurationChanged(state);systemAppearance();
+    }
     private boolean trusted(){return web!=null&&(ORIGIN+"/index.html").equals(web.getUrl());}
     private WebResourceResponse lookup(Uri uri){
         String file=uri.getLastPathSegment();
@@ -170,7 +179,7 @@ public final class MainActivity extends BaseScreen {
             }
             @Override public void onPageFinished(WebView w,String url){
                 if(!trusted())return;
-                ready=true;sendCourse();
+                ready=true;systemAppearance();sendCourse();
                 nextFromWidget();
             }
         });
@@ -250,7 +259,7 @@ public final class MainActivity extends BaseScreen {
         }
     }
     @Override protected void onResume(){
-        super.onResume();
+        super.onResume();systemAppearance();
         if(ready&&trusted())web.evaluateJavascript("window.gkSyncResume&&window.gkSyncResume()",null);
     }
     @Override protected void onPause(){

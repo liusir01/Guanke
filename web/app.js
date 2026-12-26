@@ -106,15 +106,21 @@ function selectData(){
  items=K.slots(t)
  w=Math.max(1,Math.min(t.count,week(t)));d=day(now().date)
 }
+let nativeNight
+window.gkSystemNight=value=>{
+ if(typeof value!=='boolean')return
+ nativeNight=value
+ if(db.theme==='auto'){paint();window.GKNative?.schedule()}
+}
 function paint(){
- const dark=db.theme==='dark'||db.theme==='auto'&&bright.matches
+ const dark=db.theme==='dark'||db.theme==='auto'&&(nativeNight??bright.matches)
  document.documentElement.classList.toggle('dark',dark)
  if(lastTheme===dark)return
  lastTheme=dark
  window.GuankeDevice?.theme?.(dark)
  $('meta[name="theme-color"]').content=dark?'#101827':'#f4f7fc'
 }
-if(bright.addEventListener)bright.addEventListener('change',paint)
+if(bright.addEventListener)bright.addEventListener('change',()=>{paint();window.GKNative?.schedule()})
 function toast(s){window.GKNative?.toast(s);clearTimeout(noticeTimer);$('#toast').textContent=s;noticeTimer=setTimeout(()=>$('#toast').textContent='',3300)}
 function fail(s){if($('#sheet .error'))$('#sheet .error').textContent=s;else toast(s)}
 function show(title,content,kind=''){
@@ -188,7 +194,7 @@ function tablePage(){
  const changesBar=GKLink.weekChanges()
  const startDate=dateOf(t,w,1),endDate=dateOf(t,w,7)
  const dateLabel=md(startDate)+' – '+md(endDate)
- const picker=btn('weeks','<b>第 '+w+' 周 '+I('chevron-down',13)+'</b><small>'+dateLabel+'</small>','weekPick','选择教学周，当前第 '+w+' 周')
+ const picker=btn('weeks','<b>'+I('calendar-days',15)+' 第 '+w+' 周</b><small>'+dateLabel+'</small>','weekPick','选择教学周，当前第 '+w+' 周')
  const jump=(!isHere&&actual()>=1&&actual()<=t.count||view==='day'&&d!==day(today()))?btn('today','今天','jumpWeek'):''
  const syncFlag=GKLink.isBusy()?'syncing':db.campus?.error||GKLink.entry(t.id)?.issue?'problem':GKLink.active()?'ready':''
  const opener=btn('overview',I(expanded?'chevron-up':'chevron-down',18)+'<i class="'+syncFlag+'"></i>','overview',expanded?'收起课表概览':'展开课表概览与同步状态','aria-expanded="'+expanded+'"')
@@ -297,7 +303,7 @@ function detail(key){
  const conflict=items.filter(x=>x!==o&&x.date===o.date&&x.begin<o.end&&x.end>o.begin)
  const tips=conflict.length?`<div class="note warn">与 ${conflict.map(x=>E(x.name)).join('、')} 时间冲突</div>`:''
  const links=demo?`<p class="hint">这是示例课程，并非个人排课。</p>`+(GKLink.available?btn('syncNow','登录教务并同步','primary block'):btn('import','导入我的课表','primary block')):o.event?row('editEvent:'+o.id,'pencil','编辑这项日程')+row('export:'+o.key,'bell','导出到日历')+row('delEvent:'+o.id,'x','删除日程','',4,'','danger'):row('change:'+key,'calendar-clock','只调整这一次','调时间、地点或停课',2)+row('rule:'+o.id,'list','本学期上课日期','可为这门课设置日历提醒',3)+row('edit:'+o.id,'pencil','修改整条排课','',1)
- show(o.name,`<span class="pill">${o.extra?'学校补课':o.change?'已调课':o.kind||'课程'}</span><div class="box details">${details.map(([a,b])=>`<span>${a}</span><span>${E(b)}</span>`).join('')}</div>`+tips+links)
+ show(o.name,`<span class="pill">${o.extra?'学校补课':o.change?'已调课':o.kind||'课程'}</span><div class="box details" data-course-key="${E(o.key)}">${details.map(([a,b])=>`<span>${a}</span><span>${E(b)}</span>`).join('')}</div>`+tips+links)
 }
 function overlaps(key){
  const x=items.find(a=>a.key===key)
@@ -586,7 +592,6 @@ function serviceList(q=''){
 function serviceSheet(id){
  if(GKStudy.kinds.includes(id))return GKStudyUI.open(id)
  if(id==='schedule')return demo&&GKLink.available?GKLink.handle('syncNow'):go('table')
- if(id==='list')return searchSheet()
  if(id==='reschedule')return changes()
  const item=GKServices.find(x=>x[0]===id)
  if(!item)return
@@ -617,7 +622,7 @@ function mePage(){
  (demo?(GKLink.available?btn('syncNow','登录教务并同步','primary top block'):btn('import','导入个人课表','primary top block')):`<div class="tally"><span><strong>${total}</strong><small>门课程</small></span><span><strong>${data.length}</strong><small>次上课</small></span><span><strong>${data.reduce((n,x)=>n+x.last-x.first+1,0)}</strong><small>总节次</small></span></div>`)+`</div>`+
  (GKLink.available?group(row('syncPanel','calendar-check','教务同步',GKLink.brief(),0)):'')+
  `<div class="columns"><section>${section('课表管理')}${group(row('terms','calendar-days','我的学期','切换学期、修改开学日期',0)+row('import','file-spreadsheet','恢复备份与其他课表','从文件或文字恢复',1)+row('find','search','课程与日程','浏览、编辑和查找',3)+row('changes','rotate-ccw','调停课记录',(t.overrides.filter(o=>!o.school).length+(GKLink.entry(t.id)?.changes?.length||0))+' 条记录',2)+row('notes','notebook-text','未排课及备注','',6))}</section>
- <section>${section('偏好与数据')}${group(row('settings','settings-2','外观与布局','默认全屏、深浅色、周末和行高',3)+(window.GuankeDevice?.preview?row('widget','grid-2x2','桌面小组件','在桌面查看下一项安排',5):'')+row('bells','clock-3','上课时间','',0)+row('export','bell','日历提醒','导出 ICS 文件',2)+(demo?'':row('weekImage','calendar-days','保存课表图片','第 '+w+' 周 · PNG 高清图片',0))+row('backup','file-down','备份全部学期','导出到本机，跨设备导入',1)+(GKUpdate.available?row('version','cloud-download','应用更新',GKUpdate.summary(),0):'')+row('about','shield-check','关于莞课与数据使用','版本 3.0.0',5))}</section></div>
+ <section>${section('偏好与数据')}${group(row('settings','settings-2','外观与布局','默认全屏、深浅色、周末和行高',3)+(window.GuankeDevice?.preview?row('widget','grid-2x2','桌面小组件','在桌面查看下一项安排',5):'')+row('bells','clock-3','上课时间','',0)+row('export','bell','日历提醒','导出 ICS 文件',2)+(demo?'':row('weekImage','calendar-days','保存课表图片','第 '+w+' 周 · PNG 高清图片',0))+row('backup','file-down','备份全部学期','导出到本机，跨设备导入',1)+(GKUpdate.available?row('version','cloud-download','应用更新',GKUpdate.summary(),0):'')+row('about','shield-check','关于莞课与数据使用','版本 3.1.0',5))}</section></div>
  <p class="hint central">课程只保存在本机，换手机前请先备份。</p>`
 }
 function settings(){
@@ -629,7 +634,7 @@ function settings(){
  <p class="hint">紧凑模式会省略较长的课名，点课程可查看完整内容。</p>${btn('close','完成','primary block top')}`)
 }
 function about(){
- show('关于莞课',`<div class="brandHead"><img alt="" width="56" height="56" src="icon-192.png"><div><h2>莞课 3.0.0</h2><small>非官方个人课表与教务助手</small></div></div>
+ show('关于莞课',`<div class="brandHead"><img alt="" width="56" height="56" src="icon-192.png"><div><h2>莞课 3.1.0</h2><small>非官方个人课表与教务助手</small></div></div>
  ${section('你的课程留在这台设备')}<p class="muted">课程、备注和日程保存在当前设备的本地存储。更换设备、清除应用数据或卸载时可能丢失。导出的 JSON、图片和日历是明文文件，请妥善保存。</p>
  ${section('课表更新')}<p class="muted">只有点按同步时才会读取课表和调停课。登录过期时请在学校页面重新验证。法定节假日、补课和考试以学校通知为准。上课时间按北京时间显示。</p>
  ${section('教务系统')}<p class="muted">本工具不隶属于学校。账号、密码和验证码仅在学校页面输入。本地修改不会提交给学校，教务功能以登录后页面为准。</p>

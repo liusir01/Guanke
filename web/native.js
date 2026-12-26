@@ -56,8 +56,38 @@
    for(const ctl of node.querySelectorAll('input,textarea,select'))describe(ctl,out)
    return
   }
+  if(c.contains('pill')&&node.nextElementSibling?.hasAttribute('data-course-key'))return
+  if(node.hasAttribute('data-course-key')){
+   const course=items.find(x=>x.key===node.dataset.courseKey)
+   if(course){
+    const tag=course.extra?'学校补课':course.change?'已调课':course.kind||'课程'
+    const place=course.room||'地点待定'
+    const dayCaption=pretty(course.date)+' · 第 '+course.week+' 周'
+    out.push({...block('classHero',course.begin+' – '+course.end,dayCaption,'',tag,course.color),place,
+     period:course.event?'':fmtParts(course)})
+    const facts=[]
+    if(!course.event){
+     facts.push(['任课教师',course.teacher||'暂未提供'],['上课周次',weekText(course.weeks)])
+     if(K.shifted(course)&&course.first<=4&&course.last>=3)facts.push(['作息时间','松山湖 7 号楼错峰'])
+    }
+    if(course.school)facts.push(['课程来源',course.extra?'学校补课':'教务系统'])
+    if(course.note)facts.push(['我的备注',course.note])
+    if(facts.length)out.push({type:'facts',choices:facts.map(([title,value])=>({title,value}))})
+    return
+   }
+  }
+  if(c.contains('details')&&node.children.length%2===0&&node.children.length){
+   const pairs=[]
+   for(let i=0;i<node.children.length;i+=2)pairs.push({title:txt(node.children[i]),value:txt(node.children[i+1])})
+   out.push({type:'facts',choices:pairs});return
+  }
   if(c.contains('studyStats')||c.contains('tally')){
    out.push({type:'stats',choices:Array.from(node.children,x=>({title:txt(x.querySelector('small')),value:txt(x.querySelector('b,strong'))}))});return
+  }
+  if(c.contains('studyGraph')){
+   const figure=GKStudyUI.figures(node.dataset.graph)
+   if(figure)out.push(figure)
+   return
   }
   if(c.contains('gradeRow')){
    const ctl=node.querySelector('[data-include]'),main=node.querySelector('[data-a^="parts:"]')
@@ -116,11 +146,46 @@
   }
   for(const child of node.childNodes)describe(child,out)
  }
+ function weekPicker(){
+  const current=actual(),weeks=range(1,t.count)
+  const counts=weeks.map(()=>({count:0,events:0,load:Array(7).fill(0)}))
+  for(const x of items)if(counts[x.week-1]){
+   const a=counts[x.week-1];a[x.event?'events':'count']++
+   if(!x.event)a.load[x.day-1]+=x.last-x.first+1
+  }
+  return {
+   type:'weekPicker',title:demo?'示例学期':t.title,sub:t.count+' 个教学周',current:current>=1&&current<=t.count?current:0,
+   choices:weeks.map(i=>{
+    const {count,events}=counts[i-1]
+    const title='第 '+i+' 周',sub=md(dateOf(t,i,1))+' – '+md(dateOf(t,i,7))
+    const value=count?count+' 次课':events?events+' 项日程':'无课'
+    return {title,sub,number:i,value,count,events,load:counts[i-1].load,on:w===i,today:i===current,action:'week:'+i}
+   })
+  }
+ }
+ // Give small cells intentional line breaks. Keep the original text for VoiceOver and full details.
+ function courseLines(name,limit){
+  if(!/^[\u3400-\u9fff]+$/.test(name)||name.length<=limit)return name
+  const parts=[]
+  while(name.length>limit){
+   const n=Math.ceil(name.length/Math.ceil(name.length/limit))
+   let end=n
+   if(name.length<=limit*2){
+    const word=name.match(/(心理学|计算机|社会学|经济学|传播学|概论|原理|创作|基础|实践|设计|实验|写作|实训|英语|制作|方法|技术|理论|研究)$/)?.[1]
+    if(word&&name.length-word.length<=limit&&name.length>word.length+1)end=name.length-word.length
+   }
+   parts.push(name.slice(0,end))
+   name=name.slice(end)
+  }
+  return parts.concat(name).join('\n')
+ }
  function panel(){
   if(!modal||SHADE.hidden){previousPanel='';return null}
   const nodes=[]
-  for(const child of SHEET.children)describe(child,nodes)
   const title=txt(SHEET.querySelector('#subject'))
+  if(title==='选择教学周'&&SHEET.querySelector('.gridWeeks')){
+   nodes.push(weekPicker())
+  }else for(const child of SHEET.children)describe(child,nodes)
   const key=modal+'|'+title
   if(previousPanel!==key)serial++
   previousPanel=key
@@ -152,7 +217,8 @@
     const x=dayRows[k],set=[x];let end=x.last
     while(k+1<dayRows.length&&dayRows[k+1].first<=end){set.push(dayRows[++k]);end=Math.max(end,dayRows[k].last)}
     const flag=set.length>1?set.length+' 项冲突':x.conflict?'冲突':x.extra?'补课':x.change?'调课':''
-    courses.push({title:compactName(x),sub:shortRoom(x.room).replace(/^(\d+[A-Za-z])-(\d+)$/,'$1$2'),teacher:x.teacher||'',day:x.day,first:x.first,last:end,tone:x.color,flag,
+    const name=compactName(x)
+    courses.push({title:name,balanced:[2,3,4,5].map(n=>courseLines(name,n)),sub:shortRoom(x.room).replace(/^(\d+[A-Za-z])-(\d+)$/,'$1$2'),teacher:x.teacher||'',day:x.day,first:x.first,last:end,tone:x.color,flag,
      time:x.begin+' – '+x.end,live:x.date===stamp.date&&x.begin<=stamp.time&&stamp.time<x.end,
      action:(set.length>1?'overlaps:':'detail:')+x.key})
    }
@@ -161,8 +227,14 @@
    events.push(item(x.name,(view==='day'?'':'周'+DAYS[x.day-1]+'  ')+x.begin+' – '+x.end+(x.room?'   '+shortRoom(x.room):''),'detail:'+x.key,x.conflict?'冲突':x.kind||'',x.color))
   }
   const changes=GKLink.entry(t.id)?.changes?.filter(v=>[v.from,v.to].some(p=>p?.date&&week(t,p.date)===n&&(view==='week'||day(p.date)===dd)))||[]
+  const timeline=a.filter(x=>x.day===dd).sort((x,y)=>x.begin.localeCompare(y.begin)).map(x=>({
+   ...item(x.name,x.begin+' – '+x.end,'detail:'+x.key,x.conflict?'冲突':'',x.color),
+   place:shortRoom(x.room),teacher:x.teacher||'',live:x.date===stamp.date&&x.begin<=stamp.time&&stamp.time<x.end
+  }))
+  const dayStamp=pretty(dateOf(t,n,dd))
+  const available=range(1,11).filter(j=>!a.some(x=>x.day===dd&&(x.event?x.begin<TIMES[j-1][1]&&x.end>TIMES[j-1][0]:j>=x.first&&j<=x.last)))
   const from=dateOf(t,n,1),to=dateOf(t,n,7)
-  return {week:n,day:dd,title:'第 '+n+' 周',sub:md(from)+' – '+md(to),month:+from.slice(5,7)+'月',days:b,cols,courses,events,
+  return {week:n,day:dd,active:dateOf(t,n,dd)===stamp.date,title:'第 '+n+' 周',sub:md(from)+' – '+md(to),month:+from.slice(5,7)+'月',days:b,cols,courses,events,timeline,dayStamp,available,load:range(1,7).map(i=>a.filter(x=>x.day===i&&!x.event).reduce((n,x)=>n+x.last-x.first+1,0)),
    change:changes.length?(changes[0].kind+' · '+changes[0].name+(changes.length>1?' 等 '+changes.length+' 条':'')):'',
    action:'slot:'+n+':'+dd,count:a.filter(x=>!x.event).length}
  }
@@ -206,6 +278,8 @@
   out.title='教务';out.sub='东莞理工学院';out.action='live:home'
   out.rows.push(tiles([['课程成绩','study:grade','分项得分与绩点',3],['考试安排','study:exam','时间、座位与冲突',2],['我的考勤','study:attendance','课程出勤记录',1],['学业进度','study:completion','已修与还需学分',0]]))
   out.rows.push(tiles([['找教室','study:classroom','',5],['调停课','changes','',2],['查空闲','free','',1],['本周统计','summaryPanel','',3],['课程清单','find','',0],['我的学期','terms','',5],['记考试','addExam','',4],['作息时间','bells','',1]],true))
+  out.rows.push(heading('课程与考试'),tiles([['教学计划','study:plan','',1],['选课结果','study:result','',0],['随堂考试','study:inclass','',2],['等级成绩','study:level','',3],
+   ['教学日历','study:cal','',4],['授课安排','study:teach','',1],['查课程','study:list','',5],['选教学周','weeks','',0]],true))
   out.rows.push(item('教务同步',GKLink.brief(),'syncPanel','',0),heading('更多教务服务'),item('搜索全部校方功能','选课、评教、申请等 '+GKServices.length+' 项','allServices','搜索',3))
   for(const group of [...new Set(GKServices.map(x=>x[1]))]){
    const a=GKServices.filter(o=>o[1]===group)
@@ -222,7 +296,7 @@
   out.rows.push(item('教务同步',GKLink.brief(),'syncPanel','',0),heading('课表管理'),item('我的学期','新建学期、切换或修改开学日期','terms','',1),item('课程与日程','搜索、编辑和添加排课','find','',3),item('调停课记录','学校记录和本地调整','changes','',2),item('未排课及备注','','notes','',5),heading('偏好与数据'),item('外观与布局','深浅色、周末、课表行高','settings','',3),item('上课时间','各节起止时间和错峰安排','bells','',0))
   if(android)out.rows.push(item('桌面小组件','在桌面查看下一项','widget','',1))
   if(!demo)out.rows.push(item('保存课表图片','第 '+w+' 周 · PNG','weekImage','',3),item('日历提醒','导出 ICS 文件','export','',2))
-  out.rows.push(item('备份全部学期','导出到本机或其他设备','backup','',0),item('恢复备份与其他课表','从本机文件或文字恢复','import','',5),heading('关于'),item('应用更新',GKUpdate.summary(),'version','',0),item('关于莞课','版本 3.0.0  ·  数据与隐私','about','',1))
+  out.rows.push(item('备份全部学期','导出到本机或其他设备','backup','',0),item('恢复备份与其他课表','从本机文件或文字恢复','import','',5),heading('关于'),item('应用更新',GKUpdate.summary(),'version','',0),item('关于莞课','版本 3.1.0  ·  数据与隐私','about','',1))
  }
  function publish(){
   nextFrame=false
@@ -231,7 +305,7 @@
    if(historyTab!==tab){maxAgenda=36;historyTab=tab}
    fields.length=0
    const dark=document.documentElement.classList.contains('dark')
-   const out={version:3,tab,dark,rows:[],modal:panel(),toast:toastText}
+   const out={version:3,tab,dark,theme:db.theme||'auto',rows:[],modal:panel(),toast:toastText}
    toastText=''
    if(broken)out.rows.push(block('warning',msg))
    ;({table:scheduleHome,agenda,school,me:profile})[tab](out)
@@ -250,7 +324,7 @@
   show(group||'全部教务服务','<input type="search" id="allNativeServices" maxlength="64" placeholder="搜索教务功能"><div id="matchingServices"></div>','nativeServices')
   function refill(value){
    const s=plain(value)
-   $('#matchingServices').innerHTML=list.filter(r=>r.slice(1,4).join(' ').includes(s)).map(([id,g,sub,n,ic,c])=>row('service:'+id,ic,n,g+' · '+sub,c)).join('')||'<p>没有对应的教务功能</p>'
+   $('#matchingServices').innerHTML=list.filter(r=>r.slice(1,4).join(' ').includes(s)).map(([id,g,sub,n,ic,c])=>row('service:'+id,ic,n,(GKStudy.kinds.includes(id)||['schedule','reschedule'].includes(id)?'应用内查看':'学校办理')+' · '+g,c)).join('')||'<p>没有对应的教务功能</p>'
   }
   $('#allNativeServices').oninput=e=>refill(e.target.value);refill('')
  }
@@ -281,7 +355,11 @@
   if(cmd==='back'){window.gkBack();return}
   if(cmd!=='do'||typeof code!=='string'||code.length>300)return
   const [key,idx,dd]=code.split(':')
-  if(key==='nativeSubmit'){
+  if(key==='sideDay'&&tab==='table'&&!modal){
+   if(+idx>=1&&+idx<=7){d=+idx;render()}
+  }else if(key==='week'&&tab!=='table'&&SHEET.querySelector('.gridWeeks')){
+   close();go('table');view='week';moveWeek(+idx)
+  }else if(key==='nativeSubmit'){
    const form=SHEET.querySelector('form')
    if(!form)return
    if(!form.checkValidity()){toast('请填写所有必填项，并检查日期和时间。');return}
@@ -293,7 +371,7 @@
    const choices=[
     ['today','calendar-days','回到今天'],['overview','chart-column',overviewOpen?'收起概览':'展开下节安排'],['add','plus','添加课程或日程'],
     ['find','search','查找课程'],['changes','calendar-clock','调停课记录'],['terms','calendar-days','我的学期'],
-    ['summaryPanel','chart-column','本周概览'],['syncPanel','refresh-cw','教务同步记录'],['settings','settings-2','显示设置']
+    ['summaryPanel','chart-column','本周概览'],['bells','clock','作息时间'],['syncPanel','refresh-cw','教务同步记录'],['settings','settings-2','显示设置']
    ]
    show('课表选项',group(choices.map(([a,i,n],j)=>row(a,i,n,'',j%6)).join('')),'tableMenu')
   }else if(key==='groupServices')serviceSheetNative(GKServices[+idx]?.[1])

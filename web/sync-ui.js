@@ -9,6 +9,7 @@ const messages={
  login:'学校登录已失效，点此重新登录。',cancel:'已取消本次同步。',offline:'网络不可用，联网后将重试。',
  timeout:'学校响应较慢，请稍后重试。',network:'未连上教务系统，请检查网络或校园网。',
  tls:'无法验证学校的安全连接，已停止同步。',blocked:'校方登录未完成，已拦截校外跳转。可重新验证，原课表仍保留。',
+ keyword:'请输入更完整的课程名称或编号，将结果限定在 120 条以内。',
  parts:'学校尚未提供这门课的成绩明细。',mismatch:'成绩记录发生变化，请刷新成绩列表后再查看。',
  course:'课表格式有变化，未覆盖原有课程。',weeks:'未能确认全部周次，保留原课表。',
  calendar:'尚未确认这个学期的开学日期。',term:'没能识别当前学期。',short:'校方返回的课程明显减少，暂停覆盖。',changed:'没有匹配到原来的课程，请确认当前登录的账号。',
@@ -21,7 +22,7 @@ const messages={
 const hint=code=>messages[code]||messages.unknown
 function post(cmd,job=current,extra={}){
  if(!job)return
- const raw=JSON.stringify({cmd,ticket:job.ticket,phase:job.phase,interactive:!!job.interactive,page:job.pages?.length||0,week:job.week||0,part:job.part||0,seen:job.seen||0,confirmEmpty:!!job.confirmEmpty,...extra})
+ const raw=JSON.stringify({cmd,ticket:job.ticket,phase:job.phase,interactive:!!job.interactive,page:job.pages?.length||0,week:job.week||0,part:job.part||0,...(job.phase==='list'?{keyword:job.keyword}:{}),seen:job.seen||0,confirmEmpty:!!job.confirmEmpty,...extra})
  if(window.GuankeDevice?.sync)window.GuankeDevice.sync(raw)
  else window.webkit.messageHandlers.sync.postMessage(raw)
 }
@@ -178,7 +179,7 @@ function report(ticket,reply){
   job.recovered=true;job.since=Date.now();job.authSince=0
   post('recover');return pulse(job,700)
  }
- if(['cancel','blocked','network','tls','mismatch','parts'].includes(type))return error(job,type)
+ if(['cancel','blocked','network','tls','mismatch','parts','keyword'].includes(type))return error(job,type)
  if(type==='login'){
   // A valid school SSO session may bounce through the login origin briefly.
   // Give its normal redirect time to finish without reading the login form.
@@ -191,7 +192,7 @@ function report(ticket,reply){
    return error(job,'login')
   }
   if(!job.waiting&&age<1250)return pulse(job,450)
-  if(!job.waiting){job.waiting=true;job.since=Date.now();post('reveal');if(job.study)GKStudyUI.forget(!!job.part);else redraw()}
+  if(!job.waiting){job.waiting=true;job.since=Date.now();post('reveal');GKStudyUI.forget(!!job.part);if(!job.study)redraw()}
   return pulse(job,1000)
  }
  if(['course','portal','trusted','study'].includes(type))job.authSince=0
@@ -221,10 +222,13 @@ function report(ticket,reply){
     end(job);GKStudyUI.loaded(job.phase,snapshot)
     return
    }
-   if(!job.part)GKStudyUI.progress(job.seen,data.total)
+   if(!job.part)GKStudyUI.progress(job.seen,data.total,job.pages[0])
    job.since=Date.now()
   }
-  return pulse(job,job.waiting?900:470)
+  const elapsed=Date.now()-job.since
+  // Poll rendered state, never repeat the form query. Slow down on a busy site.
+  const interval=job.phase==='grade'?(elapsed<3800?165:elapsed<9500?310:640):340
+  return pulse(job,job.waiting?900:type==='trusted'?65:interval)
  }
  if(type==='portal'&&job.phase==='course'){
   if(job.nav++>=2)return error(job,'course')
@@ -251,14 +255,14 @@ function report(ticket,reply){
  if(type==='incomplete'||type==='invalid')return error(job,'incomplete')
  pulse(job)
 }
-function queryStudy(kind,week=0,part=0){
+function queryStudy(kind,week=0,part=0,keyword=''){
  if(!available||!GKStudy.kinds.includes(kind))return false
  if(current){
   if(!current.study&&current.interactive)return false
   end(current)
  }
- const job=current={ticket:uid(),study:true,phase:kind,week,part,interactive:true,pages:[],seen:0,keys:new Set(),since:Date.now()}
- try{post('start');pulse(job,280)}catch(_){error(job,'network')}
+ const job=current={ticket:uid(),study:true,phase:kind,week,part,keyword,interactive:true,pages:[],seen:0,keys:new Set(),since:Date.now()}
+ try{post('start');pulse(job,110)}catch(_){error(job,'network')}
  return true
 }
 function cancelStudy(){if(current?.study)end(current)}

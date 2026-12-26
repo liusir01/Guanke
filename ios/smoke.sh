@@ -70,8 +70,10 @@ PY
     result="$container/Documents/gk-launch.txt"
     for run in fresh relaunch; do
         network=0
+        wide=0
+        if [[ "$kind" == "iPad" && "$run" == "relaunch" ]]; then wide=1; fi
         if [[ "$run" == "relaunch" ]]; then network=1; fi
-        SIMCTL_CHILD_GUANKE_NETWORK="$network" SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
+        SIMCTL_CHILD_GUANKE_WIDE="$wide" SIMCTL_CHILD_GUANKE_NETWORK="$network" SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
         for ((i=0; i<75; ++i)); do
             if [[ -s "$result" ]]; then break; fi
             sleep 1
@@ -86,9 +88,14 @@ PY
         fi
         echo "$kind $run: $(cat "$result")"
         mv "$result" "$tmp/$kind-$run.txt"
+        for view in weeks course; do
+            frame="$container/Documents/gk-$view.png"
+            test -s "$frame"
+            mv "$frame" "$out/$kind-$run-$view.png"
+        done
         if [[ "$network" == 1 ]]; then
             net="$container/Documents/gk-network.txt"
-            for ((i=0; i<40; ++i)); do
+            for ((i=0; i<66; ++i)); do
                 if [[ -s "$net" ]]; then break; fi
                 sleep 1
             done

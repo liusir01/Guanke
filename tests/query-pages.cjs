@@ -2,6 +2,13 @@
 // These are fabricated test documents. No calls to the university are made.
 const {doc,term}=require('./fixtures.cjs')
 const routes={
+ plan:['培养服务','培养方案','教学执行计划','/pyfa/pyfa_query'],
+ result:['培养服务','选课管理','选课结果确认','/xsxkqr/xsxkQrList'],
+ teach:['培养服务','日常管理','授课安排查询','/xkgl/skjhQuery.do'],
+ level:['考试成绩','我的成绩','等级考试成绩','/kscj/djkscj_list'],
+ inclass:['考试成绩','我的考试','随堂考试查询','/xsks/xsstk_query'],
+ cal:['我的桌面','教学日历','教学日历查询','/jxzl/jxzl_query'],
+ list:['培养服务','我的课表','课表列表查询','/kbcx/kbxxMain'],
  grade:['考试成绩','我的成绩','课程成绩查询','/kscj/cjcx_frm'],
  exam:['考试成绩','我的考试','考试安排查询','/xsks/xsksap_query'],
  attendance:['培养服务','日常管理','学生考勤查询','/kqgl/xskq_list.do'],
@@ -16,11 +23,23 @@ function portal(k){
  '<iframe id="viewPane" hidden></iframe>')
 }
 const heads={
+ plan:['开课学期','课程编号','课程名称','开课单位','学分','总学时','考核方式','课程性质','课程属性','考试'],
+ result:['课程编号','课程名称','上课教师','总学时','学分','课程属性','操作'],
+ teach:['课程编号','课程名称','上课教师','总学时','开课单位','分组名称','操作'],
+ level:['序号','考级课程(等级)','分数类成绩','等级类成绩','考级开始时间','考级结束时间','操作','笔试','机试','总成绩','非百分制成绩','笔试','机试','总成绩'],
+ inclass:['课程名称','课程编号','学年学期','考试周次','考试星期','考试节次','考试时间','考试教室','监考老师'],
+ list:['课程名称','课程编号','星期','上课周次','节次','上课地点','授课教师','网课群号','链接'],
  grade:['序号','开课学期','课程编号','课程名称','成绩','成绩标识','学分','绩点','课程属性','课程性质','开课单位'],
  exam:['考试校区','考试时间','考场','课程编号','课程名称','座位号','准考证号','考试场次','备注','操作'],
  attendance:['课程名称','课程编号','学年学期','周次','星期','节次','考勤结果','学时/次数','考勤人','考勤时间']
 }
 const entries={
+ plan:Array.from({length:28},(_,i)=>['第'+(i%4+1)+'学期','P'+i,'虚构计划课'+i,'测试单位','2','32','考查','基础','必修','否']),
+ result:[['R101','选课结果测试','测试任课人','16','1','选修','FORBIDDEN']],
+ teach:[['T101','授课任务测试','模拟教师','16','模拟单位','第一组','FORBIDDEN']],
+ level:[['1','模拟等级考试','','','开始时间','结束时间','FORBIDDEN','0','96','71','良','合格','优秀','通过']],
+ inclass:[['模拟随堂考试','Q101',term,'第 18 周','三','1-2','2026-12-30 08:30 - 10:30','模拟考室','FORBIDDEN']],
+ list:[['模拟课表课程','A432','一','1-16 周','1-2','北楼 301','教师甲','FORBIDDEN','FORBIDDEN']],
  grade:[[1,term,'G101','光影原理','89','','3','3.6','必修','通识','FORBIDDEN'],[2,'2025-2026-2','G102','建筑与摄影','优','','1','','选修','通识','FORBIDDEN'],[3,term,'G103','海洋文化','79','','1','2.6','选修','通识','FORBIDDEN']],
  exam:[['松山湖','2026-12-30 08:30 - 10:30','模拟考场','G101','光影原理','17','FORBIDDEN','第一场','请提前到场','FORBIDDEN']],
  attendance:Array.from({length:24},(_,i)=>[i%2?'光影原理':'海洋文化','G'+i,term,''+(1+(i%12)),i%2?'三':'五','1-2',i===1?'请假':'出勤','2','FORBIDDEN','2026-09-10 09:00'])
@@ -34,7 +53,7 @@ function components(mode='normal'){
  return doc('<div class="layui-table-view"><div class="layui-table-box"><div class="layui-table-header"><table><tr>'+keys.map((k,i)=>'<th data-field="'+k+'">'+labels[i]+'</th>').join('')+'</tr></table></div><div class="layui-table-main"><table><tbody><tr>'+keys.map((k,i)=>'<td data-field="'+k+'">'+values[i]+'</td>').join('')+'</tr></tbody></table></div></div></div>')
 }
 function list(k,mode){
- const key=i=>k==='grade'&&i===4?'zcjstr':'col'+i
+ const key=i=>k==='level'?['0','skkcdjmc','2','3','kssj','jssj','8','fslbscj','fslsjcj','fslcj','skcjdj','djlbscj','djlsjcj','djlzcj'][i]:k==='grade'&&i===4?'zcjstr':'col'+i
  const header=heads[k].map((t,i)=>'<th data-field="'+key(i)+'">'+t+'</th>').join('')+'<th></th>'
  const long=k==='grade'&&['long','mismatch','nodetail'].includes(mode)
  const per=k==='grade'&&!long?2:20,records=mode==='empty'?[]:long?Array.from({length:29},(_,i)=>[i+1,term,'G'+(700+i),'模拟课程'+(i+1),'89','','2','3.5','必修','学科基础','FORBIDDEN']):entries[k]
@@ -67,8 +86,11 @@ function rooms(){
  '<script>function refresh(){grid.innerHTML='+JSON.stringify(rows.reverse().join(''))+'}</script>')
 }
 function page(k,mode='normal'){
+ if(k==='cal')return doc(termInput+'<table class="qz-weeklyTable"><tr>'+['周次','星期一','星期二','星期三','星期四','星期五','星期六','星期日','备注'].map(t=>'<th>'+t+'</th>').join('')+'</tr><tr>'+['第1周','31','01','02','03','04','09月05日','09月06日','模拟校历备注'].map(t=>'<td>'+t+'</td>').join('')+'</tr></table>')
+ if(k==='list')return doc('<ul><li onclick="course.src=\'/kbcx/kbxx_kc\'">课程课表查询</li></ul><iframe id="course"></iframe>')
  if(k==='classroom')return rooms()
  if(k==='completion')return doc('<iframe src="'+moduleDetail+'"></iframe>')
  return list(k,mode)
 }
-module.exports={routes,portal,moduleDetail,modules,page,scoreRoute,components}
+const catalogue=()=>list('list','normal').replace('<button onclick="ask()">','<input id="kcxx" name="kcxx" type="text" hidden><button onclick="kcxx.hidden=false">展开</button><button onclick="if(kcxx.value===\'模拟课表\')ask()">').replace('}draw(1)</script>','}</script>')
+module.exports={catalogue,routes,portal,moduleDetail,modules,page,scoreRoute,components}

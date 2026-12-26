@@ -25,8 +25,13 @@ final class WeekPager extends FrameLayout {
         ViewConfiguration config=ViewConfiguration.get(getContext());
         slop=config.getScaledTouchSlop();minSpeed=Math.max(ui.dp(420),config.getScaledMinimumFlingVelocity());
         boolean tablet=ui.getWidth()>=ui.dp(650);
-        header=ui.dp(tablet?64:56);side=ui.dp(tablet?51:39);
-        line=ui.dp(wk.optBoolean("short")?(tablet?60:49):(tablet?76:62));
+        header=ui.dp(tablet?63:52);side=ui.dp(tablet?52:38);
+        boolean landscape=ui.landscapeTablet();
+        int spare=ui.getHeight()-ui.dp(landscape?107:tablet?176:151)-header;
+        if(wk.optBoolean("demo")&&!landscape)spare-=ui.dp(41);
+        int minimum=ui.dp(tablet?53:48),maximum=ui.dp(tablet?91:63);
+        line=wk.optBoolean("short")?ui.dp(tablet?50:46):
+            Math.min(maximum,Math.max(minimum,spare/11));
         setClipChildren(true);setClickable(true);setFocusable(true);
         setContentDescription(daily?"左右滑动选择日期":"左右滑动切换周次");
         for(int i=0;i<3;i++){
@@ -121,31 +126,31 @@ final class WeekPager extends FrameLayout {
         final int cols;
         final Paint grid=new Paint(Paint.ANTI_ALIAS_FLAG);
         final JSONObject board;
-        final boolean wide;
+        final boolean wide,split;
         Pane(JSONObject b){
-            super(ui.getContext());board=b;cols=b.optInt("cols",5);wide=ui.getWidth()>=ui.dp(620);
-            setWillNotDraw(false);setBackground(ui.round(ui.night()?0x65172940:0x79ffffff,22,ui.edge));
+            super(ui.getContext());board=b;cols=b.optInt("cols",5);wide=ui.getWidth()>=ui.dp(650);split=ui.landscapeTablet()&&!daily;
+            setWillNotDraw(false);setBackground(ui.round(ui.night()?0x911b2a40:0xadffffff,wide?25:21,ui.edge));
             TextView month=ui.label(b.optString("month"),wide?13:11,ui.muted,true,Gravity.CENTER);cell(month,0,0,1);
             JSONArray days=b.optJSONArray("days");
             for(int i=0;i<days.length();i++){
-                JSONObject a=days.optJSONObject(i);boolean dark=a.optBoolean("selected")||a.optBoolean("today")&&!daily;
+                JSONObject a=days.optJSONObject(i);boolean dark=a.optBoolean("selected")||(split?i+1==board.optInt("day"):a.optBoolean("today")&&!daily);
                 LinearLayout strip=ui.column();strip.setGravity(Gravity.CENTER);
-                if(dark)strip.setBackground(ui.round(0xff2776f2,17,0));
+                if(dark)strip.setBackground(ui.round(0xff145bc3,17,0));
                 else if(a.optBoolean("today"))strip.setBackground(ui.round(ui.pale(0),17,0));
                 int label=dark?Color.WHITE:a.optBoolean("today")?ui.blue:ui.muted;
                 strip.addView(ui.label(a.optString("title"),wide?13:11,label,false,Gravity.CENTER));
                 TextView num=ui.label(a.optString("date"),wide?19:16,dark?Color.WHITE:ui.ink,true,Gravity.CENTER);
-                ui.place(strip,num,3);ui.tap(strip,a.optString("action"));cell(strip,i+1,0,1);
+                ui.place(strip,num,3);ui.tap(strip,split?"sideDay:"+(i+1):a.optString("action"));cell(strip,i+1,0,1);
             }
             if(daily)return;
             JSONArray times=model.optJSONArray("times");
             for(int i=0;i<11;i++){
                 JSONArray pair=times.optJSONArray(i);
                 LinearLayout axis=ui.column();axis.setGravity(Gravity.CENTER);
-                TextView ordinal=ui.label(Integer.toString(i+1),wide?13:11.5f,ui.ink,true,Gravity.CENTER);axis.addView(ordinal);
+                TextView ordinal=ui.label(Integer.toString(i+1),wide?13:11.5f,ui.muted,true,Gravity.CENTER);axis.addView(ordinal);
                 for(int j=0;j<2;j++){
-                    TextView tick=ui.label(pair.optString(j),wide?11:9.4f,ui.muted,false,Gravity.CENTER);
-                    tick.setMaxLines(1);tick.setFontFeatureSettings("tnum");ui.place(axis,tick,j==0?3:1);
+                    TextView tick=ui.label(pair.optString(j),wide?10.5f:9.2f,ui.muted,false,Gravity.CENTER);
+                    tick.setMaxLines(1);tick.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,wide?10.5f:9.2f);tick.setFontFeatureSettings("tnum");ui.place(axis,tick,j==0?3:1);
                 }
                 axis.setContentDescription("第"+(i+1)+"节 "+pair.optString(0)+" 到 "+pair.optString(1));cell(axis,0,i+1,1);
             }
@@ -157,28 +162,50 @@ final class WeekPager extends FrameLayout {
             if(first<1||last<first||last>11||day<1||day>cols)return;
             int span=last-first+1,tone=c.optInt("tone");
             boolean small=model.optBoolean("short"),single=span==1,thin=!wide&&cols==7;
-            int ink=ui.front(tone),pad=ui.dp(wide?9:thin?3:5);
+            int ink=ui.front(tone),pad=ui.dp(wide?10:thin?3:5);
             String title=c.optString("title"),sub=c.optString("sub"),teacher=c.optString("teacher"),flag=c.optString("flag");
             LinearLayout card=ui.column();
             int base=ui.pale(tone),accent=ui.tint(tone);
             GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{NativeUI.mix(base,Color.WHITE,ui.night()?.04f:.19f),NativeUI.mix(base,accent,.10f)});
-            bg.setCornerRadius(ui.dp(wide?17:12));
-            bg.setStroke(c.optBoolean("live")?ui.dp(2):Math.max(1,ui.dp(.6f)),c.optBoolean("live")?accent:NativeUI.alpha(accent,43));
+                new int[]{NativeUI.mix(base,accent,ui.night()?.13f:.084f),NativeUI.mix(base,Color.WHITE,ui.night()?.01f:.13f)});
+            bg.setCornerRadius(ui.dp(wide?15:thin?10:12));
+            bg.setStroke(c.optBoolean("live")?ui.dp(2):Math.max(1,ui.dp(.6f)),c.optBoolean("live")?accent:NativeUI.alpha(accent,25));
             card.setBackground(bg);
-            card.setPadding(pad,ui.dp(single?4:wide?10:7),pad,ui.dp(single?3:6));
+            card.setPadding(pad,ui.dp(single?2:wide?10:7),pad,ui.dp(single?2:wide?9:7));
             if(!flag.isEmpty()&&!single){
                 TextView f=ui.bounded(flag,wide?12:10,ink,true,1);card.addView(f,ui.lp(-1,ui.dp(wide?23:16)));
             }
             int max=single?(small&&!sub.isEmpty()?1:2):span==2?(small?3:4):6;
-            TextView name=ui.bounded(title,wide?15:thin?11.4f:12.6f,ink,true,max);
+            int titleColor=NativeUI.mix(ink,ui.ink,ui.night()?.46f:.42f);
+            float font=wide?15:thin?11.6f:12.65f;
+            TextView name=ui.bounded(title,font,titleColor,true,max);
+            name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,font);
             name.setGravity(Gravity.START|Gravity.TOP);name.setLineSpacing(ui.dp(1),1f);
-            card.addView(name,new LinearLayout.LayoutParams(-1,0,1));
-            if(!sub.isEmpty()){
-                TextView room=ui.bounded(sub,wide?13:thin?10.4f:11.4f,ink,false,single||small?1:2);
-                card.addView(room,ui.lp(-1,-2));
+            name.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+            name.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
+            if(!wide){
+                JSONArray lines=c.optJSONArray("balanced");
+                float approx=((ui.getWidth()-ui.dp(20)-side)/(float)cols-2*pad-ui.dp(thin?3:5));
+                int limit=(int)(approx/name.getPaint().measureText("课"));
+                if(lines!=null&&limit>=2&&limit<=5)name.setText(lines.optString(limit-2,title));
             }
-            if(!teacher.isEmpty()&&(span>=3||wide&&span>=2&&!small))ui.place(card,ui.bounded(teacher,wide?12:10,ink,false,1),3);
+            name.setMaxLines(single&& !sub.isEmpty()&&line<ui.dp(58)?1:max);
+            card.addView(name,new LinearLayout.LayoutParams(-1,0,1));
+            if(wide&&span>=2&&!teacher.isEmpty()&&!small){
+                TextView who=ui.bounded(teacher,12,NativeUI.mix(ink,ui.muted,.40f),false,1);
+                LinearLayout.LayoutParams p=ui.lp(-1,-2);p.bottomMargin=ui.dp(5);card.addView(who,p);
+            }
+            if(!sub.isEmpty()){
+                TextView room=ui.bounded(sub,wide?13:thin?10.25f:11.1f,ink,wide,single||small||wide?1:2);
+                room.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,wide?13:thin?10.25f:11.1f);
+                room.setFontFeatureSettings("tnum");
+                if(wide&&!single){
+                    LinearLayout place=ui.row();place.setGravity(Gravity.CENTER_VERTICAL);
+                    place.addView(new IconView(getContext(),"roomPin",ink),ui.lp(ui.dp(20),ui.dp(21)));
+                    place.addView(room,ui.flex(-2));card.addView(place,ui.lp(-1,-2));
+                }else card.addView(room,ui.lp(-1,-2));
+            }
+            if(!teacher.isEmpty()&&span>=3&&!wide)ui.place(card,ui.bounded(teacher,10,ink,false,1),3);
             card.setContentDescription(title+" "+flag+" "+c.optString("time")+" "+sub+" "+teacher);
             ui.tap(card,c.optString("action"));cell(card,day,first,span);
         }
@@ -188,7 +215,7 @@ final class WeekPager extends FrameLayout {
         @Override protected void onMeasure(int ws,int hs){
             int width=MeasureSpec.getSize(ws),height=MeasureSpec.getSize(hs);
             float dx=(width-side-ui.dp(3))/(float)cols;
-            int gap=ui.dp(wide?3:cols==7?1.55f:2.4f);
+            int gap=ui.dp(wide?4:cols==7?1.65f:2.55f);
             for(int i=0;i<getChildCount();i++){
                 View v=getChildAt(i);int[] info=(int[])v.getTag();int col=info[0],period=info[1];
                 LayoutParams p=(LayoutParams)v.getLayoutParams();
@@ -202,8 +229,16 @@ final class WeekPager extends FrameLayout {
         }
         @Override protected void onDraw(Canvas c){
             super.onDraw(c);if(daily)return;
+            float dx=(getWidth()-side-ui.dp(3))/(float)cols;
+            JSONArray days=board.optJSONArray("days");
+            for(int i=0;i<days.length();i++){
+                if(split?i+1!=board.optInt("day"):!days.optJSONObject(i).optBoolean("today"))continue;
+                grid.setColor(NativeUI.alpha(ui.blue,ui.night()?17:10));
+                float pad=ui.dp(1.5f);
+                c.drawRoundRect(side+i*dx+pad,header,side+(i+1)*dx-pad,getHeight()-ui.dp(5),ui.dp(13),ui.dp(13),grid);
+            }
             for(int i=0;i<11;i++){
-                boolean cut=i==4||i==8;grid.setColor(NativeUI.alpha(ui.muted,cut?56:24));
+                boolean cut=i==4||i==8;grid.setColor(NativeUI.alpha(ui.muted,cut?48:21));
                 grid.setStrokeWidth(Math.max(1,ui.density*(cut?.85f:.55f)));
                 c.drawLine(ui.dp(7),header+i*line,getWidth()-ui.dp(8),header+i*line,grid);
             }

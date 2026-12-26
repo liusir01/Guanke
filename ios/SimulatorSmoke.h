@@ -4,6 +4,23 @@
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     [result writeToURL:[dir URLByAppendingPathComponent:@"gk-launch.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
+- (BOOL)gkSmokeLandscape {
+    return [[NSProcessInfo processInfo].environment[@"GUANKE_WIDE"] isEqualToString:@"1"] &&
+        UIDevice.currentDevice.userInterfaceIdiom==UIUserInterfaceIdiomPad;
+}
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    if([self gkSmokeLandscape])return UIInterfaceOrientationMaskLandscapeRight;
+    return [super supportedInterfaceOrientations];
+}
+- (void)gkSmokeOrientation {
+    if(![self gkSmokeLandscape])return;
+    [self setNeedsUpdateOfSupportedInterfaceOrientations];
+    UIWindowSceneGeometryPreferencesIOS *pref=[[UIWindowSceneGeometryPreferencesIOS alloc]
+        initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscapeRight];
+    [self.view.window.windowScene requestGeometryUpdateWithPreferences:pref errorHandler:^(NSError *error){
+        NSLog(@"Simulator layout request did not rotate, checking actual bounds (%ld)",(long)error.code);
+    }];
+}
 - (void)gkSmokeCheck {
     if(!self.started || !self.dock || self.dock.hidden || self.buttons.count!=4 || CGRectIsEmpty(self.dock.bounds)) {
         [self performSelector:@selector(gkSmokeCheck) withObject:nil afterDelay:0.5];
@@ -45,7 +62,52 @@
     BOOL good=self.nativeUI.weekNumber>0 && [self.nativeUI.currentTab isEqualToString:@"table"] &&
         self.choice==0 && !self.dock.hidden && self.bootLabel.hidden && !self.inSync && !self.site;
     if(!good){[self gkSmokeWrite:@"failed return to native timetable"];return;}
-    [self gkSmokeWrite:@"passed SwiftUI, native timetable, 11 time pairs, Liquid Glass, academic tools, panel and manual-only sync"];
+    [self.nativeUI smoke:@"sideDay:3"];
+    [self performSelector:@selector(gkSmokeDay) withObject:nil afterDelay:0.85];
+}
+- (void)gkSmokeDay {
+    if(self.nativeUI.selectedDay!=3){[self gkSmokeWrite:@"failed day selection"];return;}
+    [self.nativeUI smoke:@"weeks"];
+    [self performSelector:@selector(gkSmokePicker) withObject:nil afterDelay:1.0];
+}
+- (void)gkSmokeCapture:(NSString *)slug {
+    if(self.site||self.inSync||![self.nativeUI.currentTab isEqualToString:@"table"])return;
+    NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    UIGraphicsImageRendererFormat *format=[UIGraphicsImageRendererFormat defaultFormat];format.scale=1;
+    UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithSize:self.view.bounds.size format:format];
+    UIImage *image=[renderer imageWithActions:^(UIGraphicsImageRendererContext *context){
+        [self.view drawViewHierarchyInRect:self.view.bounds afterScreenUpdates:YES];
+    }];
+    [UIImagePNGRepresentation(image) writeToURL:[dir URLByAppendingPathComponent:slug] atomically:YES];
+}
+- (void)gkSmokePicker {
+    if(![self.nativeUI.panelKind isEqualToString:@"weekPicker"] || !self.hideDock){
+        [self gkSmokeWrite:@"failed native week chooser"];return;
+    }
+    [self gkSmokeCapture:@"gk-weeks.png"];
+    [self.nativeUI smoke:@"close"];
+    [self performSelector:@selector(gkSmokeCourse) withObject:nil afterDelay:0.85];
+}
+- (void)gkSmokeCourse {
+    [self.nativeUI smokeCourse];
+    [self performSelector:@selector(gkSmokeDetails) withObject:nil afterDelay:1.0];
+}
+- (void)gkSmokeDetails {
+    if(![self.nativeUI.panelKind isEqualToString:@"classHero"]){
+        [self gkSmokeWrite:@"failed course details"];return;
+    }
+    [self gkSmokeCapture:@"gk-course.png"];
+    [self.nativeUI smoke:@"close"];
+    [self performSelector:@selector(gkSmokeDone) withObject:nil afterDelay:1.15];
+}
+- (void)gkSmokeDone {
+    CGSize size=self.view.bounds.size;
+    BOOL wide=size.width>size.height && size.width>=975;
+    if([self gkSmokeLandscape] && (!wide || CGRectGetMidY(self.dock.frame)>size.height*.25)){
+        [self gkSmokeWrite:@"failed tablet landscape check"];return;
+    }
+    if(self.inSync||self.site||self.hideDock){[self gkSmokeWrite:@"failed manual-only sync"];return;}
+    [self gkSmokeWrite:[NSString stringWithFormat:@"passed SwiftUI, native timetable, 11 time pairs, Liquid Glass, academic tools, panel, week chooser, course details, manual-only sync and %@ layout %.0fx%.0f",wide?@"landscape":@"portrait",size.width,size.height]];
     if([[[NSProcessInfo processInfo] environment][@"GUANKE_NETWORK"] isEqualToString:@"1"])
         [self performSelector:@selector(gkSmokeProbe) withObject:nil afterDelay:5.0];
 }
@@ -56,7 +118,7 @@
 }
 - (void)gkSmokeNetwork:(NSNumber *)attempt {
     BOOL shown=self.inSync && self.revealed && self.siteReady && self.site.window && loginPage(self.site.URL);
-    if(!shown && attempt.integerValue<25) {
+    if(!shown && attempt.integerValue<49) {
         [self performSelector:@selector(gkSmokeNetwork:) withObject:@(attempt.integerValue+1) afterDelay:1.0];
         return;
     }

@@ -5,6 +5,13 @@
  // The allowed query routes and labels are intentionally fixed. Never take a
  // URL, selector, or script from the local UI, the network, or an imported file.
  const pages={
+  plan:['培养服务','培养方案','教学执行计划','/pyfa/pyfa_query'],
+  result:['培养服务','选课管理','选课结果确认','/xsxkqr/xsxkqrlist'],
+  inclass:['考试成绩','我的考试','随堂考试查询','/xsks/xsstk_query'],
+  level:['考试成绩','我的成绩','等级考试成绩','/kscj/djkscj_list'],
+  teach:['培养服务','日常管理','授课安排查询','/xkgl/skjhquery.do'],
+  cal:['我的桌面','教学日历','教学日历查询','/jxzl/jxzl_query'],
+  list:['培养服务','我的课表','课表列表查询','/kbcx/kbxxmain'],
   grade:['考试成绩','我的成绩','课程成绩查询','/kscj/cjcx_frm'],
   exam:['考试成绩','我的考试','考试安排查询','/xsks/xsksap_query'],
   attendance:['培养服务','日常管理','学生考勤查询','/kqgl/xskq_list.do'],
@@ -164,6 +171,12 @@ function textOf(node,max=120){
  return clean(node?.textContent||'').replace(/\s+/g,' ').slice(0,max)
 }
 const fieldsByKind={
+ plan:{term:'开课学期',code:'课程编号',name:'课程名称',unit:'开课单位',credit:'学分',hours:'总学时',method:'考核方式',category:'课程性质',attribute:'课程属性',exam:'考试'},
+ result:{name:'课程名称',code:'课程编号',teacher:'上课教师',hours:'总学时',credit:'学分',attribute:'课程属性'},
+ inclass:{term:'学年学期',code:'课程编号',name:'课程名称',week:'考试周次',day:'考试星期',periods:'考试节次',room:'考试教室',when:'考试时间',session:'考试类型',remark:'备注'},
+ level:{name:'考级课程(等级)',written:['笔试','fslbscj'],computer:['机试','fslsjcj'],score:['总成绩','fslcj'],scale:'非百分制成绩',rankWritten:['笔试','djlbscj'],rankComputer:['机试','djlsjcj'],rank:['总成绩','djlzcj'],start:'考级开始时间',end:'考级结束时间'},
+ teach:{code:'课程编号',name:'课程名称',hours:'总学时',unit:'开课单位',teacher:'上课教师',group:'分组名称'},
+ list:{code:'课程编号',name:'课程名称',teacher:'授课教师',week:'上课周次',day:'星期',periods:'节次',room:'上课地点',unit:'开课院系',credit:'学分',hours:'总学时',category:'课程性质',attribute:'课程属性'},
  grade:{term:'开课学期',code:'课程编号',name:'课程名称',score:'成绩',flag:'成绩标识',credit:'学分',points:'绩点',hours:'总学时',method:'考核方式',examType:'考试性质',attribute:'课程属性',category:'课程性质',retake:'补重学期'},
  exam:{name:'课程名称',code:'课程编号',when:'考试时间',campus:'考试校区',room:'考场',seat:'座位号',session:'考试场次',remark:'备注'},
  attendance:{term:'学年学期',code:'课程编号',name:'课程名称',week:'周次',day:'星期',periods:'节次',status:'考勤结果',units:'学时/次数',time:'考勤时间'}
@@ -224,31 +237,97 @@ function readParts(doc,mem,index,row,node){
  }
  const total=textOf(fields.get('zcj'),24)
  if(!parts.length)return {type:'parts'}
- if(!settle(mem.part,JSON.stringify([parts,total]),280))return wait
+ if(!settle(mem.part,JSON.stringify([parts,total]),170))return wait
  return {type:'gradeParts',data:{index:index+1,name:row.name,code:row.code||'',term:row.term,score:row.score,total,parts}}
 }
+// The portal starts the catalogue on a campus-wide table. Never page through it.
+// Enter only the user's specific course name or code in the course-search tab.
+function courseSearch(doc,mem,container){
+ const needle=String(options.keyword||'').trim()
+ if(needle.length<2||needle.length>48||/[<>\u0000-\u001f]/.test(needle))return {type:'keyword'}
+ if(container){
+  if(!mem.tab){
+   const tab=find(doc,'li, [role=tab]').filter(t=>label(t)==='课程课表查询')
+   if(tab.length===1&&click(tab[0]))mem.tab=true
+  }
+  return wait
+ }
+ if(mem.queried)return null
+ const input=doc.querySelector('input#kcxx[name="kcxx"]')
+ if(!visible(input)){
+  if(!mem.open){
+   const expand=find(doc,'button').filter(b=>label(b).replace(/[\uE000-\uF8FF]/g,'')==='展开')
+   if(expand.length===1&&click(expand[0]))mem.open=true
+  }
+  return wait
+ }
+ if(input.disabled||input.readOnly||input.type!=='text')return {type:'invalid'}
+ input.value=needle
+ for(const event of ['input','change'])input.dispatchEvent(new doc.defaultView.Event(event,{bubbles:true}))
+ if(query(doc)){mem.queried=Date.now();return wait}
+ return {type:'invalid'}
+}
+function teachingCalendar(doc,mem){
+ const table=find(doc,'table.qz-weeklyTable')[0]
+ if(!table)return wait
+ const headers=Array.from(table.querySelectorAll('th')).map(label)
+ if(headers.length<9||headers[0]!=='周次'||headers[1]!=='星期一'||headers[7]!=='星期日'||headers[8]!=='备注')return {type:'invalid'}
+ const rows=[]
+ for(const tr of find(table,'tr')){
+  const cells=Array.from(tr.cells||[])
+  if(cells[0]?.tagName!=='TD')continue
+  const name=label(cells[0]),match=name.match(/^第(\d{1,2})周$/)
+  if(!match)continue
+  if(cells.length!==9||+match[1]!==rows.length+1)return {type:'incomplete'}
+  const dates=cells.slice(1,8).map(label)
+  if(dates.some(d=>!/^(?:\d{1,2}月)?\d{1,2}日?$/.test(d)))return {type:'invalid'}
+  // Infer the month only from the month's explicit Saturday/Sunday label.
+  const datesFull=dates.map((d,i)=>{
+   if(d.includes('月'))return d
+   const anchor=dates.findIndex(x=>x.includes('月'))
+   const day=parseInt(d,10)
+   if(anchor===-1)return d
+   let [m,b]=dates[anchor].split('月').map(x=>parseInt(x,10))
+   if(i<anchor&&day>b)m=m===1?12:m-1
+   if(i>anchor&&day<b)m=m===12?1:m+1
+   return m+'月'+day+'日'
+  })
+  rows.push({name,week:match[1],start:datesFull[0],end:datesFull[6],remark:textOf(cells[8],180)})
+ }
+ if(!rows.length||rows.length>35||!settle(mem,JSON.stringify(rows)))return wait
+ return sendStudy(getTerm(doc,readable(doc))||'校方当前教学日历',rows)
+}
+const mandatory={
+ grade:['name','term','score','credit','points'],exam:['name','when','room'],attendance:['name','week','status','periods'],
+ plan:['term','name','credit','code','hours'],result:['name','credit','teacher','code'],
+ inclass:['name','week','day','periods','when','room'],level:['name','score','rank','start','end'],
+ teach:['name','code','teacher','hours'],list:['name','code','day','week','periods','teacher','room']
+}
+const ranges={grade:'全部学期',level:'等级考试',plan:'教学执行计划',teach:'默认学期',result:'选课结果',inclass:'随堂考试',list:'学校课程'}
 function studyTable(doc,mem,kind){
  const expected=fieldsByKind[kind]
- const needs=kind==='grade'?['name','term','score','credit','points']:kind==='exam'?['name','when','room']:['name','week','status','periods']
+ const needs=mandatory[kind]
  const head=find(doc,'.layui-table-header table').find(t=>t.querySelectorAll('th').length>=needs.length)
  if(!head)return wait
  const grid=head.closest('.layui-table-view,.layui-table-box,.qz-table-content')||doc
  const body=find(grid,'.layui-table-main')[0]
  if(!body)return wait
  const cols=Array.from(head.querySelectorAll('th')).map(c=>({key:c.getAttribute('data-field')||'',name:label(c).replace(/[\uE000-\uF8FF]/g,'')}))
- const columns=Object.entries(expected).map(([key,title])=>[key,cols.findIndex(c=>c.name===title)]).filter(x=>x[1]>=0)
+ const columns=Object.entries(expected).map(([key,title])=>[key,cols.findIndex(c=>Array.isArray(title)?c.name===title[0]&&c.key===title[1]:c.name===title)]).filter(x=>x[1]>=0)
  if(!needs.every(key=>columns.some(([k])=>k===key)))return {type:'invalid'}
  const page=Number(options.page||0),seen=Number(options.seen||0)
- const term=kind==='grade'?'全部学期':getTerm(doc,readable(doc))
+ const term=kind==='grade'?ranges.grade:getTerm(doc,readable(doc))||ranges[kind]
  if(!term)return wait
  const tr=find(body,'tbody tr').filter(r=>r.querySelectorAll('td').length>=needs.length)
  // Grades initially show an empty placeholder. Trigger only the visible
  // read-only "查询" button once, and require a second stable observation.
+ if(!tr.length&&!page&&!mem.queried&&kind==='level')mem.queried=Date.now()
  if(!tr.length&&!page&&!mem.queried){
   if(query(doc)){mem.queried=Date.now();return wait}
   return wait
  }
- if(mem.queried&&Date.now()-mem.queried<850)return wait
+ // A real row can be checked immediately. Only ambiguous blank placeholders need extra time.
+ if(!tr.length&&mem.queried&&Date.now()-mem.queried<850)return wait
  const totalText=doc.querySelector('.layui-laypage-count')?.textContent||''
  const total=totalText.match(/共\s*(\d+)\s*条/)?.[1]
  const current=Number(label(doc.querySelector('.layui-laypage-curr')).match(/\d+/)?.[0]||0)
@@ -270,8 +349,15 @@ function studyTable(doc,mem,kind){
   return item
  })
  if(rows.some(r=>!r.name||kind==='attendance'&&!r.status))return {type:'invalid'}
+ if(kind==='list'){
+  if(Date.now()-mem.queried<600)return wait
+  const norm=s=>String(s||'').toLowerCase().replace(/\s/g,'')
+  const needle=norm(options.keyword)
+  if(rows.some(r=>!norm(r.name).includes(needle)&&!norm(r.code).includes(needle)))return wait
+  if(Number(total)>120||seen+rows.length>120)return {type:'keyword'}
+ }
  const sig=JSON.stringify([term,rows])
- if(sig===mem.used||!settle(mem,sig))return wait
+ if(sig===mem.used||!settle(mem,sig,kind==='grade'?145:210))return wait
  const next=find(doc,'.layui-laypage-next').find(x=>!x.closest('.layui-disabled,[disabled],[aria-disabled=true]'))
  const n=seen+rows.length
  if(kind==='grade'&&options.part){
@@ -370,11 +456,11 @@ function menu(doc,mem){
  const course=options.phase==='course'
  const target=choice?choice[2]:course?'学期理论课表':'调停课查询',group=choice?choice[1]:course?'我的课表':'日常管理'
  mem.attempt=(mem.attempt||0)+1
- if(mem.opened&&mem.attempt-mem.opened<19)return wait
+ if(mem.opened&&(mem.attempt-mem.opened<19||Date.now()-mem.openAt<8700))return wait
  const pick=(q,s)=>find(doc,q).find(el=>label(el)===s&&!el.querySelector('input,form,button'))
  // DGUT's portal has three levels. Prefer the visible side menu over free-text search.
  const item=pick('.menu-three>span,li.menu-three,dd>span,[role=menuitem],a',target)
- if(item&&click(item)){mem.opened=mem.attempt;return wait}
+ if(item&&click(item)){mem.opened=mem.attempt;mem.openAt=Date.now();return wait}
  const second=pick('.menu-two-label span,.menu-two-label',group)
  if(second){
   if(!mem.group||mem.attempt-mem.group>12){
@@ -389,7 +475,7 @@ function menu(doc,mem){
   }
  }
  const generic=pick('li:not(.tag),dd,[role=option]',target)
- if(generic&&!generic.closest('form')&&click(generic)){mem.opened=mem.attempt;return wait}
+ if(generic&&!generic.closest('form')&&click(generic)){mem.opened=mem.attempt;mem.openAt=Date.now();return wait}
  const q=doc.getElementById('xsSearch')
  if(q&&visible(q)&&['text','search'].includes(q.type)&&!mem.tried){
   mem.tried=true;q.focus();q.click();return wait
@@ -412,7 +498,8 @@ function inspect(win,depth){
   const wanted=choice?choice[3]:options.phase==='course'?schedule:'/xskb/xskb_ttkmx.do'
   const detail=options.phase==='completion'&&path.toLowerCase()==='/xxwcqk/xxwcqkonkctx.do'
   const root=path===home
-  if(!root&&!detail&&path.toLowerCase()!==wanted)return null
+  const courseTab=options.phase==='list'&&path.toLowerCase()==='/kbcx/kbxx_kc'
+  if(!root&&!detail&&!courseTab&&path.toLowerCase()!==wanted)return null
   if(find(doc,'input[type=password]').length)return {type:'login'}
   const stateKey='__gkReadOnlySync',key=options.ticket+'-'+options.phase
   if(!win[stateKey]||win[stateKey].ticket!==key)win[stateKey]={ticket:key}
@@ -427,6 +514,11 @@ function inspect(win,depth){
   if(root)return menu(doc,mem)
   if(find(doc,'.layui-layer-loading,.el-loading-mask,.loading-mask,.layui-table-loading,.ant-spin-spinning,[aria-busy=true]').length)return wait
   if(choice){
+   if(options.phase==='cal')return teachingCalendar(doc,mem)
+   if(options.phase==='list'){
+    const stage=courseSearch(doc,mem,!courseTab)
+    if(stage)return stage
+   }
    if(options.phase==='completion')return detail?studyProgress(doc,mem):wait
    if(options.phase==='classroom')return classroom(doc,mem)
    return studyTable(doc,mem,options.phase)

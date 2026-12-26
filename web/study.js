@@ -3,7 +3,7 @@
 (function(root){
 'use strict'
 const K=typeof module!=='undefined'?require('./core.js'):root.K
-const kinds=['grade','exam','attendance','completion','classroom']
+const kinds=['grade','exam','attendance','completion','classroom','plan','result','inclass','level','teach','cal','list']
 const isText=v=>typeof v==='string'&&v.length<=200
 const num=v=>{
  const raw=String(v??'').trim()
@@ -11,7 +11,7 @@ const num=v=>{
 }
 function valid(kind,d){
  if(!kinds.includes(kind)||!d||!isText(d.term)||!d.term||!Array.isArray(d.rows)||d.rows.length>1100)return false
- if(!d.rows.length)return d.empty===true&&['grade','exam','attendance'].includes(kind)
+ if(!d.rows.length)return d.empty===true&&!['cal','classroom','completion'].includes(kind)
  if(kind==='classroom'){
   if(!Number.isInteger(d.week)||d.week<1||d.week>30||!Array.isArray(d.groups)||!d.groups.length||d.groups.length>11||
    d.groups.some(a=>!Array.isArray(a)||!a.length)||d.groups.flat().some((x,i)=>x!==i+1)||d.groups.flat().length!==11)return false
@@ -20,6 +20,12 @@ function valid(kind,d){
   if(!r||!isText(r.name)||!r.name.trim())return false
   if(!Object.entries(r).every(([key,v])=>key==='courses'&&kind==='completion'||isText(v)))return false
   if(kind==='grade')return [r.term,r.credit,r.score,r.points].every(isText)
+  if(kind==='plan')return [r.term,r.code,r.hours,r.credit].every(isText)
+  if(kind==='level')return [r.score,r.rank,r.start,r.end].every(isText)
+  if(kind==='result'||kind==='teach')return [r.code,r.teacher,kind==='result'?r.credit:r.hours].every(isText)
+  if(kind==='cal')return [r.start,r.end,r.week,r.remark].every(isText)&&/^\d{1,2}$/.test(r.week)
+  if(kind==='list')return [r.code,r.week,r.day,r.periods,r.room,r.teacher].every(isText)
+  if(kind==='inclass')return [r.week,r.day,r.periods,r.when,r.room].every(isText)
   if(kind==='exam')return [r.when,r.room].every(isText)
   if(kind==='attendance')return [r.status,r.week,r.periods].every(isText)&&!!r.status
   if(kind==='classroom')return /^[01]+$/.test(r.marks)&&r.marks.length===d.groups.length*7

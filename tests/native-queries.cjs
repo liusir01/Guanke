@@ -1,5 +1,5 @@
 'use strict'
-// Dual-engine, fully offline browser integration for the five read-only pages.
+// Dual-engine, fully offline browser integration for the school query pages.
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),{pathToFileURL}=require('node:url')
 const pw=require('playwright-core'),Q=require('./query-pages.cjs'),F=require('./fixtures.cjs')
@@ -22,6 +22,7 @@ async function test(engine){
     if(u.origin===F.base){
      if(u.href===F.home)return send(Q.portal(active))
      if(Q.routes[active]?.[3]===u.pathname)return send(Q.page(active,mode))
+     if(u.pathname==='/kbcx/kbxx_kc')return send(Q.catalogue())
      if(u.pathname===Q.scoreRoute)return send(Q.components(mode))
      if(u.pathname===Q.moduleDetail)return send(Q.modules)
     }
@@ -84,6 +85,7 @@ async function test(engine){
   await tap('study:grade')
   await find(()=>model3.modal?.rows.filter(n=>n.type==='grade').length===29,'29 grades')
   const first=await card(),grades=first.rows.filter(n=>n.type==='grade')
+  assert.ok(first.rows.some(r=>r.type==='figure'&&r.title==='成绩分布'))
   assert.ok(grades[28].action==='parts:28'&&grades[28].title.includes('模拟课程29'))
   const search=first.rows.find(n=>n.type==='field'&&n.input==='search')
   assert.ok(search,'grade search')
@@ -102,6 +104,12 @@ async function test(engine){
   assert.ok(parts.some(p=>p.sub.includes('50%')))
   await invoke('back')
   await find(()=>model3.modal?.rows.filter(n=>n.type==='grade').length===1 && model3.modal.rows.some(n=>n.type==='grade'&&n.title==='模拟课程29'&&!n.on),'restore grade list')
+  const oldTraffic=traffic.length
+  await tap('parts:0')
+  assert.equal((await card()).rows.filter(n=>n.type==='part').length,4)
+  await invoke('back');await tap('close');await tap('study:grade')
+  assert.equal((await card()).rows.filter(n=>n.type==='grade').length,29)
+  assert.equal(traffic.length,oldTraffic,'cached results issued a network request')
   await tap('close')
   mode='normal'
   for(const [phase,criterion] of [
@@ -117,11 +125,39 @@ async function test(engine){
    }
    await tap('close')
   }
+  for(const [phase,criterion] of [
+   ['plan',()=>JSON.stringify(model3.modal).includes('虚构计划课27')],
+   ['result',()=>JSON.stringify(model3.modal).includes('选课结果测试')],
+   ['teach',()=>JSON.stringify(model3.modal).includes('授课任务测试')],
+   ['level',()=>JSON.stringify(model3.modal).includes('模拟等级考试')],
+   ['cal',()=>JSON.stringify(model3.modal).includes('模拟校历备注')],
+   ['inclass',()=>JSON.stringify(model3.modal).includes('模拟随堂考试')]]){
+   await tap('service:'+phase);await find(criterion,phase)
+   const modal=await card()
+   if(phase==='plan')assert.equal(modal.rows.find(x=>x.type==='figure').choices.length,4)
+   if(phase==='level'){
+    const pairs=modal.rows.find(n=>n.type==='facts').choices
+    assert.equal(pairs.find(x=>x.title==='笔试分数').value,'0')
+    assert.equal(pairs.find(x=>x.title==='笔试等级').value,'合格')
+    assert.equal(pairs.find(x=>x.title==='机试分数').value,'96')
+    assert.equal(pairs.find(x=>x.title==='总评等级').value,'通过')
+   }
+   if(phase==='cal')assert.ok(JSON.stringify(modal).includes('8月31日'))
+   if(phase==='inclass')assert.ok(modal.rows.some(x=>x.action==='studyExam:0'))
+   await tap('close')
+  }
+  const previous=traffic.length
+  await tap('study:list');await tap('studyLookup')
+  assert.equal(traffic.length,previous)
+  const box=(await card()).rows.find(x=>x.input==='search')
+  await update(box.id,'模拟课表');await tap('studyLookup')
+  await find(()=>JSON.stringify(model3.modal).includes('模拟课表课程'),'filtered course catalogue')
+  await tap('close')
   assert.equal(await panel.evaluate(()=>GKLink.isBusy()),false)
   const disk=await panel.evaluate(()=>localStorage.getItem('guanke-local-1'))
-  assert.doesNotMatch(disk,/FORBIDDEN|请假|建筑与摄影|西楼 D|素描基础|模拟课程29|技能成绩|"score":/)
+  assert.doesNotMatch(disk,/FORBIDDEN|请假|建筑与摄影|西楼 D|素描基础|模拟课程29|技能成绩|模拟等级考试|虚构计划课|模拟校历备注|模拟课表|"score":/)
   assert.deepEqual(failures,[])
-  console.log('PASS',engine,'native query controls, 29 results, selection, parts, back, exams, attendance, progress and room detail')
+  console.log('PASS',engine,'native query controls, 29 results, selection, parts, back, exams, attendance, progress, room detail, grade caching and seven new school queries')
  }catch(err){
   console.log('FAILED',engine,err.message.slice(0,370),traffic.slice(-12),failures.slice(0,4))
   console.log(await Promise.all(site.frames().map(f=>f.evaluate(()=>[document.title,document.body.innerText.slice(0,110)]).catch(()=>'-'))))

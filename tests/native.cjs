@@ -32,13 +32,33 @@ async function check(engine){
   assert.ok(first.week.times.every(pair=>pair.length===2&&pair.every(t=>/^\d\d:\d\d$/.test(t))))
   assert.equal(await page.locator('#board').count(),0)
   assert.equal(first.week.boards.length,3)
+  assert.equal(first.theme,'auto')
+  for(const mode of [true,false]){
+   await page.evaluate(n=>window.gkSystemNight(n),mode)
+   assert.equal((await state()).dark,mode)
+  }
+  await tap('settings');await tap('theme:light')
+  await page.evaluate(()=>window.gkSystemNight(true));assert.equal((await state()).dark,false)
+  await tap('theme:auto');assert.equal((await state()).dark,true);await close()
+  await page.evaluate(()=>window.gkSystemNight(false))
+  const grid=(await tap('weeks')).modal.rows.find(r=>r.type==='weekPicker')
+  assert.ok(grid.choices.length>=16&&grid.choices.every(x=>x.sub.includes(' – ')&&x.load.length===7))
+  assert.equal(grid.choices.filter(x=>x.on).length,1)
+  await close()
+  const picked=(await tap('sideDay:1')).week
+  assert.equal(picked.daily,false)
+  assert.equal(picked.boards[1].day,1)
+  assert.equal(picked.boards[1].load.length,7)
+  assert.ok(picked.boards[1].available.every(n=>n>=1&&n<=11))
   const other=first.week.boards[0]||first.week.boards[2]
   assert.equal((await tap(other.action)).week.boards[1].week,other.week)
   assert.equal((await tap('view:day')).week.daily,true)
   assert.equal((await tap('view:week')).week.daily,false)
   const model=(await state()).week.boards[1]
   if(model.courses[0]){
-   assert.ok((await tap(model.courses[0].action)).modal.rows.length)
+   const detail=(await tap(model.courses[0].action)).modal
+   assert.ok(detail.rows.some(x=>x.type==='classHero'&&x.place&&x.title.includes(' – ')))
+   assert.ok(detail.rows.some(x=>x.type==='facts'&&x.choices.some(p=>p.title==='任课教师')))
    await close()
   }
   for(const code of ['weeks','tableMenu','settings','bells','add','find','changes','terms','syncPanel','summaryPanel','newCourse','newEvent','free','import','about','version','allServices']){

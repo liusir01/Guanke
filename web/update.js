@@ -1,6 +1,6 @@
 'use strict'
 ;(function(root){
- const version='3.0.0'
+ const version='3.1.0'
  const repo='https://github.com/liusir01/Guanke'
  const supported=v=>typeof v==='string'&&/^(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}$/.test(v)
  function compare(a,b){

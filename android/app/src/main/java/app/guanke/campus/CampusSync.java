@@ -189,6 +189,7 @@ final class CampusSync {
         final int epoch=generation;
         JSONObject cfg=new JSONObject().put("ticket",ticket).put("phase",phase)
             .put("confirmEmpty",msg.optBoolean("confirmEmpty")).put("page",msg.optInt("page")).put("seen",msg.optInt("seen")).put("week",msg.optInt("week")).put("part",msg.optInt("part"));
+        if("list".equals(phase)&&msg.optString("keyword").length()<=48)cfg.put("keyword",msg.optString("keyword"));
         if(javascript.isEmpty()){emit("invalid");return;}
         target.evaluateJavascript(javascript+"("+cfg.toString()+")",raw->{
             if(page!=target||!valid()||epoch!=generation||!school(uri(target)))return;
@@ -213,7 +214,7 @@ final class CampusSync {
             }
             if("start".equals(cmd)){
                 String next=msg.optString("phase","course");
-                if(!next.matches("course|grade|exam|attendance|completion|classroom"))return;
+                if(!next.matches("course|grade|exam|attendance|completion|classroom|plan|result|inclass|level|teach|cal|list"))return;
                 dispose();ticket=token;phase=next;interactive=msg.optBoolean("interactive");
                 create();open(BaseScreen.PORTAL);return;
             }

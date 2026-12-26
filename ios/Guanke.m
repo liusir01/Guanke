@@ -114,7 +114,7 @@ static UIButton *button(id target,SEL action,NSString *title){
 @property(nonatomic,strong) UIButton *backButton,*closeButton,*action;
 @property(nonatomic,strong) UILabel *domain,*bootLabel;
 @property(nonatomic,strong) UIButton *retryLocal;
-@property BOOL bootScheduled,compatibility,glassDisabled,releaseBusy,retriedNetwork;
+@property BOOL useSystemAppearance,bootScheduled,compatibility,glassDisabled,releaseBusy,retriedNetwork;
 @property NSInteger returnsToHTTPS,terminations;
 @property(nonatomic,strong) NSArray<UIButton *> *buttons;
 @property(nonatomic,strong) NSArray<NSString *> *tabs;
@@ -158,8 +158,10 @@ static UIButton *button(id target,SEL action,NSString *title){
     [settings setBool:YES forKey:@"GKIncompleteLaunchV8"];
     [self performSelector:@selector(startLocal) withObject:nil afterDelay:0.01];
 #if !GK_PORTABLE && TARGET_OS_SIMULATOR
-    if([[[NSProcessInfo processInfo] environment][@"GUANKE_SMOKE"] isEqualToString:@"1"])
+    if([[[NSProcessInfo processInfo] environment][@"GUANKE_SMOKE"] isEqualToString:@"1"]){
+        [self performSelector:@selector(gkSmokeOrientation) withObject:nil afterDelay:0.12];
         [self performSelector:@selector(gkSmokeCheck) withObject:nil afterDelay:2.0];
+    }
 #endif
 }
 - (void)bootProblem:(NSString *)text{
@@ -344,7 +346,11 @@ static UIButton *button(id target,SEL action,NSString *title){
     if(parts.count!=3||![self.tabs containsObject:parts[0]])return;
     BOOL prior=self.hideDock;
     self.hideDock=parts[1].boolValue;self.usingDark=parts[2].boolValue;
+#if !GK_PORTABLE
+    self.view.overrideUserInterfaceStyle=self.useSystemAppearance?UIUserInterfaceStyleUnspecified:(self.usingDark?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight);
+#else
     self.view.overrideUserInterfaceStyle=self.usingDark?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight;
+#endif
 #if !GK_PORTABLE
     if(prior!=self.hideDock&&!self.revealed&&!UIAccessibilityIsReduceMotionEnabled()){
         self.dock.hidden=NO;self.dock.userInteractionEnabled=!self.hideDock;
@@ -385,7 +391,13 @@ static UIButton *button(id target,SEL action,NSString *title){
     CGFloat width=w-insets.left-insets.right-32;if(width>475)width=475;
     CGFloat height=h<490?54:66;
     CGFloat margin=insets.bottom>12?insets.bottom:12;
-    self.dock.frame=CGRectMake((w-width)/2,h-margin-height,width,height);
+    CGFloat contentWidth=w-insets.left-insets.right,contentHeight=h-insets.top-insets.bottom;
+    BOOL tabletTop=contentWidth>=975 && contentHeight>=515 && contentWidth>contentHeight && self.traitCollection.horizontalSizeClass==UIUserInterfaceSizeClassRegular;
+#if GK_PORTABLE
+    tabletTop=NO;
+#endif
+    if(tabletTop)width=MIN(400,contentWidth*.36);
+    self.dock.frame=CGRectMake(insets.left+(contentWidth-width)/2,tabletTop?insets.top+9:h-margin-height,width,height);
     self.dock.layer.cornerRadius=height/2;[self layoutDock];
     CGFloat safeWidth=w-insets.left-insets.right;
     self.bar.frame=CGRectMake(insets.left+9,insets.top+4,safeWidth-18,55);
@@ -403,7 +415,21 @@ static UIButton *button(id target,SEL action,NSString *title){
     [self.local evaluateJavaScript:code completionHandler:nil];
 }
 - (void)notice:(NSString *)s{[self send:@"gkMessage" args:@[s]];}
-- (void)resume{[self send:@"gkSyncResume" args:[NSArray array]];}
+- (void)systemAppearance{
+#if !GK_PORTABLE
+    if(!self.isViewLoaded||!localPage(self.local.URL))return;
+    UIUserInterfaceStyle style=self.view.window.windowScene.traitCollection.userInterfaceStyle;
+    if(style==UIUserInterfaceStyleUnspecified)style=self.traitCollection.userInterfaceStyle;
+    [self send:@"gkSystemNight" args:@[@(style==UIUserInterfaceStyleDark)]];
+#endif
+}
+#if !GK_PORTABLE
+- (void)traitCollectionDidChange:(UITraitCollection *)previous{
+    [super traitCollectionDidChange:previous];
+    if([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previous])[self systemAppearance];
+}
+#endif
+- (void)resume{[self systemAppearance];[self send:@"gkSyncResume" args:[NSArray array]];}
 - (void)pause{[self send:@"gkSyncPause" args:[NSArray array]];}
 - (void)handle:(WKScriptMessage *)m{
     if(m.webView!=self.local||!m.frameInfo.isMainFrame||!localPage(self.local.URL))return;
@@ -411,6 +437,8 @@ static UIButton *button(id target,SEL action,NSString *title){
 #if !GK_PORTABLE
     if([name isEqualToString:@"layout"]){
         [self.nativeUI apply:str(body)];
+        self.useSystemAppearance=self.nativeUI.followsSystem;
+        self.view.overrideUserInterfaceStyle=self.useSystemAppearance?UIUserInterfaceStyleUnspecified:(self.nativeUI.prefersNight?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight);
         if(!self.started)[self finishBoot];
         return;
     }
@@ -532,7 +560,7 @@ static UIButton *button(id target,SEL action,NSString *title){
     if([cmd isEqualToString:@"start"]){
         if(self.site&&!self.inSync){[self send:@"gkSyncReport" args:@[token,@{@"type":@"cancel"}]];return;}
         NSString *next=str(c[@"phase"]);
-        if(![@[@"course",@"grade",@"exam",@"attendance",@"completion",@"classroom"] containsObject:next])return;
+        if(![@[@"course",@"grade",@"exam",@"attendance",@"completion",@"classroom",@"plan",@"result",@"inclass",@"level",@"teach",@"cal",@"list"] containsObject:next])return;
         [self showSite:YES];self.ticket=token;self.phase=next;
         self.interactive=[c[@"interactive"] boolValue];[self navigate:Home];return;
     }
@@ -553,7 +581,7 @@ static UIButton *button(id target,SEL action,NSString *title){
     if(!isSchool(self.site.URL)){[self emit:@"blocked"];return;}
     if(!self.inspector)self.inspector=resource(@"bridge/school-sync.js");
     if(!self.inspector.length){[self emit:@"invalid"];return;}
-    NSDictionary *config=@{@"ticket":self.ticket,@"phase":self.phase,@"confirmEmpty":@([c[@"confirmEmpty"] boolValue]),@"page":@([c[@"page"] integerValue]),@"seen":@([c[@"seen"] integerValue]),@"week":@([c[@"week"] integerValue]),@"part":@([c[@"part"] integerValue])};
+    NSDictionary *config=@{@"ticket":self.ticket,@"phase":self.phase,@"confirmEmpty":@([c[@"confirmEmpty"] boolValue]),@"page":@([c[@"page"] integerValue]),@"seen":@([c[@"seen"] integerValue]),@"week":@([c[@"week"] integerValue]),@"part":@([c[@"part"] integerValue]),@"keyword":([self.phase isEqualToString:@"list"]&&str(c[@"keyword"]).length<=48?str(c[@"keyword"]):@"")};
     NSString *script=[NSString stringWithFormat:@"%@(%@)",self.inspector,json(config)];
     NSInteger generation=self.epoch;
     [self.site evaluateJavaScript:script completionHandler:^(id result,NSError *error){
@@ -621,6 +649,7 @@ static UIButton *button(id target,SEL action,NSString *title){
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)nav{
     if(web==self.local){
         if(localPage(web.URL)){
+            [self systemAppearance];
             [self.local evaluateJavaScript:@"Boolean(window.gkReady)" completionHandler:^(id ok,NSError *e){
                 if(web!=self.local)return;
                 if(!e&&[ok boolValue])[self finishBoot];
