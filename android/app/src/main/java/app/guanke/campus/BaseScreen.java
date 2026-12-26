@@ -1,0 +1,78 @@
+package app.guanke.campus;
+import android.app.Activity;
+import android.content.*;
+import android.net.Uri;
+import android.os.*;
+import android.view.*;
+import android.webkit.*;
+import android.widget.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+
+abstract class BaseScreen extends Activity {
+    static final String PORTAL = "https://jwx.dgut.edu.cn/framework/xsMainV.htmlx";
+    static final String COURSE = "https://jwx.dgut.edu.cn/xskb/xskb_list.do";
+    void attach(View root){
+        root.setBackgroundColor(0xfff4f7fc);
+        if (Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((v,ins)->{
+                android.graphics.Insets pad=ins.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+                v.setPadding(pad.left,pad.top,pad.right,pad.bottom);
+                return WindowInsets.CONSUMED;
+            });
+            WindowInsetsController ic=getWindow().getInsetsController();
+            if(ic!=null)ic.setSystemBarsAppearance(24,24);
+        }
+        setContentView(root);
+        root.requestApplyInsets();
+    }
+    void registerBack(Runnable back){
+        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,back::run);
+    }
+    void note(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
+    static boolean campus(Uri u){
+        if(u==null||u.getUserInfo()!=null||u.getHost()==null||!"https".equalsIgnoreCase(u.getScheme())||(u.getPort()!=443&&u.getPort()!=-1))return false;
+        String h=u.getHost().toLowerCase(Locale.ROOT);
+        return h.equals("dgut.edu.cn")||h.endsWith(".dgut.edu.cn");
+    }
+    // Only a main-frame GET to these exact student endpoints is eligible.
+    // Preserve an SSO query in transit without extracting, storing or logging it.
+    static String protectedReturn(Uri u,String method){
+        if(!"GET".equals(method)||u==null)return null;
+        String s=u.toString();
+        String home="http://jwx.dgut.edu.cn/framework/xsMainV.htmlx",course="http://jwx.dgut.edu.cn/xskb/xskb_list.do";
+        if(s.equals(home)||s.equals(course)||s.startsWith(home+"?")||s.startsWith(course+"?"))return "https"+s.substring(4);
+        return null;
+    }
+    void external(Uri u){
+        if(!campus(u))return;
+        try{startActivity(new Intent(Intent.ACTION_VIEW,u).addCategory(Intent.CATEGORY_BROWSABLE));}
+        catch(ActivityNotFoundException e){note("请安装可用的网页浏览器。");}
+    }
+    String asset(String name){
+        try(InputStream in=getAssets().open(name); ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[8192];int n;while((n=in.read(buf))>0)out.write(buf,0,n);
+            return new String(out.toByteArray(),StandardCharsets.UTF_8);
+        }catch(Exception ex){return "";}
+    }
+    void configure(WebView web,boolean local){
+        WebSettings s=web.getSettings();
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setAllowFileAccessFromFileURLs(false);
+        s.setAllowUniversalAccessFromFileURLs(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setDomStorageEnabled(true);
+        s.setJavaScriptEnabled(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(false);
+        s.setSupportMultipleWindows(false);
+        s.setGeolocationEnabled(false);
+        s.setMediaPlaybackRequiresUserGesture(true);
+        s.setSafeBrowsingEnabled(true);
+        web.setImportantForAutofill(local?View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS:View.IMPORTANT_FOR_AUTOFILL_AUTO);
+        web.setBackgroundColor(0xfff4f7fc);
+    }
+}

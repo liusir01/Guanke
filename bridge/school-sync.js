@@ -1,0 +1,387 @@
+(function schoolSync(options){
+ 'use strict'
+ const origin='https://jwx.dgut.edu.cn',home='/framework/xsMainV.htmlx',schedule='/xskb/xskb_list.do'
+ const wait={type:'wait'}
+ // The allowed query routes and labels are intentionally fixed. Never take a
+ // URL, selector, or script from the local UI, the network, or an imported file.
+ const pages={
+  grade:['考试成绩','我的成绩','课程成绩查询','/kscj/cjcx_frm'],
+  exam:['考试成绩','我的考试','考试安排查询','/xsks/xsksap_query'],
+  attendance:['培养服务','日常管理','学生考勤查询','/kqgl/xskq_list.do'],
+  completion:['学籍毕业','学业达成情况','学业完成情况','/xxwcqk/xxwcqk_idxontx.do'],
+  classroom:['培养服务','日常管理','教室使用情况','/kbxx/jsjy_query']
+ }
+ const choice=options&&Object.prototype.hasOwnProperty.call(pages,options.phase)?pages[options.phase]:null
+ if(location.origin!==origin||!options||!choice&&!['course','changes'].includes(options.phase))return wait
+ const visible=n=>!!n&&!!n.getClientRects().length&&!n.closest('[hidden],[aria-hidden="true"]')&&n.ownerDocument.defaultView.getComputedStyle(n).visibility!=='hidden'
+ const find=(doc,q)=>Array.from(doc.querySelectorAll(q)).filter(visible)
+ const label=e=>(e?.innerText||'').trim().replace(/\s+/g,'')
+ const clean=s=>s.replace(/[\r\n\t]+/g,' ').trim()
+ const termRE=/20\d{2}\s*[-—~至]\s*20\d{2}(?:学年度?)?\s*[-_/第]?\s*[12一二春秋](?:季)?(?:学期)?/
+ const allRE=/^[（(]?(?:全部|全部周次|所有周|所有周次|全学期|全部教学周|所有|全部周)[）)]?$/
+ const readable=doc=>find(doc,'input[readonly][type=text],input[readonly]:not([type]),select:not([multiple]),input[placeholder*="周次"][type=text],input[placeholder*="学期"][type=text],.select2-selection__rendered,.el-select__selected-item,.ant-select-selection-item')
+ const value=e=>(e.tagName==='SELECT'?e.selectedOptions[0]?.textContent||'':e.tagName==='INPUT'?(e.value||e.placeholder||''):label(e)).replace(/\s+/g,'')
+ function getTerm(doc,fields){
+  const s=fields.map(value).find(x=>termRE.test(x))
+  if(s)return s.match(termRE)[0]
+  const matches=[...new Set((doc.body?.innerText||'').match(new RegExp(termRE,'g'))||[])]
+  return matches.length===1?matches[0]:''
+ }
+ function click(el){
+  if(!visible(el)||el.disabled||el.getAttribute('aria-disabled')==='true'||el.closest('[disabled],.disabled,.layui-disabled,.is-disabled,[aria-disabled=true]'))return false
+  if(el.tagName==='A'&&el.href&&/^https?:/.test(el.href)&&new URL(el.href).origin!==origin)return false
+  el.click();return true
+ }
+ function query(doc){
+  const q=find(doc,'button,a,[role=button],input[type=button],input[type=submit]').filter(x=>/^查\s*询$/.test(x.tagName==='INPUT'?x.value:label(x).replace(/[\uE000-\uF8FF]/g,'')))
+  return q.length===1&&click(q[0])
+ }
+ function chooseWeek(doc,fields,mem){
+  const all=fields.find(e=>allRE.test(value(e)))
+  const control=fields.find(e=>/^(?:第)?\d{1,2}\s*周(?:次)?$/.test(value(e))||/周次|教学周/.test(e.placeholder||'')||
+   (e.tagName==='SELECT'&&Array.from(e.options).some(x=>/^第?\d{1,2}周/.test(x.textContent.replace(/\s+/g,'')))))
+  if((control&&allRE.test(value(control)))||(!control&&all))return true
+  if(!control)return false
+  if(mem.weekChosen)return false
+  if(control.tagName==='SELECT'){
+    const index=Array.from(control.options).findIndex(o=>allRE.test(o.textContent.trim()))
+    if(index>=0){
+     mem.weekChosen=true
+     control.selectedIndex=index
+     control.dispatchEvent(new doc.defaultView.Event('change',{bubbles:true}))
+     query(doc)
+    }
+  }else{
+   const options=find(doc,'dd,li,[role=option],.select2-results__option,.el-select-dropdown__item').filter(x=>allRE.test(label(x))&&!x.querySelector('input,button,form'))
+   if(mem.open&&options.length===1&&click(options[0])){mem.weekChosen=true;query(doc)}
+   else if(!mem.open){mem.open=true;control.focus();control.click()}
+  }
+  return false
+ }
+ function timetable(doc,mem){
+  const fields=readable(doc)
+  const all=chooseWeek(doc,fields,mem)
+  const table=find(doc,'table').reverse().find(e=>/星期一[\s\S]*星期五/.test(e.innerText)&&/时间\s*[:：]/.test(e.innerText))
+  if(!table||table.rows.length>60||!all)return wait
+  const term=getTerm(doc,fields)
+  if(!term)return wait
+  const rows=Array.from(table.rows).filter(visible).map(r=>Array.from(r.cells).filter(visible).map(c=>{
+   const lines=find(c,'li').map(i=>i.innerText.trim())
+   return {text:c.innerText.trim().slice(0,4000),span:c.rowSpan,lines}
+  }))
+  const key=JSON.stringify(rows)
+  if(key.length>420000)return {type:'invalid'}
+  if(mem.course!==key){mem.course=key;mem.since=Date.now();return wait}
+  if(Date.now()-mem.since<(mem.weekChosen?1800:500))return wait
+  return {type:'course',source:{rows,term,all}}
+ }
+ function expand(raw){
+  const matrix=[]
+  for(let i=0;i<raw.length;i++){
+   const cells=Array.from(raw[i].cells).filter(visible)
+   if(cells.length>70)return null
+   const row=matrix[i]||(matrix[i]=[])
+   let x=0
+   for(const c of cells){
+    while(row[x]!==undefined)x++
+    if(c.rowSpan>500||c.colSpan>70||x>70)return null
+    for(let j=0;j<Math.max(1,c.rowSpan);j++){
+     const dst=matrix[i+j]||(matrix[i+j]=[])
+     for(let z=0;z<c.colSpan;z++)dst[x+z]=clean(c.innerText)
+    }
+    x+=c.colSpan
+   }
+  }
+  return matrix
+ }
+ function changes(doc,mem){
+  const fmt=/调停课查询|调停课信息|调停课列表|调补课查询|调课信息查询/
+  const emptyRE=/未查询到(?:相关)?(?:数据|记录|信息)|暂无(?:相关)?(?:数据|记录|信息)|没有(?:找到|查询到|符合条件的?)?(?:相关)?(?:记录|数据|信息)|无相关(?:记录|数据)|共\s*0\s*(?:条|项)|查无数据|没有匹配的记录/
+  const title=[doc.title,...find(doc,'h1,h2,h3,legend,.title,.layui-tab-title,.panel-title,.layui-card-header').map(label)].join(' ')
+  const tables=find(doc,'table').reverse()
+  const tbl=tables.find(e=>{
+   const s=label(e).slice(0,650)
+   return /课程名|课程信息|课程代码|科目|课程调整/.test(s)&&
+    (/原上课|原周次|调整前|调课前|调课后|调整后|变更前|调停课(?:类型|类别)|调课类型|原节次|原时间/.test(s)||fmt.test(title)&&/上课时间|节次|上课日期/.test(s))
+  })
+  if(!tbl)return null
+  const fields=readable(doc),term=getTerm(doc,fields)
+  const raw=Array.from(tbl.rows).filter(visible)
+  const top=raw.findIndex(r=>/课程名|课程信息|课程代码|科目|课程调整/.test(label(r)))
+  if(top<0||raw.length>510)return wait
+  let n=tbl.tHead?Array.from(tbl.tHead.rows).filter(visible).length-top:0
+  if(n<=0)n=Array.from(raw[top].cells).some(e=>e.rowSpan===2)?2:1
+  const h=expand(raw.slice(top,top+n))
+  if(!h||!h[0])return wait
+  const headers=h[0].map((_,i)=>[...new Set(h.map(row=>row[i]).filter(Boolean))].join(''))
+  let body=raw.slice(top+n),root=tbl.closest('.layui-table-view,.el-table,.ant-table,.bootstrap-table,.datagrid-view')||doc
+  if(!body.length&&root!==doc){
+   const other=find(root,'.layui-table-main table,.layui-table-body table,.el-table__body,.ant-table-body table,.datagrid-body table').find(t=>t!==tbl&&!t.closest('.layui-table-fixed'))
+   if(other)body=Array.from(other.rows).filter(visible)
+  }
+  const empty=emptyRE.test(root===doc?doc.body.innerText:root.innerText)
+  body=body.filter(r=>!emptyRE.test(label(r))&&!(r.cells.length===1&&/共\d+条|上一页|下一页/.test(label(r))))
+  const rows=expand(body)
+  if(!rows||!rows.length&&!empty)return wait
+  while(headers.length&&!headers[headers.length-1]&&(!rows.length||rows.every(r=>r.length<headers.length)))headers.pop()
+  if(!headers.length)return wait
+  if(!rows.length&&empty){
+   if(!mem.emptySince){mem.emptySince=Date.now();return wait}
+   if(Date.now()-mem.emptySince<2600)return wait
+   if(options.confirmEmpty&&!mem.confirmed){
+    mem.confirmed=true
+    if(!query(doc))return {type:'incomplete'}
+    mem.emptySince=Date.now();mem.previous='';return wait
+   }
+   if(mem.confirmed&&Date.now()-mem.emptySince<4100)return wait
+  }else mem.emptySince=0
+  const pagers=find(doc,'.pagination,.layui-laypage,.el-pagination,.pager,.pages,.datagrid-pager,.ant-pagination,.pagebar,.pageBar,.pagination-info')
+  const paging=pagers.map(label).join(' ')+' '+(doc.body.innerText.match(/共\s*\d+\s*条/)?.[0]||'')
+  const total=paging.match(/共\s*(\d+)\s*条/)?.[1]
+  const next=find(doc,'.layui-laypage-next,.btn-next,.ant-pagination-next,.pagination-next,.next,a,button,[role=button]').find(el=>{
+   const s=label(el)||el.title||el.getAttribute('aria-label')||''
+   if(!/^(?:下页|下一页|下一頁|Next|›|»|下页[>›»]|下一页[>›»])$/i.test(s)&&!el.matches('.layui-laypage-next,.btn-next,.ant-pagination-next,.pagination-next'))return false
+   return !el.disabled&&!el.closest('.disabled,.layui-disabled,.is-disabled,.ant-pagination-disabled,.l-btn-disabled,[aria-disabled=true],[disabled]')
+  })
+  const page=+options.page||0
+  const active=pagers.map(p=>find(p,'.active,.layui-laypage-curr,.is-active,[aria-current=page]')[0]).filter(Boolean).map(label).join()
+  const hash=JSON.stringify([headers,rows,active])
+  if(hash.length>410000)return {type:'invalid'}
+  if(mem.used===hash)return wait
+  if(mem.previous!==hash){mem.previous=hash;return wait}
+  if(!next&&total!=null&&+total!==Number(options.seen||0)+rows.length)return {type:'incomplete'}
+  if(!next&&total==null&&pagers.some(p=>/下一页/.test(label(p))&&!p.querySelector('.disabled,.layui-disabled,.is-disabled,[disabled],[aria-disabled=true]')))return {type:'incomplete'}
+  if(next){
+   if(page>=24||!rows.length||!click(next))return {type:'incomplete'}
+   mem.used=hash
+  }
+  return {type:'changes',data:{headers,rows,term,more:!!next,empty:empty&&!rows.length}}
+ }
+// Only renderable fields from the requested module cross the WebView boundary.
+// Column mapping is intentionally independent of fixed column clones, which
+// the school's Layui tables duplicate on either side of the scrolling body.
+function textOf(node,max=120){
+ return clean(node?.textContent||'').replace(/\s+/g,' ').slice(0,max)
+}
+const fieldsByKind={
+ grade:{term:'开课学期',code:'课程编号',name:'课程名称',score:'成绩',flag:'成绩标识',credit:'学分',points:'绩点',hours:'总学时',method:'考核方式',examType:'考试性质',attribute:'课程属性',category:'课程性质',retake:'补重学期'},
+ exam:{name:'课程名称',code:'课程编号',when:'考试时间',campus:'考试校区',room:'考场',seat:'座位号',session:'考试场次',remark:'备注'},
+ attendance:{term:'学年学期',code:'课程编号',name:'课程名称',week:'周次',day:'星期',periods:'节次',status:'考勤结果',units:'学时/次数',time:'考勤时间'}
+}
+function settle(mem,sig,delay=210){
+ if(mem.sig!==sig){mem.sig=sig;mem.since=Date.now();return false}
+ return Date.now()-mem.since>=delay
+}
+function sendStudy(term,rows,more=false,summary={}){
+ const result={type:'study',data:{term,rows,more,...summary}}
+ return JSON.stringify(result).length<=450000?result:{type:'incomplete'}
+}
+function studyTable(doc,mem,kind){
+ const expected=fieldsByKind[kind]
+ const needs=kind==='grade'?['name','term','score','credit','points']:kind==='exam'?['name','when','room']:['name','week','status','periods']
+ const head=find(doc,'.layui-table-header table').find(t=>t.querySelectorAll('th').length>=needs.length)
+ if(!head)return wait
+ const grid=head.closest('.layui-table-view,.layui-table-box,.qz-table-content')||doc
+ const body=find(grid,'.layui-table-main')[0]
+ if(!body)return wait
+ const cols=Array.from(head.querySelectorAll('th')).map(c=>({key:c.getAttribute('data-field')||'',name:label(c).replace(/[\uE000-\uF8FF]/g,'')}))
+ const columns=Object.entries(expected).map(([key,title])=>[key,cols.findIndex(c=>c.name===title)]).filter(x=>x[1]>=0)
+ if(!needs.every(key=>columns.some(([k])=>k===key)))return {type:'invalid'}
+ const page=Number(options.page||0),seen=Number(options.seen||0)
+ const term=kind==='grade'?'全部学期':getTerm(doc,readable(doc))
+ if(!term)return wait
+ const tr=find(body,'tbody tr').filter(r=>r.querySelectorAll('td').length>=needs.length)
+ // Grades initially show an empty placeholder. Trigger only the visible
+ // read-only "查询" button once, and require a second stable observation.
+ if(!tr.length&&!page&&!mem.queried){
+  if(query(doc)){mem.queried=Date.now();return wait}
+  return wait
+ }
+ if(mem.queried&&Date.now()-mem.queried<850)return wait
+ const totalText=doc.querySelector('.layui-laypage-count')?.textContent||''
+ const total=totalText.match(/共\s*(\d+)\s*条/)?.[1]
+ const current=Number(label(doc.querySelector('.layui-laypage-curr')).match(/\d+/)?.[0]||0)
+ if(current&&current!==page+1)return wait
+ if(!tr.length){
+  const empty=find(body,'.qz-table-empty,.layui-none,.layui-table-none').some(x=>/未查询到相关数据|暂无数据|无相关记录|没有数据/.test(label(x)))
+  if(page||seen||Number(total)>0)return {type:'incomplete'}
+  if(!empty||!mem.queried||!settle(mem,'empty:'+term,1150))return wait
+  return sendStudy(term,[],false,{empty:true})
+ }
+ const rows=tr.map(r=>{
+  const cells=Array.from(r.querySelectorAll('td'))
+  const map=new Map(cells.map(c=>[c.getAttribute('data-field'),c]))
+  const item={}
+  for(const [key,i] of columns){
+   const node=cols[i].key?map.get(cols[i].key):cells[i]
+   if(node)item[key]=textOf(node,key==='remark'?160:100)
+  }
+  return item
+ })
+ if(rows.some(r=>!r.name||kind==='attendance'&&!r.status))return {type:'invalid'}
+ const sig=JSON.stringify([term,rows])
+ if(sig===mem.used||!settle(mem,sig))return wait
+ const next=find(doc,'.layui-laypage-next').find(x=>!x.closest('.layui-disabled,[disabled],[aria-disabled=true]'))
+ const n=seen+rows.length
+ if(n>1000||page>=50||Number(total)>1000||total!=null&&(next?n>=Number(total):n!==Number(total)))return {type:'incomplete'}
+ if(next){
+  if(!current||!total||!click(next))return {type:'incomplete'}
+  mem.used=sig
+ }
+ return sendStudy(term,rows,!!next,{total:total==null?n:Number(total)})
+}
+function studyProgress(doc,mem){
+ const cards=find(doc,'.mod-curriculum-system .mod-item-detail')
+ if(!cards.length||cards.length>90)return wait
+ const number=s=>(s||'').match(/\d+(?:\.\d+)?/)?.[0]||''
+ const rows=[]
+ for(const c of cards){
+  const title=textOf(c.querySelector('.header-content-title,.header-title-text')).replace(/^课程体系\s*[:：]\s*/,'').replace(/[\uE000-\uF8FF]/g,'').trim()
+  const header=c.querySelector('.header-content')
+  if(!header||!title)continue
+  const nums=textOf(header.querySelector('.study-numbers'))
+  const need=number(textOf(header.querySelector('.study-info-label')))
+  const got=nums.match(/已修\s*[:：]?\s*(\d+(?:\.\d+)?)/)?.[1]||''
+  const left=nums.match(/还需\s*[:：]?\s*(\d+(?:\.\d+)?)/)?.[1]||''
+  const status=textOf(header.querySelector('.result-tag-text'),20)
+  const titles=Array.from(c.querySelector('.sub-table-header-tr')?.children||[]).map(x=>textOf(x))
+  const courses=[]
+  if(titles.includes('课程名称')&&titles.includes('修读情况')){
+   for(const line of c.querySelectorAll('.sub-table .list-tr')){
+    const cells=Array.from(line.children)
+    const val=k=>textOf(cells[titles.indexOf(k)],85)
+    if(val('课程名称'))courses.push({name:val('课程名称'),term:val('修读学期'),credit:val('学分'),status:val('修读情况'),attr:val('课程属性'),degree:val('是否学位课')})
+   }
+  }
+  if(courses.length>350)return {type:'incomplete'}
+  if(need||got||left||courses.length||status)rows.push({name:title,need,got,left,status,courses})
+ }
+ if(!rows.length||!settle(mem,JSON.stringify(rows),450))return wait
+ return sendStudy('培养方案',rows)
+}
+function classroom(doc,mem){
+ const term=getTerm(doc,readable(doc))
+ const check=()=>find(doc,'.button-zc .layui-form-checked').map(e=>Number(label(e.parentElement)))
+ const checked=check()
+ if(!term||checked.length!==1||!Number.isInteger(checked[0])||checked[0]<1||checked[0]>30)return wait
+ const week=checked[0],dest=Number(options.week)||0
+ if(dest&&dest!==week){
+  if(mem.pick)return wait
+  const choices=find(doc,'.button-zc .layui-form-checkbox')
+  const before=choices.find(e=>e.classList.contains('layui-form-checked'))
+  const desired=choices.find(e=>Number(label(e.parentElement))===dest)
+  if(!before||!desired)return {type:'invalid'}
+  mem.oldGrid=doc.querySelector('.search-content-tableBody td')
+  if(!click(desired))return {type:'invalid'}
+  if(check().length>1&&before.classList.contains('layui-form-checked'))click(before)
+  const now=check()
+  if(now.length!==1||now[0]!==dest||!query(doc))return {type:'invalid'}
+  mem.pick=Date.now();return wait
+ }
+ if(mem.pick&&Date.now()-mem.pick<1300)return wait
+ const title=doc.querySelector('.search-content-tableHeader')
+ const left=doc.querySelector('.search-content-tableLeft table')
+ const body=doc.querySelector('.search-content-tableBody table')
+ if(!title||!left||!body)return wait
+ const rows=Array.from(left.querySelectorAll('tbody tr'))
+ const grid=Array.from(body.querySelectorAll('tbody tr'))
+ if(!rows.length||rows.length!==grid.length||rows.length>1100)return wait
+ const header=Array.from(title.querySelectorAll('tr'))
+ const days=Array.from(header[0]?.querySelectorAll('th')||[]).map(x=>textOf(x).replace(/星期|周|\s/g,''))
+ const slots=Array.from(header[1]?.querySelectorAll('th')||[]).map(x=>(textOf(x).match(/\d\d/g)||[]).map(Number))
+ if(days.join('')!=='一二三四五六日'||slots.length%7||slots.length<7)return {type:'invalid'}
+ const groups=slots.slice(0,slots.length/7)
+ if(groups.flat().join(',')!=='1,2,3,4,5,6,7,8,9,10,11'||slots.some((v,i)=>v.join()!==groups[i%groups.length].join()))return {type:'invalid'}
+ if(mem.pick&&mem.oldGrid&&mem.oldGrid===body.querySelector('td'))return wait
+ const data=[]
+ for(let i=0;i<grid.length;i++){
+  const labels=rows[i].querySelectorAll('td'),cells=grid[i].querySelectorAll('td')
+  if(labels.length!==3||cells.length!==slots.length||!textOf(labels[0]))return {type:'incomplete'}
+  // Only an unmarked, structurally empty cell counts as "未标占用".
+  // A lock, an icon with no text, or an unknown marker must never count as free.
+  let marks=''
+  for(const cell of cells){
+   const div=cell.firstElementChild
+   marks+=!div||cell.children.length!==1||div.tagName!=='DIV'||div.childElementCount||cell.className||div.className||textOf(cell)||cell.getAttribute('style')||div.getAttribute('style')?'1':'0'
+  }
+  data.push({name:textOf(labels[0],72),roomType:textOf(labels[1],30),capacity:textOf(labels[2],30),marks})
+ }
+ if(!settle(mem,JSON.stringify(data),360))return wait
+ return sendStudy(term,data,false,{week,groups})
+}
+
+function menu(doc,mem){
+ const course=options.phase==='course'
+ const target=choice?choice[2]:course?'学期理论课表':'调停课查询',group=choice?choice[1]:course?'我的课表':'日常管理'
+ mem.attempt=(mem.attempt||0)+1
+ if(mem.opened&&mem.attempt-mem.opened<19)return wait
+ const pick=(q,s)=>find(doc,q).find(el=>label(el)===s&&!el.querySelector('input,form,button'))
+ // DGUT's portal has three levels. Prefer the visible side menu over free-text search.
+ const item=pick('.menu-three>span,li.menu-three,dd>span,[role=menuitem],a',target)
+ if(item&&click(item)){mem.opened=mem.attempt;return wait}
+ const second=pick('.menu-two-label span,.menu-two-label',group)
+ if(second){
+  if(!mem.group||mem.attempt-mem.group>12){
+   if(click(second))mem.group=mem.attempt
+   return wait
+  }
+ }else{
+  const first=pick('.menu-one-label span,.menu-one-label',choice?choice[0]:'培养服务')
+  if(first&&(!mem.root||mem.attempt-mem.root>14)){
+   if(click(first))mem.root=mem.attempt
+   return wait
+  }
+ }
+ const generic=pick('li:not(.tag),dd,[role=option]',target)
+ if(generic&&!generic.closest('form')&&click(generic)){mem.opened=mem.attempt;return wait}
+ const q=doc.getElementById('xsSearch')
+ if(q&&visible(q)&&['text','search'].includes(q.type)&&!mem.tried){
+  mem.tried=true;q.focus();q.click();return wait
+ }
+ if(q&&visible(q)&&mem.tried&&!mem.typed&&['text','search'].includes(q.type)&&!q.readOnly){
+  mem.typed=true;q.value=target
+  q.dispatchEvent(new doc.defaultView.Event('input',{bubbles:true}))
+  q.dispatchEvent(new doc.defaultView.KeyboardEvent('keyup',{bubbles:true,key:'询'}))
+  return wait
+ }
+ return wait
+}
+function inspect(win,depth){
+ if(depth>4)return null
+ try{
+  if(win.location.origin!==origin)return null
+  const doc=win.document,path=win.location.pathname
+  if(doc.readyState==='loading'||!doc.body)return null
+  if(/login|authserver|logout|oauth|caslogin|sso/i.test(path))return {type:'login'}
+  const wanted=choice?choice[3]:options.phase==='course'?schedule:'/xskb/xskb_ttkmx.do'
+  const detail=options.phase==='completion'&&path.toLowerCase()==='/xxwcqk/xxwcqkonkctx.do'
+  const root=path===home
+  if(!root&&!detail&&path.toLowerCase()!==wanted)return null
+  if(find(doc,'input[type=password]').length)return {type:'login'}
+  const stateKey='__gkReadOnlySync',key=options.ticket+'-'+options.phase
+  if(!win[stateKey]||win[stateKey].ticket!==key)win[stateKey]={ticket:key}
+  const mem=win[stateKey]
+  for(const el of find(doc,'iframe,frame')){
+   const link=el.getAttribute('src')||''
+   if(root&&!link.toLowerCase().includes(wanted)&&el.title!==(choice?choice[2]:options.phase==='course'?'学期理论课表':'调停课查询'))continue
+   const result=inspect(el.contentWindow,depth+1)
+   if(result)return result
+   if(link.toLowerCase().includes(wanted))return wait
+  }
+  if(root)return menu(doc,mem)
+  if(find(doc,'.layui-layer-loading,.el-loading-mask,.loading-mask,.layui-table-loading,.ant-spin-spinning,[aria-busy=true]').length)return wait
+  if(choice){
+   if(options.phase==='completion')return detail?studyProgress(doc,mem):wait
+   if(options.phase==='classroom')return classroom(doc,mem)
+   return studyTable(doc,mem,options.phase)
+  }
+  if(options.phase==='course')return timetable(doc,mem)
+  const entry=changes(doc,mem)
+  if(entry)return entry
+  if(!mem.queried&&getTerm(doc,readable(doc))){mem.queried=true;query(doc)}
+  return wait
+ }catch(_){}
+ return null
+}
+return inspect(window,0)||wait
+})

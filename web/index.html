@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f8fc">
+<meta name="color-scheme" content="light dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="莞课">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self'; worker-src 'self'; frame-src 'none'; img-src 'self' data:">
+<title>莞课 · 我的课表</title>
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="app.css">
+<script src="icons.js" defer></script>
+<script src="core.js" defer></script>
+<script src="importer.js" defer></script>
+<script src="official.js" defer></script>
+<script src="paste.js" defer></script>
+<script src="services.js" defer></script>
+<script src="week-image.js" defer></script>
+<link rel="stylesheet" href="glass.css">
+<script src="sync.js" defer></script>
+<link rel="stylesheet" href="study.css">
+<script src="update.js" defer></script>
+<script src="study.js" defer></script>
+<script src="study-ui.js" defer></script>
+<script src="sync-ui.js" defer></script>
+<script src="glass.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<div id="shell">
+<main id="main"><div style="margin:28vh auto 0;text-align:center"><img width="72" height="72" src="icon-192.png" alt="莞课"><p>正在打开本机课表…</p><noscript>请打开 JavaScript 以在本机解析课表。</noscript></div></main>
+<nav id="tabs" aria-label="主导航"></nav>
+</div>
+<div id="shade" hidden><section id="sheet" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="subject"></section></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="file" accept=".xls,.xlsx,.json,application/json,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+</body>
+</html>

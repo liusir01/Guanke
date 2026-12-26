@@ -1,0 +1,60 @@
+'use strict'
+const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm')
+const U=require('../web/update.js')
+const src=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8')
+function release(v=U.version){
+ return {tag_name:'v'+v,draft:false,prerelease:false,assets:['android.apk','ios-unsigned.ipa'].map(ext=>{
+  const name='Guanke-'+v+'-'+ext
+  return {state:'uploaded',name,size:802400,digest:'sha256:'+'a'.repeat(64),browser_download_url:'https://github.com/liusir01/Guanke/releases/download/v'+v+'/'+name}
+ })}
+}
+test('只按三段式数字版本比较，拒绝降级和预发行标签',()=>{
+ a.ok(U.compare('2.10.0','2.9.12')>0)
+ a.ok(U.compare('3.0.1','3.0.2')<0)
+ a.equal(U.compare(U.version,U.version),0)
+ for(const v of ['v2','1.2.3-rc','01.0.0','1.2.3.4','3.2.x','../1.2.3'])a.throws(()=>U.compare(v,U.version))
+})
+test('两个平台只选择固定仓库、对应系统及完整校验值的正式资产',()=>{
+ for(const android of [true,false]){
+  const obj=release('3.0.1')
+  a.deepEqual(U.metadata(obj,android),{v:'3.0.1',hash:'a'.repeat(64),size:802400})
+  for(const patch of [{draft:true},{prerelease:true},{tag_name:'v4.1.1'},{assets:[]}])a.throws(()=>U.metadata({...obj,...patch},android))
+  for(const patch of [{size:0},{size:33554433},{state:'new'},{digest:null},{digest:'sha256:test'},{browser_download_url:'https://example.org/Guanke.apk'}]){
+   a.throws(()=>U.metadata({...obj,assets:obj.assets.map(a=>({...a,...patch}))},android))
+  }
+ }
+})
+test('版本和设备声明在项目、更新器与两端安装包中一致',()=>{
+ const plist=src('ios/Info.plist'),android=src('android/app/src/main/AndroidManifest.xml')
+ const build=plist.match(/<key>CFBundleVersion<\/key><string>(\d+)<\/string>/)[1]
+ a.ok(plist.includes('<string>'+U.version+'</string>')&&android.includes('versionName="'+U.version+'"')&&android.includes('versionCode="'+build+'"'))
+ a.ok(src('ios/Guanke.xcodeproj/project.pbxproj').includes('TARGETED_DEVICE_FAMILY = "1,2"'))
+ a.ok(src('web/app.js').includes('莞课 '+U.version))
+})
+test('后台检查只读取公开版本，下载必须由用户触发，成功后不重复检查',()=>{
+ const jobs=[],saved=new Map(),timer=[]
+ const load=()=>{
+  const g={document:{hidden:false,addEventListener(){}},addEventListener(){},navigator:{onLine:true},GuankeDevice:{release:s=>jobs.push(JSON.parse(s))},modal:'',tab:'table',GKLink:{isBusy:()=>false},toast(){},
+   localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},clearTimeout(){},setTimeout:f=>timer.push(f),setInterval(){}}
+  vm.createContext(g);vm.runInContext(src('web/update.js'),g);g.GKUpdate.init();timer.pop()()
+  return g
+ }
+ const g=load();a.deepEqual(jobs,[{cmd:'check'}])
+ g.gkRelease({type:'metadata',release:release('3.1.2')})
+ a.match(g.GKUpdate.summary(),/3\.1\.2/)
+ const again=load();a.equal(jobs.length,1);a.match(again.GKUpdate.summary(),/3\.1\.2/)
+ a.doesNotMatch([...saved.values()].join(''),/cookie|student|grade|teacher|course|password/i)
+})
+test('Android 安装器校验应用标识、递增版本、文件摘要及签名，iOS 仅分享未签名文件',()=>{
+ const aSrc=src('android/app/src/main/java/app/guanke/campus/ReleaseUpdate.java'),ios=src('ios/Guanke.m')
+ for(const s of ['MessageDigest.getInstance("SHA-256")','installed.packageName.equals(next.packageName)','after>before','getApkContentsSigners','FLAG_GRANT_READ_URI_PERMISSION'])a.ok(aSrc.includes(s))
+ a.ok(ios.includes('ephemeralSessionConfiguration')&&ios.includes('CC_SHA256')&&ios.includes('[self share:out]'))
+ a.doesNotMatch(aSrc,/addJavascriptInterface|CookieManager|getCookie|setHostnameVerifier|setSSLSocketFactory/)
+})
+test('登录跳转不马上弹窗或永久关闭自动重试，课程账号的凭据不跨 WebView',()=>{
+ const sync=src('web/sync-ui.js')
+ a.ok(sync.includes('age<1250')&&sync.includes('age<6500')&&sync.includes('Date.now()-loginFailed<300000'))
+ const java=src('android/app/src/main/java/app/guanke/campus/CampusSync.java')
+ a.doesNotMatch(java,/\.getCookie\(|\.setCookie\(|\.addJavascriptInterface\(/)
+ a.ok(src('ios/Guanke.m').includes('configuration.websiteDataStore=[WKWebsiteDataStore defaultDataStore]'))
+})

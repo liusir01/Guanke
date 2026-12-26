@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/tile" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:paddingHorizontal="16dp" android:paddingTop="8dp" android:paddingBottom="12dp" android:gravity="center_vertical"
+    android:background="@drawable/sky_tile">
+    <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="32dp" android:gravity="center_vertical">
+        <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_marginEnd="6dp" android:src="@drawable/guanke" android:contentDescription="@null"/>
+        <TextView android:id="@+id/tag" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:textSize="13sp" android:textColor="#1556B4" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:text="莞课 · 下一项"/>
+        <TextView android:id="@+id/refresh" android:layout_width="54dp" android:layout_height="match_parent" android:gravity="center"
+            android:textSize="13sp" android:textColor="#1759AF" android:contentDescription="刷新课程" android:text="刷新"/>
+    </LinearLayout>
+    <TextView android:id="@+id/course_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textSize="18sp" android:textColor="#122847" android:textStyle="bold" android:singleLine="true" android:ellipsize="end" android:text="查看我的课表"/>
+    <TextView android:id="@+id/lesson_time" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:textSize="14sp" android:textColor="#344F71" android:singleLine="true" android:ellipsize="end" android:text="轻点打开莞课"/>
+    <LinearLayout android:id="@+id/after_group" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone" android:layout_marginTop="12dp">
+        <TextView android:layout_width="match_parent" android:layout_height="1dp" android:background="#201E65B3"/>
+        <TextView android:id="@+id/after_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end"
+            android:layout_marginTop="10dp" android:textSize="15sp" android:textStyle="bold" android:textColor="#20416B"/>
+        <TextView android:id="@+id/after_time" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end"
+            android:layout_marginTop="2dp" android:textSize="13sp" android:textColor="#3D5876"/>
+    </LinearLayout>
+</LinearLayout>

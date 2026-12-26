@@ -1,0 +1,18 @@
+# Do not publish local signing or personal files.
+signing-local/
+build/
+*.p12
+*.keystore
+*.jks
+*.mobileprovision
+*.apk
+*.ipa
+*.ics
+*.xls
+*.xlsx
+*.json
+!Contents.json
+.DS_Store
+**/xcuserdata/
+DerivedData/
+node_modules/

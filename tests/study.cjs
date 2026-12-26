@@ -1,0 +1,73 @@
+'use strict'
+const test=require('node:test'),a=require('node:assert/strict')
+const S=require('../web/study.js'),K=require('../web/core.js')
+test('绩点、均分采用各自的有效学分，不把空项和等级成绩当成零',()=>{
+ const g=S.metrics([{credit:'3',points:'3.6',score:'88'},{credit:'1',points:'0',score:'45'},{credit:'2',points:'',score:'优'},{credit:'1',points:'4',score:'合格'},{credit:'0',points:'3',score:'80'}])
+ a.equal(g.credits,7);a.equal(g.pointCredits,5);a.equal(g.markCredits,4)
+ a.equal(g.gpa,2.96);a.equal(g.weighted,77.25)
+ a.equal(S.metrics([]).weighted,null);a.equal(S.metrics([{credit:'3',points:'缺考',score:'缺考'}]).gpa,null)
+})
+test('含特殊成绩标记时不猜测成绩或绩点',()=>{
+ const marks=[{credit:'2',score:'87（缓考）',points:'-1'},{credit:'-1',score:'90',points:'4'},{credit:'3',score:'101',points:'+'}]
+ a.deepEqual(S.metrics(marks),{credits:5,pointCredits:0,pointRows:0,markCredits:0,markRows:0,weighted:null,gpa:null})
+})
+test('考试时间支持多种学校格式，日期或时间不完整时不自行补齐',()=>{
+ for(const v of ['2026-12-30 8:30-10:30','2026/12/30（周三） 08：30 ～ 10：30','2026年12月30日 08:30至10:30'])
+  a.deepEqual(S.examSlot(v),{date:'2026-12-30',begin:'08:30',end:'10:30'})
+ for(const v of ['2026-02-30 09:10-10:10','12-30 8:30-10:30','2026-12-30 12:10-10:10','2026-12-30 24:10-25:10','2026-12-30 08:00-10:00 2027-01-02 08:00-10:00','周三待定'])
+  a.equal(S.examSlot(v),null,v)
+})
+test('考试跨日倒计时、时间重叠和重复日程',()=>{
+ const r={name:'光影原理',when:'2026-12-30 8:30-10:30'},term={start:'2026-08-31',count:20}
+ const e={...S.examSlot(r.when),name:r.name,kind:'考试'}
+ let result=S.examInfo(r,term,[e,{...e,name:'调色'},{...e,name:'上节',end:'08:30'},{...e,name:'下节',begin:'10:30'}],{date:'2026-12-29',time:'21:50'})
+ a.equal(result.state,'明天');a.equal(result.duplicate,e);a.equal(result.conflicts.length,1)
+ a.ok(result.within);a.equal(S.examInfo(r,term,[],{date:e.date,time:'08:30'}).state,'考试中')
+ a.equal(S.examInfo(r,{...term,count:6},[],{date:e.date,time:'10:30'}).within,false)
+})
+const rooms={term:'2026-2027-1',week:12,groups:[[1,2],[3,4],[5,6],[7,8],[9,10],[11]],rows:[{name:'A 楼',marks:'10'+'0'.repeat(40)},{name:'B 楼',marks:'0'.repeat(41)+'1'},{name:'C 楼',marks:'010'+'0'.repeat(39)}]}
+test('教室成组节次、跨组和周日最后一节分别查占用',()=>{
+ a.ok(S.valid('classroom',rooms))
+ a.deepEqual(S.roomSlots(rooms,1,2,3).map(x=>x.name),['B 楼'])
+ a.deepEqual(S.roomSlots(rooms,7,11,11).map(x=>x.name),['A 楼','C 楼'])
+ a.deepEqual(S.roomSlots(rooms,1,1,2).map(x=>x.name),['B 楼','C 楼'])
+ a.deepEqual(S.roomSlots(rooms,1,4,1),[]);a.deepEqual(S.roomSlots(rooms,0,1,1),[])
+})
+test('拒绝长度错误、占用状态未知或分组缺失的房间快照',()=>{
+ for(const marks of ['','0'.repeat(43),'0'.repeat(41)+'?'])a.ok(!S.valid('classroom',{...rooms,rows:[{name:'教室',marks}]}))
+ a.ok(!S.valid('classroom',{...rooms,groups:[[1,2]]}))
+ a.ok(!S.valid('classroom',{...rooms,week:0}))
+})
+test('仅可识别的列表允许空结果，空的学业和教室页均不作为成功',()=>{
+ for(const k of S.kinds){
+  a.equal(S.valid(k,{term:'学期',rows:[]}),false)
+  a.equal(S.valid(k,{term:'学期',rows:[],empty:true}),['grade','exam','attendance'].includes(k))
+ }
+ a.ok(!S.valid('profile',{term:'学期',rows:[{name:'test'}]}))
+ a.ok(!S.valid('grade',{term:'学期',rows:[{name:'无成绩栏'}]}))
+})
+test('学业体系可按课程名跨模块搜索，忽略占用掩码',()=>{
+ const module={name:'通识',need:'6',got:'3',left:'3',status:'正在修读',courses:[{name:'创作 A'}]}
+ a.ok(S.valid('completion',{term:'培养方案',rows:[module]}))
+ a.equal(S.search([module],'通识 a').length,1);a.equal(S.search(rooms.rows,'000').length,0)
+ a.equal(K.week({start:'2026-08-31'},'2026-12-30'),18)
+})
+test('教务回跳限主框架和固定 GET 目标，保留 TLS 限制',()=>{
+ const fs=require('node:fs'),path=require('node:path')
+ const src=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8')
+ const dir='android/app/src/main/java/app/guanke/campus/'
+ const base=src(dir+'BaseScreen.java'),campus=src(dir+'CampusSync.java'),ios=src('ios/Guanke.m')
+ for(const f of [ios,base]){
+  a.ok(f.includes('http://jwx.dgut.edu.cn/framework/xsMainV.htmlx'))
+  a.ok(f.includes('"GET"'));a.doesNotMatch(f,/proceed\(\)|allowsAnyHTTPSCertificate|NSAllowsArbitraryLoads/)
+ }
+ a.match(campus,/returnsToHTTPS<2/);a.match(ios,/returnsToHTTPS<2/)
+ a.doesNotMatch(campus,/addJavascriptInterface|onReceivedSslError/)
+ a.doesNotMatch(src('ios/Info.plist'),/NSAllowsArbitraryLoads/)
+})
+test('同步只读桥固定查询范围，屏蔽敏感的考试与考勤列',()=>{
+ const fs=require('node:fs'),path=require('node:path')
+ const source=fs.readFileSync(path.join(__dirname,'../bridge/school-sync.js'),'utf8')
+ a.doesNotMatch(source,/准考证号|考勤人|身份证|手机号|密码|document\.cookie|sessionStorage|localStorage|fetch\(|XMLHttpRequest|\.submit\(/)
+ for(const p of ['/kscj/cjcx_frm','/xsks/xsksap_query','/kqgl/xskq_list.do','/xxwcqk/xxwcqk_idxontx.do','/kbxx/jsjy_query'])a.ok(source.includes(p))
+})

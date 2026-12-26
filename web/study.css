@@ -1,0 +1,66 @@
+/* Academic services share the local visual system with the calendar. */
+.studyGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:4px 0 12px}
+.studyTile,.studyList,.studyCard,.studyStats,.weekHistogram,.studyNotice{background:var(--glass);border:1px solid var(--edge);box-shadow:var(--liquid);border-radius:21px}
+.studyTile{padding:14px 12px;display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:10px;min-height:120px}
+.studyTile>span:last-child,.studyStats>div{display:grid;gap:4px}
+.studyTile b{font-size:1rem;letter-spacing:.01em}
+.studyTile small,.studyStats small,.studyTop small,.studyList small,.studyCard small,.studyBar small{font-size:.79rem;line-height:1.45;color:var(--soft)}
+.studyTile .badge{height:35px;width:35px;border-radius:13px}
+.miniTools.quick{padding:16px 7px;gap:17px 2px}
+.miniTools.quick .badge{width:40px;height:40px;border-radius:14px}
+.miniTools.quick button{font-size:.85rem;gap:7px}
+.studyList{padding:0 14px;overflow:hidden}
+.campusGroup+.campusGroup,.studyList article+article,.moduleLine,.roomRow+.roomRow{border-top:1px solid var(--line)}
+.campusGroup summary,.studyTitle,.studyFooter,.studyTop,.studyBar,.studyBadges,.studyTime,.studyLoading,.campusGroup small,.gradeRow,.studyCount{display:flex;align-items:center;gap:9px}
+.campusGroup summary,.studyBar,.studyTitle,.studyFooter,.studyTop{justify-content:space-between}
+.study summary,.campusGroup summary{list-style:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.study summary::-webkit-details-marker,.campusGroup summary::-webkit-details-marker{display:none}
+.campusGroup summary{padding:15px 0}
+.campusGroup[open] summary small svg{transform:rotate(180deg)}
+.studyBar{min-height:44px;margin:1px 0 6px}
+.studyLoading{min-height:54px;font-size:.92rem;color:var(--blue)}
+.studyLoading i{width:19px;height:19px;border:2px solid var(--selected);border-right-color:var(--blue);border-radius:100%;animation:querySpin .8s linear infinite}
+@keyframes querySpin{to{transform:rotate(1turn)}}
+.studyFilter{display:flex;gap:6px;align-items:flex-end;margin-bottom:12px}
+.studyFilter label{font-size:.77rem;flex:1;min-width:0;margin:0;color:var(--soft)}
+.studyFilter label select{font-size:.86rem;padding:8px 6px;min-height:43px;margin-top:4px;border:1px solid var(--edge);border-radius:13px;color:var(--ink);background:var(--surface);max-width:100%;text-overflow:ellipsis}
+.studyFilter.grade label:first-child{flex:1.25}
+.studyFilter.classroom label:first-child{flex:1.3}
+.studyBar .text{flex-shrink:0}
+.study .searchBox{margin:7px 0 14px}
+.studyStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:15px 6px;text-align:center;align-items:start;gap:4px;margin:12px 0}
+.studyStats b{font-variant-numeric:tabular-nums;font-size:1.3rem;color:var(--blue);line-height:1.28;overflow-wrap:anywhere}
+.studyStats small{font-size:.74rem}
+.studyTop>div{display:grid;min-width:0;overflow-wrap:anywhere;gap:5px}
+.studyTop>b,.studyTop strong{flex-shrink:0;max-width:32%;font-variant-numeric:tabular-nums;font-size:1.05rem;color:var(--blue);overflow-wrap:anywhere}
+.studyTop b{font-size:.97rem}
+.studyTop svg{flex-shrink:0}
+.studyCard,.studyNotice{padding:15px;margin:10px 0}
+.studyCard p,.studyList p,.studyNotice p,.studyExplain p{font-size:.84rem;line-height:1.6;margin:9px 0 0;color:var(--soft);overflow-wrap:anywhere}
+.studyCard p.warn,.studyNotice p.warn{color:var(--bad)}
+.studyTitle{margin:10px 0 5px}
+.studyList article,.moduleLine,.roomRow{padding:13px 0}
+.study .tag{font-size:.78rem;padding:5px 9px;border-radius:16px;background:var(--selected);color:var(--blue);max-width:38%;overflow-wrap:anywhere}
+.study .tag.bad{color:var(--bad);background:var(--surface)}
+.studyBadges{flex-wrap:wrap;gap:7px}
+.studyCard progress{display:block;width:100%;height:8px;accent-color:var(--blue);margin:12px 0 8px;border:0;border-radius:5px;overflow:hidden}
+.studyCard progress::-webkit-progress-bar{background:var(--selected)}
+.studyCard progress::-webkit-progress-value{background:var(--blue);border-radius:6px}
+.studyExplain,.studyCount{font-size:.84rem;color:var(--soft);padding:6px 0}
+.studyExplain summary{list-style:disclosure-closed;list-style-position:inside}
+.studyExplain[open] summary{list-style:disclosure-open;list-style-position:inside}
+.study .gradeRow{padding:1px 0;gap:3px}
+.gradeRow .studyCheck{flex-shrink:0;display:grid;place-items:center;padding:10px 9px 10px 0;margin:0}
+.gradeRow .studyCheck input{accent-color:var(--blue);height:20px;width:20px;padding:0;margin:0;appearance:auto;-webkit-appearance:checkbox}
+.gradeRow details{flex:1;min-width:0;padding:13px 0}
+.gradeRow:has(input:not(:checked)) .studyTop{opacity:.6}
+.periodGroups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:12px}
+.periodGroups span{font-size:.75rem;display:grid;gap:2px;padding:8px;border-radius:10px;background:var(--selected);color:var(--blue)}
+.periodGroups span.taken{background:var(--secondary);color:var(--soft)}
+.periodGroups small{font-size:.7rem}
+.weekHistogram{display:flex;gap:6px;justify-content:space-around;align-items:flex-end;padding:16px 12px}
+.weekHistogram>div{display:grid;justify-items:center;gap:6px;font-size:.8rem}
+.weekHistogram i{display:block;width:18px;min-height:2px;border-radius:6px;background:linear-gradient(#67b7ff,#1673da)}
+@media(min-width:610px){.studyGrid{grid-template-columns:repeat(4,minmax(0,1fr))}.miniTools.quick{grid-template-columns:repeat(8,minmax(0,1fr))}.studyTile{min-height:130px}}
+@media(max-width:355px){.studyFilter.classroom{display:grid;grid-template-columns:1fr 1fr}.studyFilter.grade label select{font-size:.77rem;padding:5px 3px}.studyList{padding:0 10px}.study .tag{font-size:.73rem;padding:4px 7px}.studyStats small{font-size:.71rem}.miniTools.quick button{font-size:.79rem}}
+@media(prefers-reduced-motion:reduce){.studyLoading i{animation:none}}
