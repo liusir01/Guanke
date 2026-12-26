@@ -128,6 +128,9 @@ static UIButton *button(id target,SEL action,NSString *title){
 @end
 
 @implementation GKHome
+#if !GK_PORTABLE && TARGET_OS_SIMULATOR
+#include "SimulatorSmoke.h"
+#endif
 - (void)viewDidLoad{
     [super viewDidLoad];
     self.view.backgroundColor=[UIColor systemBackgroundColor];
@@ -149,6 +152,10 @@ static UIButton *button(id target,SEL action,NSString *title){
     self.glassDisabled=self.compatibility;
     [settings setBool:YES forKey:@"GKIncompleteLaunchV8"];
     [self performSelector:@selector(startLocal) withObject:nil afterDelay:0.01];
+#if !GK_PORTABLE && TARGET_OS_SIMULATOR
+    if([[[NSProcessInfo processInfo] environment][@"GUANKE_SMOKE"] isEqualToString:@"1"])
+        [self performSelector:@selector(gkSmokeCheck) withObject:nil afterDelay:2.0];
+#endif
 }
 - (void)bootProblem:(NSString *)text{
     self.bootLabel.text=text;self.bootLabel.hidden=NO;self.retryLocal.hidden=NO;

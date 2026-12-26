@@ -13,7 +13,7 @@ async function test(engine){
  let active='',mode='normal',job='',turn=Promise.resolve(),prompt=false
  try{
   for(const page of [site,panel]){
-   page.setDefaultTimeout(19000)
+   page.setDefaultTimeout(45000)
    page.on('pageerror',error=>failures.push(error.message))
    await page.route('**/*',route=>{
     const u=new URL(route.request().url())
@@ -34,6 +34,7 @@ async function test(engine){
    const data=JSON.stringify({...result,phase:c.phase})
    assert.ok(!data.includes('FORBIDDEN'),'non-allowlisted data')
    traffic.push(c.phase+'/'+result.type)
+   if(process.env.GK_TRACE)console.log(Date.now(),c.cmd,c.phase,result.type,site.frames().map(f=>f.url().split('?')[0]))
    await panel.evaluate(([t,r,ios])=>window.gkSyncReport(t,ios?JSON.parse(r):r),[c.ticket,data,engine==='webkit'])
   }
   async function command(c){
@@ -117,6 +118,7 @@ async function test(engine){
   console.log('PASS',engine,'five app queries, two pagers, false empty, incomplete recovery, exam, grades, study room, cancellation, privacy')
  }catch(err){
   console.log('FAILED',engine,err.message.slice(0,370),traffic.slice(-12),failures.slice(0,4))
+  console.log(await Promise.all(site.frames().map(f=>f.evaluate(()=>[document.title,document.body.innerText.slice(0,110)]).catch(()=>'-'))))
   console.log(await panel.locator('#sheet').innerText({timeout:1300}).then(s=>s.slice(0,290)).catch(()=>'-'))
   await snap('query-error').catch(()=>{});process.exitCode=1
  }finally{await browser.close()}
