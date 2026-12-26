@@ -29,6 +29,20 @@ function valid(kind,d){
 }
 // Never infer grade points from a mark. Each statistic has its own credit
 // denominator so an ungraded course cannot silently count as a zero.
+function partsValid(d){
+ return !!d&&Number.isInteger(d.index)&&d.index>=1&&d.index<=1100&&
+  [d.name,d.term,d.score,d.code,d.total].every(isText)&&!!d.name&&!!d.term&&
+  Array.isArray(d.parts)&&d.parts.length>0&&d.parts.length<=30&&
+  d.parts.every(p=>p&&isText(p.name)&&p.name.trim().length>0&&p.name.length<=30&&
+   isText(p.score)&&p.score.length<=24&&isText(p.weight)&&p.weight.length<=20&&
+   !/[<>]/.test(p.name+p.weight+p.score))&&
+  new Set(d.parts.map(p=>p.name)).size===d.parts.length
+}
+function matchesGrade(result,row,index){
+ return partsValid(result)&&!!row&&result.index===index+1&&result.name===row.name&&
+  result.term===row.term&&result.code===(row.code||'')&&result.score===row.score&&
+  !(num(result.total)!=null&&num(row.score)!=null&&num(result.total)!==num(row.score))
+}
 function metrics(rows){
  let points=0,pointCredits=0,marks=0,markCredits=0,pointRows=0,markRows=0,credits=0
  for(const r of rows){
@@ -78,6 +92,6 @@ function search(rows,q){
   return keys.every(x=>combined.includes(x))
  })
 }
-const api={kinds,valid,metrics,examInfo,examSlot,roomSlots,search,num}
+const api={kinds,valid,partsValid,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
 if(typeof module!=='undefined')module.exports=api;else root.GKStudy=api
 })(globalThis)

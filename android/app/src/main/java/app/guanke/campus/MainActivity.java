@@ -16,6 +16,7 @@ public final class MainActivity extends BaseScreen {
     private static final int OPEN=41, SAVE=42, SCHOOL=43;
     private static final String ORIGIN="https://appassets.androidplatform.net";
     private WebView web;
+    private NativeUI ui;
     private ValueCallback<Uri[]> chooser;
     private String saving,received;
     private boolean savingImage;
@@ -30,7 +31,13 @@ public final class MainActivity extends BaseScreen {
     void flushSchoolSession(){
         if(!io.isShutdown())io.execute(()->CookieManager.getInstance().flush());
     }
-    void front(){if(web!=null){web.bringToFront();web.requestFocus();}}
+    void front(){if(ui!=null){ui.bringToFront();ui.requestFocus();}}
+    void event(String command,String key,String value){
+        if(web==null||!trusted())return;
+        String obj=new org.json.JSONArray().put(command).put(key).put(value).toString();
+        web.evaluateJavascript("window.gkNativeEvent&&window.gkNativeEvent("+obj.replace("\u2028","\\u2028").replace("\u2029","\\u2029")+")",null);
+    }
+    void reloadLocal(){if(web!=null)web.loadUrl(ORIGIN+"/index.html");}
     // A WebView may delay flushing localStorage. The private, non-backed-up
     // file also covers termination immediately after the first successful sync.
     private final class Device{
@@ -56,6 +63,14 @@ public final class MainActivity extends BaseScreen {
                 out=file.startWrite();out.write(bytes);file.finishWrite(out);
                 return true;
             }catch(Exception e){if(out!=null)file.failWrite(out);return false;}
+        }
+        @JavascriptInterface public void layout(String raw){
+            if(raw==null||raw.length()>1800000)return;
+            try{
+                JSONObject model=new JSONObject(raw);
+                if(model.optInt("version")!=3)return;
+                runOnUiThread(()->{if(trusted()&&ui!=null&&!isDestroyed()&&!isFinishing())ui.apply(model);});
+            }catch(Exception ignored){}
         }
         @JavascriptInterface public void release(String command){
             runOnUiThread(()->{if(trusted()&&releases!=null)releases.command(command);});
@@ -124,7 +139,11 @@ public final class MainActivity extends BaseScreen {
         super.onCreate(state);
         showNext=state==null&&getIntent().getBooleanExtra("showNext",false);
         frame=new FrameLayout(this);
-        web=new WebView(this);frame.addView(web,new FrameLayout.LayoutParams(-1,-1));
+        // The local rules engine has no visible, focusable or touchable UI.
+        web=new WebView(this);frame.addView(web,new FrameLayout.LayoutParams(1,1));
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        web.setFocusable(false);web.setClickable(false);
+        ui=new NativeUI(this);frame.addView(ui,new FrameLayout.LayoutParams(-1,-1));
         attach(frame);configure(web,true);
         sync=new CampusSync(this,frame,(ticket,reply)->{
             if(!trusted()||!ready)return;
@@ -226,6 +245,6 @@ public final class MainActivity extends BaseScreen {
             web.removeJavascriptInterface("GuankeDevice");frame.removeView(web);
             web.stopLoading();web.destroy();web=null;
         }
-        io.shutdown();super.onDestroy();
+        if(ui!=null)ui.dispose();ui=null;io.shutdown();super.onDestroy();
     }
 }

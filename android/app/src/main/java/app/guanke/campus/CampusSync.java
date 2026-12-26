@@ -27,7 +27,7 @@ final class CampusSync {
     private String ticket="", phase="", javascript;
     private boolean ready, visible, interactive, leaving;
     private int generation,returnsToHTTPS;
-    private boolean authRetried;
+    private boolean authRetried,recoverPending;
     CampusSync(MainActivity h,FrameLayout root,Listener listener){
         this.host=h;this.listener=listener;this.root=root;
         javascript=h.asset("school-sync.js");
@@ -49,9 +49,30 @@ final class CampusSync {
         if(!valid())return;
         generation++;ready=false;page.stopLoading();page.loadUrl(url);
     }
+    // Redirect callbacks can be delivered in several orders. Coalesce them
+    // and ignore a late cancellation once the trusted page has taken over.
+    private boolean promote(WebView v,Uri u,String method){
+        String safe=BaseScreen.protectedReturn(u,method);
+        if(safe==null)return false;
+        if(recoverPending)return true;
+        if(returnsToHTTPS>=3){emit("network");return true;}
+        returnsToHTTPS++;ready=false;recoverPending=true;
+        final int jump=++generation;
+        v.post(()->{if(v!=page)return;recoverPending=false;if(jump==generation)open(safe);});
+        return true;
+    }
+    private void rejected(WebView v){
+        if(!valid()||v!=page||leaving||recoverPending)return;
+        final int epoch=generation;
+        v.postDelayed(()->{
+            if(v!=page||epoch!=generation||!valid()||leaving||recoverPending)return;
+            if(ready&&school(uri(v))&&!auth(uri(v)))return;
+            emit("blocked");
+        },500);
+    }
     @SuppressLint("SetJavaScriptEnabled")
     private void create(){
-        returnsToHTTPS=0;authRetried=false;
+        returnsToHTTPS=0;authRetried=false;recoverPending=false;
         layer=new LinearLayout(host);
         layer.setOrientation(LinearLayout.VERTICAL);
         layer.setBackgroundColor(0xfff3f6fd);
@@ -93,26 +114,29 @@ final class CampusSync {
                 if(w!=page)return true;
                 if(BaseScreen.campus(req.getUrl()))return false;
                 if(req.isForMainFrame()){
-                    String safe=BaseScreen.protectedReturn(req.getUrl(),req.getMethod());
-                    if(safe!=null&&returnsToHTTPS<2){
-                        returnsToHTTPS++;ready=false;int expected=++generation;
-                        w.post(()->{if(w==page&&expected==generation)open(safe);});
-                    }else emit("blocked");
+                    if(promote(w,req.getUrl(),req.getMethod()))return true;
+                    if(!"about".equalsIgnoreCase(req.getUrl().getScheme()))rejected(w);
                 }
                 return true;
             }
             @Override public void onPageStarted(WebView w,String url,Bitmap bmp){
                 if(w!=page)return;
-                generation++;ready=false;
                 Uri u=Uri.parse(url);
-                if(!BaseScreen.campus(u)){w.stopLoading();if(returnsToHTTPS>0&&BaseScreen.protectedReturn(u,"GET")!=null)return;emit("blocked");return;}
+                if(!BaseScreen.campus(u)){
+                    if("about".equalsIgnoreCase(u.getScheme()))return;
+                    w.stopLoading();if(!promote(w,u,"GET"))rejected(w);return;
+                }
+                generation++;ready=false;recoverPending=false;
                 domain.setText("学校统一身份认证\n"+u.getHost());
                 if(auth(u)&&interactive)emit("login");
             }
             @Override public void onPageFinished(WebView w,String url){
                 if(w!=page||url==null||!url.equals(w.getUrl()))return;
                 Uri u=Uri.parse(url);
-                if(!BaseScreen.campus(u)){if(returnsToHTTPS>0&&BaseScreen.protectedReturn(u,"GET")!=null)return;emit("blocked");return;}
+                if(!BaseScreen.campus(u)){
+                    if("about".equalsIgnoreCase(u.getScheme())||BaseScreen.protectedReturn(u,"GET")!=null)return;
+                    rejected(w);return;
+                }
                 domain.setText((auth(u)?"学校统一身份认证":"学校教务系统")+"\n"+u.getHost());
                 ready=true;
                 if(auth(u))emit("login");
@@ -123,7 +147,10 @@ final class CampusSync {
             }
             @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){
                 if(w==page&&r.isForMainFrame()&&!leaving){
-                    if(returnsToHTTPS>0&&BaseScreen.protectedReturn(r.getUrl(),r.getMethod())!=null)return;
+                    if(BaseScreen.protectedReturn(r.getUrl(),r.getMethod())!=null){
+                        if(returnsToHTTPS==0)promote(w,r.getUrl(),r.getMethod());
+                        return;
+                    }
                     if(!authRetried&&!visible&&"GET".equals(r.getMethod())&&school(r.getUrl())&&
                        (e.getErrorCode()==ERROR_CONNECT||e.getErrorCode()==ERROR_TIMEOUT||e.getErrorCode()==ERROR_HOST_LOOKUP)){
                         authRetried=true;int saved=++generation;ready=false;
@@ -157,11 +184,11 @@ final class CampusSync {
         if(!valid()||!ready){emit("wait");return;}
         Uri u=uri(page);
         if(auth(u)){emit("login");return;}
-        if(!school(u)){emit("blocked");return;}
+        if(!school(u)){if("about".equalsIgnoreCase(u.getScheme())||recoverPending||BaseScreen.protectedReturn(u,"GET")!=null)emit("wait");else rejected(page);return;}
         final WebView target=page;
         final int epoch=generation;
         JSONObject cfg=new JSONObject().put("ticket",ticket).put("phase",phase)
-            .put("confirmEmpty",msg.optBoolean("confirmEmpty")).put("page",msg.optInt("page")).put("seen",msg.optInt("seen")).put("week",msg.optInt("week"));
+            .put("confirmEmpty",msg.optBoolean("confirmEmpty")).put("page",msg.optInt("page")).put("seen",msg.optInt("seen")).put("week",msg.optInt("week")).put("part",msg.optInt("part"));
         if(javascript.isEmpty()){emit("invalid");return;}
         target.evaluateJavascript(javascript+"("+cfg.toString()+")",raw->{
             if(page!=target||!valid()||epoch!=generation||!school(uri(target)))return;
@@ -192,6 +219,7 @@ final class CampusSync {
             }
             if(!valid()||!ticket.equals(token))return;
             switch(cmd){
+                case "recover":if(!recoverPending)open(BaseScreen.PORTAL);return;
                 case "reveal":if(!"changes".equals(phase))show(true);return;
                 case "hide":show(false);return;
                 case "course":if("course".equals(phase))open(BaseScreen.COURSE);return;

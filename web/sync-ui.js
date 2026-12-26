@@ -1,15 +1,15 @@
 'use strict'
 const GKLink=(()=>{
 const available=!!(window.GuankeDevice?.sync||window.webkit?.messageHandlers?.sync)
-const slow=15*60*1000,recheck=90*1000
-let current=null,last=0,online=true,scheduled=0,paused=false,resumeSync=false,loginFailed=0
+let current=null,online=true,paused=false
 const active=()=>db.campus?.active===true
 const entry=id=>Object.values(db.campus?.sheets||{}).find(x=>x.id===id)
 const stamp=ms=>ms?`${K.md(K.now(ms).date)} ${K.now(ms).time}`:'还没有成功记录'
 const messages={
  login:'学校登录已失效，点此重新登录。',cancel:'已取消本次同步。',offline:'网络不可用，联网后将重试。',
  timeout:'学校响应较慢，请稍后重试。',network:'未连上教务系统，请检查网络或校园网。',
- tls:'无法验证学校的安全连接，已停止同步。',blocked:'登录跳转到了未识别的站点，已停止同步。',
+ tls:'无法验证学校的安全连接，已停止同步。',blocked:'校方登录未完成，已拦截校外跳转。可重新验证，原课表仍保留。',
+ parts:'学校尚未提供这门课的成绩明细。',mismatch:'成绩记录发生变化，请刷新成绩列表后再查看。',
  course:'课表格式有变化，未覆盖原有课程。',weeks:'未能确认全部周次，保留原课表。',
  calendar:'尚未确认这个学期的开学日期。',term:'没能识别当前学期。',short:'校方返回的课程明显减少，暂停覆盖。',changed:'没有匹配到原来的课程，请确认当前登录的账号。',
  'keep-changes':'调停课页暂未读全，保留上次核实的课表。','local-conflict':'校方变动和本地调整重叠，请先核对调停课记录。',
@@ -21,7 +21,7 @@ const messages={
 const hint=code=>messages[code]||messages.unknown
 function post(cmd,job=current,extra={}){
  if(!job)return
- const raw=JSON.stringify({cmd,ticket:job.ticket,phase:job.phase,interactive:!!job.interactive,page:job.pages?.length||0,week:job.week||0,seen:job.seen||0,confirmEmpty:!!job.confirmEmpty,...extra})
+ const raw=JSON.stringify({cmd,ticket:job.ticket,phase:job.phase,interactive:!!job.interactive,page:job.pages?.length||0,week:job.week||0,part:job.part||0,seen:job.seen||0,confirmEmpty:!!job.confirmEmpty,...extra})
  if(window.GuankeDevice?.sync)window.GuankeDevice.sync(raw)
  else window.webkit.messageHandlers.sync.postMessage(raw)
 }
@@ -32,7 +32,7 @@ function brief(){
  if(c?.error==='login')return '登录已失效 · 重新登录'
  if(c?.error==='offline'||c?.error==='network'||!online)return demo?'连接未成功 · 查看原因':'连接未成功 · 已保留课表'
  if(c?.error&&c.error!=='cancel')return '同步未完成 · 查看原因'
- if(!active())return '登录教务，自动同步'
+ if(!active())return '点按同步课表和调停课'
  const e=entry(t.id)
  if(!e)return '查看同步学期'
  if(e.issue)return '课表已更新 · 调停课待核对'
@@ -77,9 +77,9 @@ function panel(){
  const names=Object.keys(c.sheets||{}).filter(k=>c.sheets[k]===e)
  show('教务同步',`<div class="syncPanel"><h3>${E(brief())}</h3><p class="muted">东莞理工学院 · ${E(names[0]||'学校统一身份认证')}</p>`+
  (e?`<div class="syncTimes"><span>学期课表</span><b>${E(stamp(e.courseAt))}</b><span>调停课查询</span><b>${E(stamp(e.changesAt))}</b></div>`:'')+
- (c.error&&c.error!=='cancel'?`<p class="note warn">${E(hint(c.error))}</p>`:'')+
+ (!current&&c.error&&c.error!=='cancel'&&c.error!=='blocked'?`<p class="note warn">${E(hint(c.error))}</p>`:'')+
  (e?.issue?`<p class="note warn">已保存学校课表。调停课页还没有核实，近期变动请看校方原页。</p>`:'')+
- `<p class="muted">账号和验证码只在学校网页输入。登录有效时，打开应用、回到前台、恢复联网和前台每 15 分钟会检查更新。相邻检查会合并，断网时沿用上次结果。</p>`+
+ `<p class="muted">账号和验证码只在学校网页输入。仅在你点同步时读取课表与调停课。日常打开只读本机记录。有效的校方会话可复用，断网时仍可查看旧课表。</p>`+
  (current?btn('syncStop','取消本次同步','secondary block'):btn('syncNow',active()&&c.error!=='login'?'立即同步':'登录教务并同步','primary block'))+
  `<div class="group top">${row('changes','calendar-clock','调停课记录','学校变动和本地调整',2)}${row('syncOfficial','graduation-cap','打开校方调停课查询','以学校最新发布为准',1)}</div>`+
  (active()&&!current?btn('syncOff','断开教务同步','text block top'):'')+`</div>`,'syncPanel')
@@ -104,6 +104,7 @@ function end(job){
 function error(job,code){
  if(current!==job)return
  if(job.study){
+  if(job.part){if(end(job))GKStudyUI.partFailed(hint(code));return}
   if(end(job))GKStudyUI.failed(job.phase,code==='invalid'||code==='incomplete'?'本次结果不完整，请刷新或核对学校原页。':hint(code),code)
   return
  }
@@ -111,7 +112,7 @@ function error(job,code){
  if(!end(job))return
  if(!broken&&code!=='storage')update(s=>{s.campus={...s.campus,error:code}})
  redraw()
- if(code==='login'){loginFailed=Date.now();window.GKStudyUI?.forget()}
+ if(code==='login'){window.GKStudyUI?.forget()}
  if(job.interactive||code==='login')toast(hint(code))
 }
 function commit(job,reason=''){
@@ -128,7 +129,6 @@ function commit(job,reason=''){
   if(old?.id!==job.previousId)return error(job,'changed')
   const result=GKSchool.merge(job.input,old,reason?null:job.pages,previous?.changes)
   if(!old&&db.terms.length>=16)return error(job,'full')
-  loginFailed=reason==='login'?Date.now():0
   const saved=Date.now(),id=result.term.id
   const shouldSwitch=demo||old?.id===t.id||job.interactive||!old&&t.id===db.campus?.sheets?.[db.campus?.lastCode]?.id
   const same=id===t.id,stayTab=tab,stayView=view
@@ -171,7 +171,14 @@ function report(ticket,reply){
  if(reply?.phase&&reply.phase!==job.phase)return
  clearTimeout(job.watch)
  const type=reply?.type
- if(type==='cancel'||type==='blocked'||type==='network'||type==='tls')return error(job,type)
+ // Never follow a rejected destination. After a school login, a cancelled
+ // provisional page may race the normal HTTPS landing page. Re-open the
+ // fixed student home once, using the school's own existing session only.
+ if(type==='blocked'&&!job.recovered&&job.phase!=='changes'){
+  job.recovered=true;job.since=Date.now();job.authSince=0
+  post('recover');return pulse(job,700)
+ }
+ if(['cancel','blocked','network','tls','mismatch','parts'].includes(type))return error(job,type)
  if(type==='login'){
   // A valid school SSO session may bounce through the login origin briefly.
   // Give its normal redirect time to finish without reading the login form.
@@ -184,7 +191,7 @@ function report(ticket,reply){
    return error(job,'login')
   }
   if(!job.waiting&&age<1250)return pulse(job,450)
-  if(!job.waiting){job.waiting=true;job.since=Date.now();post('reveal');if(job.study)GKStudyUI.forget();else redraw()}
+  if(!job.waiting){job.waiting=true;job.since=Date.now();post('reveal');if(job.study)GKStudyUI.forget(!!job.part);else redraw()}
   return pulse(job,1000)
  }
  if(['course','portal','trusted','study'].includes(type))job.authSince=0
@@ -192,6 +199,10 @@ function report(ticket,reply){
   job.waiting=false;job.since=Date.now();post('hide');if(!job.study)redraw()
  }
  if(job.study){
+  if(type==='gradeParts'){
+   if(!job.part||job.phase!=='grade'||!GKStudy.partsValid(reply.data))return error(job,'incomplete')
+   end(job);GKStudyUI.partLoaded(reply.data);return
+  }
   if(type==='invalid'||type==='incomplete')return error(job,type)
   if(type==='study'){
    const data=reply.data
@@ -203,13 +214,14 @@ function report(ticket,reply){
    job.keys.add(hash);job.pages.push(data);job.seen+=data.rows.length
    if(job.seen>1100||data.more&&job.seen>=data.total)return error(job,'incomplete')
    if(!data.more){
+    if(job.part)return error(job,'mismatch')
     if(data.total!=null&&data.total!==job.seen)return error(job,'incomplete')
     const snapshot={...job.pages[0],rows:job.pages.flatMap(s=>s.rows),more:false,at:Date.now()}
     if(!GKStudy.valid(job.phase,snapshot))return error(job,'incomplete')
     end(job);GKStudyUI.loaded(job.phase,snapshot)
     return
    }
-   GKStudyUI.progress(job.seen,data.total)
+   if(!job.part)GKStudyUI.progress(job.seen,data.total)
    job.since=Date.now()
   }
   return pulse(job,job.waiting?900:470)
@@ -239,30 +251,22 @@ function report(ticket,reply){
  if(type==='incomplete'||type==='invalid')return error(job,'incomplete')
  pulse(job)
 }
-function queryStudy(kind,week=0){
+function queryStudy(kind,week=0,part=0){
  if(!available||!GKStudy.kinds.includes(kind))return false
  if(current){
   if(!current.study&&current.interactive)return false
-  if(!current.study)resumeSync=true
   end(current)
  }
- const job=current={ticket:uid(),study:true,phase:kind,week,interactive:true,pages:[],seen:0,keys:new Set(),since:Date.now()}
+ const job=current={ticket:uid(),study:true,phase:kind,week,part,interactive:true,pages:[],seen:0,keys:new Set(),since:Date.now()}
  try{post('start');pulse(job,280)}catch(_){error(job,'network')}
  return true
 }
-function cancelStudy(){
- if(current?.study)end(current)
- if(resumeSync){
-  resumeSync=false;last=0
-  clearTimeout(scheduled);scheduled=setTimeout(()=>begin(false,true),1150)
- }
-}
-function begin(interactive=false,force=false){
+function cancelStudy(){if(current?.study)end(current)}
+// A timetable read can only originate in the explicit sync control.
+function begin(){
  if(!available||broken||current)return
- if(!interactive&&(!active()||db.campus?.error==='login'&&Date.now()-loginFailed<300000||document.hidden||paused||!online||modal||(!force&&Date.now()-last<recheck)))return
- if(interactive)close()
- last=Date.now()
- const job=current={ticket:uid(),phase:'course',interactive,pages:[],seen:0,keys:new Set(),since:last,nav:0}
+ close()
+ const job=current={ticket:uid(),phase:'course',interactive:true,pages:[],seen:0,keys:new Set(),since:Date.now(),nav:0}
  redraw()
  try{post('start');pulse(job,350)}catch(_){error(job,'network')}
 }
@@ -271,12 +275,11 @@ function handle(k){
  if(/^syncJump:\d+$/.test(k)){jump(+k.split(':')[1]);return true}
  switch(k){
   case 'syncPanel':panel();break
-  case 'syncNow':current?panel():begin(true);break
+  case 'syncNow':current?panel():begin();break
   case 'syncStop':if(current)error(current,'cancel');close();redraw();break
   case 'syncOfficial':if(current)error(current,'cancel');close();live('reschedule');break
-  case 'syncOff':show('断开教务同步',`<p>将清除莞课里的学校登录会话，停止自动更新。已有课表和日程仍保留在本机。</p>${btn('syncDisconnect','断开并退出学校登录','primary block')}${btn('close','取消','text block top')}`);break
+  case 'syncOff':show('断开教务同步',`<p>将清除莞课里的学校登录会话，已有课表和日程会保留在本机。</p>${btn('syncDisconnect','断开并退出学校登录','primary block')}${btn('close','取消','text block top')}`);break
   case 'syncDisconnect':
-   loginFailed=0;resumeSync=false
    window.GKStudyUI?.forget()
    if(current)error(current,'cancel')
    if(update(s=>{s.campus={...s.campus,active:false,error:''}})){
@@ -295,13 +298,11 @@ function init(){
  window.gkSyncResume=()=>{
   paused=false
   if(current){current.since=Date.now();pulse(current,230);return}
-  clearTimeout(scheduled);scheduled=setTimeout(()=>begin(false),700)
  }
  document.addEventListener('visibilitychange',()=>document.hidden?window.gkSyncPause():window.gkSyncResume())
  window.addEventListener('offline',()=>{online=false;if(current)error(current,'offline');else redraw()})
- window.addEventListener('online',()=>{online=true;redraw();begin(false,true)})
+ window.addEventListener('online',()=>{online=true;redraw()})
  window.gkSyncResume()
- setInterval(()=>{if(Date.now()-last>=slow)begin(false)},30000)
 }
 return {available,init,handle,queryStudy,cancelStudy,status,welcome,preview,weekChanges,brief,entry,active,isBusy:()=>!!current}
 })()

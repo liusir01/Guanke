@@ -115,7 +115,7 @@ function paint(){
  $('meta[name="theme-color"]').content=dark?'#101827':'#f4f7fc'
 }
 if(bright.addEventListener)bright.addEventListener('change',paint)
-function toast(s){clearTimeout(noticeTimer);$('#toast').textContent=s;noticeTimer=setTimeout(()=>$('#toast').textContent='',3300)}
+function toast(s){window.GKNative?.toast(s);clearTimeout(noticeTimer);$('#toast').textContent=s;noticeTimer=setTimeout(()=>$('#toast').textContent='',3300)}
 function fail(s){if($('#sheet .error'))$('#sheet .error').textContent=s;else toast(s)}
 function show(title,content,kind=''){
  if(SHADE.hidden)returnEl=document.activeElement
@@ -151,6 +151,7 @@ function render(top=false){
   }
   lastTab=tab
  }
+ if(window.GKNative){GKNative.schedule();return}
  MAIN.innerHTML=(broken?`<div class="note warn">${E(msg)}</div>`:'')+({table:tablePage,agenda:agendaPage,school:schoolPage,me:mePage}[tab])()
  window.GKGlass?.paint(tab,!!modal,document.documentElement.classList.contains('dark'))
  if(top&&window.scrollY)window.scrollTo({top:0,behavior:'instant'})
@@ -216,7 +217,7 @@ function tablePage(){
 }
 function matrix(list,cols){
  const n=now()
- let out=range(1,11).map(i=>`<div class="tick" style="grid-area:${i}/1"><b>${i}</b><span>${TIMES[i-1][0]}</span></div><div class="band ${[4,8].includes(i)?'split':''}" style="grid-row:${i}"></div>`).join('')
+ let out=range(1,11).map(i=>`<div class="tick" style="grid-area:${i}/1"><b>${i}</b><span>${TIMES[i-1][0]}</span><span>${TIMES[i-1][1]}</span></div><div class="band ${[4,8].includes(i)?'split':''}" style="grid-row:${i}"></div>`).join('')
  if(actual()===w&&day(today())<=cols)out+=`<div class="ribbon" style="grid-column:${day(today())+1}"></div>`
  for(let i=1;i<=cols;i++){
   const a=list.filter(x=>x.day===i)
@@ -593,7 +594,7 @@ function serviceSheet(id){
  show(name,`<div class="row">${badge(icon,c)}<div class="grow"><b>在学校学生端办理</b><small style="display:block">jwx.dgut.edu.cn</small></div></div><div class="box"><p>${[heading,sub,name].filter(Boolean).map(E).join('　›　')}</p></div>
  <p class="muted">进入教务系统后，按上方菜单查找，或在搜索框输入「${E(name)}」。需要提交时，请核对账号和学期。</p>
  ${btn('live:'+id,I('external-link',17)+(nativeSchool?'在教务系统中定位':id==='schedule'?'打开学期理论课表':'进入教务系统'),'primary block top')}${btn('copy:'+id,'复制菜单名称','text block')}`+
- (id==='exam'||id==='inclass'?row('addExam','calendar-plus','记入我的考试日程','手动录入已确认的时间和地点'):id==='schedule'?(GKLink.available?row('syncNow','calendar-check','同步到我的课表','自动更新课程和调停课'):row('import','file-spreadsheet','导入到我的课表')):id==='enroll'?row('free','search','查看本周空闲节次'):''))
+ (id==='exam'||id==='inclass'?row('addExam','calendar-plus','记入我的考试日程','手动录入已确认的时间和地点'):id==='schedule'?(GKLink.available?row('syncNow','calendar-check','同步到我的课表','手动同步课程和调停课'):row('import','file-spreadsheet','导入到我的课表')):id==='enroll'?row('free','search','查看本周空闲节次'):''))
 }
 function live(id){
  if(modal==='study')close()
@@ -616,7 +617,7 @@ function mePage(){
  (demo?(GKLink.available?btn('syncNow','登录教务并同步','primary top block'):btn('import','导入个人课表','primary top block')):`<div class="tally"><span><strong>${total}</strong><small>门课程</small></span><span><strong>${data.length}</strong><small>次上课</small></span><span><strong>${data.reduce((n,x)=>n+x.last-x.first+1,0)}</strong><small>总节次</small></span></div>`)+`</div>`+
  (GKLink.available?group(row('syncPanel','calendar-check','教务同步',GKLink.brief(),0)):'')+
  `<div class="columns"><section>${section('课表管理')}${group(row('terms','calendar-days','我的学期','切换学期、修改开学日期',0)+row('import','file-spreadsheet','恢复备份与其他课表','从文件或文字恢复',1)+row('find','search','课程与日程','浏览、编辑和查找',3)+row('changes','rotate-ccw','调停课记录',(t.overrides.filter(o=>!o.school).length+(GKLink.entry(t.id)?.changes?.length||0))+' 条记录',2)+row('notes','notebook-text','未排课及备注','',6))}</section>
- <section>${section('偏好与数据')}${group(row('settings','settings-2','外观与布局','默认全屏、深浅色、周末和行高',3)+(window.GuankeDevice?.preview?row('widget','grid-2x2','桌面小组件','在桌面查看下一项安排',5):'')+row('bells','clock-3','上课时间','',0)+row('export','bell','日历提醒','导出 ICS 文件',2)+(demo?'':row('weekImage','calendar-days','保存课表图片','第 '+w+' 周 · PNG 高清图片',0))+row('backup','file-down','备份全部学期','导出到本机，跨设备导入',1)+(GKUpdate.available?row('version','cloud-download','应用更新',GKUpdate.summary(),0):'')+row('about','shield-check','关于莞课与数据使用','版本 2.2.0',5))}</section></div>
+ <section>${section('偏好与数据')}${group(row('settings','settings-2','外观与布局','默认全屏、深浅色、周末和行高',3)+(window.GuankeDevice?.preview?row('widget','grid-2x2','桌面小组件','在桌面查看下一项安排',5):'')+row('bells','clock-3','上课时间','',0)+row('export','bell','日历提醒','导出 ICS 文件',2)+(demo?'':row('weekImage','calendar-days','保存课表图片','第 '+w+' 周 · PNG 高清图片',0))+row('backup','file-down','备份全部学期','导出到本机，跨设备导入',1)+(GKUpdate.available?row('version','cloud-download','应用更新',GKUpdate.summary(),0):'')+row('about','shield-check','关于莞课与数据使用','版本 3.0.0',5))}</section></div>
  <p class="hint central">课程只保存在本机，换手机前请先备份。</p>`
 }
 function settings(){
@@ -628,9 +629,9 @@ function settings(){
  <p class="hint">紧凑模式会省略较长的课名，点课程可查看完整内容。</p>${btn('close','完成','primary block top')}`)
 }
 function about(){
- show('关于莞课',`<div class="brandHead"><img alt="" width="56" height="56" src="icon-192.png"><div><h2>莞课 2.2.0</h2><small>非官方个人课表与教务助手</small></div></div>
- ${section('你的课程留在这台设备')}<p class="muted">课程、备注和日程保存在当前设备的本地存储。更换设备、清除浏览器数据或卸载时可能丢失。导出的 JSON、图片和日历是明文文件，请妥善保存。</p>
- ${section('课表更新')}<p class="muted">登录教务后，应用在前台自动检查课表和调停课。登录过期时请在学校页面重新验证。法定节假日、补课和考试以学校通知为准。上课时间按北京时间显示。</p>
+ show('关于莞课',`<div class="brandHead"><img alt="" width="56" height="56" src="icon-192.png"><div><h2>莞课 3.0.0</h2><small>非官方个人课表与教务助手</small></div></div>
+ ${section('你的课程留在这台设备')}<p class="muted">课程、备注和日程保存在当前设备的本地存储。更换设备、清除应用数据或卸载时可能丢失。导出的 JSON、图片和日历是明文文件，请妥善保存。</p>
+ ${section('课表更新')}<p class="muted">只有点按同步时才会读取课表和调停课。登录过期时请在学校页面重新验证。法定节假日、补课和考试以学校通知为准。上课时间按北京时间显示。</p>
  ${section('教务系统')}<p class="muted">本工具不隶属于学校。账号、密码和验证码仅在学校页面输入。本地修改不会提交给学校，教务功能以登录后页面为准。</p>
  ${section('使用帮助')}<p class="muted">在「我的 → 教务同步」可以随时刷新、查看上次成功时间或断开同步。左右滑动课表切周，轻点日期看当天，轻点课程看完整安排。</p>
  ${section('资源与许可')}<p class="muted">Excel 解析使用 SheetJS CE，图标使用 Lucide。</p>`+row('license:SheetJS','file-text','SheetJS 许可')+row('license:Lucide','file-text','Lucide 许可'))
@@ -755,6 +756,7 @@ document.addEventListener('input',e=>{
  if(e.target.id==='serviceSearch'){$('#studyHome').hidden=!!e.target.value.trim();$('#serviceList').innerHTML=serviceList(e.target.value.trim())}
 })
 window.gkBack=()=>{
+ if(modal==='study'&&GKStudyUI.partBack())return true
  if(!SHADE.hidden){close();return true}
  if(tab!=='table'){go('table');return true}
  if(overviewOpen||focusMode){overviewOpen=false;focusMode=false;render(true);return true}
@@ -810,7 +812,7 @@ window.gkOpenNext=()=>{
  if(next)detail(next.key)
  else if(demo)GKLink.available?GKLink.handle('syncPanel'):importSheet()
 }
-selectData();focusMode=startFull();render();GKLink.init();window.gkReady=true;GKUpdate.init()
+selectData();focusMode=startFull();render();GKLink.init();window.gkReady=true;GKUpdate.init();window.GKNative?.start()
 window.gkNativeTab=id=>{if(!modal&&['table','agenda','school','me'].includes(id))go(id)}
 setInterval(tick,60000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()})

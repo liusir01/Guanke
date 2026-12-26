@@ -61,7 +61,7 @@ test('教务回跳限主框架和固定 GET 目标，保留 TLS 限制',()=>{
   a.ok(f.includes('http://jwx.dgut.edu.cn/framework/xsMainV.htmlx'))
   a.ok(f.includes('"GET"'));a.doesNotMatch(f,/proceed\(\)|allowsAnyHTTPSCertificate|NSAllowsArbitraryLoads/)
  }
- a.match(campus,/returnsToHTTPS<2/);a.match(ios,/returnsToHTTPS<2/)
+ a.match(campus,/returnsToHTTPS>=3/);a.match(ios,/returnsToHTTPS<3/)
  a.doesNotMatch(campus,/addJavascriptInterface|onReceivedSslError/)
  a.doesNotMatch(src('ios/Info.plist'),/NSAllowsArbitraryLoads/)
 })

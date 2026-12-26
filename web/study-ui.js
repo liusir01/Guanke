@@ -4,7 +4,8 @@
 window.GKStudyUI=(()=>{
  const titles={grade:'课程成绩',exam:'考试安排',attendance:'我的考勤',completion:'学业进度',classroom:'找教室'}
  const title=k=>titles[k]||'教务查询'
- const cache=new Map()
+ const cache=new Map(),partCache=new Map()
+ let selectedPart=null
  let kind='',query='',filter='',category='',order='',limit=30,roomDay=1,first=1,last=2,wanted=0
  let loading=false,requestError='',rows=[],hidden=new Set(),timer=0,refreshFrame=0
  const fmt=(x,dec=2)=>x==null?'—':Number(x).toFixed(dec).replace(/\.0+$/,'').replace(/(\.\d*[1-9])0+$/,'$1')
@@ -21,12 +22,13 @@ window.GKStudyUI=(()=>{
  const chip=(v,cls='')=>'<span class="tag '+cls+'">'+E(v)+'</span>'
  const unique=(data,key)=>[...new Set(data.map(x=>x[key]).filter(Boolean))]
  const countLabel=(a,unit='条')=>'<div class="studyCount">'+a.length+' '+unit+'</div>'
- function forget(){
-  cache.clear();hidden.clear();rows=[]
+ function forget(inDetail=false){
+  cache.clear();hidden.clear();rows=[];partCache.clear();selectedPart=null
+  if(inDetail&&modal==='study')draw()
   clearTimeout(timer)
  }
  function dismiss(){
-  GKLink.cancelStudy();kind='';loading=false;requestError='';query='';rows=[];hidden.clear()
+  selectedPart=null;GKLink.cancelStudy();kind='';loading=false;requestError='';query='';rows=[];hidden.clear()
   cancelAnimationFrame(refreshFrame)
  }
  function progress(n,total){
@@ -43,6 +45,7 @@ window.GKStudyUI=(()=>{
   loading=false
   hidden.clear()
   if(k==='classroom'&&wanted&&s.week!==wanted)return failed(k,'没有获取到所选周次，请重试。')
+  if(k==='grade')partCache.clear()
   cache.set(k,s);requestError='';wanted=0
   clearTimeout(timer)
   timer=setTimeout(()=>{
@@ -114,8 +117,47 @@ window.GKStudyUI=(()=>{
   top+='<div class="studyTitle"><b>科目明细</b>'+btn('studyReset','全部计入','text')+'</div>'
   return top+div('studyList',a.slice(0,limit).map((x,i)=>'<article class="gradeRow">'+
     '<label class="studyCheck"><input type="checkbox" data-include="'+i+'" aria-label="计入 '+E(x.name)+'" '+(hidden.has(x)?'':'checked')+'></label>'+
-    '<details><summary>'+head(x.name,join(x.credit?x.credit+' 学分':'',x.points?'绩点 '+x.points:'',x.attribute),'<strong>'+E(x.score||'待公布')+'</strong>')+'</summary>'+
-    '<p>'+join(x.term,x.code,x.category,x.method,x.examType,x.flag,x.retake?'补重 '+x.retake:'')+'</p></details></article>').join(''))
+    btn('parts:'+i,head(x.name,join(x.credit?x.credit+' 学分':'',x.points?'绩点 '+x.points:'',x.attribute),'<strong>'+E(x.score||'待公布')+'</strong>')+'<small>查看分项 '+I('chevron-right',14)+'</small>','gradeDetail')+'</article>').join(''))
+ }
+ function breakdown(){
+  if(!selectedPart)return
+  const {row,data,error,index}=selectedPart
+  const extra=join(row.term,row.code,row.method,row.examType,row.flag)
+  const nav=btn('partsBack',I('chevron-left',16)+'全部成绩','text')
+  const title=head(row.name,extra,'<strong>'+E(row.score||'待公布')+'</strong>')
+  const detail=data?'<div class="gradeParts">'+data.parts.map(p=>{
+   const percent=p.weight.trim().match(/^(\d+(?:\.\d+)?)\s*[%％]$/)
+   const frac=percent?Math.min(100,+percent[1]):null
+   const tag=p.weight?'占比 '+p.weight:'占比未公布'
+   return '<section class="component" data-fraction="'+(frac==null?'':frac)+'">'+head(p.name,E(tag),'<strong>'+E(p.score||'未公布')+'</strong>')+(frac==null?'':'<progress max="100" value="'+frac+'"></progress>')+'</section>'
+  }).join('')+'</div><p class="hint">分数、占比与总评按学校明细分别展示。空白表示未公布，零分和 0% 保留原值。</p>':
+  error?'<p class="note warn">'+E(error)+'</p>':div('studyLoading','<i></i>正在查询本门课的分项成绩…')
+  show('成绩明细','<section class="study"><div class="studyBar">'+nav+(data||error?btn('partRefresh','重新查询','text'):btn('partsBack','取消','text'))+'</div><div id="studyResults">'+title+detail+'</div>'+btn('studySource','核对学校原页','text block')+'</section>','study')
+ }
+ function partFailed(message){
+  if(kind!=='grade'||modal!=='study')return
+  if(!selectedPart)return failed(kind,message)
+  selectedPart.error=message;loading=false;breakdown()
+ }
+ function partLoaded(data){
+  const pick=selectedPart
+  if(!pick||!GKStudy.matchesGrade(data,pick.row,pick.index))return partFailed('成绩记录发生变化，请刷新成绩列表后再查看。')
+  pick.data=data;partCache.set(pick.row,data);loading=false;breakdown()
+ }
+ function pickPart(i,force=false){
+  if(loading||kind!=='grade'||!rows[i])return
+  const row=rows[i],index=cache.get(kind)?.rows.indexOf(row)??-1
+  if(index<0)return
+  selectedPart={row,index,i,data:force?null:partCache.get(row)}
+  breakdown()
+  if(selectedPart.data)return
+  loading=true
+  if(!GKLink.queryStudy('grade',0,index+1))partFailed('请先结束正在进行的教务查询。')
+ }
+ function partBack(){
+  if(!selectedPart)return false
+  if(loading)GKLink.cancelStudy()
+  selectedPart=null;loading=false;draw();return true
  }
  function exams(s){
   const a=GKStudy.search(s.rows,query)
@@ -201,6 +243,9 @@ window.GKStudyUI=(()=>{
   if(a==='study'&&GKStudy.kinds.includes(b)){open(b);return true}
   if(!kind||modal!=='study')return false
   switch(a){
+   case 'parts':pickPart(+b);break
+   case 'partsBack':partBack();break
+   case 'partRefresh':if(selectedPart)pickPart(selectedPart.i,true);break
    case 'studyRefresh':refresh();break
    case 'studyCancel':close();break
    case 'studyClear':forget();close();toast('本次查询数据已清除');break
@@ -245,5 +290,5 @@ window.GKStudyUI=(()=>{
   }
   limit=30;results()
  })
- return {title,open,loaded,failed,progress,dismiss,forget,action}
+ return {title,open,loaded,failed,progress,dismiss,forget,action,partLoaded,partFailed,partBack}
 })()

@@ -42,10 +42,12 @@ abstract class BaseScreen extends Activity {
     // Preserve an SSO query in transit without extracting, storing or logging it.
     static String protectedReturn(Uri u,String method){
         if(!"GET".equals(method)||u==null)return null;
-        String s=u.toString();
-        String home="http://jwx.dgut.edu.cn/framework/xsMainV.htmlx",course="http://jwx.dgut.edu.cn/xskb/xskb_list.do";
-        if(s.equals(home)||s.equals(course)||s.startsWith(home+"?")||s.startsWith(course+"?"))return "https"+s.substring(4);
-        return null;
+        if(!"http".equalsIgnoreCase(u.getScheme())||u.getUserInfo()!=null)return null;
+        String authority=u.getEncodedAuthority(),path=u.getEncodedPath();
+        if(!"jwx.dgut.edu.cn".equalsIgnoreCase(authority)&&!"jwx.dgut.edu.cn:80".equalsIgnoreCase(authority))return null;
+        // http://jwx.dgut.edu.cn/framework/xsMainV.htmlx is the public SSO return.
+        if(!"/framework/xsMainV.htmlx".equals(path)&&!"/xskb/xskb_list.do".equals(path))return null;
+        return u.buildUpon().scheme("https").encodedAuthority("jwx.dgut.edu.cn").fragment(null).build().toString();
     }
     void external(Uri u){
         if(!campus(u))return;

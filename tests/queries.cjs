@@ -22,6 +22,7 @@ async function test(engine){
     if(u.origin===F.base){
      if(u.href===F.home)return send(Q.portal(active))
      if(Q.routes[active]?.[3]===u.pathname)return send(Q.page(active,mode))
+     if(u.pathname===Q.scoreRoute)return send(Q.components(mode))
      if(u.pathname===Q.moduleDetail)return send(Q.modules)
     }
     if(u.hostname==='auth.dgut.edu.cn')return send('<input type="password">')
@@ -109,10 +110,23 @@ async function test(engine){
   await tap('study:exam');await wait('#studyResults .empty')
   assert.match(await visibleText(),/暂未查到记录/)
   await tap('close');mode='normal'
+  mode='long';await tap('study:grade');await wait('[data-a="parts:28"]')
+  assert.equal(await panel.locator('.gradeRow').count(),29)
+  await panel.locator('#studySearch').fill('模拟课程29')
+  await panel.waitForFunction(()=>document.querySelectorAll('.gradeRow').length===1)
+  await tap('parts:0');await wait('.component')
+  assert.equal(await panel.locator('.component').count(),4);assert.match(await visibleText(),/模拟课程29/)
+  assert.match(await visibleText(),/93/);assert.match(await visibleText(),/50%/)
+  assert.equal(await panel.locator('.component strong').nth(0).textContent(),'未公布')
+  assert.equal(await panel.locator('.component strong').nth(2).textContent(),'0')
+  await snap('parts');mode='mismatch';await tap('partRefresh');await wait('.note.warn')
+  assert.match(await visibleText(),/记录发生变化/)
+  await tap('partsBack');await wait('.gradeRow')
+  await tap('studyClear');mode='normal'
   await tap('study:grade');await tap('studyCancel')
   assert.equal(await panel.evaluate(()=>GKLink.isBusy()),false)
   const disk=await panel.evaluate(()=>localStorage.getItem('guanke-local-1'))
-  assert.doesNotMatch(disk,/FORBIDDEN|请假|建筑与摄影|西楼 D|素描基础|"score":/)
+  assert.doesNotMatch(disk,/FORBIDDEN|请假|建筑与摄影|西楼 D|素描基础|模拟课程29|技能成绩|"score":/)
   assert.ok(traffic.includes('grade/login')&&traffic.includes('grade/trusted'))
   assert.deepEqual(failures,[])
   console.log('PASS',engine,'five app queries, two pagers, false empty, incomplete recovery, exam, grades, study room, cancellation, privacy')

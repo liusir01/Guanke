@@ -26,11 +26,20 @@ const entries={
  attendance:Array.from({length:24},(_,i)=>[i%2?'光影原理':'海洋文化','G'+i,term,''+(1+(i%12)),i%2?'三':'五','1-2',i===1?'请假':'出勤','2','FORBIDDEN','2026-09-10 09:00'])
 }
 const termInput='<input readonly type="text" value="'+term+'">'
+const scoreRoute='/kscj/pscj_list.do'
+function components(mode='normal'){
+ const keys=['cjxm4','cjxm4bl','cjxm3','cjxm3bl','cjxm2','cjxm2bl','cjxm1','cjxm1bl','zcj']
+ const labels=['技能成绩','技能成绩比例','平时成绩','平时成绩比例','期中成绩','期中成绩比例','期末成绩','期末成绩比例','总成绩']
+ const values=['','0%','93','50%','0','0%','85','50%',mode==='mismatch'?'70':'89']
+ return doc('<div class="layui-table-view"><div class="layui-table-box"><div class="layui-table-header"><table><tr>'+keys.map((k,i)=>'<th data-field="'+k+'">'+labels[i]+'</th>').join('')+'</tr></table></div><div class="layui-table-main"><table><tbody><tr>'+keys.map((k,i)=>'<td data-field="'+k+'">'+values[i]+'</td>').join('')+'</tr></tbody></table></div></div></div>')
+}
 function list(k,mode){
- const header=heads[k].map((t,i)=>'<th data-field="col'+i+'">'+t+'</th>').join('')+'<th></th>'
- const per=k==='grade'?2:20,records=mode==='empty'?[]:entries[k]
+ const key=i=>k==='grade'&&i===4?'zcjstr':'col'+i
+ const header=heads[k].map((t,i)=>'<th data-field="'+key(i)+'">'+t+'</th>').join('')+'<th></th>'
+ const long=k==='grade'&&['long','mismatch','nodetail'].includes(mode)
+ const per=k==='grade'&&!long?2:20,records=mode==='empty'?[]:long?Array.from({length:29},(_,i)=>[i+1,term,'G'+(700+i),'模拟课程'+(i+1),'89','','2','3.5','必修','学科基础','FORBIDDEN']):entries[k]
  const total=records.length+(mode==='partial'?1:0)
- const data=records.map(row=>'<tr>'+row.map((c,i)=>'<td data-field="col'+i+'">'+c+'</td>').join('')+'</tr>')
+ const data=records.map(row=>'<tr>'+row.map((c,i)=>'<td data-field="'+key(i)+'">'+(long&&i===4&&mode!=='nodetail'?'<a onclick="openParts()">'+c+'</a>':c)+'</td>').join('')+'</tr>')
  const body='<table><tbody id="tbody"></tbody></table><div class="qz-table-empty" id="empty">未查询到相关数据</div>'
  return doc((k==='grade'?'<input readonly placeholder="全部学期">':termInput)+'<button onclick="ask()">查询</button>'+
  '<div class="layui-table-view"><div class="layui-table-box"><div class="layui-table-header"><table><tr>'+header+'</tr></table></div>'+
@@ -38,7 +47,7 @@ function list(k,mode){
  '<div class="layui-table-fixed"><div class="layui-table-header"><table><tr><th>序号</th></tr></table></div><table><tr><td>FORBIDDEN</td></tr></table></div></div>'+
  '<div class="layui-laypage"><span class="layui-laypage-count">共 '+total+' 条</span><span class="layui-laypage-curr" id="curr">1</span>'+
  '<button class="layui-laypage-next" id="advance" onclick="draw(+curr.innerText+1)">下一页</button></div></div>'+
- '<script>let rows='+JSON.stringify(data)+';let per='+per+'; function draw(n){tbody.innerHTML=rows.slice((n-1)*per,n*per).join("");curr.innerText=n;advance.disabled=n*per>=rows.length;empty.hidden=!!rows.length}function ask(){setTimeout(()=>draw(1),80)}'+(k==='grade'?'':'draw(1)')+'</script>')
+ '<script>function openParts(){let f=top.document.createElement("iframe");f.src="/kscj/pscj_list.do";top.document.body.append(f)}let rows='+JSON.stringify(data)+';let per='+per+'; function draw(n){tbody.innerHTML=rows.slice((n-1)*per,n*per).join("");curr.innerText=n;advance.disabled=n*per>=rows.length;empty.hidden=!!rows.length}function ask(){setTimeout(()=>draw(1),80)}'+(k==='grade'?'':'draw(1)')+'</script>')
 }
 const moduleDetail='/xxwcqk/xxwcqkOnkctx.do'
 const modules=doc('<div class="mod-curriculum-system">'+['通识基础','学科拓展'].map((v,i)=>'<div class="mod-item-detail"><div class="header-content"><div class="header-content-title"><span class="header-title-text">课程体系 :</span>'+v+'</div>'+
@@ -62,4 +71,4 @@ function page(k,mode='normal'){
  if(k==='completion')return doc('<iframe src="'+moduleDetail+'"></iframe>')
  return list(k,mode)
 }
-module.exports={routes,portal,moduleDetail,modules,page}
+module.exports={routes,portal,moduleDetail,modules,page,scoreRoute,components}

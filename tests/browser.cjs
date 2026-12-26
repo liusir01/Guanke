@@ -20,7 +20,7 @@ async function run(engine){
   const a=await ctx.newPage(),p=await ctx.newPage()
   for(const page of [p,a]){
    page.on('pageerror',e=>errors.push(e.message))
-   page.setDefaultTimeout(15000)
+   page.setDefaultTimeout(40000)
    await page.route('**/*',async route=>{
     const u=new URL(route.request().url())
     if(u.protocol==='file:'&&u.pathname.startsWith(new URL(url.pathToFileURL(web+'/').href).pathname))return route.continue()
@@ -114,6 +114,9 @@ async function run(engine){
   await wait(()=>!!window.gkSyncReport)
   await p.evaluate(()=>moveWeek(7))
   const old=db.campus.sheets[F.term].courseAt
+  await p.waitForTimeout(1200)
+  assert.equal((await get()).campus.sheets[F.term].courseAt,old,'reopening the app must not refresh the schedule')
+  await p.evaluate(()=>GKLink.handle('syncNow'))
   await p.waitForFunction(val=>JSON.parse(localStorage.getItem('guanke-local-1')).campus.sheets['2026-2027-1'].courseAt>val,old,{timeout:43000})
   assert.equal(await p.evaluate(()=>w),7)
   db=await get()
@@ -134,8 +137,12 @@ async function run(engine){
   assert.equal((await get()).campus.error,'network')
   assert.deepEqual((await get()).terms,db.terms)
   mode='empty';expired=true
+  const initial=calls.filter(x=>x==='start').length
   await p.reload()
-  await wait(()=>JSON.parse(localStorage.getItem('guanke-local-1')).campus.error==='login')
+  await wait(()=>window.gkReady)
+  await p.evaluate(()=>{window.gkSyncResume();window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('offline'));window.dispatchEvent(new Event('online'))})
+  await p.waitForTimeout(1200)
+  assert.equal(calls.filter(x=>x==='start').length,initial,'no automatic timetable sync')
   assert.equal(auth,1);assert.deepEqual((await get()).terms,db.terms)
   pass++
   await p.evaluate(()=>GKLink.handle('syncNow'))

@@ -51,9 +51,10 @@ test('Android 安装器校验应用标识、递增版本、文件摘要及签名
  a.ok(ios.includes('ephemeralSessionConfiguration')&&ios.includes('CC_SHA256')&&ios.includes('[self share:out]'))
  a.doesNotMatch(aSrc,/addJavascriptInterface|CookieManager|getCookie|setHostnameVerifier|setSSLSocketFactory/)
 })
-test('登录跳转不马上弹窗或永久关闭自动重试，课程账号的凭据不跨 WebView',()=>{
+test('打开应用、回前台、恢复联网都不会自行同步课表，账号凭据不跨 WebView',()=>{
  const sync=src('web/sync-ui.js')
- a.ok(sync.includes('age<1250')&&sync.includes('age<6500')&&sync.includes('Date.now()-loginFailed<300000'))
+ a.ok(sync.includes('age<1250')&&sync.includes('age<6500')&&sync.includes("post('recover')"))
+ a.doesNotMatch(sync.slice(sync.indexOf('function init()')),/begin\(|setInterval|syncNow/)
  const java=src('android/app/src/main/java/app/guanke/campus/CampusSync.java')
  a.doesNotMatch(java,/\.getCookie\(|\.setCookie\(|\.addJavascriptInterface\(/)
  a.ok(src('ios/Guanke.m').includes('configuration.websiteDataStore=[WKWebsiteDataStore defaultDataStore]'))

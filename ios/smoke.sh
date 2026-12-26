@@ -20,6 +20,7 @@ for sdk in iphoneos iphonesimulator; do
     test "$(lipo -archs "$app/Guanke")" = arm64
     test -s "$app/Assets.car"
     cmp "$app/web/index.html" web/index.html
+    cmp "$app/web/native.js" web/native.js
     cmp "$app/bridge/school-sync.js" bridge/school-sync.js
     if [[ "$sdk" == iphoneos ]]; then
         test ! -e "$app/embedded.mobileprovision"
@@ -68,12 +69,15 @@ PY
     container="$(xcrun simctl get_app_container "$selected" "$bundle" data)"
     result="$container/Documents/gk-launch.txt"
     for run in fresh relaunch; do
-        SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
+        network=0
+        if [[ "$run" == "relaunch" ]]; then network=1; fi
+        SIMCTL_CHILD_GUANKE_NETWORK="$network" SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
         for ((i=0; i<75; ++i)); do
             if [[ -s "$result" ]]; then break; fi
             sleep 1
         done
         xcrun simctl io "$selected" screenshot "$out/$kind-$run.png"
+        sips -Z 1150 "$out/$kind-$run.png" >/dev/null
         if [[ ! -s "$result" ]] || ! grep -q '^passed ' "$result"; then
             if [[ -s "$result" ]]; then cat "$result"; fi
             echo "Failed on $kind ($run)"
@@ -82,6 +86,18 @@ PY
         fi
         echo "$kind $run: $(cat "$result")"
         mv "$result" "$tmp/$kind-$run.txt"
+        if [[ "$network" == 1 ]]; then
+            net="$container/Documents/gk-network.txt"
+            for ((i=0; i<40; ++i)); do
+                if [[ -s "$net" ]]; then break; fi
+                sleep 1
+            done
+            if [[ -s "$net" ]]; then
+                echo "$kind: $(cat "$net")"
+            else
+                echo "$kind: no school network result"
+            fi
+        fi
     done
     shutdown_sim
 done

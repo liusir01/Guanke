@@ -176,6 +176,57 @@ function sendStudy(term,rows,more=false,summary={}){
  const result={type:'study',data:{term,rows,more,...summary}}
  return JSON.stringify(result).length<=450000?result:{type:'incomplete'}
 }
+// A grade details request selects one visible row of the official result
+// list. Follow the school's own score link. Do not construct a personal URL.
+function readParts(doc,mem,index,row,node){
+ if(!mem.part){
+  const link=node.querySelector('td[data-field="zcjstr"] a')
+  if(!link||!visible(link))return {type:'parts'}
+  const target=(link.getAttribute('href')||'').trim()
+  if(target&&target!=='#'&&!/^javascript:void\(0\);?$/.test(target))return {type:'parts'}
+  mem.part={index,row,since:Date.now()}
+  if(!click(link))return {type:'parts'}
+  return wait
+ }
+ if(mem.part.index!==index||JSON.stringify(row)!==JSON.stringify(mem.part.row))return {type:'mismatch'}
+ if(Date.now()-mem.part.since>18000)return {type:'parts'}
+ const root=doc.defaultView.top
+ if(root.location.origin!==origin||root.location.pathname!==home)return wait
+ const frames=find(root.document,'iframe').filter(f=>{
+  const src=new URL(f.getAttribute('src')||'',root.location.href)
+  return src.origin===origin&&src.pathname==='/kscj/pscj_list.do'
+ })
+ if(frames.length!==1)return wait
+ let detail
+ try{
+  const win=frames[0].contentWindow
+  if(win.location.origin!==origin||win.location.pathname!=='/kscj/pscj_list.do')return wait
+  detail=win.document
+ }catch(_){return wait}
+ if(detail.readyState==='loading'||!detail.body||find(detail,'.layui-layer-loading,.layui-table-loading,[aria-busy=true]').length)return wait
+ const header=find(detail,'.layui-table-header table').find(tbl=>tbl.querySelector('th[data-field="zcj"]'))
+ const table=header?.closest('.layui-table-view,.layui-table-box')||detail
+ const rows=find(table,'.layui-table-main tbody tr').filter(r=>r.querySelector('td[data-field="zcj"]'))
+ if(!header||rows.length!==1){
+  if(find(table,'.qz-table-empty,.layui-none').length&&Date.now()-mem.part.since>2200)return {type:'parts'}
+  return wait
+ }
+ const fields=new Map(Array.from(rows[0].querySelectorAll('td[data-field]')).map(n=>[n.getAttribute('data-field'),n]))
+ const parts=[],ids=new Set()
+ for(const th of header.querySelectorAll('th[data-field]')){
+  const key=th.getAttribute('data-field')
+  if(!/^cjxm\d{1,2}$/.test(key)||ids.has(key))continue
+  ids.add(key)
+  const name=label(th).replace(/[\uE000-\uF8FF]/g,'').slice(0,30)
+  if(!name||!fields.has(key))continue
+  const score=textOf(fields.get(key),24),weight=textOf(fields.get(key+'bl'),20)
+  parts.push({name,score,weight})
+ }
+ const total=textOf(fields.get('zcj'),24)
+ if(!parts.length)return {type:'parts'}
+ if(!settle(mem.part,JSON.stringify([parts,total]),280))return wait
+ return {type:'gradeParts',data:{index:index+1,name:row.name,code:row.code||'',term:row.term,score:row.score,total,parts}}
+}
 function studyTable(doc,mem,kind){
  const expected=fieldsByKind[kind]
  const needs=kind==='grade'?['name','term','score','credit','points']:kind==='exam'?['name','when','room']:['name','week','status','periods']
@@ -223,6 +274,11 @@ function studyTable(doc,mem,kind){
  if(sig===mem.used||!settle(mem,sig))return wait
  const next=find(doc,'.layui-laypage-next').find(x=>!x.closest('.layui-disabled,[disabled],[aria-disabled=true]'))
  const n=seen+rows.length
+ if(kind==='grade'&&options.part){
+  const p=Number(options.part)-1
+  if(!Number.isInteger(p)||p<seen||p>=1000||!next&&p>=n)return {type:'mismatch'}
+  if(p<n)return readParts(doc,mem,p,rows[p-seen],tr[p-seen])
+ }
  if(n>1000||page>=50||Number(total)>1000||total!=null&&(next?n>=Number(total):n!==Number(total)))return {type:'incomplete'}
  if(next){
   if(!current||!total||!click(next))return {type:'incomplete'}
