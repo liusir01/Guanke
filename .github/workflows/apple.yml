@@ -1,0 +1,24 @@
+name: Apple build and launch checks
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  universal:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Compile release and test iPad and iPhone
+        run: bash ios/smoke.sh
+      - name: Save test screenshots and verified unsigned IPA
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: Guanke-Apple
+          path: |
+            build/*.png
+            build/*.ipa
+          retention-days: 3
+          if-no-files-found: warn
