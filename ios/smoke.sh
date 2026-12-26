@@ -99,6 +99,7 @@ PY
                 if [[ -s "$net" ]]; then break; fi
                 sleep 1
             done
+            if [[ -s "$result" ]] && grep -q '^failed ' "$result"; then cat "$result"; exit 1; fi
             if [[ -s "$net" ]]; then
                 echo "$kind: $(cat "$net")"
             else

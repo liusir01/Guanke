@@ -113,17 +113,35 @@
 }
 - (void)gkSmokeProbe {
     if(!self.started || self.inSync || self.site || !self.nativeUI.ready) return;
+    [self.nativeUI smoke:@"version"];
+    [self performSelector:@selector(gkSmokeUpdatePanel) withObject:nil afterDelay:1.0];
+}
+- (void)gkSmokeUpdatePanel {
+    if(![self.nativeUI.panelTitle isEqualToString:@"应用更新"]) {
+        [self gkSmokeWrite:@"failed native update panel"];
+        return;
+    }
+    [self.nativeUI smoke:@"close"];
+    [self performSelector:@selector(gkSmokeOpenLogin) withObject:nil afterDelay:0.85];
+}
+- (void)gkSmokeOpenLogin {
+    if(self.inSync||self.site||!self.nativeUI.ready)return;
     [self.nativeUI smoke:@"syncMain"];
     [self performSelector:@selector(gkSmokeNetwork:) withObject:@0 afterDelay:1.0];
 }
 - (void)gkSmokeNetwork:(NSNumber *)attempt {
     BOOL shown=self.inSync && self.revealed && self.siteReady && self.site.window && loginPage(self.site.URL);
-    if(!shown && attempt.integerValue<49) {
+    if(!self.inSync && !self.site && attempt.integerValue==23)[self.nativeUI smoke:@"syncMain"];
+    if((!shown||attempt.integerValue<6) && attempt.integerValue<53) {
         [self performSelector:@selector(gkSmokeNetwork:) withObject:@(attempt.integerValue+1) afterDelay:1.0];
         return;
     }
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     NSString *value=shown?@"school HTTPS login visible, no credentials":@"school HTTPS login not confirmed on CI network";
-    [value writeToURL:[dir URLByAppendingPathComponent:@"gk-network.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    [self.local evaluateJavaScript:@"window.GKUpdate && GKUpdate.summary().includes('已是最新版')" completionHandler:^(id ok,NSError *error) {
+        NSString *updates=!error && [ok boolValue]?@"public GitHub version verified":@"public GitHub version not confirmed";
+        NSString *result=[NSString stringWithFormat:@"%@, %@",value,updates];
+        [result writeToURL:[dir URLByAppendingPathComponent:@"gk-network.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    }];
     if(self.inSync){[self emit:@"cancel"];[self removeSite];}
 }

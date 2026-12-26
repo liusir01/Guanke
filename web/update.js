@@ -1,6 +1,6 @@
 'use strict'
 ;(function(root){
- const version='3.1.0'
+ const version='3.1.1'
  const repo='https://github.com/liusir01/Guanke'
  const supported=v=>typeof v==='string'&&/^(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}$/.test(v)
  function compare(a,b){
@@ -8,11 +8,16 @@
   const x=a.split('.').map(Number),y=b.split('.').map(Number)
   return x[0]-y[0]||x[1]-y[1]||x[2]-y[2]
  }
- function metadata(source,android){
+ function releaseVersion(source){
   if(source?.draft!==false||source.prerelease!==false||!Array.isArray(source.assets))throw Error('release')
   const v=String(source.tag_name||'').replace(/^v/,'')
   if(!supported(v)||source.tag_name!=='v'+v)throw Error('tag')
-  const file='Guanke-'+v+(android?'-android.apk':'-ios-unsigned.ipa')
+  return v
+ }
+ function filename(v,android){return 'Guanke-'+v+(android?'-android.apk':'-ios-unsigned.ipa')}
+ function metadata(source,android){
+  const v=releaseVersion(source)
+  const file=filename(v,android)
   const url=repo+'/releases/download/v'+v+'/'+file
   const assets=source.assets.filter(x=>x?.name===file&&x.state==='uploaded'&&x.browser_download_url===url)
   if(assets.length!==1||!Number.isSafeInteger(assets[0].size)||assets[0].size<10000||assets[0].size>33554432)throw Error('asset')
@@ -20,86 +25,125 @@
   if(typeof digest!=='string'||!/^sha256:[a-f0-9]{64}$/.test(digest))throw Error('digest')
   return {v,hash:digest.slice(7),size:assets[0].size}
  }
- if(typeof module!=='undefined'){module.exports={compare,metadata,version};return}
+ // A release can be public while one of its two installers is still pending.
+ function inspect(source,android){
+  const v=releaseVersion(source)
+  if(compare(v,version)<=0)return {v}
+  if(!source.assets.some(x=>x?.name===filename(v,android)&&x.state==='uploaded'))return {v,waiting:true}
+  return metadata(source,android)
+ }
+ if(typeof module!=='undefined'){module.exports={compare,metadata,version,inspect};return}
  const android=!!root.GuankeDevice?.release
  const ios=!!root.webkit?.messageHandlers?.release
  const available=android||ios
- let task='',message='',latest=null,last=0,attempted=0,userCheck=false
  const key='guanke-updates-v1'
- let auto=true
+ const DAY=86400000
+ let task='',message='',latest=null,last=0,attempted=0,userCheck=false,auto=true
+ let trouble='',watch=null,id=0
+ const newer=()=>!!latest&&compare(latest.v,version)>0
+ const waiting=()=>newer()&&latest.waiting===true
+ const pending=()=>newer()&&!waiting()
+ const current=()=>!!last&&!newer()&&Date.now()>=last&&Date.now()-last<DAY
  function read(){
   try{
    const s=JSON.parse(localStorage.getItem(key)||'{}')
    auto=s.enabled!==false
-   if(s.version===version&&typeof s.at==='number'&&s.at<=Date.now()){
-    last=s.at
-    if(s.latest&&supported(s.latest.v)&&/^[a-f0-9]{64}$/.test(s.latest.hash)&&Number.isSafeInteger(s.latest.size)&&s.latest.size>0&&s.latest.size<=33554432)latest=s.latest
-   }
+   if(s.version!==version||!Number.isSafeInteger(s.at)||s.at<=0||s.at>Date.now())return
+   const x=s.latest
+   if(!supported(x?.v))return
+   if(compare(x.v,version)<=0)latest={v:x.v}
+   else if(x.waiting===true)latest={v:x.v,waiting:true}
+   else if(typeof x.hash==='string'&&/^[a-f0-9]{64}$/.test(x.hash)&&Number.isSafeInteger(x.size)&&x.size>=10000&&x.size<=33554432)latest={v:x.v,hash:x.hash,size:x.size}
+   else return
+   last=s.at
   }catch(_){}
  }
  function write(){try{localStorage.setItem(key,JSON.stringify({enabled:auto,version,at:last,latest}))}catch(_){}}
- const pending=()=>latest&&compare(latest.v,version)>0
- const summary=()=>pending()?'有新版本 '+latest.v:'当前版本 '+version+(auto?' · 自动检查':' · 手动检查')
+ function title(){
+  if(task==='check')return '正在检查更新'
+  if(task==='download')return '正在下载安装包'
+  if(trouble)return trouble
+  if(waiting())return '新版 '+latest.v+' 正在发布'
+  if(pending())return '发现新版本 '+latest.v
+  if(current())return '已是最新版'
+  return last?'可重新检查更新':'检查新版本'
+ }
+ const summary=()=>task||trouble||newer()||current()?title()+' · '+version:'当前版本 '+version+(auto?' · 自动检查':' · 手动检查')
  function post(cmd){
-  const raw=JSON.stringify(cmd==='download'?{cmd,...latest}:{cmd})
+  if(cmd!=='releases'){
+   const active=++id
+   clearTimeout(watch)
+   watch=setTimeout(()=>{if(id===active&&task===cmd)result({type:'timeout',id:active})},cmd==='check'?32000:190000)
+  }
+  const raw=JSON.stringify(cmd==='download'?{cmd,id,...latest}:cmd==='check'?{cmd,id}:{cmd})
   if(android)root.GuankeDevice.release(raw)
   else root.webkit.messageHandlers.release.postMessage(raw)
  }
  function panel(){
-  const desc=pending()?('发现新版 '+latest.v):task==='check'?'正在检查版本':last?'已安装 '+version:'莞课 '+version
-  const stamp=last?'上次成功检查 '+md(now(last).date)+' '+now(last).time:'尚未检查'
-  const tip=android?'安装包在本机核对大小、SHA-256、应用包名、签名和版本。通过后由安卓系统确认安装。':'下载未签名 IPA，核对大小和 SHA-256 后打开分享菜单。请使用自己的签名工具签名安装。'
+  const stamp=last?'上次成功检查 '+md(now(last).date)+' '+now(last).time:'尚未完成检查'
+  const tip=android?'核对包名、签名、大小、版本号和 SHA-256 后，由系统确认安装。':'核对大小与 SHA-256 后，使用自己的签名工具签名安装通用 IPA。'
   const info=pending()?'<p>安装包 '+(latest.size/1048576).toFixed(2)+' MB</p><details class="studyExplain"><summary>查看 SHA-256</summary><p style="overflow-wrap:anywhere">'+E(latest.hash)+'</p></details>':''
-  show('应用更新','<div class="brandHead"><img width="52" height="52" alt="" src="icon-192.png"><div><h2>'+E(desc)+'</h2><small>'+E(stamp)+'</small></div></div>'+
-   info+'<p class="note">'+E(message||(pending()?tip:'前台启动后每天最多自动检查一次，不影响课表和教务同步。'))+'</p>'+
-   (task?'<div class="studyLoading" role="status"><i></i>'+(task==='check'?'连接 GitHub Releases…':'正在下载并校验…')+'</div>':
+  const detail=message||(waiting()?'GitHub 已发布版本信息，'+(android?'安卓 APK':'苹果 IPA')+' 还未上传完成，请稍后重新检查。':pending()?tip:current()?'没有需要安装的更新。':auto?'每天自动检查一次，也可以随时手动检查。':'自动检查已关闭，可以随时手动检查。')
+  show('应用更新','<div class="studyTop"><b>'+E(title())+'</b><small>当前版本 '+version+'</small><strong>'+(!task&&!trouble&&current()?'✓':'')+'</strong></div>'+
+   '<small>'+E(stamp)+'</small>'+
+   (task?'<div class="studyLoading" role="status"><i></i>'+(task==='check'?'正在连接 GitHub…':'正在下载并校验…')+'</div>':
+   '<p class="note'+(trouble?' warn':'')+'">'+E(detail)+'</p>'+info+
    (pending()?btn('versionDownload',I('download',18)+(android?'下载并安装':'下载未签名 IPA'),'primary block'):'')+
-    btn('versionCheck','立即检查',(pending()?'text':'secondary')+' block top'))+
+   btn('versionCheck',trouble||waiting()?'重新检查':'立即检查',(pending()?'text':'primary')+' block top'))+
    '<label>自动检查正式版</label>'+segmented('versionAuto',[['yes','开启'],['no','关闭']],auto?'yes':'no','full')+
-   '<p class="hint">仅访问 liusir01/Guanke 的公开发布信息，不发送学号、课表、成绩或学校登录信息。'+E(tip)+'</p>'+
+   '<p class="hint">仅检查 GitHub 上的公开版本。不会发送课表、成绩或学校登录信息。</p>'+
    btn('versions',I('external-link',16)+'查看正式发布页','text block top'),'version')
+  root.GKNative?.schedule()
  }
  function check(manual){
   if(!available||task)return
-  if(!manual&&(!auto||document.hidden||!navigator.onLine||Date.now()-last<86400000||Date.now()-attempted<3600000||modal||GKLink.isBusy()))return
-  attempted=Date.now();task='check';message='';userCheck=manual
+  if(!manual&&(!auto||document.hidden||!navigator.onLine||Date.now()-last<(waiting()?3600000:DAY)||Date.now()-attempted<3600000||modal||GKLink.isBusy()))return
+  attempted=Date.now();task='check';message='';trouble='';userCheck=manual
   if(manual)panel()
   try{post('check')}catch(_){result({type:'error'})}
  }
  function result(raw){
   if(!task)return
-  const download=task==='download'
-  task=''
   let response=raw
+  try{if(typeof response==='string')response=JSON.parse(response)}catch(_){response=null}
+  if(response?.id!=null&&response.id!==id)return
+  const download=task==='download'
+  clearTimeout(watch);watch=null;task=''
   try{
-   if(typeof response==='string')response=JSON.parse(raw)
    if(download){
     if(response?.type!=='ready')throw Error('download')
     message=android?'校验通过，已交给系统安装。':'校验通过，请在分享菜单中存储或打开 IPA。'
    }else{
     if(response?.type!=='metadata')throw Error('query')
-    latest=metadata(response.release,android)
+    latest=inspect(response.release,android)
     last=Date.now()
-    if(pending()){message=''}else message='当前已是最新正式版。'
     write()
     if(pending()&&!userCheck&&!modal)toast('发现莞课 '+latest.v+'，前往「我的 → 应用更新」下载。')
    }
   }catch(_){
-   message=response?.type==='signature'?'安装包签名或版本与本机不匹配，已停止安装。':
-    response?.type==='verify'?'安装包校验失败，下载文件已丢弃。':
-    response?.type==='installer'?'系统未能启动安装，仍可在正式发布页下载安装包。':
-    download?'下载没有完成，请检查网络后重试。':'未取得可校验的正式版。请检查网络，或查看正式发布页。'
+   const type=response?.type
+   trouble=download?'下载未完成':type==='timeout'?'检查超时':type==='limited'?'检查受限':'检查失败'
+   message=type==='signature'?'安装包签名或版本与本机不匹配，已停止安装。':
+    type==='verify'?'安装包校验失败，下载文件已丢弃。':
+    type==='installer'?'系统未能启动安装，可在正式发布页下载安装包。':
+    type==='limited'?'GitHub 暂时限制了查询频率，请稍后再试，或直接查看正式发布页。':
+    type==='timeout'?'连接 GitHub 超时，请检查网络后重试。':
+    type==='missing'?'仓库暂时没有可查询的正式版本。':
+    type==='busy'?'上一次请求还在结束，请稍后重试。':
+    type==='metadata'?'版本或安装包校验信息不完整，请稍后重试。':
+    '暂时无法连接 GitHub，请检查网络后重试。'
   }
   if(modal==='version')panel()
-  else if(tab==='me'&&!modal)render()
+  else if(tab==='me'&&!modal){render();root.GKNative?.schedule()}
+  if(userCheck&&!download&&!modal)toast(title())
  }
  function action(code){
   if(!available)return false
   switch(code){
-   case 'version':panel();return true
+   case 'version':if(!task&&(!last||Date.now()-last>=DAY)&&!trouble)check(true);else panel();return true
    case 'versionCheck':check(true);return true
    case 'versionDownload':
-    if(!task&&pending()){task='download';message='';panel();try{post('download')}catch(_){result({type:'error'})}}
+    if(!task&&pending()){task='download';message='';trouble='';userCheck=true;panel();try{post('download')}catch(_){result({type:'error'})}}
     return true
    case 'versions':post('releases');return true
    case 'versionAuto:yes':case 'versionAuto:no':

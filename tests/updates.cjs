@@ -39,7 +39,7 @@ test('后台检查只读取公开版本，下载必须由用户触发，成功�
   vm.createContext(g);vm.runInContext(src('web/update.js'),g);g.GKUpdate.init();timer.pop()()
   return g
  }
- const g=load();a.deepEqual(jobs,[{cmd:'check'}])
+ const g=load();a.deepEqual(jobs,[{cmd:'check',id:1}])
  g.gkRelease({type:'metadata',release:release('3.1.2')})
  a.match(g.GKUpdate.summary(),/3\.1\.2/)
  const again=load();a.equal(jobs.length,1);a.match(again.GKUpdate.summary(),/3\.1\.2/)
@@ -58,4 +58,51 @@ test('打开应用、回前台、恢复联网都不会自行同步课表，账�
  const java=src('android/app/src/main/java/app/guanke/campus/CampusSync.java')
  a.doesNotMatch(java,/\.getCookie\(|\.setCookie\(|\.addJavascriptInterface\(/)
  a.ok(src('ios/Guanke.m').includes('configuration.websiteDataStore=[WKWebsiteDataStore defaultDataStore]'))
+})
+test('先核对正式版本，同版或旧版不要求安装包，新版缺本端文件时提示等待',()=>{
+ for(const android of [true,false]){
+  const older=release('2.2.0'),same=release(),next=release('3.1.2')
+  a.deepEqual(U.inspect({...same,assets:[]},android),{v:U.version})
+  a.deepEqual(U.inspect({...older,assets:[]},android),{v:'2.2.0'})
+  a.deepEqual(U.inspect({...next,assets:[next.assets[android?1:0]]},android),{v:'3.1.2',waiting:true})
+  a.deepEqual(U.inspect(next,android),U.metadata(next,android))
+  a.throws(()=>U.inspect({...same,draft:true},android))
+  a.throws(()=>U.inspect({...next,assets:next.assets.map(x=>({...x,digest:'invalid'}))},android))
+ }
+})
+test('手动检查显示明确结果、可重试、忽略过时回调，关闭后重开仍能看到最新状态',()=>{
+ for(const apple of [false,true]){
+  const jobs=[],saved=new Map(),timer=[]
+  const load=()=>{
+   const send=raw=>jobs.push(JSON.parse(raw))
+   const g={document:{hidden:false,addEventListener(){}},addEventListener(){},navigator:{onLine:true},modal:'',tab:'me',GKLink:{isBusy:()=>false},toast(){},render(){},
+    localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},clearTimeout(){},setTimeout:f=>timer.push(f),setInterval(){},
+    E:x=>x,I:()=>'',btn:(id,label)=>label,segmented:()=>'',md:()=>'',now:()=>({date:'',time:''}),show:(title,body,mode)=>{g.body=body;g.modal=mode}}
+   if(apple)g.webkit={messageHandlers:{release:{postMessage:send}}}
+   else g.GuankeDevice={release:send}
+   vm.createContext(g);vm.runInContext(src('web/update.js'),g);g.GKUpdate.init()
+   return g
+  }
+  const g=load()
+  g.GKUpdate.action('version')
+  a.match(g.body,/正在检查更新/);a.equal(jobs.length,1)
+  const finish=response=>g.gkRelease(JSON.stringify({...response,id:jobs.at(-1).id}))
+  finish({type:'metadata',release:release()})
+  a.match(g.body,/<b>已是最新版<\/b>/)
+  a.match(g.GKUpdate.summary(),/已是最新版/)
+  const again=load();again.GKUpdate.action('version');a.match(again.body,/已是最新版/);a.equal(jobs.length,1)
+  g.GKUpdate.action('versionCheck')
+  timer.at(-1)();a.match(g.body,/检查超时/);a.doesNotMatch(g.body,/已是最新版/)
+  g.GKUpdate.action('versionCheck')
+  g.gkRelease({id:jobs.at(-2).id,type:'metadata',release:release()});a.match(g.body,/正在检查更新/)
+  finish({type:'limited'});a.match(g.body,/检查受限/);a.doesNotMatch(g.body,/已是最新版/)
+  g.GKUpdate.action('versionCheck');finish({type:'error'});a.match(g.body,/检查失败/);a.doesNotMatch(g.body,/已是最新版/)
+  g.GKUpdate.action('versionCheck');finish({type:'metadata',release:{...release('3.1.2'),assets:[]}})
+  a.match(g.body,/正在发布/);a.doesNotMatch(g.body,/下载并安装|下载未签名 IPA/)
+  g.GKUpdate.action('versionCheck');finish({type:'metadata',release:release('3.1.2')})
+  a.match(g.body,/发现新版本 3\.1\.2/);a.match(g.body,apple?/下载未签名 IPA/:/下载并安装/)
+  a.ok(jobs.every(x=>x.cmd==='check'))
+  g.GKUpdate.action('versionDownload');a.equal(jobs.at(-1).cmd,'download')
+  finish({type:'verify'});a.match(g.body,/安装包校验失败/)
+ }
 })

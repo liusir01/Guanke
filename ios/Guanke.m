@@ -728,7 +728,9 @@ static UIButton *button(id target,SEL action,NSString *title){
         return;
     }
     BOOL download=[op isEqualToString:@"download"];
-    if(self.releaseBusy||(!download&&![op isEqualToString:@"check"]))return;
+    if(!download&&![op isEqualToString:@"check"])return;
+    NSNumber *requestID=@([cfg[@"id"] integerValue]);
+    if(self.releaseBusy){[self send:@"gkRelease" args:@[@{@"type":@"busy",@"id":requestID}]];return;}
     NSString *v=str(cfg[@"v"]),*digest=str(cfg[@"hash"]);
     NSInteger size=[cfg[@"size"] integerValue];
     NSString *path=@"https://api.github.com/repos/liusir01/Guanke/releases/latest";
@@ -740,7 +742,7 @@ static UIButton *button(id target,SEL action,NSString *title){
             unsigned short x=[v characterAtIndex:i];
             if((x<'0'||x>'9')&&x!='.')valid=NO;
         }
-        if(!valid){[self send:@"gkRelease" args:@[@{@"type":@"verify"}]];return;}
+        if(!valid){[self send:@"gkRelease" args:@[@{@"type":@"verify",@"id":requestID}]];return;}
         file=[NSString stringWithFormat:@"Guanke-%@-ios-unsigned.ipa",v];
         path=[NSString stringWithFormat:@"https://github.com/liusir01/Guanke/releases/download/v%@/%@",v,file];
     }
@@ -750,8 +752,16 @@ static UIButton *button(id target,SEL action,NSString *title){
     config.timeoutIntervalForRequest=20;
     config.timeoutIntervalForResource=download?180:30;
     NSURLSession *session=[NSURLSession sessionWithConfiguration:config];
-    NSURLSessionDataTask *job=[session dataTaskWithURL:[NSURL URLWithString:path] completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
-        NSDictionary *result=@{@"type":@"error"};
+    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:path]];
+    request.cachePolicy=NSURLRequestReloadIgnoringLocalCacheData;
+    [request setValue:@"Guanke-Release-Check" forHTTPHeaderField:@"User-Agent"];
+    [request setValue:@"no-cache" forHTTPHeaderField:@"Cache-Control"];
+    [request setValue:(download?@"application/octet-stream":@"application/vnd.github+json") forHTTPHeaderField:@"Accept"];
+    NSURLSessionDataTask *job=[session dataTaskWithRequest:request completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
+        NSInteger status=[response isKindOfClass:[NSHTTPURLResponse class]]?[(NSHTTPURLResponse *)response statusCode]:0;
+        NSString *reason=error.code==NSURLErrorTimedOut?@"timeout":
+            (status==429||status==403)?@"limited":(status==404&&!download)?@"missing":@"error";
+        NSDictionary *result=@{@"type":reason};
         NSURL *u=response.URL,*out=nil;
         BOOL ok=!error&&[response isKindOfClass:[NSHTTPURLResponse class]]&&
             [(NSHTTPURLResponse *)response statusCode]==200&&[u.scheme isEqualToString:@"https"]&&
@@ -776,7 +786,9 @@ static UIButton *button(id target,SEL action,NSString *title){
         }
         [[NSOperationQueue mainQueue] addOperationWithBlock:^{
             self.releaseBusy=NO;
-            [self send:@"gkRelease" args:@[result]];
+            NSMutableDictionary *reply=[result mutableCopy];
+            reply[@"id"]=requestID;
+            [self send:@"gkRelease" args:@[reply]];
             if(out)[self share:out];
         }];
     }];

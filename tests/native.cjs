@@ -13,10 +13,11 @@ async function check(engine){
   page.on('pageerror',e=>issues.push(e.message))
   await page.route('**/*',r=>r.request().url().startsWith(home.slice(0,-10))?r.continue():r.abort())
   await page.addInitScript(ios=>{
-   window.calls=[];window.dock=[]
+   window.calls=[];window.dock=[];window.requests=[]
+   const release=x=>window.requests.push(JSON.parse(x))
    const sync=x=>window.calls.push(JSON.parse(x)),layout=x=>window.view=JSON.parse(x)
-   if(ios)Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{sync:{postMessage:sync},release:{postMessage(){}},layout:{postMessage:layout},school:{postMessage(){}},dock:{postMessage:x=>window.dock.push(x)}}}})
-   else window.GuankeDevice={sync,layout,release(){},school(){},theme(){},preview(){}}
+   if(ios)Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{sync:{postMessage:sync},release:{postMessage:release},layout:{postMessage:layout},school:{postMessage(){}},dock:{postMessage:x=>window.dock.push(x)}}}})
+   else window.GuankeDevice={sync,layout,release,school(){},theme(){},preview(){}}
   },ios)
   await page.goto(home)
   await page.waitForFunction(()=>window.view,null,{timeout:8000})
@@ -131,6 +132,23 @@ async function check(engine){
   await close()
   await page.evaluate(()=>{window.gkSyncResume();window.dispatchEvent(new Event('online'))})
   assert.equal(await page.evaluate(()=>window.calls.some(c=>c.cmd==='start')),false)
+  await tap('tab:me')
+  const version=await page.evaluate(()=>GKUpdate.summary().match(/\d+\.\d+\.\d+/)?.[0])
+  assert.ok(version)
+  await tap('version')
+  await page.waitForFunction(()=>window.requests.some(x=>x.cmd==='check'))
+  await page.evaluate(v=>gkRelease({id:window.requests.at(-1).id,type:'metadata',release:{tag_name:'v'+v,draft:false,prerelease:false,assets:[]}}),version)
+  await page.waitForFunction(()=>window.view.modal?.rows.some(r=>r.title==='已是最新版'),null,{timeout:5100})
+  assert.ok((await state()).modal.rows.some(r=>r.action==='versionCheck'))
+  await close()
+  assert.ok((await state()).rows.some(r=>r.action==='version'&&r.sub.includes('已是最新版')))
+  await tap('version')
+  await tap('versionCheck')
+  await page.evaluate(()=>gkRelease(JSON.stringify({id:window.requests.at(-1).id,type:'timeout'})))
+  await page.waitForFunction(()=>window.view.modal?.rows.some(r=>r.title==='检查超时'),null,{timeout:5100})
+  assert.ok((await state()).modal.rows.some(r=>r.action==='versionCheck'))
+  await close()
+  await tap('tab:table')
   await tap('syncMain')
   const start=await page.evaluate(()=>window.calls.find(c=>c.cmd==='start'))
   assert.ok(start&&start.interactive)
@@ -138,7 +156,7 @@ async function check(engine){
   assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.cmd==='recover').length),1)
   await page.evaluate(t=>gkSyncReport(t,{type:'cancel'}),start.ticket)
   assert.deepEqual(issues,[])
-  console.log('PASS',engine,'native timetable, time pairs, adjacent week, panels, four tabs, manual sync and protected login return')
+  console.log('PASS',engine,'native timetable, time pairs, adjacent week, panels, four tabs, update status and retry, manual sync and protected login return')
  }catch(e){console.error('bridge issues',issues);throw e}finally{await browser.close()}
 }
 ;(async()=>{for(const name of ['chromium','webkit'])await check(name)})().catch(e=>{console.error(e);process.exitCode=1})

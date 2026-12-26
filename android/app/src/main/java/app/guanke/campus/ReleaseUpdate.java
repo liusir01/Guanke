@@ -35,6 +35,10 @@ final class ReleaseUpdate {
         for(byte b:bytes)text.append(digits[(b&255)>>>4]).append(digits[b&15]);
         return text.toString();
     }
+    private static final class HttpFailure extends IOException {
+        final int code;
+        HttpFailure(int code){this.code=code;}
+    }
     private void read(String initial,OutputStream dst,int bound)throws IOException{
         URL url=new URL(initial);
         for(int hops=0;hops<5&&!stopped;hops++){
@@ -46,7 +50,8 @@ final class ReleaseUpdate {
                 throw new IOException("host");
             HttpsURLConnection c=(HttpsURLConnection)url.openConnection();
             connection=c;
-            c.setInstanceFollowRedirects(false);c.setConnectTimeout(13000);c.setReadTimeout(35000);
+            c.setInstanceFollowRedirects(false);c.setConnectTimeout(11000);c.setReadTimeout(API.equals(initial)?17000:35000);
+            c.setRequestProperty("Cache-Control","no-cache");
             c.setUseCaches(false);c.setRequestProperty("User-Agent","Guanke-Release-Check");
             c.setRequestProperty("Accept",API.equals(initial)?"application/vnd.github+json":"application/octet-stream");
             try{
@@ -56,7 +61,8 @@ final class ReleaseUpdate {
                     if(location==null)throw new IOException("redirect");
                     url=new URL(url,location);continue;
                 }
-                if(status!=200||c.getContentLengthLong()>bound)throw new IOException("response");
+                if(status!=200)throw new HttpFailure(status);
+                if(c.getContentLengthLong()>bound)throw new IOException("response");
                 try(InputStream in=new BufferedInputStream(c.getInputStream())){
                     int size=0;byte[] bytes=new byte[16384];
                     for(int n;(n=in.read(bytes))!=-1;){
@@ -136,14 +142,21 @@ final class ReleaseUpdate {
                 activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(REPO+"/releases/latest")));
                 return;
             }
-            if(busy||!("download".equals(cmd)||"check".equals(cmd)))return;
+            if(!("download".equals(cmd)||"check".equals(cmd)))return;
+            final int job=cfg.optInt("id");
+            if(busy){activity.releaseResult(new JSONObject().put("type","busy").put("id",job));return;}
             busy=true;
             worker.execute(()->{
                 JSONObject reply=new JSONObject();
                 try{
                     if("check".equals(cmd))reply.put("release",latest()).put("type","metadata");
                     else reply.put("type",download(cfg));
-                }catch(Exception ignored){}
+                }catch(Exception failure){
+                    int status=failure instanceof HttpFailure?((HttpFailure)failure).code:0;
+                    String reason=failure instanceof java.net.SocketTimeoutException?"timeout":
+                        status==403||status==429?"limited":status==404&&"check".equals(cmd)?"missing":"error";
+                    try{reply.put("type",reason);}catch(JSONException ignored){}
+                }
                 activity.runOnUiThread(()->{
                     busy=false;
                     if(stopped||activity.isDestroyed()||activity.isFinishing())return;
@@ -157,7 +170,7 @@ final class ReleaseUpdate {
                             activity.startActivity(start);
                         }catch(Exception unavailable){type="installer";}
                     }
-                    try{activity.releaseResult(reply.put("type",type));}catch(JSONException ignored){}
+                    try{activity.releaseResult(reply.put("type",type).put("id",job));}catch(JSONException ignored){}
                 });
             });
         }catch(Exception ignored){activity.note("应用更新服务暂不可用。");}

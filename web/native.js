@@ -296,7 +296,7 @@
   out.rows.push(item('教务同步',GKLink.brief(),'syncPanel','',0),heading('课表管理'),item('我的学期','新建学期、切换或修改开学日期','terms','',1),item('课程与日程','搜索、编辑和添加排课','find','',3),item('调停课记录','学校记录和本地调整','changes','',2),item('未排课及备注','','notes','',5),heading('偏好与数据'),item('外观与布局','深浅色、周末、课表行高','settings','',3),item('上课时间','各节起止时间和错峰安排','bells','',0))
   if(android)out.rows.push(item('桌面小组件','在桌面查看下一项','widget','',1))
   if(!demo)out.rows.push(item('保存课表图片','第 '+w+' 周 · PNG','weekImage','',3),item('日历提醒','导出 ICS 文件','export','',2))
-  out.rows.push(item('备份全部学期','导出到本机或其他设备','backup','',0),item('恢复备份与其他课表','从本机文件或文字恢复','import','',5),heading('关于'),item('应用更新',GKUpdate.summary(),'version','',0),item('关于莞课','版本 3.1.0  ·  数据与隐私','about','',1))
+  out.rows.push(item('备份全部学期','导出到本机或其他设备','backup','',0),item('恢复备份与其他课表','从本机文件或文字恢复','import','',5),heading('关于'),item('应用更新',GKUpdate.summary(),'version','',0),item('关于莞课','版本 3.1.1  ·  数据与隐私','about','',1))
  }
  function publish(){
   nextFrame=false
