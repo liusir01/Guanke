@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import Foundation
+import UniformTypeIdentifiers
 
 // The data channel accepts plain view models from the bundled local engine.
 // The separate education site has no script-message handler.
@@ -41,6 +42,7 @@ struct Entry {
 @MainActor final class Campus: ObservableObject {
     @Published var scene = Entry()
     @Published var toast = ""
+    @Published var picking = false
     var handler: (String) -> Void
     var dismissTask: DispatchWorkItem?
     init(handler: @escaping (String) -> Void) { self.handler = handler }
@@ -49,7 +51,26 @@ struct Entry {
               let command = String(data:bytes,encoding:.utf8) else { return }
         handler(command)
     }
-    func tap(_ key: String) { if !key.isEmpty { dispatch("do",key) } }
+    func tap(_ key: String) {
+        if key == "pick" { picking = true; return }
+        if !key.isEmpty { dispatch("do",key) }
+    }
+    func restore(_ url: URL) {
+        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let reader = try FileHandle(forReadingFrom:url)
+                defer { try? reader.close() }
+                guard let bytes = try reader.read(upToCount:4_194_305),
+                      !bytes.isEmpty && bytes.count <= 4_194_304 else { throw CocoaError(.fileReadTooLarge) }
+                let body = bytes.base64EncodedString()
+                DispatchQueue.main.async { self?.dispatch("restore","",body) }
+            } catch {
+                DispatchQueue.main.async { self?.show("请选用不超过 4 MB 的课表备份或 Excel 文件。") }
+            }
+        }
+    }
     func back() { dispatch("back","") }
     func input(_ item: Entry, _ value: String) { dispatch("field",item["id"],value) }
     func show(_ message: String) {
@@ -173,6 +194,10 @@ private struct Home: View {
                     .transition(.move(edge:.bottom).combined(with:.opacity)).zIndex(4)
                     .allowsHitTesting(false)
             }
+        }
+        .fileImporter(isPresented:$app.picking,allowedContentTypes:[UTType.json,UTType.spreadsheet,
+            UTType(filenameExtension:"xls") ?? .data,UTType(filenameExtension:"xlsx") ?? .data]) { result in
+            if case let .success(url) = result { app.restore(url) }
         }
         .buttonStyle(Press())
         .animation(quiet ? nil : .spring(response:0.35,dampingFraction:0.86),value:data["tab"])

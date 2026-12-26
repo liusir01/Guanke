@@ -86,7 +86,7 @@ function panel(){
 }
 function redraw(){
  if(modal==='syncPanel')panel()
- else if(!modal&&tab!=='school'&&!document.activeElement?.matches('input,textarea,select'))render()
+ else if(!modal&&(window.GKNative||tab!=='school')&&!document.activeElement?.matches('input,textarea,select'))render()
 }
 function oldSheet(source){
  const code=GKSchool.parseTerm(source.term),sheet=db.campus?.sheets?.[code]

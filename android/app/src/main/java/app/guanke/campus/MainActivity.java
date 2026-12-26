@@ -13,7 +13,7 @@ import java.util.concurrent.*;
 import org.json.JSONObject;
 
 public final class MainActivity extends BaseScreen {
-    private static final int OPEN=41, SAVE=42, SCHOOL=43;
+    private static final int OPEN=41, SAVE=42, SCHOOL=43, RESTORE=44;
     private static final String ORIGIN="https://appassets.androidplatform.net";
     private WebView web;
     private NativeUI ui;
@@ -34,6 +34,13 @@ public final class MainActivity extends BaseScreen {
     void front(){if(ui!=null){ui.bringToFront();ui.requestFocus();}}
     void event(String command,String key,String value){
         if(web==null||!trusted())return;
+        if("do".equals(command)&&"pick".equals(key)){
+            Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("*/*");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try{startActivityForResult(intent,RESTORE);}catch(ActivityNotFoundException ignored){note("找不到系统文件选择器。");}
+            return;
+        }
         String obj=new org.json.JSONArray().put(command).put(key).put(value).toString();
         web.evaluateJavascript("window.gkNativeEvent&&window.gkNativeEvent("+obj.replace("\u2028","\\u2028").replace("\u2029","\\u2029")+")",null);
     }
@@ -208,6 +215,22 @@ public final class MainActivity extends BaseScreen {
         super.onActivityResult(code,result,data);
         Uri uri=result==RESULT_OK&&data!=null?data.getData():null;
         boolean valid=uri!=null&&"content".equals(uri.getScheme());
+        if(code==RESTORE&&valid){
+            io.execute(()->{
+                try(InputStream stream=getContentResolver().openInputStream(uri);ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
+                    if(stream==null)throw new IOException();
+                    byte[] buffer=new byte[24576];int length;
+                    while((length=stream.read(buffer))!=-1){
+                        if(bytes.size()+length>4194304)throw new IOException();
+                        bytes.write(buffer,0,length);
+                    }
+                    String encoded=android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP);
+                    runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())event("restore","",encoded);});
+                }catch(IOException|RuntimeException e){
+                    runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())note("请选用不超过 4 MB 的课表备份或 Excel 文件。");});
+                }
+            });
+        }
         if(code==OPEN&&chooser!=null){
             chooser.onReceiveValue(valid?new Uri[]{uri}:null);chooser=null;
         }

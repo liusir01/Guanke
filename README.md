@@ -121,6 +121,7 @@ node --test tests/verify.cjs tests/sync.cjs tests/study.cjs tests/updates.cjs
 node tests/browser.cjs
 node tests/queries.cjs
 node tests/native.cjs
+node tests/native-queries.cjs
 ```
 
 测试使用本地模拟页面覆盖查询、分页、空结果、网络中断、登录恢复和冲突处理。通过模拟测试不代表真实账号的所有页面都不会再变化。学校更换页面结构后，请先检查 [查询适配](bridge/school-sync.js) 和对应的测试用例。

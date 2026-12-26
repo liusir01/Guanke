@@ -9,7 +9,7 @@
  const txt=e=>plain(e?.textContent)
  const clean=e=>Array.from(e?.childNodes||[]).filter(c=>c.nodeType===3).map(txt).filter(Boolean).join(' ')
  const fields=[]
- let nextFrame=false,toastText='',historyTab='',maxAgenda=36,search=''
+ let nextFrame=false,toastText='',historyTab='',maxAgenda=36
  let previousPanel='',serial=0
  const block=(type,title='',sub='',action='',value='',tone=0)=>({type,title,sub,action,value,tone})
  const item=(title,sub,code,value='',tone=0)=>block('item',title,sub,code,value,tone)
@@ -21,7 +21,7 @@
  function field(node){
   const id=fields.push(node)-1
   const label=clean(node.closest('label'))||node.getAttribute('aria-label')||node.placeholder||''
-  const input=node.tagName==='SELECT'?'select':node.type||'text'
+  const input=node.tagName==='SELECT'?'select':node.getAttribute('type')||node.type||'text'
   const out={type:'field',id,title:label,input,sub:node.placeholder||'',value:node.value,on:!!node.checked,limit:node.maxLength>0?node.maxLength:6000}
   if(input==='select')out.choices=Array.from(node.options,o=>({title:o.textContent,value:o.value,on:o.selected}))
   return out
@@ -92,7 +92,10 @@
   if(name==='DETAILS'){
    const summary=node.querySelector('summary')
    const id=fields.push(node)-1,cap=summary?.querySelector('.studyTop')
-   out.push(item(txt(cap?.querySelector('b'))||txt(summary),txt(cap?.querySelector('small')),'nativeExpand:'+id,node.open?'收起':'展开'))
+   const caption=[txt(cap?.querySelector('small')),txt(cap?.querySelector('.tag'))].filter(Boolean).join(' · ')
+   out.push(item(txt(cap?.querySelector('b'))||txt(summary),caption,'nativeExpand:'+id,node.open?'收起':'展开'))
+   const progress=summary?.querySelector('progress')
+   if(progress)out.push({type:'meter',progress:progress.value/progress.max})
    if(node.open)for(const n of node.children)if(n!==summary)describe(n,out)
    return
   }
@@ -243,7 +246,6 @@
   }
  }
  function serviceSheetNative(group){
-  search=''
   const list=group?GKServices.filter(x=>x[1]===group):GKServices
   show(group||'全部教务服务','<input type="search" id="allNativeServices" maxlength="64" placeholder="搜索教务功能"><div id="matchingServices"></div>','nativeServices')
   function refill(value){
@@ -254,6 +256,17 @@
  }
  function dispatch(event){
   const [cmd,code,value]=typeof event==='string'?JSON.parse(event):event
+  if(cmd==='restore'&&modal&&SHEET.querySelector('[data-a="pick"]')){
+   try{
+    if(typeof value!=='string'||value.length>5592408)throw Error()
+    const binary=atob(value)
+    if(!binary.length||binary.length>4194304)throw Error()
+    const a=Uint8Array.from(binary,x=>x.charCodeAt(0))
+    const json=/^\s*\{/.test(new TextDecoder('utf-8').decode(a.subarray(0,160)))
+    chosenFile(new File([a],json?'backup.json':'table.xlsx'))
+   }catch(_){toast('请选用不超过 4 MB 的课表备份或 Excel 文件。')}
+   return
+  }
   if(cmd==='field'){
    const n=fields[Number(code)]
    if(!n||!SHEET.contains(n)||!n.matches('input,textarea,select')||n.type==='hidden')return
