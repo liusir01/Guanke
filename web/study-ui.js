@@ -603,6 +603,7 @@ window.GKStudyUI=(()=>{
  }
  function addExam(i){
   if(!['exam','inclass'].includes(kind)||!rows[i]||demo)return
+  if(!GKLink.canAttach())return toast('请先同步并切换到当前账号的课表，再添加考试。')
   const row=rows[i],x=GKStudy.examInfo(row,t,items)
   if(!x.slot||!x.within||x.duplicate)return toast('请核对日期，或检查日程里是否已有这场考试。')
   const record={id:uid(),addedAt:Date.now(),name:row.name,...x.slot,kind:'考试',color:4,room:strip(row.room),note:[row.campus,row.seat?'座位 '+row.seat:'',row.remark].filter(Boolean).join(' · ')}
@@ -614,6 +615,7 @@ window.GKStudyUI=(()=>{
  function addSeat(i){
   const s=cache.get('classroom'),r=rows[i]
   if(!s||!r||kind!=='classroom'||demo||K.TERMS[s.term]!==t.start||s.week>t.count)return
+  if(!GKLink.canAttach())return toast('请先同步并切换到当前账号的课表，再添加自习。')
   const at=K.times({first,last,room:r.name})
   const date=dateOf(t,s.week,roomDay)
   dismiss()

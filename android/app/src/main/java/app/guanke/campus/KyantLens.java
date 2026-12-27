@@ -43,6 +43,18 @@ abstract class KyantLens {
     abstract Shader refract(Shader source, RectF box, float radiusPx,
                             float heightPx, float amountPx, float dispersion);
 
+    // For a live RenderNode the platform supplies the content shader directly.
+    // Keep every RenderEffect and RuntimeShader reference out of pre-31 callers.
+    @android.annotation.TargetApi(33)
+    static final class Filter {
+        static android.graphics.RenderEffect project(KyantLens source, RectF box, float radiusPx,
+                                                     float heightPx, float amountPx, float dispersion) {
+            Api33 lens = (Api33) source;
+            lens.configure(box, radiusPx, heightPx, amountPx, dispersion);
+            return android.graphics.RenderEffect.createRuntimeShaderEffect(lens.shader, "content");
+        }
+    }
+
     @android.annotation.TargetApi(33)
     private static final class Api33 extends KyantLens {
         private static final String PROGRAM =
@@ -149,18 +161,22 @@ abstract class KyantLens {
         @Override Shader refract(Shader source, RectF box, float radiusPx,
                                  float heightPx, float amountPx, float dispersion) {
             if (source == null || box.isEmpty() || heightPx <= 0 || amountPx <= 0) return source;
-            float minor = Math.min(box.width(), box.height());
-            float radius = Math.min(Math.max(0f, radiusPx), minor * .5f);
             if (source instanceof BitmapShader)
                 ((BitmapShader) source).setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
             shader.setInputShader("content", source);
+            configure(box, radiusPx, heightPx, amountPx, dispersion);
+            return shader;
+        }
+
+        private void configure(RectF box, float radiusPx, float heightPx, float amountPx, float dispersion) {
+            float minor = Math.min(box.width(), box.height());
+            float radius = Math.min(Math.max(0f, radiusPx), minor * .5f);
             shader.setFloatUniform("size", box.width(), box.height());
             shader.setFloatUniform("offset", -box.left, -box.top);
             shader.setFloatUniform("cornerRadii", radius, radius, radius, radius);
             shader.setFloatUniform("refractionHeight", Math.min(heightPx, minor * .5f));
             shader.setFloatUniform("refractionAmount", -Math.min(amountPx, minor * .4f));
             shader.setFloatUniform("chromaticAberration", Math.max(0f, Math.min(1f, dispersion)));
-            return shader;
         }
     }
 }

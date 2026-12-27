@@ -126,6 +126,7 @@ if(bright.addEventListener)bright.addEventListener('change',()=>{paint();window.
 function toast(s){window.GKNative?.toast(s);clearTimeout(noticeTimer);$('#toast').textContent=s;noticeTimer=setTimeout(()=>$('#toast').textContent='',3300)}
 function fail(s){if($('#sheet .error'))$('#sheet .error').textContent=s;else toast(s)}
 function show(title,content,kind=''){
+ if(modal==='syncIdentity'&&kind!==modal)GKLink.cancelIdentity()
  if(SHADE.hidden)returnEl=document.activeElement
  modal=kind||title
  SHEET.innerHTML=`<div class="sheethead"><h2 id="subject">${E(title)}</h2>${ib('close','x','关闭')}</div>`+content
@@ -134,6 +135,7 @@ function show(title,content,kind=''){
 }
 function close(){
  if(SHADE.hidden)return
+ if(modal==='syncIdentity')GKLink.cancelIdentity()
  if(modal==='study')window.GKStudyUI?.dismiss()
  window.GKGlass?.showSheet(false);SHADE.hidden=true;$('#shell').inert=false;document.body.style.overflow='';SHEET.innerHTML='';modal='';pending=null
  if(returnEl?.isConnected)returnEl.focus({preventScroll:true})
@@ -452,7 +454,7 @@ function saveEvent(f){
 }
 
 function termsSheet(){
- const entries=db.terms.map(a=>row('use:'+a.id,'calendar-range',a.title,`${a.start} 起 · ${a.count} 周 · ${a.courses.length} 条排课`,0,a.id===t.id?I('check'):'' )).join('')
+ const entries=db.terms.map(a=>row('use:'+a.id,'calendar-range',a.title,`${GKLink.archived(a.id)?'本机保留 · ':''}${a.start} 起 · ${a.count} 周 · ${a.courses.length} 条排课`,0,a.id===t.id?I('check'):'' )).join('')
  show('我的学期',entries||`<p class="muted">还没有个人课表，可以从学校的课表文件开始。</p>`+`<div class="top"></div>`)
  SHEET.insertAdjacentHTML('beforeend',`<div class="btns">${btn('newTerm','新建学期','secondary')}${GKLink.available?btn('syncNow','同步学校课表','primary'):btn('import','导入课表','primary')}</div>`+(!demo?row('editTerm','pencil','修改当前学期','调整第一周和总周数')+row('delTerm','x','移除当前学期','只移除本机的这份数据',4,'','danger'):''))
 }
@@ -696,6 +698,7 @@ function official(key){
  if(!Object.prototype.hasOwnProperty.call(GKLinks,key))return
  const link=GKLinks[key],url=new URL(link[1])
  if(url.protocol!=='https:'||!url.hostname.endsWith('.dgut.edu.cn')||url.port||url.username||url.password)return
+ if(GKLink.isBusy())GKLink.handle('syncStop')
  if(window.GuankeDevice?.campusPage)return window.GuankeDevice.campusPage(url.href)
  if(window.webkit?.messageHandlers?.school)return window.webkit.messageHandlers.school.postMessage({id:'home',page:url.href})
  const a=document.createElement('a')
@@ -734,7 +737,7 @@ function deletion(kind,id){
 }
 function remove(kind,id){
  if(kind==='delTerm'){
-  if(update(s=>{s.terms=s.terms.filter(a=>a.id!==t.id);s.current=s.terms[0]?.id||'';for(const [code,e] of Object.entries(s.campus?.sheets||{}))if(e.id===t.id){delete s.campus.sheets[code];if(s.campus.lastCode===code){s.campus.active=false;s.campus.error=''}}})){selectData();finish('已从本机移除',true)}
+  if(update(s=>{s.terms=s.terms.filter(a=>a.id!==t.id);s.current=s.terms[0]?.id||'';if(Array.isArray(s.campus?.retained))s.campus.retained=s.campus.retained.filter(e=>e?.id!==t.id);for(const [code,e] of Object.entries(s.campus?.sheets||{}))if(e.id===t.id){delete s.campus.sheets[code];if(s.campus.lastCode===code){s.campus.active=false;s.campus.error=''}}})){selectData();finish('已从本机移除',true)}
  }else if(modify(a=>{
   if(kind==='delCourse'){a.courses=a.courses.filter(o=>o.id!==id);a.overrides=a.overrides.filter(o=>o.id!==id)}
   if(kind==='delEvent')a.events=a.events.filter(o=>o.id!==id)

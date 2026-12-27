@@ -69,12 +69,14 @@ static NSString *protectedReturn(NSURLRequest *request){
         return [@"https" stringByAppendingString:[url substringFromIndex:4]];
     return nil;
 }
-static BOOL loginPage(NSURL *u){
+static BOOL loginRoute(NSURL *u){
     if(!campus(u))return NO;
-    NSString *path=u.path.lowercaseString;
-    return !isSchool(u)||[path containsString:@"login"]||[path containsString:@"authserver"]||
-        [path containsString:@"oauth"]||[path containsString:@"logout"]||[path containsString:@"sso/"];
+    NSString *path=u.path.lowercaseString,*host=u.host.lowercaseString;
+    return [path containsString:@"login"]||[path containsString:@"authserver"]||
+        [path containsString:@"oauth"]||[path containsString:@"logout"]||[path containsString:@"sso/"]||
+        [host hasPrefix:@"auth."]||[host hasPrefix:@"sso."]||[host hasPrefix:@"cas."];
 }
+static BOOL loginPage(NSURL *u){return campus(u)&&(!isSchool(u)||loginRoute(u));}
 static BOOL localPage(NSURL *u){return u.isFileURL&&[[u URLByResolvingSymlinksInPath].path isEqualToString:[[NSURL fileURLWithPath:asset(@"web/native-shell.html")] URLByResolvingSymlinksInPath].path];}
 
 static UIButton *button(id target,SEL action,NSString *title){
@@ -337,7 +339,7 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
 @property(nonatomic,weak) GKHome *owner;
 @end
 
-@interface GKHome : UIViewController <WKNavigationDelegate,WKUIDelegate,WKDownloadDelegate>
+@interface GKHome : UIViewController <WKNavigationDelegate,WKUIDelegate,WKDownloadDelegate,UIGestureRecognizerDelegate>
 @property(nonatomic,strong) WKWebView *local,*site;
 @property(nonatomic,strong) GKNative *nativeUI;
 @property(nonatomic,strong) GKOutlineReader *outlines;
@@ -356,6 +358,8 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
 @property BOOL inMemory,engineLaunched;
 @property(nonatomic,strong) WKNavigation *localNavigation;
 @property BOOL inSync,interactive,siteReady,revealed,started;
+@property BOOL loginTouched,clearingSession;
+@property(nonatomic,copy) NSString *deferredSchoolURL;
 - (void)handle:(WKScriptMessage *)m;
 - (void)openLocal;
 - (void)recoverLocal:(NSString *)part;
@@ -611,6 +615,23 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
         [self exportFile:str(body[@"name"]) data:str(body[@"data"])];
     }
 }
+// The observer always declines the touch. It cannot cancel school gestures
+// and never reads the tapped control, coordinates, credentials or cookies.
+- (void)noteSchoolLogin{
+    if(!self.revealed||self.loginTouched)return;
+    if(self.inSync){
+        if(!self.interactive||[self.phase isEqualToString:@"changes"])return;
+        self.loginTouched=YES;
+        [self emit:@"authInteraction"];
+    }else if(loginRoute(self.site.URL)){
+        self.loginTouched=YES;
+        [self send:@"gkSchoolSession" args:@[@"interactive"]];
+    }
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch{
+    if(gesture.view==self.site)[self noteSchoolLogin];
+    return NO;
+}
 - (void)showSite:(BOOL)forSync{
     [self removeSite];
     self.returnsToHTTPS=0;self.retriedNetwork=NO;
@@ -631,6 +652,10 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     }
     self.site=[[WKWebView alloc]initWithFrame:CGRectZero configuration:configuration];
     self.site.navigationDelegate=self;self.site.UIDelegate=self;
+    self.loginTouched=NO;
+    UITapGestureRecognizer *interaction=[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(noteSchoolLogin)];
+    interaction.delegate=self;interaction.cancelsTouchesInView=NO;
+    [self.site addGestureRecognizer:interaction];
     self.site.allowsBackForwardNavigationGestures=!forSync;
     self.site.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentAutomatic;
     UIViewController *page=[UIViewController new];page.view=self.site;
@@ -668,7 +693,7 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     self.nativeUI.showingSchool=b;
 }
 - (void)removeSite{
-    self.epoch++;self.siteReady=NO;
+    self.epoch++;self.siteReady=NO;self.deferredSchoolURL=nil;
     if(self.site){
         self.site.navigationDelegate=nil;self.site.UIDelegate=nil;
         [self.site stopLoading];[self reveal:NO];[self.panel removeFromSuperview];
@@ -695,6 +720,7 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
 }
 - (void)navigate:(NSString *)url{
     self.epoch++;self.siteReady=NO;
+    if(self.clearingSession){self.deferredSchoolURL=url;return;}
     [self.site loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:url] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:45]];
 }
 - (void)emit:(NSString *)type{
@@ -706,13 +732,22 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     if(token.length<3||token.length>64)return;
     if([cmd isEqualToString:@"logout"]){
         [self removeSite];
+        if(self.clearingSession)return;
+        self.clearingSession=YES;
+        // A quick second login must not navigate with the outgoing cookies.
+        void (^done)(void)=^{
+            self.clearingSession=NO;
+            NSString *next=self.deferredSchoolURL;
+            self.deferredSchoolURL=nil;
+            if(self.site&&next.length)[self navigate:next];
+        };
         WKWebsiteDataStore *store=[WKWebsiteDataStore defaultDataStore];
         NSSet *types=[WKWebsiteDataStore allWebsiteDataTypes];
         [store fetchDataRecordsOfTypes:types completionHandler:^(NSArray<WKWebsiteDataRecord *> *records){
-            for(NSUInteger i=0;i<records.count;i++){
-                WKWebsiteDataRecord *record=records[i];
-                if(allowedHost(record.displayName))[store removeDataOfTypes:types forDataRecords:@[record] completionHandler:^{}];
-            }
+            NSMutableArray<WKWebsiteDataRecord *> *school=[NSMutableArray array];
+            for(WKWebsiteDataRecord *record in records)if(allowedHost(record.displayName))[school addObject:record];
+            if(school.count)[store removeDataOfTypes:types forDataRecords:school completionHandler:done];
+            else done();
         }];return;
     }
     if([cmd isEqualToString:@"start"]){
@@ -801,6 +836,10 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
         BOOL auth=loginPage(url);
         self.domain.text=[NSString stringWithFormat:@"%@\n%@",auth?@"学校统一身份认证":(self.inSync?@"教务系统":@"教务系统 · 电脑版"),url.host];
         if(self.inSync&&self.interactive&&auth)[self emit:@"login"];
+        if(!self.inSync&&!self.loginTouched&&[url.path.lowercaseString containsString:@"logout"]){
+            self.loginTouched=YES;
+            [self send:@"gkSchoolSession" args:@[@"interactive"]];
+        }
     }
     decide(WKNavigationActionPolicyAllow);
 }

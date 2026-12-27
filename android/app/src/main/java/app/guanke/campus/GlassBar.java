@@ -7,8 +7,8 @@ import android.view.*;
 import android.view.animation.*;
 import android.widget.*;
 
-/** The dock samples only our local views, never a school page. It reuses a
- * low resolution strip. Motion uses only cached shaders, geometry and view transforms. */
+/** A shared live strip mirrors the local page. Older renderers refresh a
+ * reusable CPU strip as the dock draws, never on a delayed screenshot timer. */
 final class GlassBar extends FrameLayout {
     final NativeUI ui;
     final GlassMaterial.EdgeFade edgeFade;
@@ -18,7 +18,7 @@ final class GlassBar extends FrameLayout {
     private KyantLens trackLens;
     private final GlassInk ink;
     private final Matrix tintMotion=new Matrix(),lowerLight=new Matrix();
-    private boolean replay,captureWarning;
+    private boolean replay,captureWarning,liveTrack,capturing;
     private float depth,motion;
     final RectF gleam=new RectF();
     final Path cut=new Path();
@@ -28,8 +28,7 @@ final class GlassBar extends FrameLayout {
     private Canvas recorder;
     private long lastDrag,lastMove;
     private float flow,velocity;
-    private final Runnable midTurn=this::requestSample;
-    private final Runnable afterTurn=this::atRest;
+    private final Runnable prepareInk=this::warmInk;
     private final Runnable rest=this::settleDrag;
     private final Runnable confirm=this::verifyChoice;
     LinearGradient water;
@@ -47,7 +46,6 @@ final class GlassBar extends FrameLayout {
     int chosen=-1;boolean night,pending,released,drag;
     float pos,pulse,down;
     ValueAnimator glide,pressure;
-    final Runnable refresh=this::resample;
     LinearGradient veil,shine;
     GlassBar(NativeUI app){
         super(app.getContext());ui=app;setClipChildren(false);setWillNotDraw(false);
@@ -82,13 +80,6 @@ final class GlassBar extends FrameLayout {
         boolean first=chosen<0;
         int accent=night?0xffc6e8ff:0xff0054bb,base=night?0xffedf4ff:0xff303a48;
         removeCallbacks(confirm);
-        removeCallbacks(afterTurn);removeCallbacks(midTurn);
-        // Sample an incoming page after its predecessor has faded, then once
-        // after the staggered rows settle. Finger tracking reuses the field.
-        if(ui.motion()){
-            if(!first&&chosen!=index)postDelayed(midTurn,158);
-            postDelayed(afterTurn,392);
-        }
         ink.palette(base,accent);
         for(int i=0;i<4;i++){
             boolean on=i==index;int color=on?accent:base;
@@ -118,7 +109,7 @@ final class GlassBar extends FrameLayout {
         updatePosition();
     }
     @Override protected void dispatchDraw(Canvas canvas){
-        if(replay)ink.draw(canvas,lens,sample,shader,veil,water,depth,motion);
+        if(replay)ink.draw(canvas,lens,sample,shader,veil,water,depth,motion,liveTrack?ui.pageHost:null);
         else super.dispatchDraw(canvas);
         if(!lens.isEmpty()&&equator!=null)highlights(canvas);
     }
@@ -242,20 +233,28 @@ final class GlassBar extends FrameLayout {
         pool=new RadialGradient(0,0,h*.30f,0xebceefff,0x00bdecff,Shader.TileMode.CLAMP);
         invalidate();
     }
-    private void atRest(){
-        if(released||!isAttachedToWindow())return;
-        // Keep the first pointer movement free of label allocations. At
-        // rest there is no recurrent work or permanent animation loop.
-        if(ui.motion())ink.ready(slots,getWidth(),getHeight());
-        requestSample();
+    @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+        super.onLayout(changed,l,t,r,b);
+        if(changed){
+            // Insets can move the dock without changing its width or height.
+            pending=true;invalidate();
+            removeCallbacks(prepareInk);
+            if(ui.motion())post(prepareInk);
+        }
+    }
+    @Override protected void onAttachedToWindow(){
+        super.onAttachedToWindow();pending=true;invalidate();
+    }
+    private void warmInk(){
+        if(!released&&isAttachedToWindow()&&ui.motion())ink.ready(slots,getWidth(),getHeight());
     }
     void requestSample(){
-        // Coalesce native scroll callbacks. The lens itself never asks the
-        // view hierarchy to paint while it follows a finger.
-        if(!pending&&!released){pending=true;postOnAnimation(refresh);}
+        // RenderNode references follow their children, even on RenderThread.
+        // No animation callback or periodic invalidation is needed at rest.
+        if(pending||capturing||released||ui.pageHost.linked())return;
+        pending=true;invalidate();
     }
-    void resample(){
-        pending=false;
+    private void resample(){
         if(released||!isAttachedToWindow()||getWidth()<6||getHeight()<6)return;
         pad=ui.dp(19);
         int fullW=getWidth()+2*pad,fullH=getHeight()+2*pad;
@@ -295,7 +294,6 @@ final class GlassBar extends FrameLayout {
         zoom.setScale(fullW/(float)w,fullH/(float)h);
         zoom.postTranslate(-pad,-pad);
         shader.setLocalMatrix(zoom);
-        invalidate();
     }
     private void sky(Canvas c){
         if(ui.getBackground()==null)return;
@@ -315,6 +313,12 @@ final class GlassBar extends FrameLayout {
         c.drawRoundRect(box,radius,radius,paint);paint.setShader(null);
     }
     private void drawTrack(Canvas c,float radius){
+        liveTrack=ui.pageHost.drawTrack(c,this,rim,trackLens);
+        if(liveTrack){pending=false;return;}
+        if(pending||sample==null){
+            pending=false;capturing=true;
+            try{resample();}finally{capturing=false;}
+        }
         if(shader==null){
             fill(c,rim,radius,night?0xe51a2a41:0xe6f3f7ff,null);
             return;
@@ -394,15 +398,15 @@ final class GlassBar extends FrameLayout {
         if(lens.isEmpty())return;
         float radius=Math.min(halfWidth,halfHeight);
         boolean moving=depth>.006f||Math.abs(stretch)>.004f||drag||Math.abs(pos-chosen)>.009f;
-        replay=moving&&ui.motion()&&sample!=null&&shader!=null&&ink.ready(slots,getWidth(),getHeight());
+        replay=moving&&ui.motion()&&(liveTrack||sample!=null&&shader!=null)&&ink.ready(slots,getWidth(),getHeight());
         tintMotion.setTranslate(0,-h*depth);
         water.setLocalMatrix(tintMotion);
         shadow(c,radius);
         if(!replay)fill(c,lens,radius,Color.WHITE,water);
     }
     void release(){
-        released=true;removeCallbacks(refresh);if(glide!=null)glide.cancel();if(pressure!=null)pressure.cancel();
-        removeCallbacks(afterTurn);removeCallbacks(midTurn);removeCallbacks(rest);removeCallbacks(confirm);
+        released=true;removeCallbacks(prepareInk);if(glide!=null)glide.cancel();if(pressure!=null)pressure.cancel();
+        removeCallbacks(rest);removeCallbacks(confirm);ui.pageHost.release();
         trackLens=null;ink.release();shader=null;sample=null;recorder=null;replay=false;
         mesh=null;pixels=buffer=null;
     }

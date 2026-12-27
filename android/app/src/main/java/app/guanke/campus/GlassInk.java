@@ -25,8 +25,8 @@ final class GlassInk {
     private int accent,base;
     private float contentRadius;
 
-    // On API 26–32 deform the same composited image. Do not resample the
-    // page, allocate bitmaps or redraw text as the user's finger moves.
+    // On API 26–30 deform the composited image. Android 12 keeps the GPU
+    // blur under a moving ink mesh. Neither path redraws text during a drag.
     private Bitmap legacy;
     private Canvas meshRecorder;
     private int legacyVersion;
@@ -102,7 +102,7 @@ final class GlassInk {
     }
 
     void draw(Canvas canvas,RectF box,Bitmap pixels,BitmapShader scene,
-              Shader wash,Shader tint,float pressure,float motion){
+              Shader wash,Shader tint,float pressure,float motion,GlassPage live){
         final float radius=.5f*Math.min(box.width(),box.height());
         cut.rewind();cut.addRoundRect(box,radius,radius,Path.Direction.CW);
         int save=canvas.save();
@@ -118,8 +118,6 @@ final class GlassInk {
                 float expansion=1f+.068f*depth;
                 lift.setScale(expansion,expansion,box.centerX(),marks.getHeight()*.5f);
                 lift.postTranslate(0,box.centerY()-marks.getHeight()*.5f-.55f*density*depth);
-                selected.setLocalMatrix(lift);
-                Shader joined=activeLayer(scene,wash,tint);
                 float wall=Math.min(radius*.74f,density*depth*(12f+2.5f*motion));
                 float dispersion=Math.min(1,depth*.72f+motion*.69f);
                 // The two outer colour samples travel further than the
@@ -129,20 +127,34 @@ final class GlassInk {
                 float shoulder=Math.min(14f*density,Math.max(0,half-radius))/half;
                 float clearance=Math.max(0,radius-contentRadius*expansion-density*(.8f+.55f*depth));
                 float offset=Math.min(clearance/(1+dispersion*shoulder),density*depth*(18f+4f*motion));
-                Shader projected=wall>.25f&&offset>.25f?
-                    lens.refract(joined,box,radius,wall,offset,dispersion):joined;
-                if(projected!=null){
-                    surface.setShader(projected);
-                    canvas.drawRoundRect(box,radius,radius,surface);
-                    surface.setShader(null);
-                    return;
+                if(live!=null){
+                    if(live.drawChip(canvas,cut,box,marks,lift,wash,tint,lens,radius,wall,offset,dispersion))return;
+                }else{
+                    selected.setLocalMatrix(lift);
+                    Shader joined=activeLayer(scene,wash,tint);
+                    Shader projected=wall>.25f&&offset>.25f?
+                        lens.refract(joined,box,radius,wall,offset,dispersion):joined;
+                    if(projected!=null){
+                        surface.setShader(projected);
+                        canvas.drawRoundRect(box,radius,radius,surface);
+                        surface.setShader(null);
+                        return;
+                    }
                 }
-            }catch(RuntimeException unsupported){
+            }catch(RuntimeException | LinkageError unsupported){
                 surface.setShader(null);lens=null;combined=null;
                 android.util.Log.w("GuankeGlass","Using mesh for the selected tab");
             }
         }
-        legacy(canvas,pixels,scene,wash,tint,box,depth,motion);
+        if(live!=null){
+            // RenderEffect blur exists on Android 12, RuntimeShader does not.
+            // Keep the live underlay; bend only the accent glyphs on top of it.
+            surface.setShader(tint);
+            canvas.drawRoundRect(box,radius,radius,surface);
+            surface.setShader(null);
+            if(mesh==null)mesh=new float[2*(GlassField.COLS+1)*(GlassField.ROWS+1)];
+            warp(canvas,marks,box,depth,motion);
+        }else legacy(canvas,pixels,scene,wash,tint,box,depth,motion);
     }
 
     private void legacy(Canvas canvas,Bitmap pixels,BitmapShader scene,Shader wash,Shader tint,
@@ -161,10 +173,14 @@ final class GlassInk {
             surface.setShader(null);field.drawBitmap(marks,null,sourceBounds,surface);
             oldWash=wash;oldTint=tint;legacyVersion=version;
         }
+        warp(canvas,legacy,box,depth,motion);
+    }
+
+    private void warp(Canvas canvas,Bitmap layer,RectF box,float depth,float motion){
         GlassField.warp(mesh,box.centerX(),box.centerY(),box.width()*.5f,box.height()*.5f,
-            width,height,0,depth*(.29f+.12f*motion),1f+depth*.07f);
+            layer.getWidth(),layer.getHeight(),0,depth*(.29f+.12f*motion),1f+depth*.07f);
         int save=canvas.save();canvas.clipPath(cut);
-        canvas.drawBitmapMesh(legacy,GlassField.COLS,GlassField.ROWS,mesh,0,null,0,surface);
+        canvas.drawBitmapMesh(layer,GlassField.COLS,GlassField.ROWS,mesh,0,null,0,surface);
         canvas.restoreToCount(save);
     }
 }

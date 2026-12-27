@@ -298,8 +298,8 @@ private struct TabScreen: View {
         let data = app.page(key)
         NavigationStack {
             if data.empty { ProgressView().controlSize(.large) }
-            else if key=="agenda" { AgendaPage(screen:data).modifier(Arrival(index:0)) }
-            else { Landing(screen:data).modifier(Arrival(index:0)) }
+            else if key=="agenda" { AgendaPage(screen:data).modifier(Arrival()) }
+            else { Landing(screen:data).modifier(Arrival()) }
         }
     }
 }
@@ -309,14 +309,13 @@ private struct TabScreen: View {
 private struct Arrival: ViewModifier {
     @Environment(\.accessibilityReduceMotion) var reduced
     @State private var visible = false
-    let index:Int
     func body(content:Content) -> some View {
-        content.opacity(visible || reduced ? 1:0.18)
-            .offset(y:visible || reduced ? 0:10)
+        content.opacity(visible || reduced ? 1:0.72)
+            .offset(y:visible || reduced ? 0:5)
             .onAppear {
                 guard !visible else { return }
                 if reduced { visible = true }
-                else { withAnimation(.easeOut(duration:0.235).delay(Double(min(6,index))*0.014)) { visible = true } }
+                else { withAnimation(.easeOut(duration:0.17)) { visible = true } }
             }
     }
 }
@@ -349,7 +348,6 @@ private struct AgendaPage: View {
                             else { LineItem(item:row) }
                         }
                         .id(String(index)+row["action"]+row["title"])
-                        .modifier(Arrival(index:index-1))
                         .transition(reduced ? .identity:.opacity.combined(with:.offset(y:10)))
                     }
                 }
@@ -473,13 +471,13 @@ private struct Landing: View {
                 }
                 .animation(reduced ? nil:.easeInOut(duration:0.24),value:week.flag("daily"))
                 .animation(reduced ? nil:.easeInOut(duration:0.22),value:week.flag("welcome"))
-            .animation(reduced ? nil:.easeInOut(duration:0.22),value:week.flag("overview"))
+                .animation(reduced ? nil:.easeInOut(duration:0.22),value:week.flag("overview"))
                 .animation(reduced ? nil:.easeOut(duration:0.22),value:week.flag("daily") && boards.count>1 ? boards[1]["action"]:"")
                 .scrollIndicators(.hidden)
                 if split {
                     DayInspector(board:boards[1],term:week["term"],demo:week.flag("demo"))
                         .id(boards[1]["week"])
-                        .modifier(Arrival(index:0))
+                        .modifier(Arrival())
                         .frame(width:min(max(245,geo.size.width*0.266),382))
                         .padding(.top,4)
                 }

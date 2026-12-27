@@ -14,6 +14,14 @@ import org.json.*;
 /** Separate school surface, with no JavascriptInterface or access to the local app. */
 public final class SchoolActivity extends BaseScreen {
     private WebView web;
+    private final Intent reply=new Intent();
+    private void noteSession(String value){
+        reply.putExtra("schoolSession",value);setResult(RESULT_OK,reply);
+    }
+    private void loginInteraction(){
+        if(reply.hasExtra("schoolSession")||web.getUrl()==null)return;
+        if(CampusSync.loginRoute(Uri.parse(web.getUrl())))noteSession("interactive");
+    }
     private TextView host;
     private ProgressBar progress;
     private String id,title="",path="",group="",sub="";
@@ -50,7 +58,7 @@ public final class SchoolActivity extends BaseScreen {
             try{
                 JSONObject o=new JSONObject(raw);
                 if(o.optJSONArray("rows")==null)throw new JSONException("rows");
-                setResult(RESULT_OK,new Intent().putExtra("timetable",raw));finish();
+                setResult(RESULT_OK,reply.putExtra("timetable",raw));finish();
             }catch(Exception e){note("未能读取，请改用导出文件。");}
         });
     }
@@ -116,7 +124,7 @@ public final class SchoolActivity extends BaseScreen {
             if(i==3)external(Uri.parse(target()));
             if(i==4)new AlertDialog.Builder(this).setTitle("清除教务会话？").setMessage("清除应用内的学校登录 Cookie 和网页缓存。已导入的个人课表会保留。").setNegativeButton("取消",null).setPositiveButton("清除",(a,b)->{
                 web.stopLoading();web.clearCache(true);web.clearHistory();
-                CookieManager.getInstance().removeAllCookies(ok->{CookieManager.getInstance().flush();finish();});
+                CookieManager.getInstance().removeAllCookies(ok->{CookieManager.getInstance().flush();noteSession("cleared");finish();});
             }).show();
         }).show();
     }
@@ -148,6 +156,14 @@ public final class SchoolActivity extends BaseScreen {
         tools.addView(control("更多",this::options));body.addView(tools,-1,dp(48));
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);body.addView(progress,-1,dp(3));
         web=new WebView(this);body.addView(web,new LinearLayout.LayoutParams(-1,0,1));configure(web,false);
+        web.setOnTouchListener((v,e)->{
+            if(e.getActionMasked()==MotionEvent.ACTION_DOWN)loginInteraction();
+            return false;
+        });
+        web.setOnKeyListener((v,key,e)->{
+            if(e.getAction()==KeyEvent.ACTION_DOWN)loginInteraction();
+            return false;
+        });
         WebSettings settings=web.getSettings();
         desktop(settings);
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
@@ -173,6 +189,7 @@ public final class SchoolActivity extends BaseScreen {
                 navigation++;
                 Uri uri=Uri.parse(u);
                 if(!campus(uri)){v.stopLoading();return;}
+                if(uri.getPath()!=null&&uri.getPath().toLowerCase(java.util.Locale.ROOT).contains("logout"))noteSession("interactive");
                 host.setText("jwx.dgut.edu.cn".equalsIgnoreCase(uri.getHost())?"电脑版 · "+uri.getHost():uri.getHost());progress.setVisibility(View.VISIBLE);
             }
             @Override public void onPageCommitVisible(WebView v,String u){fitPage(v);}

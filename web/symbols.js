@@ -24,6 +24,7 @@ window.GKSymbols=(()=>{
   version:'cloud-download arrow.down.circle',versionCheck:'refresh-cw arrow.clockwise',versionDownload:'download arrow.down.circle',versionAuto:'cog gearshape',versions:'list list.bullet',
   syncMain:'refresh-cw arrow.triangle.2.circlepath',syncNow:'refresh-cw arrow.triangle.2.circlepath',syncPanel:'clock-3 clock.arrow.circlepath',
   syncJump:'calendar-check calendar',syncTimes:'clock clock',syncStop:'x xmark.circle',syncOfficial:'school safari',
+  syncSame:'check checkmark.circle',syncOther:'folder-sync folder.badge.plus',
   syncOff:'lock-keyhole lock',syncDisconnect:'lock-keyhole rectangle.portrait.and.arrow.right',
   service:'school building.columns',live:'university safari',official:'external-link safari',campusLinks:'university building.columns',dismissWelcome:'x xmark',
   allServices:'search magnifyingglass',groupServices:'layout-grid square.grid.2x2',agendaMore:'list list.bullet',eventPage:'list list.bullet',

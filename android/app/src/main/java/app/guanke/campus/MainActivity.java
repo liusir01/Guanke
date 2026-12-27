@@ -19,7 +19,7 @@ public final class MainActivity extends BaseScreen {
     private WebView web;
     private NativeUI ui;
     private ValueCallback<Uri[]> chooser;
-    private String saving,received;
+    private String saving,received,schoolSession;
     private boolean savingImage;
     private boolean ready,showNext;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
@@ -138,6 +138,7 @@ public final class MainActivity extends BaseScreen {
             if(page==null||page.length()>512||!campus(Uri.parse(page)))return;
             runOnUiThread(()->{
                 if(!trusted()||isFinishing()||isDestroyed())return;
+                if(sync!=null&&sync.clearingSession()){note("正在退出学校登录，请稍后重试。");return;}
                 startActivityForResult(new Intent(MainActivity.this,SchoolActivity.class)
                         .putExtra("id","home").putExtra("page",page),SCHOOL);
             });
@@ -146,6 +147,7 @@ public final class MainActivity extends BaseScreen {
             if(id==null||!id.matches("[A-Za-z]+"))return;
             runOnUiThread(()->{
                 if(!trusted())return;
+                if(sync!=null&&sync.clearingSession()){note("正在退出学校登录，请稍后重试。");return;}
                 startActivityForResult(new Intent(MainActivity.this,SchoolActivity.class).putExtra("id",id),SCHOOL);
             });
         }
@@ -255,7 +257,12 @@ public final class MainActivity extends BaseScreen {
         web.evaluateJavascript("window.gkBack && window.gkBack()",s->{if(!"true".equals(s))moveTaskToBack(true);});
     }
     private void sendCourse(){
-        if(!ready||!trusted()||received==null)return;
+        if(!ready||!trusted())return;
+        if(schoolSession!=null){
+            web.evaluateJavascript("window.gkSchoolSession&&window.gkSchoolSession("+JSONObject.quote(schoolSession)+")",null);
+            schoolSession=null;
+        }
+        if(received==null)return;
         String js="window.gkImportFromSchool("+JSONObject.quote(received)+")";
         received=null;web.evaluateJavascript(js,null);
     }
@@ -283,6 +290,8 @@ public final class MainActivity extends BaseScreen {
             chooser.onReceiveValue(valid?new Uri[]{uri}:null);chooser=null;
         }
         if(code==SCHOOL&&result==RESULT_OK&&data!=null){
+            String state=data.getStringExtra("schoolSession");
+            if("cleared".equals(state)||"interactive".equals(state))schoolSession=state;
             received=data.getStringExtra("timetable");sendCourse();
         }
         if(code==SAVE){

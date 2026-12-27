@@ -27,7 +27,8 @@ final class CampusSync {
     private String ticket="", phase="", javascript;
     private boolean ready, visible, interactive, leaving;
     private int generation,returnsToHTTPS;
-    private boolean authRetried,recoverPending;
+    private boolean authRetried,recoverPending,loginTouched,clearing;
+    boolean clearingSession(){return clearing;}
     CampusSync(MainActivity h,FrameLayout root,Listener listener){
         this.host=h;this.listener=listener;this.root=root;
         javascript=h.asset("school-sync.js");
@@ -44,10 +45,17 @@ final class CampusSync {
     }
     private static Uri uri(WebView w){return Uri.parse(w.getUrl()==null?"":w.getUrl());}
     private static boolean school(Uri u){return BaseScreen.campus(u)&&"jwx.dgut.edu.cn".equalsIgnoreCase(u.getHost());}
-    private static boolean auth(Uri u){
+    static boolean loginRoute(Uri u){
         if(!BaseScreen.campus(u))return false;
         String path=u.getPath()==null?"":u.getPath().toLowerCase(Locale.ROOT);
-        return !school(u)||path.contains("login")||path.contains("authserver")||path.contains("oauth")||path.contains("logout")||path.contains("sso/");
+        String host=u.getHost().toLowerCase(Locale.ROOT);
+        return path.contains("login")||path.contains("authserver")||path.contains("oauth")||path.contains("logout")||path.contains("sso/")||
+            host.startsWith("auth.")||host.startsWith("sso.")||host.startsWith("cas.");
+    }
+    private static boolean auth(Uri u){return BaseScreen.campus(u)&&(!school(u)||loginRoute(u));}
+    private void loginInteraction(View target){
+        if(target!=page||!valid()||!interactive||!visible||loginTouched||"changes".equals(phase))return;
+        loginTouched=true;emit("authInteraction");
     }
     private void open(String url){
         if(!valid())return;
@@ -98,6 +106,17 @@ final class CampusSync {
         progress=new ProgressBar(host,null,android.R.attr.progressBarStyleHorizontal);
         layer.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
         page=new WebView(host);host.configure(page,false);
+        // The school WebView is only revealed for authentication. Report one
+        // interaction bit, never a field value, a key, or a touch position.
+        loginTouched=false;
+        page.setOnTouchListener((v,e)->{
+            if(e.getActionMasked()==MotionEvent.ACTION_DOWN)loginInteraction(v);
+            return false;
+        });
+        page.setOnKeyListener((v,key,e)->{
+            if(e.getAction()==KeyEvent.ACTION_DOWN)loginInteraction(v);
+            return false;
+        });
         layer.addView(page,new LinearLayout.LayoutParams(-1,0,1));
         root.addView(layer,0,new FrameLayout.LayoutParams(-1,-1));
         layer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -227,14 +246,19 @@ final class CampusSync {
             if(!token.matches("[a-zA-Z0-9-]{3,64}"))return;
             if("logout".equals(cmd)){
                 dispose();
-                CookieManager.getInstance().removeAllCookies(ok->CookieManager.getInstance().flush());
+                if(clearing)return;
+                clearing=true;
+                CookieManager.getInstance().removeAllCookies(ok->{
+                    clearing=false;host.flushSchoolSession();
+                    if(valid())open(BaseScreen.PORTAL);
+                });
                 return;
             }
             if("start".equals(cmd)){
                 String next=msg.optString("phase","course");
                 if(!next.matches("course|grade|exam|attendance|completion|classroom|plan|result|inclass|level|teach|cal|list|record|verify|status|comparison|graduation|conclusion|progress"))return;
                 dispose();ticket=token;phase=next;interactive=msg.optBoolean("interactive");
-                create();open(BaseScreen.PORTAL);return;
+                create();if(!clearing)open(BaseScreen.PORTAL);return;
             }
             if(!valid()||!ticket.equals(token))return;
             switch(cmd){

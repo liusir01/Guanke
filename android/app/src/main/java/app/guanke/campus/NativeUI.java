@@ -33,7 +33,7 @@ final class NativeUI extends FrameLayout {
     private final StudyRows studyRows=new StudyRows(this);
     private boolean updatingQuery;
     int gradeScroll;
-    final FrameLayout pageHost;
+    final GlassPage pageHost;
     private JSONObject last;
     private View content,mask,sheet;
     Bitmap sheetImage;
@@ -74,7 +74,7 @@ final class NativeUI extends FrameLayout {
         super(activity);host=activity;components=new Panels(this);density=getResources().getDisplayMetrics().density;
         colors((getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
         setClipChildren(true);setClipToPadding(false);setFocusable(true);setFocusableInTouchMode(true);
-        pageHost=new FrameLayout(host);addView(pageHost,new FrameLayout.LayoutParams(-1,-1));
+        pageHost=new GlassPage(this);addView(pageHost,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout loading=column();loading.setGravity(Gravity.CENTER);
         ImageView image=new ImageView(host);image.setImageResource(R.mipmap.ic_launcher);
         loading.addView(image,new LinearLayout.LayoutParams(dp(70),dp(70)));
@@ -179,6 +179,10 @@ final class NativeUI extends FrameLayout {
         if(!motion())return;
         v.setTranslationX(dp(dx));v.setTranslationY(dp(dy));v.setAlpha(.24f);
         v.setScaleX(scale);v.setScaleY(scale);
+        // A RenderThread-only entrance cannot be seen by the legacy CPU strip.
+        // Follow the actual animator on old devices, including reductions in scale.
+        if((v==content||v==mainScroll||v==dailyRows)&&!pageHost.canStream())
+            v.animate().setUpdateListener(a->bar.requestSample());
         v.animate().translationX(0).translationY(0).scaleX(1f).scaleY(1f).alpha(1f).setDuration(duration).setInterpolator(settle).start();
     }
     private static int dateIndex(JSONObject board){

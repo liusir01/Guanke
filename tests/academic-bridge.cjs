@@ -72,11 +72,81 @@ function courseList(title,course){
 }
 const report=divRows(creditHeader,[['通识','4','0','2','2'],['专业基础','2','0','2','0'],['通识','2','0','0','2'],['合计','8','0','4','4']])+
  '<div class="mod-curriculum-system">'+courseList('通识','课程甲')+courseList('专业 基础','课程乙')+courseList('拓展','课程丙')+'</div>'
+// The compact portal starts with two required controls. Its expand button
+// keeps the same caption even after the third control becomes visible.
+const compactPicks=['模拟院系','2026','[2026]模拟专业']
+const compactResult=resultPath+'?compact'
+function compactForm(){
+ const fields=['上课院系','年级','专业'].map((name,i)=>`
+   <div class="layui-form-item qz-required" ${i===2?'hidden':''}>
+     <label class="layui-form-label">${name}</label>
+     <div class="layui-input-block"><div class="layui-unselect layui-form-select">
+       <div class="layui-select-title"><input type="text" readonly placeholder="请选择"></div>
+       <dl><dd class="layui-select-tips layui-this" data-forbidden>请选择</dd><dd>${compactPicks[i]}</dd></dl>
+     </div></div>
+   </div>`).join('')
+ return `<style>.layui-form-select dl{display:none}.layui-form-selected dl{display:block}</style>
+   <div class="layui-form qz-search">${fields}
+     <button id="run" type="button">查询</button><button data-forbidden type="reset">重置</button>
+     <button id="expand" type="button">展开</button>
+   </div>
+   <iframe id="tabIframe" name="tabIframe" src=""></iframe>
+   <script>
+     const frame=document.querySelector('#tabIframe'), fields=document.querySelectorAll('.qz-required')
+     document.querySelector('#expand').onclick=()=>{
+       top.taps.push('expand')
+       fields[2].hidden=!fields[2].hidden
+     }
+     fields.forEach((field,i)=>{
+       const box=field.querySelector('.layui-form-select'),input=box.querySelector('input')
+       input.onclick=()=>box.classList.add('layui-form-selected')
+       box.querySelector('dd:last-child').onclick=e=>{
+         if(!box.classList.contains('layui-form-selected'))top.taps.push('forbidden')
+         top.taps.push(i)
+         input.value=e.target.textContent
+         box.classList.remove('layui-form-selected')
+       }
+     })
+     document.querySelector('#run').onclick=()=>{
+       if(frame!==document.querySelector('#tabIframe')||frame.getAttribute('src')||fields[2].hidden)top.taps.push('forbidden')
+       top.taps.push('query');frame.src='${compactResult}'
+     }
+   </script>`
+}
+const compactHome=`<span data-forbidden>对比学业情况</span>
+ <div class="right-search"><div class="qz-searchSelect">
+   <div class="layui-select-title"><input type="text" id="xsSearch" placeholder="请选择"></div>
+   <div id="matches" hidden><span data-forbidden>对比学业情况说明</span>
+    <span id="exact">对比学业情况</span></div>
+ </div></div>
+ <script>
+   document.querySelector('#xsSearch').oninput=e=>{
+     if(e.target.value!=='对比学业情况')return
+     top.taps.push('search');document.querySelector('#matches').hidden=false
+   }
+   document.querySelector('#exact').onclick=()=>{
+     top.taps.push('open')
+     const frame=document.createElement('iframe')
+     frame.id='NEW_XSD_XJCJ_XJGL_XXWCQKLB';frame.src='${routes.comparison}'
+     document.body.appendChild(frame)
+   }
+ </script>`
+const compactCells=html=>html.replace(/<div class="list-td">([^<]*)<\/div>/g,
+ '<div class="list-td is-pass"><div class="list-td-cell">$1</div></div>')
+const compactReport='<div class="mod-curriculum-system">'+
+ '<div class="mod-total-area"><div class="header-item"></div>'+
+ compactCells(divRows(creditHeader,[['基础','3','3','0','0'],['合计','3','3','0','0']]))+'</div>'+
+ '<div class="mod-item-detail box-shadow"><div class="header-content"><div class="header-content-title">课程体系：基础</div></div>'+
+ compactCells(divRows(courseHeader,[['2026-2027-1','MOCK01','示例课','3','必修','理论','已修','88','FORBIDDEN','否']],true))+
+ '</div></div>'
 for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','webkit']){
  test(engine+' · 学籍毕业只读桥',async t=>{
   const browser=await pw[engine].launch({headless:true,executablePath:engine==='chromium'?process.env.GK_CHROME:undefined})
   t.after(()=>browser.close())
-  const ctx=await browser.newContext({serviceWorkers:'block',offline:true,locale:'zh-CN'})
+  // WebKit on Windows can reject navigation before the mock handler runs
+  // in offline mode. Stub all traffic and abort anything outside the fixture.
+  const ctx=await browser.newContext({serviceWorkers:'block',offline:engine!=='webkit',locale:'zh-CN'})
+  await ctx.route('**/*',route=>route.abort())
   const site=await ctx.newPage()
   const pages=new Map(),errors=[]
   await site.addInitScript(()=>{
@@ -261,6 +331,50 @@ for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','w
    const r=await poll({choices:[]},32,200)
    assert.deepEqual(await taps(),[1,2,3])
    assert.equal(r.type,'study');assert.deepEqual(r.data.rows,[{name:choices[0]}])
+  })
+  await t.test('窄屏专业默认折叠，展开按钮不改名，空结果框按原节点导航',async()=>{
+   pages.set(compactResult,compactReport)
+   for(let step=0;step<=3;step++){
+    await open('comparison',compactForm())
+    const picked=compactPicks.slice(0,step)
+    const r=await study({choices:picked})
+    assert.deepEqual(r.choices,picked)
+    assert.deepEqual((await taps()).filter(x=>x!=='expand'),[0,1,2,'query'].slice(0,step===3?4:step))
+    assert.equal((await taps()).filter(x=>x==='expand').length,step>=2?1:0)
+    if(step<3)assert.deepEqual(r.rows,[{name:compactPicks[step]}])
+    else{
+     assert.deepEqual(r.rows.map(x=>x.name),['基础','合计'])
+     assert.deepEqual(r.rows[0].courses,[{name:'示例课',code:'MOCK01',credit:'3',attr:'必修',degree:'否',status:'已修',score:'88',nature:'理论',term:'2026-2027-1'}])
+    }
+   }
+  })
+  await t.test('861×547 首页搜索仅点准确结果，进入同源对比页再查询一次',async()=>{
+   const original=site.viewportSize()
+   try{
+    await site.setViewportSize({width:861,height:547})
+    pages.set(routes.comparison,compactForm());pages.set(compactResult,compactReport)
+    await open('comparison',compactHome,'/framework/xsMainV.htmlx')
+    const result=await poll({choices:compactPicks},55,450)
+    assert.equal(result.type,'study',JSON.stringify(await taps()))
+    assert.equal(result.data.rows[0].courses[0].score,'88')
+    assert.deepEqual(await taps(),['search','open','expand',0,1,2,'query'])
+   }finally{await site.setViewportSize(original)}
+  })
+  await t.test('不重复收起、不猜测同名展开按钮或同名搜索结果',async()=>{
+   const form=compactForm()
+   await open('comparison',form.replace(' hidden>','>'))
+   assert.deepEqual((await study({choices:compactPicks.slice(0,2)})).rows,[{name:compactPicks[2]}])
+   assert.deepEqual(await taps(),[0,1])
+   await open('comparison',form.replace('fields[2].hidden=!fields[2].hidden',''))
+   assert.equal((await poll({choices:compactPicks},15)).type,'wait')
+   assert.equal((await taps()).filter(a=>a==='expand').length,1)
+   assert.ok(!(await taps()).includes('query'))
+   await open('comparison',form.replace('<button id="expand"','<button data-forbidden type="button">展开</button><button id="expand"'))
+   assert.equal((await poll({choices:compactPicks})).type,'invalid')
+   assert.deepEqual(await taps(),[])
+   await open('comparison',compactHome.replace('情况说明','情况'),'/framework/xsMainV.htmlx')
+   assert.equal((await poll({choices:[]})).type,'invalid')
+   assert.deepEqual(await taps(),['search'])
   })
   await t.test('联动控件同一行排列，重绘下拉框，只读取对应字段并保留原选项',async()=>{
    const fields=['上课院系','年级','专业'].map((name,i)=>dropdown(name,i).replace('class="layui-form-item"','class="layui-inline"'))

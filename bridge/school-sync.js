@@ -680,6 +680,22 @@ function conclusion(doc,mem){
 }
 
 const choiceNames=['上课院系','年级','专业']
+function revealComparisonMajor(doc,mem){
+ // On the narrow query form the label on this toggle never changes.
+ // Expand only when the requested third field really is hidden. Snapshot
+ // it before replaying the other two choices so late list updates are seen.
+ if(mem.expanded||mem.sent)return
+ const labels=find(doc,'.layui-form.qz-search .layui-form-item.qz-required label.layui-form-label')
+ if(labels.length!==2||!choiceNames.slice(0,2).every(name=>labels.some(n=>titleOf(n)===name)))return
+ const form=labels[0].closest('.layui-form.qz-search')
+ if(labels[1].closest('.layui-form.qz-search')!==form)return invalid
+ if(find(form,'.layui-form-item label').some(n=>titleOf(n)===choiceNames[2]))return
+ const toggles=find(form,'button[type=button]').filter(n=>label(n).replace(iconsRE,'')==='展开')
+ if(!toggles.length)return
+ if(toggles.length!==1||toggles[0].querySelector('form,input,a[href],button'))return invalid
+ if(click(toggles[0]))mem.expanded=true
+ return wait
+}
 const safeOption=s=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=90&&!/[\u0000-\u001f\u007f-\u009f<>]/.test(s)
 function comparisonControl(doc,step){
  const labels=find(doc,'.layui-form-item label').filter(n=>titleOf(n)===choiceNames[step])
@@ -800,6 +816,10 @@ function comparison(doc,mem){
  mem.request=request
  const summary={step,choices}
  if(mem.changed&&Date.now()-mem.changed<170)return wait
+ if(step>=2){
+  const opening=revealComparisonMajor(doc,mem)
+  if(opening)return opening
+ }
  for(let i=0;i<=step&&i<choiceNames.length;i++){
   const field=comparisonControl(doc,i)
   if(!field||field.type)return field||wait
@@ -902,13 +922,22 @@ function menu(doc,mem){
  const generic=pick('li:not(.tag),dd,[role=option]',target)
  if(generic&&!generic.closest('form')&&click(generic)){mem.opened=mem.attempt;mem.openAt=Date.now();return advance}
  const q=doc.getElementById('xsSearch')
+ if(comparing&&mem.typed&&visible(q)&&q.matches('.right-search .qz-searchSelect .layui-select-title input[placeholder="请选择"]')){
+  // Some compact search results are plain spans, with no dd or menu class.
+  // Never search document-wide for a matching title or click a partial hit.
+  const matches=find(q.closest('.right-search'),'span').filter(n=>label(n).replace(iconsRE,'')===target&&
+   !n.closest('.layui-select-title,button,a[href]')&&!n.querySelector('form,input,button,a[href],select'))
+  const leaves=matches.filter(n=>!matches.some(other=>other!==n&&n.contains(other)))
+  if(leaves.length>1)return invalid
+  if(leaves.length===1&&click(leaves[0])){mem.opened=mem.attempt;mem.openAt=Date.now();return advance}
+ }
  if(q&&visible(q)&&['text','search'].includes(q.type)&&!mem.tried){
   mem.tried=true;q.focus();q.click();return wait
  }
  if(q&&visible(q)&&mem.tried&&!mem.typed&&['text','search'].includes(q.type)&&!q.readOnly){
   mem.typed=true;q.value=target
   q.dispatchEvent(new doc.defaultView.Event('input',{bubbles:true}))
-  q.dispatchEvent(new doc.defaultView.KeyboardEvent('keyup',{bubbles:true,key:'询'}))
+  q.dispatchEvent(new doc.defaultView.KeyboardEvent('keyup',{bubbles:true,key:comparing?target.slice(-1):'询'}))
   return wait
  }
  return wait

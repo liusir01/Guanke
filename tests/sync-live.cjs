@@ -208,3 +208,120 @@ test('只有明确手动操作能启动，事件唤醒比定时保底快，非�
  send(job.ticket,{type:'pageReady',phase:'course'})
  a.equal([...timers.values()].at(-1).delay,20)
 })
+
+
+function loginHarness(ios){
+ const h=harness(ios),{g,commands,send}=h
+ let now=Date.now()
+ const close=g.close
+ Object.assign(g,{
+  Date:{now:()=>now},row:code=>code,btn:code=>code,
+  show(title,content,kind){g.modal=kind;g.prompt=content},
+  close(){if(g.modal==='syncIdentity')g.GKLink.cancelIdentity();close()}
+ })
+ h.login=(interaction=true,phase='course')=>{
+  if(phase==='course')g.GKLink.handle('syncNow')
+  else a.equal(g.GKLink.queryStudy(phase),true)
+  const {ticket}=commands.at(-1)
+  send(ticket,{phase,type:'login'})
+  now+=1600
+  send(ticket,{phase,type:'login'})
+  a.equal(commands.at(-1).cmd,'reveal')
+  if(interaction)send(ticket,{phase,type:'authInteraction'})
+  send(ticket,{phase,type:'trusted'})
+  return ticket
+ }
+ h.course=ticket=>{
+  const input=source()
+  input.rows[2][3]=input.rows[2][3].replace('实验课','新学期同名测试')
+  send(ticket,{phase:'course',type:'course',source:input})
+ }
+ h.original=()=>{
+  h.changes(h.start(),[move,extra])
+  h.edit(t=>{
+   t.courses[0].note='原课备注'
+   t.events.push({id:'mock',name:'原课测试',kind:'考试',date:'2026-10-12',begin:'13:30',end:'15:00',room:'F106',color:5,note:''})
+  })
+  return clone(g.t)
+ }
+ return h
+}
+for(const ios of [false,true]){
+ const platform=ios?'iOS':'Android'
+ test(platform+' · 首次交互认证、慢速自动 SSO 不要求确认，普通同步仍立即显示',()=>{
+  const {g,login,course,changes,events}=loginHarness(ios)
+  const first=login();course(first);a.equal(events.length,1);a.equal(g.modal,'')
+  changes(first,[move]);const id=g.t.id
+  const silent=login(false);course(silent)
+  a.equal(events.length,2);a.equal(g.modal,'');a.equal(g.t.id,id)
+  changes(silent,[move]);a.ok(!g.db.campus.identityPending)
+ })
+ test(platform+' · 后台核对遇到登录，重登后需明确选择；不同账号不继承历史、考试或提醒',()=>{
+  const {g,start,send,commands,login,changes,course,original,events,renders,sheet}=loginHarness(ios)
+  const old=original(),expired=start(),prior=clone(g.t)
+  send(expired,{phase:'changes',type:'login'})
+  const ticket=login(),before=events.length
+  course(ticket)
+  a.equal(g.modal,'syncIdentity');a.equal(g.db.campus.identityPending,true)
+  a.equal(events.length,before);a.equal(g.GKLink.canAttach(),false)
+  changes(expired,[]);changes(ticket,[]);course(ticket)
+  a.deepEqual(clone(g.t),prior)
+  g.gkSyncPause();g.GKLink.handle('syncSame:'+ticket);g.gkSyncResume()
+  a.equal(g.modal,'syncIdentity')
+  g.GKLink.handle('syncOther:'+ticket)
+  a.equal(g.modal,'');a.equal(events.length,before+1);a.notEqual(old.id,g.t.id)
+  a.equal(commands.at(-1).cmd,'home')
+  a.equal(sheet().changes.length,0);a.equal(g.t.events.length,0)
+  a.ok(!g.t.courses.some(c=>c.extra||c.note==='原课备注'))
+  a.ok(!renders.at(-1).some(x=>x.title.includes('原课测试')))
+  a.ok(g.GKLink.archived(old.id));a.equal(g.GKLink.entry(old.id).changes.length,2)
+  a.deepEqual(clone(g.db.terms.find(t=>t.id===old.id)),old)
+  a.equal(g.GKLink.canAttach(),true)
+  changes(ticket,[move]);a.equal(sheet().changes.length,1)
+  const newID=g.t.id;g.db.current=old.id;g.selectData();a.equal(g.GKLink.canAttach(),false)
+  changes(start(),[]);a.equal(g.t.id,newID);a.equal(g.t.events.length,0)
+ })
+ test(platform+' · 从成绩触发认证、取消、切后台、过期票据和确认沿用',()=>{
+  const {g,login,changes,start,original,events,renders}=loginHarness(ios)
+  const old=original();login(true,'grade');g.GKLink.cancelStudy()
+  a.ok(g.forgot);a.equal(g.db.campus.identityPending,true)
+  const one=start();a.equal(g.modal,'syncIdentity')
+  g.close();a.equal(g.GKLink.isBusy(),false);a.deepEqual(clone(g.t),old)
+  const two=start();a.equal(g.modal,'syncIdentity')
+  g.GKLink.handle('syncSame:'+one);a.equal(g.modal,'syncIdentity')
+  g.document.hidden=true;g.GKLink.handle('syncSame:'+two);a.equal(g.modal,'syncIdentity')
+  g.document.hidden=false;g.GKLink.handle('syncSame:'+two)
+  a.equal(g.modal,'');a.equal(events.length,2);a.equal(g.t.id,old.id)
+  a.equal(g.t.courses[0].note,'原课备注');a.equal(g.t.events.length,1)
+  changes(two,[move,extra])
+  a.ok(renders.at(-1).some(x=>x.title.includes('原课测试')))
+  a.ok(!g.db.campus.identityPending);a.equal(g.GKLink.canAttach(),true)
+ })
+ test(platform+' · 官方页退出、切学期、取消和写入失败不能被晚到回调恢复',()=>{
+  for(const reason of ['cleared','switch','network','storage','revision']){
+   const {g,course,original,start,login,send,changes}=loginHarness(ios)
+   const old=original(),ticket=login();course(ticket);a.equal(g.modal,'syncIdentity')
+   if(reason==='cleared')g.gkSchoolSession('cleared')
+   if(reason==='switch')g.selectData()
+   if(reason==='network')send(ticket,{phase:'course',type:'network'})
+   if(reason==='storage')g.readOnly=true
+   if(reason==='revision')g.db.revision=22
+   g.GKLink.handle('syncOther:'+ticket);changes(ticket,[extra])
+   a.equal(g.GKLink.isBusy(),false);a.deepEqual(clone(g.t),old)
+   g.readOnly=false
+   if(reason==='cleared'){
+    a.ok(!g.GKLink.active());changes(start(),[]);a.notEqual(g.t.id,old.id)
+   }else{start();a.equal(g.modal,'syncIdentity')}
+  }
+ })
+ test(platform+' · 不同学期直接分开，原课表仍可在本机查看',()=>{
+  const {g,original,changes,start}=loginHarness(ios)
+  const old=original();g.gkSchoolSession('interactive')
+  const next='2026-2027-2'
+  const ticket=start({...source(),term:next})
+  a.equal(g.modal,'');a.notEqual(g.t.id,old.id)
+  changes(ticket,[],{term:next})
+  a.ok(g.GKLink.archived(old.id))
+  a.deepEqual(clone(g.db.terms.find(t=>t.id===old.id)),old)
+ })
+}

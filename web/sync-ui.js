@@ -2,11 +2,63 @@
 const GKLink=(()=>{
 const available=!!(window.GuankeDevice?.sync||window.webkit?.messageHandlers?.sync)
 let current=null,online=true,paused=false
-const active=()=>db.campus?.active===true
+const active=()=>db.campus?.active===true&&!detached()
+// Authentication belongs to the school. Only a one-bit interaction event
+// crosses the bridge, never the account, credentials or web storage.
+let sessionWarning=''
+const detached=()=>sessionWarning==='cleared'||db.campus?.detached===true
+const needsIdentity=()=>!detached()&&(sessionWarning==='interactive'||db.campus?.identityPending===true)
+const retained=()=>Array.isArray(db.campus?.retained)?db.campus.retained:[]
+const archived=id=>retained().some(row=>row?.id===id)
+function markSession(state){
+ if(!['interactive','cleared'].includes(state))return
+ if(state==='interactive'&&(detached()||needsIdentity()||!Object.values(db.campus?.sheets||{}).some(s=>s?.courseAt)))return
+ // Keep an in-memory guard even when a storage write fails.
+ sessionWarning=state
+ if(update(s=>{
+  if(state==='cleared')s.campus={...s.campus,active:false,detached:true,identityPending:false,error:''}
+  else s.campus={...s.campus,identityPending:true}
+ }))sessionWarning=''
+}
+function externalSession(state){
+ if(!['interactive','cleared'].includes(state))return
+ if(current)end(current)
+ window.GKStudyUI?.forget()
+ if(modal==='study'||modal==='syncPanel')close()
+ markSession(state)
+ redraw()
+}
+function canAttach(){
+ return !needsIdentity()&&!archived(t.id)&&!(detached()&&t.courses.some(c=>c.school))
+}
+function askIdentity(job,source,term){
+ clearTimeout(job.watch);clearTimeout(job.timer)
+ job.identity={source,id:term.id,revision:db.revision,current:db.current}
+ show('确认本次登录','<p>本机已有这个学期的课表。是否沿用原来的个人设置、日程和调停课？</p>'+
+  row('syncSame:'+job.ticket,'check','登录的是原账号','沿用原课表和个人记录',1)+
+  row('syncOther:'+job.ticket,'folder-sync','这是另一个账号','单独保存新课表，原课表保留在「我的学期」',0)+
+  btn('close','取消本次同步','text block top'),'syncIdentity')
+}
+function cancelIdentity(){
+ if(!current?.identity)return
+ delete current.identity
+ end(current)
+ redraw()
+}
+function chooseIdentity(job,same){
+ const choice=job?.identity
+ if(!choice||modal!=='syncIdentity'||document.hidden||paused)return
+ if(db.current!==choice.current||db.revision!==choice.revision||!needsIdentity()||
+    oldSheet(choice.source)?.id!==choice.id)return error(job,'cancel')
+ delete job.identity
+ close()
+ try{presentTimetable(job,choice.source,same)}
+ catch(e){error(job,e.code||'course')}
+}
 // An old or interrupted change-history write must not take down a valid timetable.
 // Sanitize only the read view; leave the original backup and authoritative term alone.
 function entry(id){
- const sheet=Object.values(db.campus?.sheets||{}).find(x=>x&&x.id===id)
+ const sheet=[...Object.values(db.campus?.sheets||{}),...retained()].find(x=>x&&x.id===id)
  if(!sheet||sheet.changes==null)return sheet
  const place=p=>p==null||typeof p==='object'&&(!p.date||typeof p.date==='string'&&K.validDate(p.date))
  const safe=x=>x&&typeof x.name==='string'&&typeof x.kind==='string'&&(x.from||x.to)&&place(x.from)&&place(x.to)
@@ -36,6 +88,7 @@ function post(cmd,job=current,extra={}){
  else window.webkit.messageHandlers.sync.postMessage(raw)
 }
 function brief(){
+ if(current?.identity)return '等待确认本次登录'
  if(current?.study)return '正在查询'+GKStudyUI.title(current.phase)
  if(current)return current.waiting?'等待学校登录':current.phase==='changes'?(current.held?'正在核对调停课':'课表已同步 · 正在核对调停课'):'正在同步课表'
  const c=db.campus
@@ -99,19 +152,19 @@ function redraw(){
  else if(!modal&&(window.GKNative||tab!=='school')&&!document.activeElement?.matches('input,textarea,select'))render()
 }
 function oldSheet(source){
- if(db.campus?.detached)return null
+ if(detached())return null
  const code=GKSchool.parseTerm(source.term),sheet=db.campus?.sheets?.[code]
  const match=db.terms.find(a=>a.id===sheet?.id)
  if(match)return match
  // Only a never-linked local import can be adopted by title. A timetable
  // retained after disconnect must remain a separate local copy.
- const choices=db.terms.filter(a=>a.start===K.TERMS[code]&&a.title===K.termTitle(code)&&!a.courses.some(c=>c.school))
+ const choices=db.terms.filter(a=>a.start===K.TERMS[code]&&a.title===K.termTitle(code)&&!archived(a.id)&&!a.courses.some(c=>c.school))
  return choices.length===1?choices[0]:null
 }
 // A teaching calendar is already being read at the student's request. Keep
 // only confirmed date pairs belonging to the open, synchronized term.
 function applyCalendar(page){
- if(demo||broken||!active()||!t?.courses?.some(c=>c.school))return
+ if(demo||broken||!active()||needsIdentity()||!t?.courses?.some(c=>c.school))return
  const code=Object.keys(db.campus.sheets||{}).find(k=>db.campus.sheets[k]?.id===t.id)
  if(!code)return
  const moves=GKSchool.calendarDays(t,code,page)
@@ -126,6 +179,7 @@ function end(job){
  if(current!==job)return false
  clearTimeout(job.timer);clearTimeout(job.watch);job.observer?.disconnect();current=null
  if(!job.detached)post('finish',job)
+ if(job.identity&&modal==='syncIdentity')close()
  return true
 }
 function onTermSelection(){
@@ -166,10 +220,16 @@ function error(job,code){
  if(code==='login')window.GKStudyUI?.forget()
  if(job.interactive||code==='login')toast(hint(code))
 }
-function presentTimetable(job,source){
- const old=oldSheet(source)
+function presentTimetable(job,source,reuse){
+ const matched=oldSheet(source)
+ if(needsIdentity()&&matched&&reuse===undefined){
+  GKSchool.readTerm(source,matched.start) // Only prompt on a complete, recognizable capture.
+  return askIdentity(job,source,matched)
+ }
+ const separate=detached()||needsIdentity()&&reuse!==true
+ const old=separate?null:matched
  const input=GKSchool.readTerm(source,old?.start)
- const code=input.code,previous=db.campus?.detached?null:db.campus?.sheets?.[code]
+ const code=input.code,previous=separate?null:db.campus?.sheets?.[code]
  if(!old&&db.terms.length>=16)return error(job,'full')
  const first=!Object.values(db.campus?.sheets||{}).some(s=>s?.courseAt)
  let result
@@ -187,10 +247,18 @@ function presentTimetable(job,source){
    if(old)s.terms[s.terms.findIndex(a=>a.id===id)]=result.term
    else s.terms.push(result.term)
    s.current=id
-   const sheets=s.campus?.detached?{}:{...s.campus?.sheets}
+   const sheets=separate?{}:{...s.campus?.sheets}
+   // Keep the unlinked snapshots with the old local terms, never as
+   // candidates for this login's course or adjustment merge.
+   const saved=retained().slice()
+   if(separate)for(const row of Object.values(s.campus?.sheets||{})){
+    if(row?.id&&s.terms.some(x=>x.id===row.id)&&!saved.some(x=>x?.id===row.id))saved.push(row)
+   }
    sheets[code]={id,courseAt,changesAt:previous?.changesAt||0,changes:result.history,issue:'pending'}
    s.campus={active:true,lastCode:code,sheets,error:''}
+   if(saved.length)s.campus.retained=saved
   }))return error(job,'storage')
+  sessionWarning=''
   if(same){t=result.term;items=K.slots(t)}
   else{
    job.installing=true
@@ -240,12 +308,12 @@ function commitChanges(job){
    s.terms[i]=result.term
    const sheet=s.campus.sheets[job.code]
    sheet.changes=result.history;sheet.changesAt=Date.now();sheet.issue=''
-   if(job.held)sheet.courseAt=sheet.changesAt
+   if(job.held){sheet.courseAt=sheet.changesAt;delete s.campus.identityPending}
    s.campus.error=''
   }))return error(job,'storage')
   end(job)
   t=result.term;items=K.slots(t)
-  if(job.held)window.GKCalendar?.refresh(t)
+  if(job.held){sessionWarning='';window.GKCalendar?.refresh(t)}
   render()
   if(modal==='syncPanel')panel()
   if(changed&&!modal)toast('校方调停课有更新')
@@ -256,7 +324,7 @@ function retryDelay(reply,fallback){
  return Number.isFinite(delay)?Math.max(55,Math.min(750,delay)):fallback
 }
 function pulse(job,delay=650){
- if(job!==current||job.committing||job.detached)return
+ if(job!==current||job.committing||job.detached||job.identity)return
  clearTimeout(job.timer);clearTimeout(job.watch)
  if(paused||document.hidden)return
  const timeout=job.waiting?600000:job.phase==='course'?65000:45000
@@ -274,6 +342,14 @@ function report(ticket,reply){
  if(typeof reply==='string')try{reply=JSON.parse(reply)}catch(_){reply={type:'invalid'}}
  if(reply?.phase&&reply.phase!==job.phase)return
  const type=reply?.type
+ if(job.identity){
+  if(['login','session','network','tls','blocked','cancel'].includes(type))error(job,'cancel')
+  return
+ }
+ if(type==='authInteraction'){
+  if(job.interactive&&job.waiting)markSession('interactive')
+  return
+ }
  if(type==='pageReady'){
   if(!job.inFlight)pulse(job,20)
   return
@@ -406,6 +482,10 @@ function begin(){
 }
 function handle(k){
  if(!available)return false
+ if(k.startsWith('syncSame:')||k.startsWith('syncOther:')){
+  if(current&&k.split(':')[1]===current.ticket)chooseIdentity(current,k.startsWith('syncSame:'))
+  return true
+ }
  if(/^syncJump:\d+$/.test(k)){jump(+k.split(':')[1]);return true}
  switch(k){
   case 'syncPanel':panel();break
@@ -416,7 +496,8 @@ function handle(k){
   case 'syncDisconnect':
    window.GKStudyUI?.forget()
    if(current)error(current,'cancel')
-   if(update(s=>{s.campus={...s.campus,active:false,detached:true,error:''}})){
+   if(update(s=>{s.campus={...s.campus,active:false,detached:true,identityPending:false,error:''}})){
+     sessionWarning=''
     post('logout',{ticket:uid(),phase:'course'})
     finish('已关闭同步，课表保留在本机')
    }
@@ -428,16 +509,17 @@ function handle(k){
 function init(){
  if(!available)return
  window.gkSyncReport=report
+ window.gkSchoolSession=externalSession
  window.gkSyncPause=()=>{paused=true;if(current&&!current.detached){clearTimeout(current.watch);clearTimeout(current.timer)}}
  window.gkSyncResume=()=>{
   paused=false
   if(current){current.since=Date.now();pulse(current,230);return}
  }
  document.addEventListener('visibilitychange',()=>document.hidden?window.gkSyncPause():window.gkSyncResume())
- window.addEventListener('storage',e=>{if(current?.phase==='changes'&&(e.key===null||e.key===DB))end(current)})
+ window.addEventListener('storage',e=>{if((current?.phase==='changes'||current?.identity)&&(e.key===null||e.key===DB))end(current)})
  window.addEventListener('offline',()=>{online=false;if(current)error(current,'offline');else redraw()})
  window.addEventListener('online',()=>{online=true;redraw()})
  window.gkSyncResume()
 }
-return {available,init,handle,queryStudy,cancelStudy,onTermSelection,status,welcome,preview,weekChanges,brief,entry,active,isBusy:()=>!!current}
+return {available,init,handle,queryStudy,cancelStudy,onTermSelection,cancelIdentity,canAttach,archived,status,welcome,preview,weekChanges,brief,entry,active,isBusy:()=>!!current}
 })()
