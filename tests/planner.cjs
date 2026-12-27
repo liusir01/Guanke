@@ -186,3 +186,23 @@ test('两端第一次添加考试才申请授权，改期、删考、关闭课�
   assert.equal(q.state.examLead,60);assert.equal(q.state.examEnabled,false)
  }
 })
+test('学年跨年显示，秋春两学期和假期按校历衔接，不把调休误作上课',()=>{
+ const check=require('node:assert/strict')
+ const halves=cal.schoolYears.flatMap(year=>[0,1].map(half=>cal.semester(year,half)))
+ check.equal(halves.length,4)
+ for(const [i,p] of halves.entries()){
+  check.equal(cal.schoolPeriod(p.start),p)
+  check.equal(cal.schoolPeriod(p.until),p)
+  check.ok(cal.academic(p.start).includes('第 1 周'))
+  check.equal(cal.lookup(p.vacation).campus,p.half?'暑假':'寒假')
+  check.equal(cal.academic(p.until),'')
+  const groups=cal.holidaysIn(p)
+  check.ok(groups.every(g=>g.date>=p.start&&g.end<=p.until))
+  check.ok(groups.some(g=>g.name.includes(p.half?'劳动':'国庆')))
+  if(!p.half)check.ok(groups.some(g=>g.name.includes('元旦')))
+  if(i>0)check.equal(Date.parse(p.start)-Date.parse(halves[i-1].until),86400000)
+ }
+ check.equal(cal.lookup('2025-11-05').campus,'校运会')
+ check.equal(cal.lookup('2026-11-04').campus,'校运会')
+ check.equal(cal.schoolPeriod('2027-08-30'),null)
+})

@@ -5,18 +5,20 @@ import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.view.*;
 import android.widget.*;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.text.TextUtils;
 import org.json.*;
 
 /** Keeps adjacent native week views measured. Only translation changes during a drag. */
 final class WeekPager extends FrameLayout {
     final NativeUI ui;
-    final JSONObject model,style;
+    JSONObject model;
+    final JSONObject style;
     float gapSize(boolean wide,int cols){
         float base=style.optInt("gap",5);
         return cols==7&&!wide?Math.min(8f,base):base;
     }
-    final JSONArray boards;
+    JSONArray boards;
     final View[] panes=new View[3];
     final int slop,minSpeed,header,line,side;
     final boolean daily;
@@ -24,6 +26,7 @@ final class WeekPager extends FrameLayout {
     boolean horizontal,vertical,busy;
     VelocityTracker velocity;
     ValueAnimator animation;
+    private String submittedSlot;
     WeekPager(NativeUI app,JSONObject wk){
         super(app.getContext());ui=app;model=wk;style=wk.optJSONObject("style")!=null?wk.optJSONObject("style"):new JSONObject();boards=wk.optJSONArray("boards");daily=wk.optBoolean("daily");
         ViewConfiguration config=ViewConfiguration.get(getContext());
@@ -54,6 +57,33 @@ final class WeekPager extends FrameLayout {
             if(i!=1)v.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             addView(v,new LayoutParams(-1,-1));
         }
+    }
+    boolean completedSlideTo(JSONObject center){
+        return busy&&submittedSlot!=null&&center!=null&&submittedSlot.equals(center.optString("action"));
+    }
+    // A tablet weekday tap changes only the selection and inspector. A new
+    // course, style, term, banner or calendar must still repaint the whole page.
+    private static boolean sameOutside(JSONObject a,JSONObject b,String... ignored){
+        if(a==null||b==null)return a==b;
+        if(a.length()!=b.length())return false;
+        nextKey:for(java.util.Iterator<String> it=a.keys();it.hasNext();){
+            String key=it.next();
+            for(String name:ignored)if(name.equals(key))continue nextKey;
+            if(!b.has(key)||!a.optString(key).equals(b.optString(key)))return false;
+        }
+        return true;
+    }
+    boolean selectDay(JSONObject next){
+        if(next==null||daily||busy||offset!=0||!(panes[1] instanceof Pane)||!((Pane)panes[1]).split)return false;
+        JSONArray pages=next.optJSONArray("boards");
+        if(pages==null||pages.length()!=boards.length()||!sameOutside(model,next,"boards"))return false;
+        for(int i=0;i<boards.length();i++){
+            if(!sameOutside(boards.optJSONObject(i),pages.optJSONObject(i),
+                    "day","active","timeline","dayStamp","available","action"))return false;
+        }
+        model=next;boards=pages;
+        for(int i=0;i<panes.length;i++)if(panes[i]!=null)((Pane)panes[i]).selectDay(boards.optJSONObject(i));
+        return true;
     }
     @Override protected void onMeasure(int ws,int hs){
         int width=MeasureSpec.getSize(ws),height=header+(daily?0:line*11+ui.dp(4));
@@ -128,8 +158,11 @@ final class WeekPager extends FrameLayout {
             @Override public void onAnimationCancel(Animator a){cancelled=true;}
             @Override public void onAnimationEnd(Animator a){
                 if(index==1||cancelled||!isAttachedToWindow()){busy=false;return;}
-                ui.send(boards.optJSONObject(index).optString("action"));
-                postDelayed(()->{if(isAttachedToWindow()&&busy){move(0);busy=false;}},1200);
+                submittedSlot=boards.optJSONObject(index).optString("action");
+                ui.send(submittedSlot);
+                postDelayed(()->{
+                    if(isAttachedToWindow()&&busy){submittedSlot=null;move(0);busy=false;}
+                },1200);
             }
         });
         animation.start();
@@ -140,7 +173,8 @@ final class WeekPager extends FrameLayout {
     final class Pane extends FrameLayout {
         final int cols;
         final Paint grid=new Paint(Paint.ANTI_ALIAS_FLAG);
-        final JSONObject board;
+        JSONObject board;
+        final Runnable[] refreshHeader;
         final boolean wide,split;
         Pane(JSONObject b){
             super(ui.getContext());board=b;cols=b.optInt("cols",5);wide=ui.getWidth()>=ui.dp(650);split=ui.landscapeTablet()&&!daily;
@@ -148,16 +182,13 @@ final class WeekPager extends FrameLayout {
             setBackground(ui.round(ui.night()?0x941b2a40:0xa1ffffff,wide?25:21,0));
             TextView month=ui.label(b.optString("month"),wide?13:11,ui.muted,true,Gravity.CENTER);cell(month,0,0,1);
             JSONArray days=b.optJSONArray("days");
+            refreshHeader=new Runnable[days.length()];
             for(int i=0;i<days.length();i++){
                 JSONObject a=days.optJSONObject(i);
                 boolean today=a.optBoolean("today"),rest=a.optBoolean("off")||a.optString("campus").endsWith("假");
-                boolean chosen=a.optBoolean("selected")||(split&&i+1==board.optInt("day"));
+                int index=i+1;
                 LinearLayout strip=ui.column();strip.setGravity(Gravity.CENTER);
-                if(today)strip.setBackground(ui.round(0xff135ac2,14,0));
-                else if(chosen)strip.setBackground(ui.round(ui.night()?0xff304b71:0xffd5e9ff,14,0));
-                else if(rest)strip.setBackground(ui.round(NativeUI.alpha(ui.muted,31),14,0));
-                int label=today?Color.WHITE:chosen?ui.blue:ui.muted;
-                TextView dayText=ui.label(today?"今天":a.optString("title"),wide?13:11,label,today,Gravity.CENTER);
+                TextView dayText=ui.label(today?"今天":a.optString("title"),wide?13:11,ui.muted,today,Gravity.CENTER);
                 dayText.setMaxLines(1);strip.addView(dayText);
                 String badge=a.optString("badge"),date=a.optString("date");
                 android.text.SpannableString value=new android.text.SpannableString(date+badge);
@@ -166,12 +197,23 @@ final class WeekPager extends FrameLayout {
                     value.setSpan(new android.text.style.RelativeSizeSpan(.69f),date.length(),value.length(),0);
                     value.setSpan(new android.text.style.ForegroundColorSpan(marker),date.length(),value.length(),0);
                 }
-                TextView num=ui.label("",wide?19:16,today?Color.WHITE:chosen?ui.blue:ui.ink,true,Gravity.CENTER);
+                TextView num=ui.label("",wide?19:16,ui.ink,true,Gravity.CENTER);
                 num.setText(value);num.setMaxLines(1);
                 num.setAutoSizeTextTypeUniformWithConfiguration(ui.dp(10),ui.dp(wide?19:16),1,android.util.TypedValue.COMPLEX_UNIT_PX);
-                strip.setSelected(chosen||today&&!split&&!daily);
+                refreshHeader[i]=()->{
+                    boolean chosen=a.optBoolean("selected")||(split&&index==board.optInt("day"));
+                    if(today)strip.setBackground(ui.round(0xff135ac2,14,0));
+                    else if(chosen)strip.setBackground(ui.round(ui.night()?0xff304b71:0xffd5e9ff,14,0));
+                    else if(rest)strip.setBackground(ui.round(NativeUI.alpha(ui.muted,31),14,0));
+                    else strip.setBackground(null);
+                    dayText.setTextColor(today?Color.WHITE:chosen?ui.blue:ui.muted);
+                    num.setTextColor(today?Color.WHITE:chosen?ui.blue:ui.ink);
+                    strip.setSelected(chosen||today&&!split&&!daily);
+                };
+                refreshHeader[i].run();
                 strip.setContentDescription((today?"今天，":"")+a.optString("title")+"，"+date+"日 "+a.optString("caption"));
                 ui.place(strip,num,3);ui.tap(strip,split?"sideDay:"+(i+1):a.optString("action"));cell(strip,i+1,0,1);
+                if(!daily)slotActions(strip,i+1);
             }
             if(daily)return;
             JSONArray times=model.optJSONArray("times");
@@ -187,6 +229,72 @@ final class WeekPager extends FrameLayout {
             }
             JSONArray courses=b.optJSONArray("courses");
             for(int i=0;i<courses.length();i++)course(courses.optJSONObject(i));
+        }
+        void selectDay(JSONObject next){
+            int old=board.optInt("day")-1,day=next.optInt("day")-1;
+            board=next;
+            if(old>=0&&old<refreshHeader.length)refreshHeader[old].run();
+            if(day>=0&&day<refreshHeader.length)refreshHeader[day].run();
+            invalidate();
+        }
+        // Only the empty surface gets these events. Card and header gestures stay with their views.
+        private int heldDay,heldPeriod;
+        private final Runnable hold=()->{
+            if(busy||horizontal||vertical||!isAttachedToWindow()||panes[1]!=this||offset!=0||heldPeriod==0)return;
+            getParent().requestDisallowInterceptTouchEvent(true);
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            sendSlot(heldDay,heldPeriod);heldPeriod=0;
+        };
+        private void sendSlot(int day,int period){
+            ui.send("addSlot:"+board.optInt("week")+":"+day+":"+period);
+        }
+        private boolean openCell(int day,int period){
+            if(daily||day<1||day>cols||period<1||period>11)return false;
+            JSONArray cards=board.optJSONArray("courses");
+            for(int i=0;cards!=null&&i<cards.length();i++){
+                JSONObject card=cards.optJSONObject(i);
+                if(card!=null&&card.optInt("day")==day&&card.optInt("first")<=period&&period<=card.optInt("last"))return false;
+            }
+            return true;
+        }
+        @Override public boolean onTouchEvent(MotionEvent e){
+            switch(e.getActionMasked()){
+                case MotionEvent.ACTION_DOWN:
+                    if(daily||busy||panes[1]!=this||getWidth()<=side+ui.dp(3))return false;
+                    float dx=(getWidth()-side-ui.dp(3))/(float)cols;
+                    int day=1+(int)Math.floor((e.getX()-side)/dx);
+                    int period=1+(int)Math.floor((e.getY()-header)/line);
+                    if(!openCell(day,period))return false;
+                    heldDay=day;heldPeriod=period;
+                    postDelayed(hold,ViewConfiguration.getLongPressTimeout());
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if(!horizontal&&!vertical&&Math.abs(e.getX()-startX)<=slop&&Math.abs(e.getY()-startY)<=slop)return true;
+                    break;
+            }
+            heldPeriod=0;removeCallbacks(hold);return true;
+        }
+        @Override protected void onDetachedFromWindow(){
+            heldPeriod=0;removeCallbacks(hold);super.onDetachedFromWindow();
+        }
+        // Expose only available periods on the date header, without 77 extra focus stops.
+        private void slotActions(View strip,int day){
+            strip.setAccessibilityDelegate(new View.AccessibilityDelegate(){
+                static final int BASE=0x7f0a7000;
+                @Override public void onInitializeAccessibilityNodeInfo(View v,AccessibilityNodeInfo info){
+                    super.onInitializeAccessibilityNodeInfo(v,info);
+                    for(int period=1;period<=11;period++)if(openCell(day,period)){
+                        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(BASE+period,"第 "+period+" 节添加安排"));
+                    }
+                }
+                @Override public boolean performAccessibilityAction(View v,int action,android.os.Bundle args){
+                    int period=action-BASE;
+                    if(period>=1&&period<=11&&openCell(day,period)&&panes[1]==Pane.this&&!busy){
+                        sendSlot(day,period);return true;
+                    }
+                    return super.performAccessibilityAction(v,action,args);
+                }
+            });
         }
         void course(JSONObject c){
             int first=c.optInt("first"),last=c.optInt("last"),day=c.optInt("day");

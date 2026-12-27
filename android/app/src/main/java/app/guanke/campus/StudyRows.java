@@ -1,0 +1,175 @@
+package app.guanke.campus;
+
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+
+/** Native school-query rows. The panel keeps a single scroll view while the
+ * data changes, and only a changed row or a newly disclosed course is built. */
+final class StudyRows {
+    private final NativeUI ui;
+    private final HashMap<String,Cell> cells=new HashMap<>();
+    private static final class Cell {
+        final View view;
+        final String model;
+        Cell(View v,String s){view=v;model=s;}
+    }
+    StudyRows(NativeUI ui){this.ui=ui;}
+    int dp(float x){return ui.dp(x);}
+    void clear(){cells.clear();}
+
+    void update(LinearLayout body,JSONArray rows,boolean initial){
+        if(initial)clear();
+        HashMap<String,Cell> next=new HashMap<>();
+        ArrayList<View> order=new ArrayList<>();
+        HashSet<View> keep=new HashSet<>();
+        int count=rows==null?0:rows.length(),reveal=0;
+        for(int i=0;i<count;i++){
+            JSONObject item=rows.optJSONObject(i);
+            if(item==null)continue;
+            String type=item.optString("type"),id=item.optString("rowKey","row-"+i);
+            boolean grades=type.equals("grade");
+            int start=i;
+            String model=item.toString();
+            if(grades){
+                StringBuilder all=new StringBuilder(model);
+                while(i+1<count&&"grade".equals(rows.optJSONObject(i+1).optString("type"))){
+                    all.append('\n').append(rows.optJSONObject(++i));
+                }
+                model=all.toString();
+            }
+            Cell old=cells.get(id);
+            View v=old==null?null:old.view;
+            // The local editor may be ahead of an asynchronous JS echo.
+            // Do not replace the native composing buffer or steal IME focus.
+            boolean composing=false;
+            if(v!=null&&"search".equals(item.optString("input"))){
+                View edit=v.findViewWithTag(Integer.valueOf(item.optInt("id")));
+                composing=edit instanceof EditText&&edit.hasFocus();
+            }
+            if(old==null||!composing&&!old.model.equals(model)){
+                if(grades){
+                    LinearLayout group=ui.column();
+                    ui.components.grades(group,rows,start,i+1);
+                    v=group;
+                }else v=ui.makeRow(item);
+                if(v==null)continue;
+                LinearLayout.LayoutParams params=ui.lp(-1,-2);
+                params.topMargin=dp(grades?0:type.equals("heading")?18:item.optBoolean("course")?5:8);
+                v.setLayoutParams(params);
+                if(!initial&&old==null&&item.optBoolean("course")&&reveal++<6&&ui.motion()){
+                    v.setAlpha(.45f);
+                    v.animate().alpha(1).setDuration(155).setInterpolator(ui.smooth).start();
+                }
+            }
+            next.put(id,new Cell(v,model));keep.add(v);order.add(v);
+        }
+        for(int i=body.getChildCount()-1;i>=0;i--){
+            if(!keep.contains(body.getChildAt(i)))body.removeViewAt(i);
+        }
+        for(int i=0;i<order.size();i++){
+            View v=order.get(i);
+            if(body.getChildAt(i)==v)continue;
+            if(v.getParent()==body)body.removeView(v);
+            body.addView(v,i);
+        }
+        clear();cells.putAll(next);
+    }
+
+    View note(JSONObject data){
+        String title=data.optString("title"),sub=data.optString("sub");
+        if(title.isEmpty()&&sub.isEmpty())return null;
+        boolean warn="warning".equals(data.optString("type"));
+        int color=ui.statusInk(data,warn?ui.front(2):ui.blue);
+        LinearLayout row=ui.row();row.setGravity(Gravity.TOP);
+        row.setBackground(ui.round(warn?ui.pale(2):NativeUI.alpha(color,ui.night()?20:12),16,0));
+        ui.pad(row,13,11);
+        String icon=data.optString("glyph",warn?"badge-info":"info");
+        row.addView(Glyph.icon(ui,icon,color,18),ui.lp(dp(18),dp(18)));
+        LinearLayout labels=ui.column();
+        LinearLayout.LayoutParams p=ui.flex(-2);p.leftMargin=dp(9);row.addView(labels,p);
+        TextView text=ui.label(title,sub.isEmpty()?13:14,warn?color:sub.isEmpty()?ui.muted:ui.ink,!sub.isEmpty(),Gravity.START);
+        text.setLineSpacing(dp(3),1);labels.addView(text,ui.lp(-1,-2));
+        if(!sub.isEmpty()){
+            TextView secondary=ui.label(sub,13,ui.muted,false,Gravity.START);
+            secondary.setLineSpacing(dp(3),1);ui.place(labels,secondary,5);
+        }
+        if(warn)row.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        return row;
+    }
+
+    private TextView badge(JSONObject data,int ink){
+        TextView text=ui.label(data.optString("value"),12,ink,true,Gravity.CENTER);
+        text.setBackground(ui.round(NativeUI.alpha(ink,ui.night()?23:16),13,0));
+        ui.pad(text,8,5);text.setMaxWidth(Math.min(dp(120),Math.max(dp(78),ui.components.available()/3)));
+        return text;
+    }
+    View credit(JSONObject data){
+        String title=data.optString("title"),sub=data.optString("sub"),action=data.optString("action");
+        String state=data.optString("value");
+        int color=ui.statusInk(data,ui.muted);
+        boolean course=data.optBoolean("course"),open=data.optBoolean("open");
+        LinearLayout card=ui.column();
+        card.setBackground(ui.round(course?NativeUI.alpha(color,ui.night()?18:11):ui.card,course?16:20,0));
+        ui.pad(card,course?12:14,course?11:14);
+        LinearLayout top=ui.row();
+        int size=course?20:23;
+        top.addView(Glyph.icon(ui,data.optString("glyph","book-open"),course?color:ui.blue,size),ui.lp(dp(size),dp(size)));
+        TextView name=ui.label(title,course?15:16,ui.ink,true,Gravity.START);
+        name.setLineSpacing(dp(2),1);LinearLayout.LayoutParams nameBox=ui.flex(-2);nameBox.leftMargin=dp(8);
+        top.addView(name,nameBox);
+        if(!state.isEmpty())ui.addSpace(top,badge(data,color),7);
+        card.addView(top,ui.lp(-1,-2));
+        StringBuilder hint=new StringBuilder(title);
+        if(!state.isEmpty())hint.append("，").append(state);
+        if(!sub.isEmpty()||!action.isEmpty()){
+            LinearLayout line=ui.row();
+            TextView caption=ui.label(sub,12.5f,ui.muted,false,Gravity.START);
+            caption.setLineSpacing(dp(3),1);line.addView(caption,ui.flex(-2));
+            if(!sub.isEmpty())hint.append("，").append(sub);
+            if(!action.isEmpty()){
+                TextView disclosure=ui.label(open?"收起":"明细",12.5f,ui.blue,true,Gravity.CENTER);
+                disclosure.setCompoundDrawablesRelative(null,null,Glyph.from(ui.host,open?"chevron-up":"chevron-down",ui.blue,dp(15)),null);
+                disclosure.setCompoundDrawablePadding(dp(3));ui.addSpace(line,disclosure,5);
+            }
+            ui.place(card,line,7);
+        }
+        JSONArray values=data.optJSONArray("choices");
+        if(values!=null&&values.length()>0){
+            LinearLayout line=ui.row();line.setBaselineAligned(false);
+            for(int i=0;i<values.length();i++){
+                JSONObject value=values.optJSONObject(i);
+                int ink=ui.statusInk(value,ui.muted);
+                LinearLayout column=ui.column();column.setGravity(Gravity.CENTER);
+                TextView label=ui.label(value.optString("title"),11.5f,ink,false,Gravity.CENTER);
+                Glyph.prefix(label,value.optString("glyph","book-open"),dp(13),dp(3));
+                column.addView(label,ui.lp(-1,-2));
+                TextView count=ui.label(value.optString("value"),17,ink,true,Gravity.CENTER);
+                count.setFontFeatureSettings("tnum");ui.place(column,count,3);
+                hint.append("，").append(value.optString("title")).append(value.optString("value")).append(" 学分");
+                line.addView(column,ui.flex(-2));
+            }
+            double progress=data.optDouble("progress",-1);
+            if(progress>=0)ui.place(card,ui.meter(progress,1),12);
+            ui.place(card,line,12);
+        }
+        if(!action.isEmpty()){
+            hint.append(open?"，收起课程明细":"，展开课程明细");
+            card.setFocusable(true);
+            card.setForeground(new RippleDrawable(ColorStateList.valueOf(NativeUI.alpha(ui.blue,34)),null,ui.round(0xffffffff,20,0)));
+            card.setOnClickListener(v->ui.send(action));
+        }
+        card.setContentDescription(hint);
+        card.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        return card;
+    }
+}

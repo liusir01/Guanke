@@ -39,15 +39,28 @@ final class RotationTests: XCTestCase {
         add(image)
     }
 
+    private func tappable(_ target: XCUIElement) -> Bool {
+        let ready = NSPredicate { value,_ in
+            guard let element = value as? XCUIElement else { return false }
+            return element.exists && element.isEnabled && element.isHittable
+        }
+        return XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:ready,object:target)],
+                              timeout:8) == .completed
+    }
+
     func testNotificationDelivery() {
-        let menu = labeled("更多课表操作")
-        XCTAssertTrue(menu.waitForExistence(timeout:25))
-        menu.tap()
-        let item = labeled("课程与考试提醒")
-        XCTAssertTrue(item.waitForExistence(timeout:8))
+        XCTAssertTrue(labeled("选择教学周，当前").waitForExistence(timeout:25), "Timetable did not finish loading")
+        // iPad can present the same native tab in a top bar or a sidebar.
+        let profile = app.descendants(matching:.any)
+            .matching(NSPredicate(format:"label == %@", "我的")).firstMatch
+        XCTAssertTrue(tappable(profile), "The profile tab is not reachable")
+        profile.tap()
+        let item = app.buttons.matching(NSPredicate(format:"label CONTAINS %@", "通知设置")).firstMatch
+        XCTAssertTrue(tappable(item), "Notification settings are not reachable from the profile")
         item.tap()
+        XCTAssertTrue(labeled("课程与考试提醒").waitForExistence(timeout:8), "Wrong notification sheet")
         let toggle = app.switches.firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout:10))
+        XCTAssertTrue(tappable(toggle), "The class reminder switch is not reachable")
         // Tap the thumb side so both the label and a nested SwiftUI switch work.
         toggle.coordinate(withNormalizedOffset:CGVector(dx:0.92,dy:0.5)).tap()
         let spring = XCUIApplication(bundleIdentifier:"com.apple.springboard")
@@ -62,6 +75,7 @@ final class RotationTests: XCTestCase {
         let send = labeled("发送测试")
         XCTAssertTrue(send.waitForExistence(timeout:10), "Notifications permission was not granted")
         if !send.isHittable { app.swipeUp() }
+        XCTAssertTrue(tappable(send), "The test notification action is not reachable")
         save("Guanke-iPad-notifications")
         send.tap()
         // A real UNCalendarNotificationTrigger runs five seconds after preview.
@@ -70,6 +84,24 @@ final class RotationTests: XCTestCase {
         XCTAssertTrue(app.state == .runningForeground)
         let control = app.switches.firstMatch
         if control.isHittable { control.coordinate(withNormalizedOffset:CGVector(dx:0.92,dy:0.5)).tap() }
+    }
+
+    // Five- and seven-day weeks have different cell widths, but their left
+    // edges coincide. Wait for the title, selected column and geometry together.
+    private func settled(weeks: [Int], weekday: Int, left: CGFloat) -> Bool {
+        let ready = NSPredicate { [weak self] _,_ in
+            guard let self else { return false }
+            let picker = self.labeled("选择教学周，当前")
+            guard picker.exists, let week = Int(picker.label.filter { $0.isNumber }),
+                  weeks.contains(week) else { return false }
+            let monday = self.app.buttons["gk-day-1"], friday = self.app.buttons["gk-day-5"]
+            let chosen = self.app.buttons["gk-day-\(weekday)"]
+            guard monday.exists, friday.exists, chosen.exists, chosen.isSelected,
+                  monday.isHittable, friday.isHittable else { return false }
+            return abs(monday.frame.minX-left) < max(8,monday.frame.width*0.18)
+        }
+        let expectation = XCTNSPredicateExpectation(predicate:ready,object:app)
+        return XCTWaiter.wait(for:[expectation],timeout:8) == .completed
     }
 
     private func checkSwipes() {
@@ -81,7 +113,12 @@ final class RotationTests: XCTestCase {
         guard let week = Int(picker.label.filter { $0.isNumber }),week>0 else {
             XCTFail("Missing teaching week on toolbar");return
         }
-        let origin = monday.frame.midX
+        let origin = monday.frame.minX
+        let weekday = app.buttons["gk-day-3"].isSelected ? 2 : 3
+        let button = app.buttons[weekday == 2 ? "星期二" : "星期三"]
+        XCTAssertTrue(button.waitForExistence(timeout:6))
+        button.tap()
+        XCTAssertTrue(settled(weeks:[week],weekday:weekday,left:origin), "Inspector did not select the same day on the grid")
         let step = week>2 ? -1:1
         var expected=week
         for direction in [step,step,-step,-step] {
@@ -90,13 +127,22 @@ final class RotationTests: XCTestCase {
             let down=CGVector(dx:0,dy:132)
             from.withOffset(down).press(forDuration:0.09,thenDragTo:to.withOffset(down),withVelocity:.fast,thenHoldForDuration:0.02)
             expected+=direction
-            let heading = labeled("选择教学周，当前第 \(expected) 周")
-            XCTAssertTrue(heading.waitForExistence(timeout:8), "Pager did not settle on week \(expected)")
-            XCTAssertTrue(monday.isHittable && friday.isHittable, "Only part of a week is visible")
-            XCTAssertLessThan(abs(monday.frame.midX-origin),app.frame.width*0.10)
+            XCTAssertTrue(settled(weeks:[expected],weekday:weekday,left:origin),
+                          "Week \(expected) did not align with weekday \(weekday) selected")
             XCTAssertFalse(labeled("此页暂时无法显示").exists)
         }
         print("iPad horizontal swipes returned to week \(week) with both edges visible")
+
+        // A two-column drag is less than half a board. UIKit may bounce back or
+        // advance depending on momentum. A stopped partial page is never valid.
+        let offset = CGVector(dx:0,dy:132)
+        let center = CGVector(dx:0.5,dy:0.5)
+        let start = app.buttons["gk-day-3"].coordinate(withNormalizedOffset:center)
+        let end = (step>0 ? monday:friday).coordinate(withNormalizedOffset:center)
+        start.withOffset(offset).press(forDuration:0.09,thenDragTo:end.withOffset(offset))
+        XCTAssertTrue(settled(weeks:[week,week+step],weekday:weekday,left:origin),
+                      "Partial swipe left the timetable between pages or dropped the selected weekday")
+        XCTAssertFalse(labeled("此页暂时无法显示").exists)
     }
 
     func testRotateAndInspectSchedule() {

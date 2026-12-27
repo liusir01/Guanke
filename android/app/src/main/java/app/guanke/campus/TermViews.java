@@ -124,8 +124,8 @@ final class TermViews {
         LinearLayout pane=ui.column();ui.surface(pane,25);ui.pad(pane,17,19);
         LinearLayout head=ui.row();
         head.addView(ui.titleBlock(board.optString("dayStamp"),model.optBoolean("demo")?"示例课表":model.optString("term"),20),ui.flex(WRAP_CONTENT));
-        TextView add=ui.pill("＋","newEvent",false);ui.pad(add,0,0);add.setTextSize(22);
-        add.setContentDescription("添加日程");head.addView(add,params(dp(44),dp(44)));pane.addView(head);
+        TextView add=ui.pill("＋","add",false);ui.pad(add,0,0);add.setTextSize(22);
+        add.setContentDescription("添加安排");head.addView(add,params(dp(44),dp(44)));pane.addView(head);
         LinearLayout ribbon=ui.row();ribbon.setBackground(ui.round(ui.fieldBg,23,0));ui.pad(ribbon,4,4);
         String[] days={"一","二","三","四","五","六","日"};
         for(int i=0;i<7;i++){

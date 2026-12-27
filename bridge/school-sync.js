@@ -27,6 +27,10 @@
  }
  const choice=options&&Object.prototype.hasOwnProperty.call(pages,options.phase)?pages[options.phase]:null
  if(location.origin!==origin||!options||!choice&&!['course','changes'].includes(options.phase))return wait
+ // A timetable captured inside the portal and its follow-up report must
+ // belong to one live portal document. No account details or cookies are read.
+ if(options.phase==='changes'&&options.bound&&
+   (location.pathname!==home||window.__gkCourseTicket!==options.ticket))return {type:'session'}
  const visible=n=>!!n&&!!n.getClientRects().length&&!n.closest('[hidden],[aria-hidden="true"]')&&n.ownerDocument.defaultView.getComputedStyle(n).visibility!=='hidden'
  const find=(doc,q)=>Array.from(doc.querySelectorAll(q)).filter(visible)
  const label=e=>(e?.innerText||'').trim().replace(/\s+/g,'')
@@ -85,8 +89,9 @@
   }))
   const key=JSON.stringify(rows)
   if(key.length>420000)return {type:'invalid'}
-  if(mem.course!==key){mem.course=key;mem.since=Date.now();return wait}
-  if(Date.now()-mem.since<(mem.weekChosen?1800:500))return wait
+  if(mem.course!==key){mem.course=key;mem.since=Date.now()}
+  const remaining=(mem.weekChosen?1800:500)-(Date.now()-mem.since)
+  if(remaining>0)return {type:'wait',after:remaining+5}
   return {type:'course',source:{rows,term,all}}
  }
  function expand(raw){
@@ -168,17 +173,20 @@
   })
   const page=+options.page||0
   const active=pagers.map(p=>find(p,'.active,.layui-laypage-curr,.is-active,[aria-current=page]')[0]).filter(Boolean).map(label).join()
-  const hash=JSON.stringify([headers,rows,active])
+  const selected=active.match(/^\D*(\d+)\D*$/)
+  if(selected&&Number(selected[1])!==page+1)return wait
+  const hash=JSON.stringify([headers,rows,active,total])
   if(hash.length>410000)return {type:'invalid'}
   if(mem.used===hash)return wait
-  if(mem.previous!==hash){mem.previous=hash;return wait}
+  if(mem.previous!==hash){mem.previous=hash;mem.stableAt=Date.now()}
+  if(Date.now()-mem.stableAt<175)return {type:'wait',after:180}
   if(!next&&total!=null&&+total!==Number(options.seen||0)+rows.length)return {type:'incomplete'}
   if(!next&&total==null&&pagers.some(p=>/下一页/.test(label(p))&&!p.querySelector('.disabled,.layui-disabled,.is-disabled,[disabled],[aria-disabled=true]')))return {type:'incomplete'}
   if(next){
-   if(page>=24||!rows.length||!click(next))return {type:'incomplete'}
+   if(page>=24||!rows.length||total!=null&&Number(options.seen||0)+rows.length>=Number(total)||!click(next))return {type:'incomplete'}
    mem.used=hash
   }
-  return {type:'changes',data:{headers,rows,term,more:!!next,empty:empty&&!rows.length}}
+  return {type:'changes',data:{headers,rows,term,page,total:total==null?null:Number(total),more:!!next,empty:empty&&!rows.length}}
  }
 // Only renderable fields from the requested module cross the WebView boundary.
 // Column mapping is intentionally independent of fixed column clones, which
@@ -198,8 +206,10 @@ const fieldsByKind={
  attendance:{term:'学年学期',code:'课程编号',name:'课程名称',week:'周次',day:'星期',periods:'节次',status:'考勤结果',units:'学时/次数',time:'考勤时间'}
 }
 function settle(mem,sig,delay=210){
- if(mem.sig!==sig){mem.sig=sig;mem.since=Date.now();return false}
- return Date.now()-mem.since>=delay
+ if(mem.sig!==sig){mem.sig=sig;mem.since=Date.now()}
+ const remaining=delay-(Date.now()-mem.since)
+ if(remaining>0){wait.after=remaining+5;return false}
+ return true
 }
 function sendStudy(term,rows,more=false,summary={}){
  const result={type:'study',data:{term,rows,more,...summary}}
@@ -339,7 +349,7 @@ function studyTable(doc,mem,kind){
  // read-only "查询" button once, and require a second stable observation.
  if(!tr.length&&!page&&!mem.queried&&kind==='level')mem.queried=Date.now()
  if(!tr.length&&!page&&!mem.queried){
-  if(query(doc)){mem.queried=Date.now();return wait}
+  if(query(doc)){mem.queried=Date.now();return {type:'wait',after:105}}
   return wait
  }
  // A real row can be checked immediately. Only ambiguous blank placeholders need extra time.
@@ -350,7 +360,7 @@ function studyTable(doc,mem,kind){
  if(current&&current!==page+1)return wait
  if(!tr.length){
   const empty=find(body,'.qz-table-empty,.layui-none,.layui-table-none').some(x=>/未查询到相关数据|暂无数据|无相关记录|没有数据/.test(label(x)))
-  if(page||seen||Number(total)>0)return {type:'incomplete'}
+  if(page||seen||Number(total)>0)return settle(mem,'transition:'+page,1300)?{type:'incomplete'}:wait
   if(!empty||!mem.queried||!settle(mem,'empty:'+term,1150))return wait
   return sendStudy(term,[],false,{empty:true})
  }
@@ -394,25 +404,29 @@ function studyProgress(doc,mem){
  const number=s=>(s||'').match(/\d+(?:\.\d+)?/)?.[0]||''
  const rows=[]
  for(const c of cards){
-  const title=textOf(c.querySelector('.header-content-title,.header-title-text')).replace(/^课程体系\s*[:：]\s*/,'').replace(/[\uE000-\uF8FF]/g,'').trim()
+  // School icon fonts use private-use characters. They would render as
+  // empty squares in a native label and break the course-state matcher.
+  const plain=(el,size=200)=>textOf(el,size).replace(iconsRE,'').trim()
+  const title=plain(c.querySelector('.header-content-title,.header-title-text')).replace(/^课程体系\s*[:：]\s*/,'')
   const header=c.querySelector('.header-content')
   if(!header||!title)continue
-  const nums=textOf(header.querySelector('.study-numbers'))
-  const need=number(textOf(header.querySelector('.study-info-label')))
-  const got=nums.match(/已修\s*[:：]?\s*(\d+(?:\.\d+)?)/)?.[1]||''
-  const left=nums.match(/还需\s*[:：]?\s*(\d+(?:\.\d+)?)/)?.[1]||''
-  const status=textOf(header.querySelector('.result-tag-text'),20)
-  const titles=Array.from(c.querySelector('.sub-table-header-tr')?.children||[]).map(x=>textOf(x))
+  const nums=plain(header.querySelector('.study-numbers')).normalize('NFKC').replace(/\s+/g,'')
+  const need=number(plain(header.querySelector('.study-info-label')).normalize('NFKC'))
+  const got=nums.match(/已修读?(?:学分)?:?(\d+(?:\.\d+)?)/)?.[1]||''
+  const taking=nums.match(/(?:正在修读|修读中|正修读?|在修读?)(?:学分)?:?(\d+(?:\.\d+)?)/)?.[1]||''
+  const left=nums.match(/(?:还需|未修读?)(?:学分)?:?(\d+(?:\.\d+)?)/)?.[1]||''
+  const status=plain(header.querySelector('.result-tag-text'),20)
+  const titles=Array.from(c.querySelector('.sub-table-header-tr')?.children||[]).map(x=>plain(x).replace(/\s+/g,''))
   const courses=[]
   if(titles.includes('课程名称')&&titles.includes('修读情况')){
    for(const line of c.querySelectorAll('.sub-table .list-tr')){
     const cells=Array.from(line.children)
-    const val=k=>textOf(cells[titles.indexOf(k)],85)
+    const val=k=>plain(cells[titles.indexOf(k)],85)
     if(val('课程名称'))courses.push({name:val('课程名称'),term:val('修读学期'),credit:val('学分'),status:val('修读情况'),attr:val('课程属性'),degree:val('是否学位课')})
    }
   }
   if(courses.length>350)return {type:'incomplete'}
-  if(need||got||left||courses.length||status)rows.push({name:title,need,got,left,status,courses})
+  if(need||got||taking||left||courses.length||status)rows.push({name:title,need,got,taking,left,status,courses})
  }
  if(!rows.length||!settle(mem,JSON.stringify(rows),450))return wait
  return sendStudy('培养方案',rows)
@@ -671,8 +685,12 @@ function comparisonControl(doc,step){
  const labels=find(doc,'.layui-form-item label').filter(n=>titleOf(n)===choiceNames[step])
  if(!labels.length)return null
  if(labels.length!==1)return invalid
- const field=labels[0].closest('.layui-form-item')
- const inputs=find(field,'.layui-form-select .layui-select-title input').filter(n=>n.closest('.layui-form-item')===field)
+ // Some layouts put all three controls in a single form row. Scope to
+ // the labelled inline block before looking for the single visible picker.
+ const label=labels[0],field=label.closest('.layui-form-item')
+ const inline=label.closest('.layui-inline'),next=label.nextElementSibling
+ const area=next?.matches('.layui-input-inline,.layui-input-block')?next:inline&&field.contains(inline)?inline:field
+ const inputs=find(area,'.layui-form-select .layui-select-title input').filter(n=>n.closest('.layui-form-item')===field)
  if(!inputs.length)return null
  if(inputs.length!==1||inputs[0].type!=='text')return invalid
  const input=inputs[0],box=input.closest('.layui-form-select')
@@ -687,7 +705,24 @@ function comparisonControl(doc,step){
   items.set(name,dd)
  }
  if(items.size>1100)return incomplete
- return {items,input}
+ return {items,input,disabled:input.disabled||!!input.closest('.layui-disabled,.layui-select-disabled,[aria-disabled=true]')}
+}
+function waitingForChoices(mem,index,field){
+ const previous=mem.pending
+ if(!previous||previous.index!==index)return false
+ // The selected parent's text can be updated well before Layui replaces
+ // the dependent dd elements. Never accept that first, stale list.
+ const elapsed=Date.now()-previous.at,old=previous.field
+ if(field.disabled&&!field.input.value.trim()&&elapsed<5000)return true
+ const same=old&&old.input===field.input&&old.items.size===field.items.size&&
+  Array.from(old.items).every(([key,node])=>field.items.get(key)===node)
+ // Some cohorts share a static year list. Give a list which has not
+ // changed time to refresh, then require the usual stable observation.
+ if(same&&elapsed<2400)return true
+ if(!field.items.size&&elapsed<2400)return true
+ if(!settle(previous,JSON.stringify(Array.from(field.items.keys())),250))return true
+ delete mem.pending
+ return false
 }
 const creditFields={name:'课程体系',need:'要求学分',got:'已修学分',taking:'正修读学分',left:'还需学分'}
 const courseFields={name:'课程名称',code:'课程编号',credit:'学分',status:'修读情况',attr:'课程属性',degree:'是否学位课',term:'修读学期',score:'课程成绩',nature:'课程性质'}
@@ -764,10 +799,11 @@ function comparison(doc,mem){
  if(mem.request&&mem.request!==request)return invalid
  mem.request=request
  const summary={step,choices}
- if(mem.changed&&Date.now()-mem.changed<390)return wait
+ if(mem.changed&&Date.now()-mem.changed<170)return wait
  for(let i=0;i<=step&&i<choiceNames.length;i++){
   const field=comparisonControl(doc,i)
   if(!field||field.type)return field||wait
+  if(waitingForChoices(mem,i,field))return wait
   const {input,items}=field
   if(i===step){
    const rows=Array.from(items.keys(),name=>({name}))
@@ -776,34 +812,49 @@ function comparison(doc,mem){
   }
   const requested=choices[i],item=items.get(requested)
   if(!item){
-   return settle(mem,'missing:'+i+':'+JSON.stringify(Array.from(items.keys())),1100)?invalid:wait
+   return settle(mem,'missing:'+i+':'+JSON.stringify(Array.from(items.keys())),1700)?{type:'invalid',reselect:i}:wait
   }
   if(input.value.trim()===requested)continue
-  if(mem.sent||mem.selected>=i)return invalid
+  if(mem.sent||mem.selected>=i)return !mem.sent&&Date.now()-mem.changed<2800?wait:{type:'invalid',reselect:i}
+  if(field.disabled)return wait
   if(!visible(item)){
-   if(mem.opened===i)return wait
+   // Re-rendering an upstream field can replace an already-open dropdown.
+   // Retry only on a new input; never toggle the same list on every poll.
+   if(mem.opened===input)return wait
    if(!click(input))return invalid
-   mem.opened=i
+   mem.opened=input
    return wait
   }
+  const dependent=i<2?comparisonControl(doc,i+1):null
   if(!click(item))return invalid
   mem.selected=i;mem.changed=Date.now()
+  if(i<2)mem.pending={index:i+1,field:dependent&&!dependent.type?dependent:null,at:mem.changed}
   return wait
  }
- const frame=doc.querySelector('iframe#tabIframe')
+ const frames=doc.querySelectorAll('iframe#tabIframe')
+ if(frames.length>1)return invalid
+ const frame=frames[0],path='/xxwcqk/xxwcqkonkctx.do'
  if(!mem.sent){
   const buttons=find(doc,'button[type=button]').filter(n=>label(n).replace(iconsRE,'')==='查询')
   if(!buttons.length)return wait
   if(buttons.length!==1||buttons[0].querySelector('form,input,a[href],button'))return invalid
   mem.oldReport=frame?.contentDocument
-  mem.oldTable=mem.oldReport?.querySelector('.total-list')
+  if(reportFrame(frame,path)){
+   mem.oldTable=mem.oldReport.querySelector('.total-list')
+   mem.oldRows=Array.from(mem.oldReport.querySelectorAll('.total-list > .list-tr,.mod-item-detail .sub-table > .list-tr'))
+  }
   if(!click(buttons[0]))return invalid
   mem.sent=Date.now()
   return wait
  }
- const report=reportFrame(frame,'/xxwcqk/xxwcqkonkctx.do')
+ const report=reportFrame(frame,path)
  if(!report||!visible(frame))return wait
- if(report===mem.oldReport&&(!mem.oldTable||mem.oldTable===report.querySelector('.total-list')))return wait
+ // The school may refresh the frame in place. A persistent wrapper is not
+ // stale if all old result rows have actually been replaced after our click.
+ if(report===mem.oldReport){
+  if(!mem.oldRows||mem.oldRows.some(row=>report.contains(row)))return wait
+  if(!mem.oldRows.length&&mem.oldTable===report.querySelector('.total-list')&&!report.querySelector('.total-list > .list-tr'))return wait
+ }
  return comparisonDetails(report,mem,summary)
 }
 function readAcademic(doc,mem){
@@ -823,25 +874,33 @@ function menu(doc,mem){
  const target=choice?choice[2]:course?'学期理论课表':'调停课查询',group=choice?choice[1]:course?'我的课表':'日常管理'
  mem.attempt=(mem.attempt||0)+1
  if(mem.opened&&(mem.attempt-mem.opened<19||Date.now()-mem.openAt<8700))return wait
- const pick=(q,s)=>find(doc,q).find(el=>label(el)===s&&!el.querySelector('input,form,button'))
+ const comparing=options.phase==='comparison'
+ const pick=(q,s)=>find(doc,q).find(el=>(comparing?titleOf(el):label(el))===s&&!el.querySelector('input,form,button'))
+ // Advance immediately after a known menu click. A slow or absent menu
+ // still uses the coordinator's bounded backoff.
+ const advance={type:'wait',after:70}
  // DGUT's portal has three levels. Prefer the visible side menu over free-text search.
  const item=pick('.menu-three>span,li.menu-three,dd>span,[role=menuitem],a',target)
- if(item&&click(item)){mem.opened=mem.attempt;mem.openAt=Date.now();return wait}
+ if(item&&click(item)){mem.opened=mem.attempt;mem.openAt=Date.now();return advance}
+ // Focusing the search box during the dropdown animation closes the
+ // just-opened submenu on small/hidden WebViews. Look for the leaf first.
+ if(comparing&&mem.expandAt&&Date.now()-mem.expandAt<1400)return wait
  const second=pick('.menu-two-label span,.menu-two-label',group)
  if(second){
   if(!mem.group||mem.attempt-mem.group>12){
-   if(click(second))mem.group=mem.attempt
+   if(click(second)){mem.group=mem.attempt;if(comparing)mem.expandAt=Date.now();return advance}
    return wait
   }
  }else{
   const first=pick('.menu-one-label span,.menu-one-label',choice?choice[0]:'培养服务')
   if(first&&(!mem.root||mem.attempt-mem.root>14)){
-   if(click(first))mem.root=mem.attempt
+   if(click(first)){mem.root=mem.attempt;return advance}
    return wait
   }
  }
+ if(comparing&&mem.root&&!mem.group&&mem.attempt-mem.root<6)return wait
  const generic=pick('li:not(.tag),dd,[role=option]',target)
- if(generic&&!generic.closest('form')&&click(generic)){mem.opened=mem.attempt;mem.openAt=Date.now();return wait}
+ if(generic&&!generic.closest('form')&&click(generic)){mem.opened=mem.attempt;mem.openAt=Date.now();return advance}
  const q=doc.getElementById('xsSearch')
  if(q&&visible(q)&&['text','search'].includes(q.type)&&!mem.tried){
   mem.tried=true;q.focus();q.click();return wait
@@ -882,7 +941,14 @@ function inspect(win,depth){
   if(!root&&academic)return readAcademic(doc,mem)
   for(const el of find(doc,'iframe,frame')){
    const link=el.getAttribute('src')||''
-   if(root&&!link.toLowerCase().includes(wanted)&&el.title!==(choice?choice[2]:options.phase==='course'?'学期理论课表':'调停课查询'))continue
+   if(root&&!link.toLowerCase().includes(wanted)&&el.title!==(choice?choice[2]:options.phase==='course'?'学期理论课表':'调停课查询')){
+    // A named target iframe can navigate without changing its src attribute.
+    if(options.phase!=='comparison')continue
+    try{
+     const target=el.contentWindow.location
+     if(target.origin!==origin||target.pathname.toLowerCase()!==wanted)continue
+    }catch(_){continue}
+   }
    const result=inspect(el.contentWindow,depth+1)
    if(result)return result
    if(link.toLowerCase().includes(wanted))return wait
@@ -907,5 +973,10 @@ function inspect(win,depth){
  }catch(_){}
  return null
 }
-return inspect(window,0)||wait
+const reply=inspect(window,0)||wait
+if(reply.type==='course'&&location.pathname===home){
+ window.__gkCourseTicket=options.ticket
+ reply.source.bound=true
+}
+return reply
 })

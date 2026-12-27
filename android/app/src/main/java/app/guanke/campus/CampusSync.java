@@ -146,7 +146,8 @@ final class CampusSync {
                 if(auth(u))emit("login");
                 else if(school(u)){
                     host.flushSchoolSession();
-                    if(visible&&!"changes".equals(phase)&&(BaseScreen.COURSE.equals("https://jwx.dgut.edu.cn"+u.getPath())||BaseScreen.PORTAL.equals("https://jwx.dgut.edu.cn"+u.getPath())))emit("trusted");
+                    if(BaseScreen.COURSE.equals("https://jwx.dgut.edu.cn"+u.getPath())||BaseScreen.PORTAL.equals("https://jwx.dgut.edu.cn"+u.getPath()))
+                        emit(visible&&!"changes".equals(phase)?"trusted":"pageReady");
                 }
             }
             @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){
@@ -191,7 +192,9 @@ final class CampusSync {
         if(!school(u)){if("about".equalsIgnoreCase(u.getScheme())||recoverPending||BaseScreen.protectedReturn(u,"GET")!=null)emit("wait");else rejected(page);return;}
         final WebView target=page;
         final int epoch=generation;
+        final String token=ticket,stage=phase;
         JSONObject cfg=new JSONObject().put("ticket",ticket).put("phase",phase)
+            .put("bound","changes".equals(phase)&&msg.optBoolean("bound"))
             .put("confirmEmpty",msg.optBoolean("confirmEmpty")).put("page",msg.optInt("page")).put("seen",msg.optInt("seen")).put("week",msg.optInt("week")).put("part",msg.optInt("part"));
         if("list".equals(phase)&&msg.optString("keyword").length()<=48)cfg.put("keyword",msg.optString("keyword"));
         if("comparison".equals(phase)){
@@ -207,7 +210,7 @@ final class CampusSync {
         }
         if(javascript.isEmpty()){emit("invalid");return;}
         target.evaluateJavascript(javascript+"("+cfg.toString()+")",raw->{
-            if(page!=target||!valid()||epoch!=generation||!school(uri(target)))return;
+            if(page!=target||!valid()||epoch!=generation||!token.equals(ticket)||!stage.equals(phase)||!school(uri(target)))return;
             if(raw==null||raw.length()>550000||!raw.startsWith("{")){emit("wait");return;}
             try{
                 JSONObject obj=new JSONObject(raw);

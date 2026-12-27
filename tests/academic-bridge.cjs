@@ -76,7 +76,7 @@ for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','w
  test(engine+' · 学籍毕业只读桥',async t=>{
   const browser=await pw[engine].launch({headless:true,executablePath:engine==='chromium'?process.env.GK_CHROME:undefined})
   t.after(()=>browser.close())
-  const ctx=await browser.newContext({serviceWorkers:'block',locale:'zh-CN'})
+  const ctx=await browser.newContext({serviceWorkers:'block',offline:true,locale:'zh-CN'})
   const site=await ctx.newPage()
   const pages=new Map(),errors=[]
   await site.addInitScript(()=>{
@@ -100,10 +100,10 @@ for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','w
    await site.goto(host+p)
   }
   const taps=()=>site.evaluate(()=>window.taps)
-  async function poll(opts={},max=20){
+  async function poll(opts={},max=20,advance=1400){
    let result
    for(let i=0;i<max;i++){
-    result=await site.evaluate('window.tick+=1400;'+script+'('+JSON.stringify({ticket,phase,...opts})+')')
+    result=await site.evaluate('window.tick+='+advance+';window.advance?.();'+script+'('+JSON.stringify({ticket,phase,...opts})+')')
     assert.doesNotMatch(JSON.stringify(result),/FORBIDDEN/)
     assert.ok(!(await taps()).includes('forbidden'))
     if(result.type!=='wait')break
@@ -246,6 +246,51 @@ for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','w
    pages.set(routes.record,card)
    await open('record','<li class="menu-three" onclick="document.querySelector(\'iframe\').src=\''+routes.record+'\'"><span>学籍卡片查看</span></li><iframe></iframe>','/framework/xsMainV.htmlx')
    assert.equal((await study()).rows[0].value,'模拟院系')
+  })
+  // These pages deliberately change between polls. Never fetch the school
+  // network, and never reuse a result associated with an earlier selection.
+  await t.test('上级菜单展开时不点搜索框，iframe 后导航也按实际同源地址识别',async()=>{
+   const path=routes.comparison
+   pages.set(path,controls())
+   const menu='<span class="menu-one-label" onclick="top.taps.push(1);group.hidden=false">学籍毕业</span>'+
+    '<div hidden id="group"><div class="menu-two-label" onclick="top.taps.push(2);window.due=tick+510"><span>学业达成情况</span></div>'+
+    '<li id="leaf" class="menu-three" style="display:none" onclick="top.taps.push(3);document.querySelector(\'iframe\').contentWindow.location.replace(\''+path+'\')"><span>对比学业情况</span></li></div>'+
+    '<input id="xsSearch" onclick="top.taps.push(\'search\');window.due=0">'+
+    '<iframe></iframe><script>window.advance=()=>{if(window.due&&tick>=due)leaf.style.display="block"}</script>'
+   await open('comparison',menu,'/framework/xsMainV.htmlx')
+   const r=await poll({choices:[]},32,200)
+   assert.deepEqual(await taps(),[1,2,3])
+   assert.equal(r.type,'study');assert.deepEqual(r.data.rows,[{name:choices[0]}])
+  })
+  await t.test('联动控件同一行排列，重绘下拉框，只读取对应字段并保留原选项',async()=>{
+   const fields=['上课院系','年级','专业'].map((name,i)=>dropdown(name,i).replace('class="layui-form-item"','class="layui-inline"'))
+   await open('comparison','<div class="layui-form-item">'+fields.join('')+'</div>')
+   assert.deepEqual((await study({choices:[]})).rows,[{name:choices[0]}])
+   await open('comparison',controls()+'<script>const input=document.querySelector(".layui-select-title input");input.addEventListener("click",function(){const box=this.closest(".layui-form-select"),copy=box.cloneNode(true);copy.querySelector("dl").style.display="none";box.replaceWith(copy)},{once:true})</script>')
+   const r=await poll({choices:choices.slice(0,1)},30,270)
+   assert.equal(r.type,'study');assert.deepEqual(r.data.rows,[{name:choices[1]}])
+   assert.deepEqual(await taps(),[0])
+  })
+  await t.test('父项变化期间不能把旧列表当作新选项，也不在联动仍未完成时触发查询',async()=>{
+   const replay='<script>const fields=document.querySelectorAll(".layui-form-select"),pending=[];'+
+    'for(let i=0;i<2;i++){const parent=fields[i],child=fields[i+1],entry=child.querySelector("dd:last-child");'+
+    'const fresh=entry.cloneNode(true);entry.textContent=i?"旧专业":"2024";'+
+    'parent.addEventListener("click",e=>{if(e.target.tagName!=="DD")return;const at=tick+1680;pending.push(()=>{if(tick<at)return true;entry.replaceWith(fresh);return false})})}'+
+    'window.advance=()=>{for(let i=pending.length-1;i>=0;i--)if(!pending[i]())pending.splice(i,1)};</script>'
+   for(let i=1;i<=3;i++){
+    await open('comparison',controls()+replay)
+    const r=await poll({choices:choices.slice(0,i)},65,230)
+    assert.equal(r.type,'study','step '+i)
+    if(i<3)assert.deepEqual(r.data.rows,[{name:choices[i]}])
+    else assert.equal(r.data.rows.find(x=>x.name==='合计').need,'8')
+    assert.deepEqual(await taps(),[0,1,2,'query'].slice(0,i===3?4:i))
+   }
+  })
+  await t.test('报表保留同一 iframe 与外层节点时，仅接收查询后替换的新行',async()=>{
+   const replace='<script>const query=document.querySelector("button[type=button]:not([data-forbidden])");query.addEventListener("click",()=>{const root=document.querySelector("iframe").contentDocument,box=root.querySelector(".total-list");box.innerHTML='+JSON.stringify(divRows(creditHeader,[['合计','9','1','2','6']]))+'.replace(/^<div class="total-list">|<\\/div>$/g,"")})</script>'
+   await open('comparison',controls('')+replace)
+   const r=await study({choices})
+   assert.deepEqual(r.rows.map(x=>x.need),['9']);assert.deepEqual(await taps(),[0,1,2,'query'])
   })
   assert.deepEqual(errors,[])
  })

@@ -15,7 +15,7 @@ function entry(id){
 }
 const stamp=ms=>ms?`${K.md(K.now(ms).date)} ${K.now(ms).time}`:'还没有成功记录'
 const messages={
- login:'学校登录已失效，点此重新登录。',cancel:'已取消本次同步。',offline:'网络不可用，联网后将重试。',
+ login:'学校登录已失效，点此重新登录。',cancel:'已取消本次同步。',offline:'网络不可用，请联网后重试。',
  timeout:'学校响应较慢，请稍后重试。',network:'未连上教务系统，请检查网络或校园网。',
  tls:'无法验证学校的安全连接，已停止同步。',blocked:'校方登录未完成，已拦截校外跳转。可重新验证，原课表仍保留。',
  keyword:'请输入更完整的课程名称或编号，将结果限定在 120 条以内。',
@@ -31,21 +31,21 @@ const messages={
 const hint=code=>messages[code]||messages.unknown
 function post(cmd,job=current,extra={}){
  if(!job)return
- const raw=JSON.stringify({cmd,ticket:job.ticket,phase:job.phase,interactive:!!job.interactive,page:job.pages?.length||0,week:job.week||0,part:job.part||0,...(job.phase==='list'?{keyword:job.keyword}:job.phase==='comparison'?{choices:job.choices}:{}),seen:job.seen||0,confirmEmpty:!!job.confirmEmpty,...extra})
+ const raw=JSON.stringify({cmd,ticket:job.ticket,phase:job.phase,interactive:!!job.interactive,page:job.pages?.length||0,week:job.week||0,part:job.part||0,...(job.phase==='list'?{keyword:job.keyword}:job.phase==='comparison'?{choices:job.choices}:{}),seen:job.seen||0,confirmEmpty:!!job.confirmEmpty,bound:!!job.bound,...extra})
  if(window.GuankeDevice?.sync)window.GuankeDevice.sync(raw)
  else window.webkit.messageHandlers.sync.postMessage(raw)
 }
 function brief(){
  if(current?.study)return '正在查询'+GKStudyUI.title(current.phase)
- if(current)return current.waiting?'等待学校登录':current.phase==='changes'?'正在核对调停课':'正在同步课表'
+ if(current)return current.waiting?'等待学校登录':current.phase==='changes'?(current.held?'正在核对调停课':'课表已同步 · 正在核对调停课'):'正在同步课表'
  const c=db.campus
  if(c?.error==='login')return '登录已失效 · 重新登录'
  if(c?.error==='offline'||c?.error==='network'||!online)return demo?'连接未成功 · 查看原因':'连接未成功 · 已保留课表'
- if(c?.error&&c.error!=='cancel')return '同步未完成 · 查看原因'
+ if(c?.error&&!['cancel','keep-changes'].includes(c.error))return '同步未完成 · 查看原因'
  if(!active())return '点按同步课表和调停课'
  const e=entry(t.id)
  if(!e)return '查看同步学期'
- if(e.issue)return '课表已更新 · 调停课待核对'
+ if(e.issue)return '课表已保存 · 调停课待核对'
  if(e.courseAt)return '已同步 '+stamp(e.courseAt)+(e.changes?.length?' · '+e.changes.length+' 条变动':'')
  return '查看同步状态'
 }
@@ -88,9 +88,9 @@ function panel(){
  show('教务同步',`<div class="syncPanel"><h3>${E(brief())}</h3><p class="muted">东莞理工学院 · ${E(names[0]||'学校统一身份认证')}</p>`+
  (e?`<div class="syncTimes"><span>学期课表</span><b>${E(stamp(e.courseAt))}</b><span>调停课查询</span><b>${E(stamp(e.changesAt))}</b></div>`:'')+
  (!current&&c.error&&c.error!=='cancel'&&c.error!=='blocked'?`<p class="note warn">${E(hint(c.error))}</p>`:'')+
- (e?.issue?`<p class="note warn">已保存学校课表。调停课页还没有核实，近期变动请看校方原页。</p>`:'')+
+ (e?.issue&&current?.phase!=='changes'?`<p class="note warn">已保存学校课表。调停课页还没有核实，近期变动请看校方原页。</p>`:'')+
  `<p class="muted">账号和验证码只在学校网页输入。仅在你点同步时读取课表与调停课。日常打开只读本机记录。有效的校方会话可复用，断网时仍可查看旧课表。</p>`+
- (current?btn('syncStop','取消本次同步','secondary block'):btn('syncNow',active()&&c.error!=='login'?'立即同步':'登录教务并同步','primary block'))+
+ (current?btn('syncStop',current.phase==='changes'?'停止核对调停课':'取消本次同步','secondary block'):btn('syncNow',active()&&c.error!=='login'?'立即同步':'登录教务并同步','primary block'))+
  `<div class="group top">${row('changes','calendar-clock','调停课记录','学校变动和本地调整',2)}${row('syncOfficial','graduation-cap','打开校方调停课查询','以学校最新发布为准',1)}</div>`+
  (active()&&!current?btn('syncOff','断开教务同步','text block top'):'')+`</div>`,'syncPanel')
 }
@@ -99,10 +99,13 @@ function redraw(){
  else if(!modal&&(window.GKNative||tab!=='school')&&!document.activeElement?.matches('input,textarea,select'))render()
 }
 function oldSheet(source){
+ if(db.campus?.detached)return null
  const code=GKSchool.parseTerm(source.term),sheet=db.campus?.sheets?.[code]
  const match=db.terms.find(a=>a.id===sheet?.id)
  if(match)return match
- const choices=db.terms.filter(a=>a.start===K.TERMS[code]&&a.title===K.termTitle(code))
+ // Only a never-linked local import can be adopted by title. A timetable
+ // retained after disconnect must remain a separate local copy.
+ const choices=db.terms.filter(a=>a.start===K.TERMS[code]&&a.title===K.termTitle(code)&&!a.courses.some(c=>c.school))
  return choices.length===1?choices[0]:null
 }
 // A teaching calendar is already being read at the student's request. Keep
@@ -121,9 +124,19 @@ function applyCalendar(page){
 }
 function end(job){
  if(current!==job)return false
- clearTimeout(job.timer);clearTimeout(job.watch);current=null
- post('finish',job)
+ clearTimeout(job.timer);clearTimeout(job.watch);job.observer?.disconnect();current=null
+ if(!job.detached)post('finish',job)
  return true
+}
+function onTermSelection(){
+ // Switching away then back to the same id must still invalidate old replies.
+ if(current&&!current.study&&!current.installing)end(current)
+}
+function ownsSheet(job){
+ const sheet=db.campus?.sheets?.[job.code]
+ return current===job&&active()&&!broken&&!demo&&db.current===job.termId&&t.id===job.termId&&
+  db.campus.lastCode===job.code&&sheet===job.sheet&&sheet.id===job.termId&&
+  sheet.courseAt===job.courseAt&&sheet.changesAt===job.changesAt&&GKSchool.schoolVersion(t)===job.version
 }
 function error(job,code){
  if(current!==job)return
@@ -132,50 +145,115 @@ function error(job,code){
   if(end(job))GKStudyUI.failed(job.phase,code==='invalid'||code==='incomplete'?'本次结果不完整，请刷新或核对学校原页。':hint(code),code)
   return
  }
- if(job.input&&job.phase==='changes'&&code!=='cancel'&&!job.committing)return commit(job,code)
+ if(job.phase==='changes'){
+  const own=ownsSheet(job)
+  end(job)
+  if(code==='login')window.GKStudyUI?.forget()
+  if(!own)return
+  // The saved timetable and the last verified adjustments are never replaced
+  // by an error, a partial page, or an unanswered login challenge.
+  if(code!=='storage'&&code!=='cancel')update(s=>{
+   const sheet=s.campus.sheets[job.code]
+   sheet.issue=code
+   s.campus.error=code==='login'?'login':sheet.changes?.length?'keep-changes':''
+  })
+  redraw()
+  return
+ }
  if(!end(job))return
  if(!broken&&code!=='storage')update(s=>{s.campus={...s.campus,error:code}})
  redraw()
- if(code==='login'){window.GKStudyUI?.forget()}
+ if(code==='login')window.GKStudyUI?.forget()
  if(job.interactive||code==='login')toast(hint(code))
 }
-function commit(job,reason=''){
- if(current!==job)return
- if(modal&&modal!=='syncPanel'){
-  clearTimeout(job.watch);clearTimeout(job.timer)
-  if(!job.detached){post('finish',job);job.detached=true}
-  job.timer=setTimeout(()=>commit(job,reason),550);return
+function presentTimetable(job,source){
+ const old=oldSheet(source)
+ const input=GKSchool.readTerm(source,old?.start)
+ const code=input.code,previous=db.campus?.detached?null:db.campus?.sheets?.[code]
+ if(!old&&db.terms.length>=16)return error(job,'full')
+ const first=!Object.values(db.campus?.sheets||{}).some(s=>s?.courseAt)
+ let result
+ try{result=GKSchool.stage(input,old,previous?.changes)}
+ catch(e){
+  // A changed base that cannot safely replay old overrides stays untouched
+  // until we have a complete replacement, even on a successful course read.
+  if(e.code!=='keep-changes'||!old||old.id!==t.id||previous?.id!==old.id||!active())throw e
+  job.held=input
  }
- job.committing=true
- try{
-  const old=oldSheet(job.source),code=job.input.code
-  const previous=db.campus?.sheets?.[code]
-  if(old?.id!==job.previousId)return error(job,'changed')
-  const result=GKSchool.merge(job.input,old,reason?null:job.pages,previous?.changes)
-  if(!old&&db.terms.length>=16)return error(job,'full')
-  const saved=Date.now(),id=result.term.id
-  const shouldSwitch=demo||old?.id===t.id||job.interactive||!old&&t.id===db.campus?.sheets?.[db.campus?.lastCode]?.id
-  const same=id===t.id,stayTab=tab,stayView=view
-  const changed=previous&&JSON.stringify(result.history)!==JSON.stringify(previous.changes)
-  const ok=update(s=>{
+ if(result){
+  const id=result.term.id,same=!demo&&id===t.id
+  const courseAt=Math.max(Date.now(),(Number(previous?.courseAt)||0)+1)
+  if(!update(s=>{
    if(old)s.terms[s.terms.findIndex(a=>a.id===id)]=result.term
    else s.terms.push(result.term)
-   if(shouldSwitch)s.current=id
-   const c=s.campus||{}
-   const sheets={...(c.sheets||{})}
-   sheets[code]={id,courseAt:saved,changesAt:result.issue?(previous?.changesAt||0):saved,changes:result.history,issue:result.issue}
-   s.campus={active:true,lastCode:code,sheets,error:reason==='login'?'login':''}
-  })
-  if(!ok)return error(job,'storage')
-  end(job)
-  if(modal==='syncPanel')close()
+   s.current=id
+   const sheets=s.campus?.detached?{}:{...s.campus?.sheets}
+   sheets[code]={id,courseAt,changesAt:previous?.changesAt||0,changes:result.history,issue:'pending'}
+   s.campus={active:true,lastCode:code,sheets,error:''}
+  }))return error(job,'storage')
   if(same){t=result.term;items=K.slots(t)}
-  else if(shouldSwitch){selectData();focusMode=startFull()}
-  if(job.interactive)window.GKCalendar?.refresh(result.term)
-  if(job.interactive&&shouldSwitch&&!same){tab='table';render(true)}
-  else{tab=stayTab;view=stayView;render()}
-  if(job.interactive||changed||result.issue&&!previous?.issue)toast(result.issue?'已保存课表，调停课待核对':changed?'校方调停课有更新':result.history.length?'课表已同步，核对了 '+result.history.length+' 条变动':'课表和调停课已同步')
- }catch(e){error(job,reason==='login'?'login':e.code||'unknown')}
+  else{
+   job.installing=true
+   try{selectData();focusMode=startFull();tab='table'}finally{job.installing=false}
+  }
+ }
+ const sheet=db.campus.sheets[code]
+ Object.assign(job,{phase:'changes',code,termId:t.id,version:GKSchool.schoolVersion(t),sheet,
+  courseAt:sheet.courseAt,changesAt:sheet.changesAt,interactive:false,since:Date.now(),
+  confirmEmpty:!!(sheet.changes?.length||t.courses.some(c=>c.extra)||t.overrides.some(o=>o.school)),
+  bound:source.bound===true,authSince:0})
+ if(modal==='syncPanel')close()
+ render()
+ // Hand the user a fully stored and selectable timetable before starting the
+ // read-only second phase. The event contains no course or identity data.
+ if(result){
+  toast('课表已同步，正在核对调停课')
+  window.dispatchEvent(new CustomEvent('gkTimetableReady',{detail:{first,code,termId:t.id}}))
+  window.GKCalendar?.refresh(result.term)
+ }
+ if(current!==job)return
+ post('home',job)
+ pulse(job,55)
+}
+function commitChanges(job){
+ if(!ownsSheet(job)){end(job);return}
+ // An open form may still reference a lesson which is about to move or be
+ // cancelled. Release the WebView immediately, then rebase once on close.
+ if(modal&&modal!=='syncPanel'&&SHEET.querySelector('form')){
+  clearTimeout(job.timer);clearTimeout(job.watch)
+  if(!job.detached){post('finish',job);job.detached=true}
+  job.observer?.disconnect()
+  job.observer=new MutationObserver(()=>{
+   job.observer.disconnect()
+   if(current===job)commitChanges(job)
+  })
+  job.observer.observe(SHADE,{attributes:true,attributeFilter:['hidden']})
+  return
+ }
+ try{
+  const result=job.held?GKSchool.merge(job.held,t,job.pages,job.sheet.changes):GKSchool.reconcile(t,job.code,job.pages)
+  if(result.issue)return error(job,result.issue)
+  const changed=JSON.stringify(result.history)!==JSON.stringify(job.sheet.changes)
+  const i=db.terms.findIndex(term=>term.id===job.termId)
+  if(i<0||db.terms[i]!==t)return end(job)
+  if(!update(s=>{
+   s.terms[i]=result.term
+   const sheet=s.campus.sheets[job.code]
+   sheet.changes=result.history;sheet.changesAt=Date.now();sheet.issue=''
+   if(job.held)sheet.courseAt=sheet.changesAt
+   s.campus.error=''
+  }))return error(job,'storage')
+  end(job)
+  t=result.term;items=K.slots(t)
+  if(job.held)window.GKCalendar?.refresh(t)
+  render()
+  if(modal==='syncPanel')panel()
+  if(changed&&!modal)toast('校方调停课有更新')
+ }catch(e){error(job,e.code||'incomplete')}
+}
+function retryDelay(reply,fallback){
+ const delay=reply?.after
+ return Number.isFinite(delay)?Math.max(55,Math.min(750,delay)):fallback
 }
 function pulse(job,delay=650){
  if(job!==current||job.committing||job.detached)return
@@ -186,6 +264,7 @@ function pulse(job,delay=650){
  job.timer=setTimeout(()=>{
   if(job!==current||document.hidden||paused)return
   job.watch=setTimeout(()=>{if(current===job)pulse(job,0)},5000)
+  job.inFlight=true
   post('poll',job)
  },delay)
 }
@@ -194,8 +273,16 @@ function report(ticket,reply){
  if(!job||job.ticket!==ticket||job.detached||job.committing)return
  if(typeof reply==='string')try{reply=JSON.parse(reply)}catch(_){reply={type:'invalid'}}
  if(reply?.phase&&reply.phase!==job.phase)return
- clearTimeout(job.watch)
  const type=reply?.type
+ if(type==='pageReady'){
+  if(!job.inFlight)pulse(job,20)
+  return
+ }
+ clearTimeout(job.watch);job.inFlight=false
+ if(job.phase==='changes'){
+  if(!ownsSheet(job)){end(job);return}
+  if(type==='login'||type==='session'||type==='emptyHome')return error(job,type==='emptyHome'?'network':'login')
+ }
  // Never follow a rejected destination. After a school login, a cancelled
  // provisional page may race the normal HTTPS landing page. Re-open the
  // fixed student home once, using the school's own existing session only.
@@ -233,6 +320,13 @@ function report(ticket,reply){
    if(!job.part||job.phase!=='grade'||!GKStudy.partsValid(reply.data))return error(job,'incomplete')
    end(job);GKStudyUI.partLoaded(reply.data);return
   }
+  if(type==='invalid'&&job.phase==='comparison'&&Number.isInteger(reply.reselect)&&
+     reply.reselect>=0&&reply.reselect<job.choices.length){
+   // Only go back to a shorter path. A stale department/year/program
+   // must not pin Refresh to the same request forever.
+   if(end(job))GKStudyUI.reselectComparison(reply.reselect)
+   return
+  }
   if(type==='invalid'||type==='incomplete')return error(job,type)
   if(type==='study'){
    const data=reply.data
@@ -260,33 +354,34 @@ function report(ticket,reply){
   }
   const elapsed=Date.now()-job.since
   // Poll rendered state, never repeat the form query. Slow down on a busy site.
-  const interval=job.phase==='grade'?(elapsed<3800?165:elapsed<9500?310:640):340
-  return pulse(job,job.waiting?900:type==='trusted'?65:interval)
+  const interval=retryDelay(reply,job.phase==='grade'?(elapsed<3800?165:elapsed<9500?310:640):elapsed<2600?215:420)
+  return pulse(job,job.waiting?900:type==='trusted'||type==='study'?60:interval)
  }
  if(type==='portal'&&job.phase==='course'){
   if(job.nav++>=2)return error(job,'course')
   post('course');return pulse(job,1200)
  }
  if(type==='course'&&job.phase==='course'){
-  try{
-   const old=oldSheet(reply.source)
-   job.input=GKSchool.readTerm(reply.source,old?.start);job.source=reply.source;job.previousId=old?.id
-  }catch(e){return error(job,e.code||'course')}
-  job.phase='changes';job.since=Date.now();job.authSince=0
-  job.confirmEmpty=!!db.campus?.sheets?.[job.input.code]?.changes?.length
-  post('home');redraw();return pulse(job,550)
+  try{return presentTimetable(job,reply.source)}
+  catch(e){return error(job,e.code||'course')}
  }
  if(type==='changes'&&job.phase==='changes'){
-  if(!Array.isArray(reply.data?.rows)||job.pages.length>=25)return error(job,'incomplete')
-  const hash=JSON.stringify(reply.data.rows)
+  const data=reply.data
+  if(!Array.isArray(data?.rows)||job.pages.length>=25||typeof data.more!=='boolean'||
+     data.page!=null&&data.page!==job.pages.length||job.pages.length&&
+     (data.total!==job.pages[0].total||data.term!==job.pages[0].term)||
+     data.total!=null&&(!Number.isSafeInteger(data.total)||data.total<0||data.total>500))return error(job,'incomplete')
+  const hash=JSON.stringify(data.rows)
   if(job.keys.has(hash))return error(job,'incomplete')
-  job.keys.add(hash);job.pages.push(reply.data);job.seen+=reply.data.rows.length
-  if(job.seen>500)return error(job,'incomplete')
-  if(reply.data.more===false)return commit(job)
+  job.keys.add(hash);job.pages.push(data);job.seen+=data.rows.length
+  if(job.seen>500||data.total!=null&&(data.more?job.seen>=data.total:job.seen!==data.total))return error(job,'incomplete')
+  if(!data.more)return commitChanges(job)
   job.since=Date.now()
+  return pulse(job,80)
  }
  if(type==='incomplete'||type==='invalid')return error(job,'incomplete')
- pulse(job)
+ const elapsed=Date.now()-job.since
+ pulse(job,type==='trusted'?60:retryDelay(reply,elapsed<3300?190:elapsed<9000?360:650))
 }
 function queryStudy(kind,week=0,part=0,keyword='',choices=[]){
  if(!available||!GKStudy.kinds.includes(kind))return false
@@ -307,21 +402,21 @@ function begin(){
  close()
  const job=current={ticket:uid(),phase:'course',interactive:true,pages:[],seen:0,keys:new Set(),since:Date.now(),nav:0}
  redraw()
- try{post('start');pulse(job,350)}catch(_){error(job,'network')}
+ try{post('start');pulse(job,120)}catch(_){error(job,'network')}
 }
 function handle(k){
  if(!available)return false
  if(/^syncJump:\d+$/.test(k)){jump(+k.split(':')[1]);return true}
  switch(k){
   case 'syncPanel':panel();break
-  case 'syncNow':current?panel():begin();break
+  case 'syncNow':if(current?.phase==='changes')end(current);current?panel():begin();break
   case 'syncStop':if(current)error(current,'cancel');close();redraw();break
   case 'syncOfficial':if(current)error(current,'cancel');close();live('reschedule');break
   case 'syncOff':show('断开教务同步',`<p>将清除莞课里的学校登录会话，已有课表和日程会保留在本机。</p>${btn('syncDisconnect','断开并退出学校登录','primary block')}${btn('close','取消','text block top')}`);break
   case 'syncDisconnect':
    window.GKStudyUI?.forget()
    if(current)error(current,'cancel')
-   if(update(s=>{s.campus={...s.campus,active:false,error:''}})){
+   if(update(s=>{s.campus={...s.campus,active:false,detached:true,error:''}})){
     post('logout',{ticket:uid(),phase:'course'})
     finish('已关闭同步，课表保留在本机')
    }
@@ -339,9 +434,10 @@ function init(){
   if(current){current.since=Date.now();pulse(current,230);return}
  }
  document.addEventListener('visibilitychange',()=>document.hidden?window.gkSyncPause():window.gkSyncResume())
+ window.addEventListener('storage',e=>{if(current?.phase==='changes'&&(e.key===null||e.key===DB))end(current)})
  window.addEventListener('offline',()=>{online=false;if(current)error(current,'offline');else redraw()})
  window.addEventListener('online',()=>{online=true;redraw()})
  window.gkSyncResume()
 }
-return {available,init,handle,queryStudy,cancelStudy,status,welcome,preview,weekChanges,brief,entry,active,isBusy:()=>!!current}
+return {available,init,handle,queryStudy,cancelStudy,onTermSelection,status,welcome,preview,weekChanges,brief,entry,active,isBusy:()=>!!current}
 })()

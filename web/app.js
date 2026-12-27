@@ -100,6 +100,7 @@ function example(){
  return a
 }
 function selectData(){
+ GKLink.onTermSelection()
  t=db.terms.find(a=>a.id===db.current)||db.terms[0]
  demo=!t
  if(demo)t=example()
@@ -214,14 +215,14 @@ function tablePage(){
  let body=''
  if(view==='day'){
   const a=list.filter(o=>o.day===d)
-  body=`<div style="padding:0 13px">${a.length?a.map(agendaItem).join(''):empty('coffee',pretty(dateOf(t,w,d))+' 没有安排',demo?'此处为示例。':'可以记下自习或考试时间。',btn('newEvent','添加日程'))}</div>`
+  body=`<div style="padding:0 13px">${a.length?a.map(agendaItem).join(''):empty('coffee',pretty(dateOf(t,w,d))+' 没有安排',demo?'此处为示例。':'可以记下自习或考试时间。',btn('add','添加安排'))}</div>`
  }else if(!normals.length){
   const target=items.find(x=>x.week>w&&!x.event)||[...items].reverse().find(x=>x.week<w&&!x.event)
   body=empty('calendar-check','第 '+w+' 周没有排课',events.length?'其他安排见下方日程。':'可查看其他周或添加日程。',target?btn('week:'+target.week,'查看第 '+target.week+' 周','secondary'):btn('newCourse','添加课程','secondary'))
  }else body=matrix(normals,cols)
  const first=demo?hero()+(db.campus?.error&&!expanded?GKLink.status():'')+note:''
  const status=!demo&&!expanded&&GKLink.available&&(db.campus?.error||GKLink.entry(t.id)?.issue)?GKLink.status():''
- return ctrls+overview+first+status+changesBar+`<section id="board" class="${changesBar||status?'hasAlert':''} ${changesBar&&status?'hasBoth':''} ${cols===7?'all':''} ${db.size==='small'?'short':''}" style="--cols:${cols}" aria-label="第 ${w} 周课表">${days}${body}</section>`+summary+(events.length&&view==='week'?section('本周日程')+group(events.map(agendaItem).join('')):'')+(!demo&&t.notes.length?group(row('notes','notebook-text','未排时间的课程及备注',t.notes.length+' 条原表备注',3)):'')+(!demo?`<div class="spread top">${btn('find',I('list',18)+'全部课程')}${btn('bells',I('clock',18)+'作息时间')}${btn('export',I('bell',18)+'日历提醒')}</div>`:'')
+ return ctrls+overview+first+status+changesBar+`<section id="board" class="${changesBar||status?'hasAlert':''} ${changesBar&&status?'hasBoth':''} ${cols===7?'all':''} ${db.size==='small'?'short':''}" style="--cols:${cols}" aria-label="第 ${w} 周课表">${days}${body}</section>`+summary+(events.length&&view==='week'?section('本周日程')+group(events.map(agendaItem).join('')):'')+(!demo&&t.notes.length?group(row('notes','notebook-text','无课表课程',t.notes.length+' 条',3)):'')+(!demo?`<div class="spread top">${btn('find',I('list',18)+'全部课程')}${btn('bells',I('clock',18)+'作息时间')}${btn('export',I('bell',18)+'日历提醒')}</div>`:'')
 }
 function matrix(list,cols){
  const n=now()
@@ -256,14 +257,14 @@ function weeksSheet(){
 }
 function agendaPage(){
  let a=items.filter(x=>agendaFilter==='all'||(agendaFilter==='next'?x.date>today()||x.date===today()&&x.end>now().time:agendaFilter==='exams'?x.kind==='考试':x.event))
- const lead=title('日程',demo?'示例课表 · 仅供预览':t.title,ib('newEvent','plus','添加日程','filled'))
+ const lead=title('日程',demo?'示例课表 · 仅供预览':t.title,ib(agendaFilter==='exams'?'addExam':'add','plus','添加安排','filled'))
  const filters=segmented('filter',[['next','接下来'],['exams','考试'],['other','自定义'],['all','全学期']],agendaFilter,'full')
  const list=new Map()
  for(let x of a){if(!list.has(x.date))list.set(x.date,[]);list.get(x.date).push(x)}
  const todayList=items.filter(x=>x.date===today()&&x.end>now().time)
  const sub=agendaFilter==='next'?`<div class="compactInfo top"><span class="small">今天还有 ${todayList.length} 项</span>${btn('export','日历提醒')}</div>`:''
  let groups=[...list.entries()].map(([date,rows])=>section((date===today()?'今天 · ':'')+pretty(date),`<small>第 ${week(t,date)} 周</small>`)+group(rows.map(agendaItem).join(''))).join('')
- if(!groups)groups=`<div class="box top">${empty('calendar-clock',agendaFilter==='exams'?'还没有考试记录':'暂无安排',agendaFilter==='exams'?'先在学校核对考试安排，再添加考试时间和考场。':'已添加的安排会按日期排列。',btn(agendaFilter==='exams'?'addExam':'newEvent',agendaFilter==='exams'?'添加考试':'添加日程','secondary'))}</div>`
+ if(!groups)groups=`<div class="box top">${empty('calendar-clock',agendaFilter==='exams'?'还没有考试记录':'暂无安排',agendaFilter==='exams'?'先在学校核对考试安排，再添加考试时间和考场。':'已添加的安排会按日期排列。',btn(agendaFilter==='exams'?'addExam':'add',agendaFilter==='exams'?'添加考试':'添加安排','secondary'))}</div>`
  return lead+filters+(agendaFilter==='exams'?group(row('study:exam','graduation-cap','查询学校考试安排','检查冲突并加入本机日程',3)):'')+sub+groups
 }
 function freeSheet(){
@@ -274,7 +275,7 @@ function freeSheet(){
   const chunks=[]
   for(let z=0;z<free.length;z++){const n=free[z];while(z<free.length-1&&free[z+1]===free[z]+1&&![4,8].includes(free[z]))z++;chunks.push(n===free[z]?n:n+'–'+free[z])}
   return `<div><b>${nameOf(i)}</b><span>${free.length===11?'全天空闲':free.length?'第 '+chunks.join('、')+' 节':'各节均有安排'}</span></div>`
- }).join('')}</div><div class="btns">${btn('study:classroom','查教室','secondary')}${btn('newEvent','添加日程','primary')}</div>`)
+ }).join('')}</div><div class="btns">${btn('study:classroom','查教室','secondary')}${btn('add','添加安排','primary')}</div>`)
 }
 function bells(){
  show('上课时间',`<p class="muted">东莞理工学院 · 第 1–11 节</p>`+TIMES.map((a,i)=>`<div class="spread" style="padding:8px 0;border-bottom:1px solid var(--line)"><span class="small">第 ${i+1} 节</span><b>${a.join(' – ')}</b><small>${[2,3].includes(i)?`7号楼 ${i===2?'10:30–11:15':'11:20–12:05'}`:i<4?'上午':i<8?'下午':'晚上'}</small></div>`).join('')+`<p class="hint">按北京时间显示。松山湖 7 号教学楼第 3、4 节错峰 5 分钟。地点不明确时采用常规作息，可逐门修改。</p>${btn('official:calendar',I('external-link',16)+' 查看学校校历和作息')}`)
@@ -283,7 +284,7 @@ function rules(query=''){
  const q=query.trim().toLowerCase()
  const res=t.courses.filter(x=>[x.name,x.short,x.room,x.teacher,x.note,nameOf(x.day)].join(' ').toLowerCase().includes(q))
  const ev=t.events.filter(x=>[x.name,x.room,x.kind,x.note].join(' ').toLowerCase().includes(q))
- return (res.length||ev.length?`<p class="hint">${res.length} 条排课 · ${ev.length} 项日程</p>`+res.map(x=>row('rule:'+x.id,'book-open',x.name,`${nameOf(x.day)} ${fmtParts(x)} · ${shortRoom(x.room)}\n${weekText(x.weeks)}`,x.color)).join('')+ev.map(x=>row('detail:'+x.id,'calendar-clock',x.name,pretty(x.date)+' · '+x.begin,x.color)).join(''):empty('search','没找到相关课程','换个课名、教室或教师姓名试试。'))+(t.notes.some(n=>n.toLowerCase().includes(q))?row('notes','notebook-text','原表备注及未排课信息',t.notes.length+' 条记录',6):'')
+ return (res.length||ev.length?`<p class="hint">${res.length} 条排课 · ${ev.length} 项日程</p>`+res.map(x=>row('rule:'+x.id,'book-open',x.name,`${nameOf(x.day)} ${fmtParts(x)} · ${shortRoom(x.room)}\n${weekText(x.weeks)}`,x.color)).join('')+ev.map(x=>row('detail:'+x.id,'calendar-clock',x.name,pretty(x.date)+' · '+x.begin,x.color)).join(''):empty('search','没找到相关课程','换个课名、教室或教师姓名试试。'))+(t.notes.some(n=>n.toLowerCase().includes(q))?row('notes','notebook-text','无课表课程',t.notes.length+' 条记录',6):'')
 }
 const searchBox=(id,ph)=>`<div class="searchBox">${I('search',19)}<input id="${id}" type="search" aria-label="${E(ph)}" placeholder="${E(ph)}" autocomplete="off"></div>`
 function searchSheet(){
@@ -312,23 +313,98 @@ function overlaps(key){
  const x=items.find(a=>a.key===key)
  show('当天安排 · '+pretty(x.date),`<p class="muted">有时间重叠，请逐项核对。</p>`+items.filter(a=>a.date===x.date).map(agendaItem).join(''))
 }
-const periodFields=(x)=>`<div class="fieldrow">${['first','last'].map((k,i)=>`<label>${i?'结束节次':'开始节次'}<select name="${k}">${range(1,11).map(v=>opt(v,`第 ${v} 节`,x[k])).join('')}</select></label>`).join('')}</div>`
+const periodFields=(x)=>`<div class="fieldrow" data-pair="period">${['first','last'].map((k,i)=>`<label>${i?'结束节次':'开始节次'}<select name="${k}">${range(1,11).map(v=>opt(v,`第 ${v} 节`,x[k])).join('')}</select></label>`).join('')}</div>`
 const bellField=x=>`<label>上课作息<select name="bell">${[['auto','按教室自动识别'],['normal','常规作息'],['late','松山湖 7 号楼错峰']].map(([v,k])=>opt(v,k,x.bell)).join('')}</select></label>`
 const dateInput=(v,t)=>`<label>日期<input type="date" name="date" required min="${t.start}" max="${dateOf(t,t.count,7)}" value="${v}"></label>`
 const palette=()=>range(0,7).map(i=>btn('color:'+i,`<span class="dot ${chosenColor===i?'on':''}">${chosenColor===i?I('check',18):''}</span>`,'c'+i,['蓝色','绿色','橙色','紫色','粉色','天蓝','金色','草绿'][i],`aria-pressed="${chosenColor===i}"`)).join('')
 const weekButtons=()=>range(1,t.count).map(i=>btn('toggleWeek:'+i,i,selectedWeeks.has(i)?'chosen':'','第 '+i+' 周',`aria-pressed="${selectedWeeks.has(i)}"`)).join('')
-function editCourse(id){
- if(demo)return editTerm('new','newCourse')
- const c=t.courses.find(x=>x.id===id)||{name:'',room:'',teacher:'',first:1,last:2,weeks:range(1,Math.min(t.count,16)),color:t.courses.length%8,day:d}
- chosenColor=c.color;selectedWeeks=new Set(c.weeks)
- show(id?'编辑排课':'添加课程',(c.school&&GKLink.active()?'<p class="note">课名、时间和教室随学校更新。自定义简称、颜色和备注会尽量保留。</p>':'')+form('courseForm',`<input type="hidden" name="id" value="${E(id)}">${txt('name','课程名称',c.name,'例如，新闻采访',120,'required')}${txt('short','课表简称（可不填）',c.short,'仅在周课表和组件中使用',20)}${txt('room','上课地点',c.room,'楼号和教室')}${txt('teacher','任课教师',c.teacher)}<label>星期<select name="day">${range(1,7).map(i=>opt(i,nameOf(i),c.day)).join('')}</select></label>${periodFields(c)}${bellField(c)}
- <div class="spread top"><b>上课周次</b>${btn('preset:current','只上本周')}</div><div class="spread">${[['all','全选'],['odd','单周'],['even','双周'],['none','清空']].map(([v,n])=>btn('preset:'+v,n)).join('')}</div>
- <div class="gridWeeks" id="weekPicks" style="margin:0">${weekButtons()}</div>
- <span class="label">课程颜色</span><div class="palette">${palette()}</div>${noteField(c.note)}
- ${id&&t.overrides.some(a=>a.id===id)?'<div class="note warn">取消某周勾选也会移除该周的调停课记录。</div>':''}`)+
- (id?btn('delCourse:'+id,'删除这条排课','text block danger top'):''))
+const agendaKinds=['活动','考试','作业','其他']
+ const weekCaption=()=>{
+ const ns=[...selectedWeeks].sort((a,b)=>a-b),text=ns.length?weekText(ns):'未选择'
+ return '上课周次 · '+(text.length>20?'已选 '+ns.length+' 周':text)
+}
+function refreshWeeks(){
+ $('#weekPicks').innerHTML=weekButtons()
+ $('#weekSummary').textContent=weekCaption()
+}
+function editCourse(id){arrangement(id,'课程')}
+function eventForm(id,kind='考试',initial={}){arrangement(id,kind,initial)}
+function arrangement(id,kind,initial={}){
+ const course=kind==='课程'
+ if(demo)return editTerm('new',course?'newCourse':kind==='考试'?'addExam':'newEvent')
+ const saved=id?(course?t.courses:t.events).find(x=>x.id===id):null
+ if(id&&!saved)return toast('这条安排已不存在。')
+ const base=dateOf(t,w,d)
+ const e={date:base,begin:'09:00',end:'11:00',kind:'活动',...initial,...(course?{}:saved||{kind})}
+ const c={day:day(e.date),first:initial.first||1,last:initial.last||2,color:t.courses.length%8,bell:'auto',...(course&&saved)}
+ const common={name:'',room:'',note:'',...(saved||initial)}
+ let anchor=week(t,e.date),dateChosen=!!initial.date,hasCourse=course,hasEvent=!course
+ let moreOpen=!!common.note,weeksOpen=false
+ chosenColor=c.color
+ selectedWeeks=new Set(c.weeks||(dateChosen?[anchor]:range(1,Math.min(t.count,16))))
+ // Drafts live only as long as this sheet. Switching type must not commit either draft.
+ function draw(isCourse){
+  const kindField=id&&isCourse?'':`<label>类型<select name="kind">${(id?agendaKinds:[...agendaKinds,'课程']).map(v=>opt(v,v,isCourse?'课程':e.kind)).join('')}</select></label>`
+  const dayField=`<label>星期<select name="day">${range(1,7).map(i=>opt(i,nameOf(i),c.day)).join('')}</select></label>`
+  const when=isCourse?periodFields(c):`<div class="fieldrow" data-pair="time"><label>开始<input type="time" name="begin" value="${E(e.begin)}" required></label><label>结束<input type="time" name="end" value="${E(e.end)}" required></label></div>`
+  const repeat=isCourse?`<details class="studyExplain" data-fold="weeks" ${weeksOpen?'open':''}><summary id="weekSummary">${weekCaption()}</summary>
+  <div class="presets">${[['current','第 '+anchor+' 周'],['all','全选'],['odd','单周'],['even','双周'],['none','清空']].map(([v,n])=>btn('preset:'+v,n)).join('')}</div>
+  <div class="gridWeeks" id="weekPicks" data-anchor="${anchor}">${weekButtons()}</div></details>
+  <span class="label">课程颜色</span><div class="palette">${palette()}</div>`:''
+  const more=`<details class="studyExplain" data-fold="more" ${moreOpen?'open':''}><summary>${isCourse?'简称、教师与更多选项':'备注'}</summary>
+  ${isCourse?`<div class="fieldrow" data-pair="extra">${txt('short','课表简称',c.short,'可选',20)}${txt('teacher','任课教师',c.teacher,'可选')}</div>${bellField(c)}`:''}${noteField(common.note)}</details>`
+  const content=`<input type="hidden" name="id" value="${E(id)}"><div class="${kindField?'fieldrow':''}" data-pair="${kindField?'type':''}">${kindField}${isCourse?dayField:dateInput(e.date,t)}</div>
+  ${txt('name',isCourse?'课程名称':'名称',common.name,isCourse?'例如，新闻采访':'考试、作业或活动名称',120,'required')}
+  ${when}${txt('room',isCourse?'上课地点':'地点',common.room,isCourse?'楼号和教室':'教室或考场')}${repeat}${more}
+  ${id&&isCourse&&t.overrides.some(a=>a.id===id)?'<div class="note warn">取消某周勾选也会移除该周的调停课记录。</div>':''}`
+  show(id?(isCourse?'编辑排课':'编辑日程'):'添加安排',
+   (c.school&&GKLink.active()?'<p class="note">课名、时间和教室随学校更新。自定义简称、颜色和备注会尽量保留。</p>':'')+
+   form(isCourse?'courseForm':'eventForm',content)+(id&&isCourse?btn('delCourse:'+id,'删除这条排课','text block danger top'):''),'arrangement')
+  if(id)return
+  const f=SHEET.querySelector('form'),controls=f.elements
+  if(controls.date)controls.date.onchange=()=>{dateChosen=true}
+  controls.kind.onchange=()=>{
+   const next=controls.kind.value
+   if(!isCourse&&next!=='课程')return
+   for(const key of ['name','room','note'])common[key]=controls[key].value
+   moreOpen=f.querySelector('[data-fold=more]').open
+   if(isCourse){
+    weeksOpen=f.querySelector('[data-fold=weeks]').open
+    const first=+controls.first.value,last=+controls.last.value
+    const resetTime=!hasEvent||first!==c.first||last!==c.last||controls.bell.value!==c.bell
+    Object.assign(c,{day:+controls.day.value,first,last,bell:controls.bell.value,short:controls.short.value,teacher:controls.teacher.value})
+    const selected=selectedWeeks.has(anchor)||!selectedWeeks.size?anchor:Math.min(...selectedWeeks)
+    e.date=dateOf(t,selected,c.day)
+    if(resetTime&&first<=last)Object.assign(e,K.times({...c,room:common.room}))
+    e.kind=next;hasEvent=true
+   }else{
+    const date=K.validDate(controls.date.value)&&controls.date.validity.valid?controls.date.value:e.date
+    const begin=controls.begin.value,end=controls.end.value
+    const resetTime=!hasCourse||begin!==e.begin||end!==e.end
+    if(date!==e.date||!hasCourse){
+     c.day=day(date)
+     if(dateChosen||date!==base||date!==e.date){anchor=week(t,date);selectedWeeks=new Set([anchor])}
+    }
+    if(resetTime){
+     const bells=range(1,TIMES.length).map(n=>K.times({first:n,last:n,room:common.room}))
+     const first=bells.findIndex(x=>x.begin===begin)+1,last=bells.findIndex(x=>x.end===end)+1
+     if(first&&last>=first)Object.assign(c,{first,last})
+    }
+    Object.assign(e,{date,begin,end});hasCourse=true
+   }
+   draw(!isCourse)
+  }
+ }
+ draw(course)
+}
+function addSlot(wk,weekday,period){
+ if(modal||tab!=='table'||![wk,weekday,period].every(Number.isInteger)||wk<1||wk>t.count||weekday<1||weekday>7||period<1||period>TIMES.length)return
+ const date=dateOf(t,wk,weekday)
+ if(items.some(x=>!x.event&&x.date===date&&x.first<=period&&period<=x.last))return
+ arrangement('','课程',{date,first:period,last:period})
 }
 function saveCourse(f){
+ delete f.kind
  let weeks=[...selectedWeeks].sort((a,b)=>a-b)
  if(!weeks.length)return fail('请至少选择一个上课周。')
  if(+f.first>+f.last)return fail('结束节次不能早于开始节次。')
@@ -363,12 +439,6 @@ function changes(){
   return row('undo:'+o.id+':'+o.w,'rotate-ccw',c.name,'原定 '+pretty(dateOf(t,o.w,c.day))+' · '+(o.skip?'已停课':'改为 '+pretty(o.date)+' '+fmtParts(o)),c.color)
  }).join('')||empty('calendar-check','没有本地调整','点开一节课，选择「只调整这一次」。')))
 }
-function eventForm(id,kind='考试',initial={}){
- if(demo)return editTerm('new',kind==='考试'?'addExam':'newEvent')
- const e=t.events.find(x=>x.id===id)||{name:'',date:dateOf(t,w,d),begin:'09:00',end:'11:00',room:'',note:'',kind,...initial}
- show(id?'编辑日程':'添加日程',form('eventForm',`<input name="id" type="hidden" value="${E(id)}"><label>类型<select name="kind">${['考试','作业','活动','其他'].map(v=>opt(v,v,e.kind)).join('')}</select></label>${txt('name','名称',e.name,'课程或活动名称',120,'required')}${dateInput(e.date,t)}
- <div class="fieldrow"><label>开始<input type="time" name="begin" value="${e.begin}" required></label><label>结束<input type="time" name="end" value="${e.end}" required></label></div>${txt('room','地点',e.room,'教室或考场')}${noteField(e.note)}`))
-}
 function saveEvent(f){
  if(f.begin>=f.end)return fail('请输入晚于开始时间的结束时间。')
  const e={...f,id:f.id||uid(),color:({'考试':4,'作业':2,'活动':1,'其他':5})[f.kind]}
@@ -387,8 +457,8 @@ function termsSheet(){
  SHEET.insertAdjacentHTML('beforeend',`<div class="btns">${btn('newTerm','新建学期','secondary')}${GKLink.available?btn('syncNow','同步学校课表','primary'):btn('import','导入课表','primary')}</div>`+(!demo?row('editTerm','pencil','修改当前学期','调整第一周和总周数')+row('delTerm','x','移除当前学期','只移除本机的这份数据',4,'','danger'):''))
 }
 const termFields=a=>`${txt('title','学期名称',a.title,'例如，2027 年春季',45,'required')}
- <label>第一周的周一<input type="date" name="start" value="${a.start}" required min="2000-01-03" max="2099-01-01"></label>
- <label>学期总周数<select name="count">${range(1,30).map(n=>opt(n,n+' 周',a.count)).join('')}</select></label>`
+ <div class="fieldrow" data-pair="semester"><label>第一周的周一<input type="date" name="start" value="${a.start}" required min="2000-01-03" max="2099-01-01"></label>
+ <label>学期总周数<select name="count">${range(1,30).map(n=>opt(n,n+' 周',a.count)).join('')}</select></label></div>`
 function editTerm(mode,next=''){
  const a=mode==='new'?K.blank():t
  show(mode==='new'?'新建个人课表':'修改学期',`<p class="muted">先对准第一周，后续周次会按周一自动推算。</p><label>套用已知校历<select id="termPreset"><option value="">选择学期</option>${Object.keys(K.TERMS).map(k=>opt(k,termTitle(k),'')).join('')}</select></label>`+form('termForm',`<input type="hidden" name="mode" value="${mode}"><input type="hidden" name="next" value="${next}">${termFields(a)}`+(mode!=='new'?'<p class="hint">更改开学日期时，按周排课将随之平移。手动添加的日程和已调到的日期保持不变。</p>':''),next?'继续':'保存学期'))
@@ -586,15 +656,13 @@ function serviceList(q=''){
    const children=site.filter(x=>x[1]===name)
    return '<details class="campusGroup"><summary><b>'+E(name)+'</b><small>'+children.length+' 项 '+I('chevron-down',15)+'</small></summary>'+children.map(([id,g,sub,name,icon,c])=>row('live:'+id,icon,name,sub,c,I('external-link',15))).join('')+'</details>'
   }).join('')
-  return '<p class="hint">选课、申请和评教等业务保留学校的确认步骤。</p><div class="studyList">'+groups+'<details class="campusGroup"><summary><b>校历、通知与办事指南</b>'+I('chevron-down',15)+'</summary>'+Object.entries(GKLinks).filter(([k])=>!['portal','timetable'].includes(k)).map(([k,l])=>row('official:'+k,l[2],l[0],'',l[3],I('external-link',15))).join('')+'</details></div>'
+  return '<p class="hint">选课、申请和评教等业务保留学校的确认步骤。</p><div class="studyList">'+groups+'</div>'
  }
  const groups=new Map()
  filtered.forEach(x=>{if(!groups.has(x[1]))groups.set(x[1],[]);groups.get(x[1]).push(x)})
  for(let [heading,rows] of groups){
   html+=section(heading)+group(rows.map(([id,groupName,sub,name,icon,c])=>row('service:'+id,icon,name,sub,c)).join(''))
  }
- const web=Object.entries(GKLinks).filter(([key,o])=>!['portal','timetable'].includes(key)&&match(o[0]))
- if(web.length)html+=section('学校服务')+group(web.map(([key,[name,url,icon,c]])=>row('official:'+key,icon,name,new URL(url).hostname,c,I('external-link',17))).join(''))
  return html?html+'<p class="hint">业务由学校办理，菜单按学生账号权限和开放时间显示。若某项暂时找不到，请进入完整系统查看。</p>':empty('search','没有匹配的入口','换个关键词，或从学校主页打开。',btn('official:portal','完整教务系统','secondary'))
 }
 function serviceSheet(id){
@@ -617,9 +685,19 @@ function live(id){
  else if(window.webkit?.messageHandlers?.school)window.webkit.messageHandlers.school.postMessage({id:service?.[0]||'home',title:service?.[3]||'',section:service?.[1]||'',sub:service?.[2]||''})
  else official(id==='schedule'?'timetable':'portal')
 }
+function campusLinks(){
+ const list=GKCampusGroups.map(([name,keys])=>section(name)+group(keys.map(k=>{
+  const [label,url,icon,tone]=GKLinks[k]
+  return row('official:'+k,icon,label,new URL(url).hostname,tone,I('external-link',15))
+ }).join(''))).join('')
+ show('校园网站',list,'campusLinks')
+}
 function official(key){
- const link=GKLinks[key]
- if(!link)return
+ if(!Object.prototype.hasOwnProperty.call(GKLinks,key))return
+ const link=GKLinks[key],url=new URL(link[1])
+ if(url.protocol!=='https:'||!url.hostname.endsWith('.dgut.edu.cn')||url.port||url.username||url.password)return
+ if(window.GuankeDevice?.campusPage)return window.GuankeDevice.campusPage(url.href)
+ if(window.webkit?.messageHandlers?.school)return window.webkit.messageHandlers.school.postMessage({id:'home',page:url.href})
  const a=document.createElement('a')
  a.href=link[1];a.target='_blank';a.rel='noopener noreferrer';document.body.append(a);a.click();a.remove()
 }
@@ -629,8 +707,8 @@ function mePage(){
  `<div class="box"><div class="brandHead"><img width="58" height="58" src="icon-192.png" alt=""><div><h2>${demo?'莞课':E(t.title)}</h2><small>${demo?'个人教务助手 · 非官方':t.start+' 起　共 '+t.count+' 周'}</small></div></div>`+
  (demo?(GKLink.available?btn('syncNow','登录教务并同步','primary top block'):btn('import','导入个人课表','primary top block')):`<div class="tally"><span><strong>${total}</strong><small>门课程</small></span><span><strong>${data.length}</strong><small>次上课</small></span><span><strong>${data.reduce((n,x)=>n+x.last-x.first+1,0)}</strong><small>总节次</small></span></div>`)+`</div>`+
  (GKLink.available?group(row('syncPanel','calendar-check','教务同步',GKLink.brief(),0)):'')+
- `<div class="columns"><section>${section('课表管理')}${group(row('terms','calendar-days','我的学期','切换学期、修改开学日期',0)+row('import','file-spreadsheet','恢复备份与其他课表','从文件或文字恢复',1)+row('find','search','课程与日程','浏览、编辑和查找',3)+row('changes','rotate-ccw','调停课记录',(t.overrides.filter(o=>!o.school).length+(GKLink.entry(t.id)?.changes?.length||0))+' 条记录',2)+row('notes','notebook-text','未排课及备注','',6))}</section>
- <section>${section('偏好与数据')}${group(row('settings','settings-2','外观与布局','默认全屏、深浅色、周末和行高',3)+(window.GuankeDevice?.preview?row('widget','grid-2x2','桌面小组件','在桌面查看下一项安排',5):'')+row('bells','clock-3','上课时间','',0)+row('export','bell','日历提醒','导出 ICS 文件',2)+(demo?'':row('weekImage','calendar-days','保存课表图片','第 '+w+' 周 · PNG 高清图片',0))+row('backup','file-down','备份全部学期','导出到本机，跨设备导入',1)+(GKUpdate.available?row('version','cloud-download','应用更新',GKUpdate.summary(),0):'')+row('about','shield-check','关于莞课与数据使用','版本 3.2.3',5))}</section></div>
+ `<div class="columns"><section>${section('课表管理')}${group(row('terms','calendar-days','我的学期','切换学期、修改开学日期',0)+row('import','file-spreadsheet','恢复备份与其他课表','从文件或文字恢复',1)+row('find','search','课程与日程','浏览、编辑和查找',3)+row('changes','rotate-ccw','调停课记录',(t.overrides.filter(o=>!o.school).length+(GKLink.entry(t.id)?.changes?.length||0))+' 条记录',2)+row('notes','notebook-text','无课表课程','',6))}</section>
+ <section>${section('偏好与数据')}${group(row('settings','settings-2','外观与布局','默认全屏、深浅色、周末和行高',3)+(window.GuankeDevice?.preview?row('widget','grid-2x2','桌面小组件','在桌面查看下一项安排',5):'')+row('bells','clock-3','上课时间','',0)+row('export','bell','日历提醒','导出 ICS 文件',2)+(demo?'':row('weekImage','calendar-days','保存课表图片','第 '+w+' 周 · PNG 高清图片',0))+row('backup','file-down','备份全部学期','导出到本机，跨设备导入',1)+(GKUpdate.available?row('version','cloud-download','应用更新',GKUpdate.summary(),0):'')+row('campusLinks','university','校园网站','常用服务与办事指南',3)+row('about','shield-check','关于莞课与数据使用','版本 3.2.3',5))}</section></div>
  <p class="hint central">课程只保存在本机，换手机前请先备份。</p>`
 }
 function settings(){
@@ -680,7 +758,8 @@ function action(code){
   if(k==='view')update(s=>s.view=view)
   return render()
  case 'filter':agendaFilter=v;return render()
- case 'add':return show('添加',(GKLink.available?row('syncPanel','calendar-check','教务同步',GKLink.brief(),0):'')+(GKLink.available?'':row('import','file-spreadsheet','导入个人课表','Excel、备份或粘贴文字',1))+row('newCourse','book-open','手动添加课程','重复排课、单双周',0)+row('addExam','clipboard-check','添加考试','',4)+row('newEvent','calendar-plus','其他日程','作业、活动和个人安排',3))
+ case 'add':case 'newEvent':case 'addEvent':return eventForm('','活动')
+ case 'addSlot':return addSlot(+v,+j,+code.split(':')[3])
  case 'terms':return termsSheet()
  case 'newTerm':return editTerm('new')
  case 'editTerm':return editTerm('edit')
@@ -689,24 +768,28 @@ function action(code){
  case 'pick':$('#file').value='';return $('#file').click()
  case 'paste':return pasteSheet()
  case 'find':return searchSheet()
- case 'notes':return show('未排课及备注',t.notes.length?'<p class="muted">这些课程在原表备注栏里，没有固定星期或节次。确认时间后可手动添加。</p>'+t.notes.map(n=>`<p class="box">${E(n)}</p>`).join('')+btn('newCourse','手动添加课程','secondary block'):empty('notebook-text','没有未排课备注','教务原表中的备注会出现在这里。'))
+ case 'notes':return show('无课表课程',t.notes.length?'<p class="hint">以下课程没有固定上课时间。</p>'+t.notes.map(n=>`<div class="box">${I('book-open',18)} ${E(n)}</div>`).join('')+btn('newCourse','添加课程','secondary block'):empty('notebook-text','暂时没有记录','教务课表中的课程备注会出现在这里。'),'unscheduled')
  case 'bells':return bells()
  case 'summaryPanel':return summaryPanel()
  case 'free':return freeSheet()
  case 'detail':return detail(v)
  case 'overlaps':return overlaps(v)
  case 'rule':return courseRule(v)
- case 'newCourse':return editCourse('')
+ case 'newCourse':case 'addCourse':return editCourse('')
  case 'edit':return editCourse(v)
- case 'newEvent':return eventForm('','活动')
  case 'addExam':return eventForm('','考试')
  case 'editEvent':return eventForm(v)
- case 'toggleWeek':if(selectedWeeks.has(+v))selectedWeeks.delete(+v);else selectedWeeks.add(+v)
-  $('#weekPicks').innerHTML=weekButtons();break
- case 'preset':
-  selectedWeeks=new Set(range(1,t.count).filter(n=>v==='all'||v==='current'&&n===w||v==='odd'&&n%2||v==='even'&&n%2===0))
-  $('#weekPicks').innerHTML=weekButtons();break
- case 'color':chosenColor=+v;$('.palette').innerHTML=palette();break
+ case 'toggleWeek':
+  if(!$('#weekPicks')||!Number.isInteger(+v)||+v<1||+v>t.count)return
+  if(selectedWeeks.has(+v))selectedWeeks.delete(+v);else selectedWeeks.add(+v)
+  refreshWeeks();break
+ case 'preset':{
+  const picks=$('#weekPicks')
+  if(!picks)return
+  selectedWeeks=new Set(range(1,t.count).filter(n=>v==='all'||v==='current'&&n===+picks.dataset.anchor||v==='odd'&&n%2||v==='even'&&n%2===0))
+  refreshWeeks();break
+ }
+ case 'color':if($('.palette')&&Number.isInteger(+v)&&+v>=0&&+v<8){chosenColor=+v;$('.palette').innerHTML=palette()}break
  case 'change':return changeCourse(v)
  case 'skip':return patchCourse(v,null)
  case 'changes':return changes()
@@ -719,6 +802,7 @@ function action(code){
  case 'saveImage':return saveImage()
  case 'service':return serviceSheet(v)
  case 'live':return live(v)
+ case 'campusLinks':return campusLinks()
  case 'official':return official(v)
  case 'copy':{
   const s=GKServices.find(x=>x[0]===v)?.[3]

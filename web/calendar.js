@@ -29,12 +29,30 @@ SOFTWARE. */
   2026:["https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm",{"元旦":["0101","0102","0103"],"元旦班":["0104"],"春节班":["0214","0228"],"春节":["0215","0216","0217","0218","0219","0220","0221","0222","0223"],"清明节":["0404","0405","0406"],"劳动节":["0501","0502","0503","0504","0505"],"劳动节班":["0509"],"端午节":["0619","0620","0621"],"国庆节班":["0920","1010"],"中秋节":["0925","0926","0927"],"国庆节":["1001","1002","1003","1004","1005","1006","1007"]}],
   2027:["https://www.gov.cn/zhengce/zhengceku/202611/content_7085102.htm",{"元旦":["0101","0102","0103"],"春节班":["0131","0214"],"春节":["0205","0206","0207","0208","0209","0210","0211","0212","0213"],"清明节":["0403","0404","0405"],"劳动节":["0501","0502","0503","0504","0505"],"劳动节班":["0508"],"端午节":["0609"],"中秋节":["0915"],"国庆节班":["0926","1009"],"国庆节":["1001","1002","1003","1004","1005","1006","1007"]}]
  }
- const termDates=[
-  ['2026-08-31','2027-01-15','2026 年秋季学期'],
-  ['2027-02-22','2027-07-09','2027 年春季学期']
+ // 按学校学年组织。每个学期连同随后的假期一起展示，跨年不拆开。
+ const schoolYears=[2025,2026]
+ const periods=[
+  {year:2025,half:0,start:'2025-09-08',end:'2026-01-23',vacation:'2026-01-24',until:'2026-03-08',games:['2025-11-05','2025-11-06']},
+  {year:2025,half:1,start:'2026-03-09',end:'2026-07-24',vacation:'2026-07-25',until:'2026-08-30'},
+  {year:2026,half:0,start:'2026-08-31',end:'2027-01-15',vacation:'2027-01-16',until:'2027-02-21',games:['2026-11-04','2026-11-05']},
+  {year:2026,half:1,start:'2027-02-22',end:'2027-07-09',vacation:'2027-07-10',until:'2027-08-29'}
  ]
- const breaks=[['2027-01-16','2027-02-21','寒假'],['2027-07-10','2027-08-29','暑假']]
- const sport=['2026-11-04','2026-11-05']
+ const termDates=periods.map(p=>[p.start,p.end,p.start.slice(0,4)+(p.half?' 年春季学期':' 年秋季学期')])
+ const breaks=periods.map(p=>[p.vacation,p.until,p.half?'暑假':'寒假'])
+ const sport=periods.flatMap(p=>p.games||[])
+ function schoolPeriod(date){
+  return periods.find(p=>date>=p.start&&date<=p.until)||null
+ }
+ function semester(year,half){
+  return periods.find(p=>p.year===year&&p.half===half)||null
+ }
+ function yearsIn(p){return [...new Set([+p.start.slice(0,4),+p.until.slice(0,4)])]}
+ function holidaysIn(p){
+  const items=new Map()
+  for(const y of yearsIn(p))for(const d of read(y)?.days||[])
+   if(d.date>=p.start&&d.date<=p.until)items.set(d.date,d)
+  return groupDays(Array.from(items.values()).sort((a,b)=>a.date.localeCompare(b.date)))
+ }
  function local(year){
   const entry=annual[year]
   if(!entry)return null
@@ -87,9 +105,10 @@ SOFTWARE. */
   // A January notice may include a December makeup day.
   return first===last&&end.slice(5,7)!=='12'?[first]:[first,first+1].filter(y=>y<=2099)
  }
- function groups(year){
+ function groups(year){return groupDays(read(year)?.days||[])}
+ function groupDays(days){
   const rows=[]
-  for(const d of read(year)?.days||[]){
+  for(const d of days){
    const last=rows[rows.length-1]
    if(last&&last.name===d.name&&last.isOffDay===d.isOffDay&&Date.parse(d.date)-Date.parse(last.end)===86400000)last.end=d.date
    else rows.push({...d,end:d.date})
@@ -120,7 +139,7 @@ SOFTWARE. */
  }
  function summary(y){return loading.has(y)?'更新中…':status.get(y)||(read(y)?'已备好本地日历':'暂无数据')}
  function refresh(term){for(const y of period(term))update(y);publish()}
- const api={lookup,period,local,validated,groups,academic,summary,result,update,refresh,termDates,breaks}
+ const api={schoolYears,schoolPeriod,semester,yearsIn,holidaysIn,lookup,period,local,validated,groups,academic,summary,result,update,refresh,termDates,breaks}
  if(typeof module!=='undefined')module.exports=api
  else root.GKCalendar=api
 })(typeof window!=='undefined'?window:globalThis)

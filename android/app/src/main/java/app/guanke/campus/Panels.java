@@ -38,7 +38,37 @@ final class Panels {
         }
         return line;
     }
+    private View queryFilters(JSONArray fields){
+        FilterRow row=new FilterRow(host,dp(6));
+        for(int i=0;fields!=null&&i<fields.length();i++){
+            JSONObject f=fields.optJSONObject(i);if(f==null)continue;
+            JSONArray options=f.optJSONArray("choices");
+            String value=f.optString("value");
+            for(int j=0;options!=null&&j<options.length();j++){
+                JSONObject option=options.optJSONObject(j);
+                if(option.optBoolean("on")){value=option.optString("title");break;}
+            }
+            boolean active=f.optBoolean("applied");
+            LinearLayout cell=ui.column();cell.setGravity(Gravity.CENTER);
+            cell.setMinimumWidth(dp(48));cell.setMinimumHeight(dp(50));ui.pad(cell,6,6);
+            cell.setBackground(new GlassMaterial.Shell(ui,16,false));
+            TextView caption=ui.label(f.optString("caption",f.optString("title")),12,ui.muted,false,Gravity.CENTER);
+            Glyph.prefix(caption,f.optString("glyph","list-filter"),dp(14),dp(3));
+            cell.addView(caption,ui.lp(-2,-2));
+            TextView current=ui.label(f.optString("display",value),13.5f,active?ui.blue:ui.ink,true,Gravity.CENTER);
+            current.setFontFeatureSettings("tnum");current.setLineSpacing(dp(2),1);
+            LinearLayout.LayoutParams text=ui.lp(-2,-2);text.topMargin=dp(3);
+            cell.addView(current,text);
+            cell.setContentDescription(f.optString("title")+"，"+value);
+            cell.setFocusable(true);cell.setSelected(active);
+            cell.setOnClickListener(v->select(v,f));
+            cell.setForeground(new RippleDrawable(android.content.res.ColorStateList.valueOf(NativeUI.alpha(ui.blue,36)),null,ui.round(0xffffffff,16,0)));
+            row.addView(cell,new ViewGroup.LayoutParams(-2,-2));
+        }
+        return row;
+    }
     View filters(JSONObject data){
+        if(data.optBoolean("queryTools"))return queryFilters(data.optJSONArray("choices"));
         LinearLayout group=ui.row();group.setBaselineAligned(false);
         JSONArray fields=data.optJSONArray("choices");
         if(fields==null)return group;
@@ -68,7 +98,17 @@ final class Panels {
     void select(View trigger,JSONObject f){
         JSONArray items=f.optJSONArray("choices");if(items==null||items.length()==0)return;
         int mode=ui.night()?android.R.style.Theme_Material:android.R.style.Theme_Material_Light;
-        if(Build.VERSION.SDK_INT>=29&&items.length()<=24){
+        boolean popup=Build.VERSION.SDK_INT>=29&&items.length()<=24;
+        if(popup&&f.has("caption")){
+            // A platform popup can ellipsize long department names. The
+            // existing full-width dialog supports wrapping and large fonts.
+            Paint measure=new Paint();
+            measure.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,16,host.getResources().getDisplayMetrics()));
+            float safe=Math.min(dp(175),ui.safeWidth()-dp(122));
+            for(int j=0;j<items.length()&&popup;j++)
+                popup=measure.measureText(items.optJSONObject(j).optString("title"))<=safe;
+        }
+        if(popup){
             PopupMenu menu=new PopupMenu(new ContextThemeWrapper(host,mode),trigger);
             menu.setForceShowIcon(true);
             for(int i=0;i<items.length();i++){

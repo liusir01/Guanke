@@ -291,7 +291,10 @@ function assign(t,old){
  for(const n of t.courses){
   const candidates=rest.filter(o=>!adopted.has(o.id)&&eq(o.name,n.name)&&o.first===n.first&&o.last===n.last&&o.day===n.day)
   const score=o=>(o.teacher===n.teacher?5:0)+(o.room===n.room?3:0)+(o.weeks.join()==n.weeks.join()?6:0)+(o.school?1:0)
-  const best=candidates.sort((a,b)=>score(b)-score(a))[0]
+  // A week/room edit must not hand custom labels to another teacher.
+  const exact=n.teacher?candidates.filter(c=>tight(c.teacher)===tight(n.teacher)):[]
+  const pool=exact.length?exact:candidates.filter(c=>!n.teacher||!c.teacher)
+  const best=pool.sort((a,b)=>score(b)-score(a))[0]
   if(best&&(best.school||(!old.courses.some(c=>c.school)&&(!best.teacher||!n.teacher||best.teacher===n.teacher)))){
    adopted.add(best.id)
    Object.assign(n,{id:best.id,note:best.note,short:best.short,color:best.color,bell:best.bell})
@@ -304,6 +307,7 @@ function assign(t,old){
  t.id=old.id;t.title=old.title;t.count=Math.max(t.count,old.count);t.events=old.events.map(e=>({...e}))
  t.courses.push(...rest.filter(c=>!c.school&&!adopted.has(c.id)).map(c=>({...c})))
  for(const o of old.overrides)if(!o.school){
+  if(old.courses.some(c=>c.id===o.id&&c.extra))continue // Reattach after extra lessons have stable IDs.
   if(!t.courses.some(c=>c.id===o.id&&c.weeks.includes(o.w)))fail('local-conflict')
   t.overrides.push({...o})
  }
@@ -313,7 +317,6 @@ const at=(x,pos)=>!!pos&&(!pos.date||x.date===pos.date)&&(!pos.week||x.week===po
  (!pos.first||pos.first===x.first&&pos.last===x.last)&&(!pos.room||roomKey(pos.room)===roomKey(x.room))
 function apply(t,changes,old){
  const base=t.courses.filter(c=>c.school)
- if(!changes.length)return {term:t,history:[]}
  const slots=K.slots({...t,courses:base,events:[],overrides:[],makeups:[]})
  const history=[],todo=[...changes],byName=new Map()
  const remember=x=>{
@@ -344,7 +347,7 @@ function apply(t,changes,old){
   const prior=previous?.length===1?previous[0]:null
   const n={id:prior?.id||K.uid(),name:c.name,day,first:pos.first,last:pos.last,weeks:[week],
     room:pos.room||(rooms.size===1?peer.room:''),teacher:staff||(teachers.size===1?peer.teacher:''),
-    short:prior?.short||peer?.short||'',color:prior?.color??peer?.color??(base.length%8),bell:'auto',note:prior?.note||'',school:true,extra:true}
+    short:prior?.short??peer?.short??'',color:prior?.color??peer?.color??(base.length%8),bell:prior?.bell||'auto',note:prior?.note||'',school:true,extra:true}
   t.courses.push(n)
   K.slots({...t,courses:[n],events:[],overrides:[],makeups:[]}).forEach(remember)
  }
@@ -369,7 +372,7 @@ function apply(t,changes,old){
   const already=existing[0]
   if(origin){
    const o={id:origin.id,w:origin.origin,school:true,skip:!dest||!!already}
-   if(!o.skip)Object.assign(o,{date:dest.date,first:dest.first,last:dest.last,room:dest.room,bell:'auto',teacher:dest.teacher})
+   if(!o.skip)Object.assign(o,{date:dest.date,first:dest.first,last:dest.last,room:dest.room,bell:origin.bell||'auto',teacher:dest.teacher})
    setOverride(o)
    if(o.skip)origin.gone=true
    else Object.assign(origin,dest)
@@ -393,9 +396,16 @@ function apply(t,changes,old){
   for(let i=0;i<todo.length;)if(process(todo[i],false)){todo.splice(i,1);progress++}else i++
   if(!progress){for(const c of todo)process(c,true);break}
  }
+ // Local one-off edits to a supplementary lesson belong to that exact
+ // lesson. Never silently discard or transfer them when the school changes it.
+ for(const o of old?.overrides||[]){
+  if(o.school||!old.courses.some(c=>c.id===o.id&&c.extra))continue
+  if(!t.courses.some(c=>c.id===o.id&&c.extra&&c.weeks.includes(o.w))||indexes.has(o.id+'/'+o.w))fail('local-conflict')
+  t.overrides.push({...o})
+ }
  return {term:K.cleanTerm(t),history}
 }
-function merge(input,old,pages,previous){
+function prepare(input,old){
  const t=K.cleanTerm(input.term)
  if(old&&old.start!==t.start)fail('calendar')
  if(old?.courses.some(c=>c.school)){
@@ -406,6 +416,46 @@ function merge(input,old,pages,previous){
  assign(t,old)
  const makeupDays=K.dayMoves(t,[...noticeDays(t,t.notes),...(old?.makeups||[]).filter(v=>v.calendar)])
  if(makeupDays.length)t.makeups=makeupDays
+ return K.cleanTerm(t)
+}
+// Only fields which identify the school's scheduled meetings participate in
+// this guard. Colours, notes, bell settings, personal events and manual
+// adjustments are read afresh when the last change page arrives.
+function schoolVersion(t,includeExtra=true){
+ const rows=t.courses.filter(c=>c.school&&(includeExtra||!c.extra)).map(c=>
+  [c.id,c.name,c.teacher,c.day,c.first,c.last,c.room,c.weeks,!!c.extra])
+ return JSON.stringify([t.id,t.start,t.count,rows.sort((a,b)=>a[0].localeCompare(b[0]))])
+}
+function stage(input,old,previous=[]){
+ const term=prepare(input,old)
+ if(!old)return {term,history:[]}
+ const adjusted=old.courses.some(c=>c.extra)||old.overrides.some(o=>o.school)
+ if(!adjusted&&!previous?.length)return {term,history:[]}
+ if(!Array.isArray(previous))fail('keep-changes')
+ if(schoolVersion(term,false)===schoolVersion(old,false)){
+  // Keep the exact effective timetable until a complete, confirmed response
+  // is available. This also preserves locally edited supplementary lessons.
+  term.courses.push(...old.courses.filter(c=>c.extra))
+  term.overrides=old.overrides
+  return {term:K.cleanTerm(term),history:previous}
+ }
+ if(!previous.length)fail('keep-changes')
+ try{
+  const result=apply(term,previous,old)
+  return {term:result.term,history:previous}
+ }catch(_){fail('keep-changes')}
+}
+function reconcile(live,code,pages){
+ // Never re-import the original capture over edits made during the request.
+ // Strip only the previous school overlay, and regenerate it all at once.
+ const t=K.cleanTerm(live)
+ const extraIDs=new Set(t.courses.filter(c=>c.extra).map(c=>c.id))
+ t.courses=t.courses.filter(c=>!c.extra)
+ t.overrides=t.overrides.filter(o=>!o.school&&!extraIDs.has(o.id))
+ return {...apply(t,parseChanges(t,code,pages),live),issue:''}
+}
+function merge(input,old,pages,previous){
+ const t=prepare(input,old)
  let changes,issue=''
  try{changes=parseChanges(t,input.code,pages)}catch(e){issue=e.code||'unknown'}
  // 变动列表损坏时不能把已经核实过的变动抹掉。
@@ -417,7 +467,7 @@ function merge(input,old,pages,previous){
   return {term:K.cleanTerm(t),history:[],issue:e.code||'unknown'}
  }
 }
-const api={parseTerm,readTerm,parseChanges,merge,headers,position,fieldKey,calendarDays}
+const api={parseTerm,readTerm,parseChanges,stage,reconcile,schoolVersion,merge,headers,position,fieldKey,calendarDays}
 g.GKSchool=api
 if(typeof module!=='undefined')module.exports=api
 })(globalThis)

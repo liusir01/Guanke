@@ -596,11 +596,13 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     if([name isEqualToString:@"school"]){
         if(self.inSync){[self emit:@"cancel"];[self removeSite];}
         NSDictionary *info=[body isKindOfClass:[NSDictionary class]]?body:nil;
+        NSString *page=str(info[@"page"]);
+        if(page.length&&(![str(info[@"id"]) isEqualToString:@"home"]||page.length>512||!campus([NSURL URLWithString:page])))return;
         if([str(info[@"id"]) isEqualToString:@"home"])info=nil;
         self.menu=str(info[@"title"]);self.group=str(info[@"section"]);self.sub=str(info[@"sub"]);
         if(self.menu.length>45)self.menu=@"";
         [self showSite:NO];
-        [self navigate:Home];return;
+        [self navigate:page.length?page:Home];return;
     }
     if([name isEqualToString:@"license"]&&[@[@"SheetJS",@"Lucide"] containsObject:body]){
         [self send:@"gkLicense" args:@[body,resource([NSString stringWithFormat:@"web/%@-LICENSE.txt",body])]];return;
@@ -737,7 +739,7 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     if(!isSchool(self.site.URL)){[self emit:@"blocked"];return;}
     if(!self.inspector)self.inspector=resource(@"bridge/school-sync.js");
     if(!self.inspector.length){[self emit:@"invalid"];return;}
-    NSDictionary *config=@{@"ticket":self.ticket,@"phase":self.phase,@"confirmEmpty":@([c[@"confirmEmpty"] boolValue]),@"page":@([c[@"page"] integerValue]),@"seen":@([c[@"seen"] integerValue]),@"week":@([c[@"week"] integerValue]),@"part":@([c[@"part"] integerValue]),@"keyword":([self.phase isEqualToString:@"list"]&&str(c[@"keyword"]).length<=48?str(c[@"keyword"]):@"")};
+    NSDictionary *config=@{@"ticket":self.ticket,@"phase":self.phase,@"bound":@([self.phase isEqualToString:@"changes"]&&[c[@"bound"] boolValue]),@"confirmEmpty":@([c[@"confirmEmpty"] boolValue]),@"page":@([c[@"page"] integerValue]),@"seen":@([c[@"seen"] integerValue]),@"week":@([c[@"week"] integerValue]),@"part":@([c[@"part"] integerValue]),@"keyword":([self.phase isEqualToString:@"list"]&&str(c[@"keyword"]).length<=48?str(c[@"keyword"]):@"")};
     if([self.phase isEqualToString:@"comparison"]){
         NSArray *choices=[c[@"choices"] isKindOfClass:NSArray.class]?c[@"choices"]:nil;
         if(!choices||choices.count>3){[self emit:@"invalid"];return;}
@@ -751,9 +753,11 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     NSString *script=[NSString stringWithFormat:@"%@(%@)",self.inspector,json(config)];
     NSInteger generation=self.epoch;
     [self.site evaluateJavaScript:script completionHandler:^(id result,NSError *error){
-        if(generation!=self.epoch||!self.inSync||!isSchool(self.site.URL))return;
+        if(generation!=self.epoch||!self.inSync||![token isEqualToString:self.ticket]||![config[@"phase"] isEqualToString:self.phase]||!isSchool(self.site.URL))return;
         if(error||![result isKindOfClass:[NSDictionary class]]||json(result).length>550000){[self emit:@"wait"];return;}
-        [self send:@"gkSyncReport" args:@[token,result]];
+        NSMutableDictionary *reply=[result mutableCopy];
+        reply[@"phase"]=config[@"phase"];
+        [self send:@"gkSyncReport" args:@[token,reply]];
     }];
 }
 - (void)delayedReject{
@@ -825,7 +829,8 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     if(!self.inSync&&!auth&&self.menu.length&&[web.URL.path isEqualToString:@"/framework/xsMainV.htmlx"])[self siteAction];
     if(self.inSync){
         if(auth)[self emit:@"login"];
-        else if(self.revealed&&isSchool(web.URL)&&([web.URL.path isEqualToString:@"/xskb/xskb_list.do"]||[web.URL.path isEqualToString:@"/framework/xsMainV.htmlx"]))[self emit:@"trusted"];
+        else if(isSchool(web.URL)&&([web.URL.path isEqualToString:@"/xskb/xskb_list.do"]||[web.URL.path isEqualToString:@"/framework/xsMainV.htmlx"]))
+            [self emit:self.revealed&&![self.phase isEqualToString:@"changes"]?@"trusted":@"pageReady"];
     }
 }
 - (void)failure:(NSError *)e page:(WKWebView *)web{

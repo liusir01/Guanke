@@ -2,13 +2,19 @@
 // Grid preferences apply only to timetable cells. They never change lessons,
 // week numbers, the start/end clock, or a student's teaching adjustments.
 window.GKGrid=(()=>{
- const palettes={standard:[0,1,2,3,4,5,6,7],coast:[0,5,3,1,5,0,1,3],sunset:[2,3,4,7,3,2,4,7],ink:[0,0,0,0,0,0,0,0]}
+ const palettes={standard:[0,1,2,3,4,5,6,7],coast:[0,5,3,1,5,0,1,3],sunset:[2,3,4,7,3,2,4,7],grove:[1,5,6,0,1,6,5,0],lavender:[3,0,4,5,0,3,5,4],ink:[0,0,0,0,0,0,0,0]}
  const basics={vertical:5,inset:5,align:1,anchor:2,bold:1,time:0,radius:10,gap:5,frame:1,lines:0,font:0,teacher:0,room:1}
  const presets={
   solid:{...basics,palette:'standard',depth:1},
   paper:{...basics,palette:'standard',depth:0},
   coast:{...basics,palette:'coast',depth:1},
   vivid:{...basics,palette:'standard',depth:2}
+ }
+ // 快速间距只改留白，保留文字、底色、边框和显示内容。
+ const spacing={
+  compact:{gap:2,vertical:2,inset:3},
+  normal:{gap:basics.gap,vertical:basics.vertical,inset:basics.inset},
+  roomy:{gap:7,vertical:8,inset:6}
  }
  const values=(min,max)=>Array.from({length:max-min+1},(_,i)=>[i+min,String(i+min)])
  const controls=[
@@ -23,7 +29,7 @@ window.GKGrid=(()=>{
   ['frame','背景边框','layout-grid','square.grid.2x2',[[0,'关闭'],[1,'开启']]],
   ['lines','分隔线','rows-3','line.3.horizontal',[[0,'轻浅'],[1,'加深']]],
   ['font','字号','pencil-ruler','textformat.size',[[-1,'偏小'],[0,'标准'],[1,'偏大'],[2,'大字']]],
-  ['palette','配色','palette','paintpalette',[['standard','课程原色'],['coast','海湾'],['sunset','晚霞'],['ink','单色']]],
+  ['palette','配色','palette','paintpalette',[['standard','课程原色'],['coast','海湾'],['sunset','晚霞'],['grove','青林'],['lavender','紫藤'],['ink','单色']]],
   ['depth','底色','brush','paintbrush',[[0,'淡雅'],[1,'柔和'],[2,'鲜明']]],
   ['room','教室','map-pin','mappin.and.ellipse',[[1,'显示'],[0,'隐藏']]],
   ['teacher','教师','user-round','person',[[1,'显示'],[2,'隐藏'],[0,'自动']]]
@@ -68,13 +74,19 @@ window.GKGrid=(()=>{
    }
    if(tab==='text'){addMenus(['teacher','room','time']);addMenus(['font','bold'])}
    else if(tab==='paint'){addRange('radius');addMenus(style.frame?['palette','depth','lines']:['palette','depth'])}
-   else{addMenus(['align','anchor']);for(const k of ['gap','vertical','inset'])addRange(k)}
+   else{
+    addMenus(['align','anchor'])
+    result.push({type:'strip',choices:[['compact','紧凑','rows-3','rectangle.compress.vertical'],['normal','标准','layout-grid','square.grid.2x2'],['roomy','舒展','columns-3','rectangle.expand.vertical']].map(([key,title,glyph,symbol])=>
+     choice(title,'grid:spacing:'+key,Object.entries(spacing[key]).every(([k,v])=>style[k]===v),glyph,symbol))})
+    for(const k of ['gap','vertical','inset'])addRange(k)
+   }
   }
   result.push({type:'strip',choices:[choice('恢复默认','grid:reset',false,'rotate-ccw','arrow.counterclockwise'),choice('完成','close',true,'check','checkmark')]})
   return result
  }
  function change(style,field,value){
   if(field==='reset')return {...presets.solid}
+  if(field==='spacing'&&Object.prototype.hasOwnProperty.call(spacing,value))return {...normalize(style),...spacing[value]}
   if(field==='preset'&&Object.prototype.hasOwnProperty.call(presets,value))return {...normalize(style),palette:presets[value].palette,depth:presets[value].depth}
   const c=controls.find(([key])=>key===field)
   if(!c)return null

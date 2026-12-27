@@ -3,7 +3,7 @@
 // its own controls, using a supported fallback on earlier system versions.
 window.GKSymbols=(()=>{
  const icons={
-  remind:'bell bell',alerts:'bell bell',calendarInfo:'calendar-days calendar',calendarYear:'calendar-range calendar',calendarUpdate:'refresh-cw arrow.clockwise',
+  remind:'bell bell',alerts:'bell bell',calendarInfo:'calendar-days calendar',calendarYear:'calendar-range calendar',semester:'calendar-days calendar.badge.clock',calendarUpdate:'refresh-cw arrow.clockwise',
   'remind:settings':'settings-2 gearshape','remind:exact':'alarm-clock alarm','remind:preview':'bell bell.badge','grid:open':'palette paintpalette',
   grid:'settings-2 slider.horizontal.3',weeks:'calendar-days calendar',week:'calendar-check calendar.badge.checkmark',today:'calendar-clock calendar.badge.clock',
   tableMenu:'layout-grid ellipsis',view:'columns-3 calendar',day:'list list.bullet',overview:'panel-top-close rectangle.compress.vertical',
@@ -25,7 +25,7 @@ window.GKSymbols=(()=>{
   syncMain:'refresh-cw arrow.triangle.2.circlepath',syncNow:'refresh-cw arrow.triangle.2.circlepath',syncPanel:'clock-3 clock.arrow.circlepath',
   syncJump:'calendar-check calendar',syncTimes:'clock clock',syncStop:'x xmark.circle',syncOfficial:'school safari',
   syncOff:'lock-keyhole lock',syncDisconnect:'lock-keyhole rectangle.portrait.and.arrow.right',
-  service:'school building.columns',live:'university safari',official:'external-link safari',
+  service:'school building.columns',live:'university safari',official:'external-link safari',campusLinks:'university building.columns',dismissWelcome:'x xmark',
   allServices:'search magnifyingglass',groupServices:'layout-grid square.grid.2x2',agendaMore:'list list.bullet',eventPage:'list list.bullet',
   studyLookup:'search magnifyingglass',studyMore:'list list.bullet',studyCancel:'x xmark.circle',studyClear:'rotate-ccw trash',
   studyRefresh:'refresh-cw arrow.clockwise',studySource:'external-link safari',studyReset:'check-check checkmark.circle',
@@ -39,6 +39,8 @@ window.GKSymbols=(()=>{
   status:'refresh-cw arrow.triangle.2.circlepath',comparison:'columns-3 rectangle.split.3x1',
   graduation:'clipboard-check checkmark.seal',conclusion:'award rosette',progress:'graduation-cap graduationcap',
   comparePick:'university building.columns',compareEdit:'list-filter slider.horizontal.3',
+  'studyStatus:all':'list-filter line.3.horizontal.decrease.circle','studyStatus:done':'circle-check checkmark.circle',
+  'studyStatus:active':'clock clock','studyStatus:remaining':'hourglass hourglass',
   'compareEdit:0':'university building.columns','compareEdit:1':'calendar-days calendar','compareEdit:2':'graduation-cap graduationcap',
   'graduateGroup:1':'check-check checkmark.circle','graduateGroup:2':'clock clock.badge.exclamationmark',
   'graduateGroup:3':'book-open books.vertical','graduateGroup:4':'list list.bullet',
@@ -53,6 +55,9 @@ window.GKSymbols=(()=>{
   gradeGraph:'chart-column chart.bar',gradeCalc:'calculator function',gradeTools:'settings-2 slider.horizontal.3'
  }
  const lookup=[
+  [/^已修|已获学分|已达标/,'circle-check checkmark.circle'],[/正修|在修|修读中/,'clock clock'],[/未修|还需|未达标|未获学分/,'hourglass hourglass'],
+  [/培养方案|课程体系|院系|学院|院校/,'university building.columns'],[/专业|年级|毕业|学历|学位|学籍/,'graduation-cap graduationcap'],
+  [/班级|成员/,'users-round person.2'],[/学制|学年/,'calendar-range calendar'],[/要求|目标|达成/,'goal scope'],
   [/学期|日期|开始日|教学周|星期|上课周次/,'calendar-days calendar'],[/排序|名次/,'rows-3 arrow.up.arrow.down'],[/属性|性质|类型|分类/,'shapes square.grid.2x2'],
   [/学分|成绩|分数|绩点/,'chart-column chart.bar'],[/教室|地点|校区/,'map-pin mappin.and.ellipse'],[/授课|教师|老师/,'user-round person'],
   [/课程|课名/,'book-open book'],[/备注|笔记/,'notebook-text note.text'],[/节次|时间|开始|结束/,'clock clock'],
@@ -68,8 +73,14 @@ window.GKSymbols=(()=>{
  function decorate(r,parent){
   if(!r||typeof r!=='object')return
   const key=String(r.action||''),[a,b]=key.split(':')
-  if((!r.glyph||!r.symbol)&&(key||r.input||['field','facts','part','metric'].includes(parent)||['part','stats','heading','loading','warning'].includes(r.type))){
+  if((!r.glyph||!r.symbol)&&(key||r.input||['field','facts','stats','meter'].includes(parent)||['part','metric','figure','stats','heading','loading','warning','note'].includes(r.type))){
    let pair=icons[key]||icons[a==='study'?b:a]
+   if(r.type==='note')pair='info info.circle'
+   if(r.type==='warning')pair='badge-info exclamationmark.triangle.fill'
+   if(r.type==='figure')pair='chart-column chart.bar'
+   if(r.type==='part')pair='chart-pie chart.pie'
+   if(r.type==='metric')pair='book-open book'
+   if(a==='nativeExpand')pair=r.type==='inline'?'info info.circle':'book-open book'
    if(a==='close'&&r.title==='完成')pair='check checkmark'
    if(a==='service'||a==='live'){
     const service=GKServices.find(x=>x[0]===b)
@@ -83,7 +94,8 @@ window.GKSymbols=(()=>{
    if(!pair&&r.input==='search')pair=icons.search
    if(!pair)pair=lookup.find(([rule])=>rule.test(r.title||''))?.[1]
    if(!pair&&parent==='field')pair=r.on?'circle-check checkmark.circle':'list list.bullet'
-   const [glyph,symbol]=(pair||icons[r.input]||'grid-2x2 square.grid.2x2').split(' ')
+   const fallback={facts:'file-text doc.text',stats:'chart-column chart.bar',meter:'book-open book'}
+   const [glyph,symbol]=(pair||icons[r.input]||fallback[parent]||(r.type==='heading'?'bookmark bookmark':'grid-2x2 square.grid.2x2')).split(' ')
    r.glyph=window.GKIcons[glyph]?glyph:'grid-2x2';r.symbol=symbol
   }
   for(const c of r.choices||[])decorate(c,r.type)
@@ -105,9 +117,23 @@ window.GKSymbols=(()=>{
 // Numeric colors mirror the existing percentage chart, not an official pass
 // decision. Never infer a grade band from credits, weights or component scores.
 window.GKStatus=(()=>{
+ // Course states and marks are separate. An earned-credit label is not a score,
+ // and a missing status must never count as a course not taken.
+ function enrollment(raw){
+  const v=String(raw||'').normalize('NFKC').replace(/[\s\uE000-\uF8FF]/g,'')
+  if(/未通过|未及格|不及格|不合格|未合格|未达标|未获得学分|未获学分|不通过|修读失败/.test(v))return 4
+  if(/^(?:尚未修读|未修读?|未选修|待修读?|未开始|未修满|未完成|还需)(?:$|[（(])/.test(v))return 2
+  if(/^(?:正在修读|正修读?|修读中|在修读?|在读|修习中|进行中)(?:$|[（(])/.test(v))return 0
+  if(/^(?:已修读?|已修满|已修完|修读完成|已完成|已获(?:得)?学分|已达标|达标|已通过|通过|合格|免修|及格)(?:$|[（(])/.test(v))return 1
+  return 7
+ }
  function status(raw){
   const v=String(raw||'').trim()
   if(!v)return -1
+  if(/修读|^(?:已修|在修|正修|待修|已获学分|未获学分)$/.test(v)){
+   const state=enrollment(v)
+   if(state!==7)return state
+  }
   if(/冲突|重叠|缺考|旷考|旷课|缺勤|旷到|违纪|作弊|不及格|未及格|不合格|未合格|未出勤|未签到|未通过|不通过|未达标|不达标/.test(v))return 4
   if(/停课|已停|取消上课|早退|迟到|补考|重修|未完成|还需|未修/.test(v))return 2
   if(/补课|增课|加课|请假|公假|事假|病假/.test(v))return 3
@@ -131,5 +157,5 @@ window.GKStatus=(()=>{
   if(/^(及格|及)$/.test(value))return 2
   return status(value)
  }
- return {status,grade}
+ return {status,grade,enrollment}
 })()

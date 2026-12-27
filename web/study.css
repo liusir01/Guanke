@@ -21,11 +21,19 @@
 .studyLoading{min-height:54px;font-size:.92rem;color:var(--blue)}
 .studyLoading i{width:19px;height:19px;border:2px solid var(--selected);border-right-color:var(--blue);border-radius:100%;animation:querySpin .8s linear infinite}
 @keyframes querySpin{to{transform:rotate(1turn)}}
-.studyFilter{display:flex;gap:6px;align-items:flex-end;margin-bottom:12px}
-.studyFilter label{font-size:.77rem;flex:1;min-width:0;margin:0;color:var(--soft)}
-.studyFilter label select{font-size:.86rem;padding:8px 6px;min-height:43px;margin-top:4px;border:1px solid var(--edge);border-radius:13px;color:var(--ink);background:var(--surface);max-width:100%;text-overflow:ellipsis}
-.studyFilter.grade label:first-child{flex:1.25}
-.studyFilter.classroom label:first-child{flex:1.3}
+.studyFilter{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0}
+.studyFilter .studyChoice{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1 1 auto;min-width:44px;min-height:48px;max-width:100%;margin:0;padding:6px;gap:3px;text-align:center;border-radius:15px;background:var(--surface);overflow-wrap:anywhere}
+.studyChoice>span{display:inline-flex;align-items:center;justify-content:center;gap:3px;font-size:.75rem;color:var(--soft)}
+.studyChoice>b{font-size:.85rem;line-height:1.3;font-variant-numeric:tabular-nums;align-self:stretch;min-width:0;max-width:100%;word-break:break-all}
+.studyChoice.applied b{color:var(--blue)}
+.studyChoice:focus-within{outline:2px solid var(--blue);outline-offset:1px}
+/* WebKit measures invisible native options at their unwrapped width. Keep
+   the hit layer inside its label. The displayed value above can grow freely. */
+.studyFilter .studyChoice{overflow:hidden}
+.studyFilter .studyChoice select{position:absolute;inset:0;width:100%;max-width:100%;height:100%;margin:0;padding:0;opacity:0;cursor:pointer}
+.catalogueFind{display:flex;align-items:center;gap:8px;margin:6px 0}
+.catalogueFind input{flex:1;min-width:0;min-height:46px}
+.catalogueFind button{display:flex;align-items:center;justify-content:center;gap:5px;padding:10px 14px;min-width:52px;min-height:46px}
 .studyBar .text{flex-shrink:0}
 .study .searchBox{margin:7px 0 14px}
 .studyStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:15px 6px;text-align:center;align-items:start;gap:4px;margin:12px 0}
@@ -62,5 +70,27 @@
 .weekHistogram>div{display:grid;justify-items:center;gap:6px;font-size:.8rem}
 .weekHistogram i{display:block;width:18px;min-height:2px;border-radius:6px;background:linear-gradient(#67b7ff,#1673da)}
 @media(min-width:610px){.studyGrid{grid-template-columns:repeat(4,minmax(0,1fr))}.miniTools.quick{grid-template-columns:repeat(8,minmax(0,1fr))}.studyTile{min-height:130px}}
-@media(max-width:355px){.studyFilter.classroom{display:grid;grid-template-columns:1fr 1fr}.studyFilter.grade label select{font-size:.77rem;padding:5px 3px}.studyList{padding:0 10px}.study .tag{font-size:.73rem;padding:4px 7px}.studyStats small{font-size:.71rem}.miniTools.quick button{font-size:.79rem}}
-@media(prefers-reduced-motion:reduce){.studyLoading i{animation:none}}
+@media(max-width:355px){.studyList{padding:0 10px}.study .tag{font-size:.73rem;padding:4px 7px}.studyStats small{font-size:.71rem}.miniTools.quick button{font-size:.79rem}}
+/* Credit summaries keep the same labels and foreground colors as the apps. */
+.study{--earned:#00634f;--taking:#0a4fa8;--needed:#904000;--failed:#aa1535}
+.dark .study{--earned:#77ebc4;--taking:#a5d7ff;--needed:#ffc785;--failed:#ffadb8}
+.progressOverview .studyStats{grid-template-columns:repeat(auto-fit,minmax(56px,1fr))}
+.progressFilter{margin:10px 0}
+.progressFilter button{display:flex;align-items:center;justify-content:center;gap:4px;padding:5px 2px;flex-wrap:wrap;font-size:.8rem;min-height:44px}
+.study .enrollment{color:var(--soft);background:var(--secondary)}
+.study .enrollment.e1,.creditFacts [data-signal="1"],.progressFilter [data-a="studyStatus:done"]{color:var(--earned)}
+.study .enrollment.e0,.creditFacts [data-signal="0"],.progressFilter [data-a="studyStatus:active"]{color:var(--taking)}
+.study .enrollment.e2,.creditFacts [data-signal="2"],.progressFilter [data-a="studyStatus:remaining"]{color:var(--needed)}
+.study .enrollment.e4{color:var(--failed)}
+.creditFacts{display:flex;gap:6px;margin-top:9px}
+.creditFacts span{display:grid;justify-items:center;gap:3px;flex:1;min-width:0}
+.creditFacts small{color:inherit}
+.creditFacts b{font-size:1.02rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.creditBox progress{accent-color:var(--earned)}
+.creditBox progress::-webkit-progress-value{background:#079d83}
+.creditToggle{display:flex;gap:4px;align-items:center;justify-content:center;color:var(--blue);font-size:.8rem;margin-top:10px}
+.creditToggle svg{transition:transform .16s ease-out}
+.creditBox[open] .creditToggle svg{transform:rotate(180deg)}
+.creditBox .moduleLine:first-of-type{margin-top:10px}
+.study>.hint,.study #studyResults>.hint{padding:10px 13px;background:var(--secondary);border-radius:14px;line-height:1.55}
+@media(prefers-reduced-motion:reduce){.studyLoading i{animation:none}.creditToggle svg{transition:none}}

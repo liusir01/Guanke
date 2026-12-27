@@ -134,6 +134,14 @@ public final class MainActivity extends BaseScreen {
                 outlines.open(request);
             });
         }
+        @JavascriptInterface public void campusPage(String page){
+            if(page==null||page.length()>512||!campus(Uri.parse(page)))return;
+            runOnUiThread(()->{
+                if(!trusted()||isFinishing()||isDestroyed())return;
+                startActivityForResult(new Intent(MainActivity.this,SchoolActivity.class)
+                        .putExtra("id","home").putExtra("page",page),SCHOOL);
+            });
+        }
         @JavascriptInterface public void school(String id){
             if(id==null||!id.matches("[A-Za-z]+"))return;
             runOnUiThread(()->{

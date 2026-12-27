@@ -30,6 +30,8 @@ final class NativeUI extends FrameLayout {
     final Interpolator smooth=new PathInterpolator(.2f,.8f,.25f,1);
     final GlassBar bar;
     final Panels components;
+    private final StudyRows studyRows=new StudyRows(this);
+    private boolean updatingQuery;
     int gradeScroll;
     final FrameLayout pageHost;
     private JSONObject last;
@@ -37,7 +39,9 @@ final class NativeUI extends FrameLayout {
     Bitmap sheetImage;
     private AgendaPane agenda;
     private String lastView="",lastSection="";
-    private int lastDay;
+    private int lastDate;
+    private WeekPager weekPager;
+    private View inspector,dailyRows;
     private boolean lastOverview;
     private LinearLayout body;
     private ScrollView mainScroll,sheetScroll;
@@ -177,9 +181,41 @@ final class NativeUI extends FrameLayout {
         v.setScaleX(scale);v.setScaleY(scale);
         v.animate().translationX(0).translationY(0).scaleX(1f).scaleY(1f).alpha(1f).setDuration(duration).setInterpolator(settle).start();
     }
+    private static int dateIndex(JSONObject board){
+        return board==null?0:(board.optInt("week")-1)*7+board.optInt("day");
+    }
+    // Restore after measurement, before drawing the first frame of a new week.
+    private static void restoreOffset(ScrollView view,int y){
+        if(view==null||y<=0)return;
+        view.addOnLayoutChangeListener(new OnLayoutChangeListener(){
+            @Override public void onLayoutChange(View v,int l,int t,int r,int b,int ol,int ot,int or,int ob){
+                v.removeOnLayoutChangeListener(this);
+                v.scrollTo(0,y);
+            }
+        });
+    }
+    private boolean updateInspector(JSONObject before,JSONObject next){
+        if(before==null||signature.isEmpty()||weekPager==null||inspector==null||
+                !(inspector.getParent() instanceof LinearLayout)||!landscapeTablet()||
+                !"table".equals(next.optString("tab"))||!before.optString("rows").equals(next.optString("rows")))return false;
+        JSONObject week=next.optJSONObject("week");
+        JSONArray boards=week==null?null:week.optJSONArray("boards");
+        JSONObject center=boards==null?null:boards.optJSONObject(1);
+        if(center==null||lastDate==dateIndex(center)||!weekPager.selectDay(week))return false;
+        LinearLayout workspace=(LinearLayout)inspector.getParent();
+        int index=workspace.indexOfChild(inspector),offset=inspector.getScrollY();
+        ViewGroup.LayoutParams size=inspector.getLayoutParams();
+        workspace.removeViewAt(index);
+        inspector=new TermViews(this).dayPane(week,center);
+        if(inspector instanceof ScrollView)restoreOffset((ScrollView)inspector,offset);
+        workspace.addView(inspector,index,size);
+        lastDate=dateIndex(center);
+        bar.requestSample();
+        return true;
+    }
     void apply(JSONObject model){
         if(destroyed)return;
-        last=model;
+        JSONObject before=last;last=model;
         if(getWidth()==0){post(()->{if(last==model&&getWidth()>0)apply(model);});return;}
         if(waiting!=null){removeView(waiting);waiting=null;}
         boolean changedTheme=dark!=model.optBoolean("dark");
@@ -187,6 +223,7 @@ final class NativeUI extends FrameLayout {
         String tab=model.optString("tab","table");
         JSONObject modal=model.optJSONObject("modal");
         String id=tab+"|"+model.optString("title")+"|"+model.optString("sub")+"|"+model.optString("week")+"|"+model.optString("rows");
+        if(!changedTheme&&!id.equals(signature)&&updateInspector(before,model))signature=id;
         if(!id.equals(signature)||changedTheme){
             int prev=Arrays.asList(tabs).indexOf(active),now=Arrays.asList(tabs).indexOf(tab);
             boolean turn=!active.isEmpty()&&!active.equals(tab);
@@ -197,11 +234,12 @@ final class NativeUI extends FrameLayout {
             boolean overview=nextWeek!=null&&nextWeek.optBoolean("overview");
             JSONArray boards=nextWeek==null?null:nextWeek.optJSONArray("boards");
             JSONObject center=boards==null?null:boards.optJSONObject(1);
-            int day=center==null?0:center.optInt("day");
+            int date=dateIndex(center);
+            boolean paged=weekPager!=null&&weekPager.completedSlideTo(center);
             boolean modeChange=!turn&&!mode.equals(lastView);
             boolean reveal=!turn&&lastOverview!=overview;
-            int previousDay=lastDay;
-            lastView=mode;lastOverview=overview;lastDay=day;
+            int previousDate=lastDate;
+            lastView=mode;lastOverview=overview;lastDate=date;
             if(turn||!tab.equals("agenda"))agenda=null;
             content=mainPage(model);bar.choose(Math.max(now,0),dark);
             if(old!=null){
@@ -214,10 +252,14 @@ final class NativeUI extends FrameLayout {
             }
             FrameLayout.LayoutParams param=new FrameLayout.LayoutParams(Math.min(safeWidth(),dp(1510)),-1,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
             pageHost.addView(content,param);
-            if(y>0){ScrollView saved=mainScroll;saved.post(()->saved.scrollTo(0,y));}
+            restoreOffset(mainScroll,y);
             if(turn||old==null)animateIn(content,turn?(prev<now?38:-38):0,turn?0:13,.989f,300);
             else if(modeChange||reveal||changedTheme)animateIn(mainScroll!=null?mainScroll:content,0,modeChange?15:8,.996f,240);
-            else if(day>0&&previousDay!=day&&"day".equals(mode))animateIn(mainScroll,day>previousDay?15:-15,0,1,220);
+            else if(date>0&&previousDate!=date&&dailyRows!=null){
+                // A drag already moved the header. Only bring in the new list.
+                // Taps and picker jumps use chronological order across Sundays.
+                animateIn(dailyRows,paged?0:date>previousDate?15:-15,0,1,paged?160:220);
+            }
             bar.requestSample();
         }
         bar.setImportantForAccessibility(modal==null?IMPORTANT_FOR_ACCESSIBILITY_AUTO:IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -235,6 +277,8 @@ final class NativeUI extends FrameLayout {
         p.setMargins(dp(9),0,dp(9),high?0:bottomSafe+dp(2));bar.setLayoutParams(p);
     }
     private View mainPage(JSONObject model){
+        boolean firstInspector=inspector==null;
+        weekPager=null;inspector=null;dailyRows=null;
         LinearLayout outer=column();String tab=model.optString("tab");int inset=dp(getWidth()>dp(680)?22:15);
         JSONObject wk=model.optJSONObject("week");
         boolean high=landscapeTablet(),split=high&&wk!=null&&!wk.optBoolean("daily");
@@ -299,7 +343,19 @@ final class NativeUI extends FrameLayout {
         page.setPadding(gutter,dp(2),gutter,bottomSafe+dp(high?20:97));
         if(wk!=null&&wk.optJSONArray("boards")!=null&&wk.optJSONArray("boards").optJSONObject(1)!=null){
             JSONObject cur=wk.optJSONArray("boards").optJSONObject(1);
-            if(wk.optBoolean("demo")&&!split||wk.optBoolean("problem")||wk.optBoolean("busy")){
+            if(wk.optBoolean("welcome")){
+                LinearLayout intro=row();surface(intro,20);intro.setPadding(dp(14),dp(6),dp(4),dp(6));
+                LinearLayout copy=column();
+                copy.addView(bounded("登录后查看你的课表",15,ink,true,2),lp(-1,-2));
+                copy.addView(bounded("下方是示例 · 使用学校统一认证",12,muted,false,2),lp(-1,-2));
+                intro.addView(copy,flex(-2));
+                TextView login=label("登录教务",14,blue,true,Gravity.CENTER);
+                pad(login,9,0);Glyph.prefix(login,"lock-keyhole",dp(15),dp(5));tap(login,"syncMain");
+                login.setBackground(round(mix(card,blue,dark?.17f:.09f),22,0));
+                intro.addView(login,lp(-2,dp(44)));
+                intro.addView(roundControl("x","dismissWelcome","先看示例",17),lp(dp(44),dp(44)));
+                place(page,intro,3);
+            }else if(wk.optBoolean("demo")&&!split||wk.optBoolean("problem")||wk.optBoolean("busy")){
                 LinearLayout intro=row();surface(intro,18);intro.setPadding(dp(14),dp(1),dp(6),dp(1));
                 boolean demo=wk.optBoolean("demo")&&!wk.optBoolean("busy");
                 String summary=wk.optBoolean("busy")?"正在同步":demo?"示例课表":"查看同步状态";
@@ -314,15 +370,18 @@ final class NativeUI extends FrameLayout {
                 TextView b=bounded("  "+cur.optString("change")+"   ›",13,signal,true,1);pad(b,8,8);
                 b.setBackground(round(mix(card,signal,dark?.10f:.075f),17,0));Glyph.prefix(b,"shuffle",dp(16),dp(6));tap(b,"changes");place(page,b,5);
             }
-            WeekPager pager=new WeekPager(this,wk);place(page,pager,4);
+            weekPager=new WeekPager(this,wk);place(page,weekPager,4);
         }
-        addRows(page,model.optJSONArray("rows"));
+        if(wk!=null&&wk.optBoolean("daily")){
+            LinearLayout rows=column();addRows(rows,model.optJSONArray("rows"));
+            page.addView(rows,lp(-1,-2));dailyRows=rows;
+        }else addRows(page,model.optJSONArray("rows"));
         mainScroll.addView(page,new ScrollView.LayoutParams(-1,-2));
         LinearLayout.LayoutParams fill=new LinearLayout.LayoutParams(-1,0,1);
         if(split){
             LinearLayout workspace=row();workspace.setGravity(Gravity.TOP);workspace.addView(mainScroll,flex(-1));
-            View inspector=new TermViews(this).dayPane(wk,wk.optJSONArray("boards").optJSONObject(1));
-            animateIn(inspector,13,0,1f,265);
+            inspector=new TermViews(this).dayPane(wk,wk.optJSONArray("boards").optJSONObject(1));
+            if(firstInspector)animateIn(inspector,13,0,1f,265);
             workspace.addView(inspector,
                 lp(Math.min(dp(380),Math.max(dp(296),Math.round(.26f*safeWidth()))),-1));
             outer.addView(workspace,fill);
@@ -335,10 +394,27 @@ final class NativeUI extends FrameLayout {
         LinearLayout.LayoutParams p=lp(-2,-2);p.leftMargin=dp(space);parent.addView(child,p);
     }
 
+    // Keep field indices flat in the bridge. Pair only neighbours from the same form row.
+    private boolean fitsFieldPair(JSONObject a, JSONObject b){
+        if(b==null||!"field".equals(a.optString("type"))||!"field".equals(b.optString("type")))return false;
+        String pair=a.optString("pair");
+        if(pair.isEmpty()||!pair.equals(b.optString("pair")))return false;
+        float scale=Math.max(1f,getResources().getConfiguration().fontScale);
+        int available=Math.min(safeWidth()-dp(14),dp(565))-dp(40);
+        int needed="date".equals(a.optString("input"))||"date".equals(b.optString("input"))?128:109;
+        return available>=2*dp(needed*scale);
+    }
     void addRows(LinearLayout layout,JSONArray rows){
         if(rows==null)return;
         for(int i=0;i<rows.length();i++){
             JSONObject r=rows.optJSONObject(i);if(r==null)continue;
+            if(fitsFieldPair(r,rows.optJSONObject(i+1))){
+                LinearLayout pair=row();pair.setGravity(Gravity.TOP);pair.setBaselineAligned(false);
+                pair.addView(input(r),flex(-2));
+                LinearLayout.LayoutParams right=flex(-2);right.leftMargin=dp(10);
+                pair.addView(input(rows.optJSONObject(++i)),right);
+                place(layout,pair,8);continue;
+            }
             if("grade".equals(r.optString("type"))){
                 int first=i;
                 while(i+1<rows.length()&&"grade".equals(rows.optJSONObject(i+1).optString("type")))i++;
@@ -380,13 +456,15 @@ final class NativeUI extends FrameLayout {
             TextView key=label(r.optString("title"),14,muted,false,Gravity.START);
             TextView value=label(r.optString("value"),15,ink,false,Gravity.START);
             value.setLineSpacing(dp(3),1f);value.setTextIsSelectable(true);
-            line.addView(key,lp(dp(83),-2));line.addView(value,flex(-2));box.addView(line,lp(-1,-2));
+            Glyph.prefix(key,r.optString("glyph","file-text"),dp(16),dp(5));
+            line.addView(key,lp(dp(102),-2));line.addView(value,flex(-2));box.addView(line,lp(-1,-2));
         }
         return box;
     }
     View makeRow(JSONObject data){
         String type=data.optString("type"),title=data.optString("title"),sub=data.optString("sub"),action=data.optString("action"),value=data.optString("value");
         int tone=data.optInt("tone",0);
+        if(data.optBoolean("credit")||data.optBoolean("course"))return studyRows.credit(data);
         switch(type){
             case "slider":return components.slider(data);
             case "styleSwitch":return components.settingSwitch(data);
@@ -407,14 +485,13 @@ final class NativeUI extends FrameLayout {
                 pad(b,19,13);Glyph.prefix(b,data.optString("glyph"),dp(20),dp(10));return b;}
             case "danger":{TextView b=pill(title,action,false);b.setTextColor(dark?0xffffa19c:0xffa61d36);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
                 Glyph.prefix(b,data.optString("glyph"),dp(18),dp(10));return b;}
-            case "heading":{TextView h=bounded(title,16,ink,true,3);pad(h,5,3);return h;}
-            case "warning":case "note":{
-                if(title.isEmpty()&&sub.isEmpty())return null;
-                boolean alarm=type.equals("warning");boolean small=title.length()>41;
-                TextView t=label(title+(sub.isEmpty()?"":"\n"+sub),small?13:14,alarm?front(2):small?muted:ink,false,Gravity.START);
-                t.setLineSpacing(dp(3),1);pad(t,10,7);if(alarm)t.setBackground(round(pale(2),14,0));
-                return t;
+            case "heading":{
+                TextView h=bounded(title,16,ink,true,3);pad(h,5,3);
+                Glyph.prefix(h,data.optString("glyph","bookmark"),dp(18),dp(7));
+                if(Build.VERSION.SDK_INT>=28)h.setAccessibilityHeading(true);
+                return h;
             }
+            case "warning":case "note":return studyRows.note(data);
             case "loading":{
                 LinearLayout l=row();pad(l,10,14);l.addView(new ProgressBar(host),lp(dp(26),dp(26)));
                 TextView text=label(title,14,blue,false,Gravity.START);text.setTag(STUDY_PROGRESS_LABEL);
@@ -426,9 +503,10 @@ final class NativeUI extends FrameLayout {
         LinearLayout wrapper=column();surface(wrapper,19);pad(wrapper,15,13);
         LinearLayout line=row();wrapper.addView(line,lp(-1,-2));
         boolean part=type.equals("part"),metric=type.equals("metric");
-        if(!action.isEmpty()&&!part&&!metric){
-            View symbol=Glyph.tile(this,data,tone,35);
-            LinearLayout.LayoutParams p=lp(dp(35),dp(35));p.rightMargin=dp(11);line.addView(symbol,p);
+        if(!action.isEmpty()||part||metric){
+            int size=part||metric?19:35;
+            View symbol=part||metric?Glyph.icon(this,data.optString("glyph","book-open"),statusInk(data,blue),size):Glyph.tile(this,data,tone,size);
+            LinearLayout.LayoutParams p=lp(dp(size),dp(size));p.rightMargin=dp(part||metric?8:11);line.addView(symbol,p);
         }
         line.addView(titleBlock(title,sub,metric?17:15),flex(-2));
         if(!value.isEmpty()){
@@ -438,7 +516,8 @@ final class NativeUI extends FrameLayout {
             t.setMaxWidth(dp(110));addSpace(line,t,6);
         }
         if(!action.isEmpty()&&!part){
-            ImageView arrow=Glyph.icon(this,"chevron-right",muted,15);
+            String direction=action.startsWith("nativeExpand:")?(data.optBoolean("open")?"chevron-up":"chevron-down"):"chevron-right";
+            ImageView arrow=Glyph.icon(this,direction,muted,15);
             LinearLayout.LayoutParams next=lp(dp(16),dp(16));next.leftMargin=dp(7);line.addView(arrow,next);
         }
         if(part&&data.optDouble("progress",-1)>=0)place(wrapper,meter(data.optDouble("progress"),3),11);
@@ -449,7 +528,7 @@ final class NativeUI extends FrameLayout {
         View fill=new View(host);fill.setBackground(round(tint(tone),5,0));
         l.addView(fill,new FrameLayout.LayoutParams(-1,dp(6)));fill.setPivotX(0f);
         float to=(float)Math.max(0,Math.min(1,progress));
-        if(motion()){fill.setScaleX(0);fill.animate().scaleX(to).setDuration(340).setInterpolator(settle).start();}else fill.setScaleX(to);
+        if(motion()&&!updatingQuery){fill.setScaleX(0);fill.animate().scaleX(to).setDuration(340).setInterpolator(settle).start();}else fill.setScaleX(to);
         return l;
     }
     View choices(JSONObject data){
@@ -458,7 +537,7 @@ final class NativeUI extends FrameLayout {
         boolean commands=type.equals("commands");
         int width=sheet!=null?components.available():safeWidth();
         boolean readable=getResources().getConfiguration().fontScale>1.22f;
-        int columns=commands?(width>=dp(315)&&!readable?2:1):large?(width>=dp(720)?4:2):tiny?Math.min(choices.length(),width>=dp(800)?8:readable||width<dp(320)?3:4):picks?5:Math.min(choices.length(),stats?4:readable?2:choices.length()==6?3:4);
+        int columns=commands?(width>=dp(315)&&!readable?2:1):large?(width>=dp(720)?4:2):tiny?Math.min(choices.length(),readable?2:width>=dp(800)?8:choices.length()==6?3:width<dp(320)?(choices.length()%2==0?2:3):4):picks?5:Math.min(choices.length(),readable?2:stats?4:choices.length()==6?3:4);
         LinearLayout box=column();
         if(!large&&!commands){
             if(stats&&data.optBoolean("emphasis")){
@@ -487,14 +566,20 @@ final class NativeUI extends FrameLayout {
                 if(!large)label.setGravity(Gravity.CENTER);place(cell,label,large?8:6);
                 if(large&&!sub.isEmpty())place(cell,bounded(sub,12,muted,false,2),4);
             }else if(stats){
-                cell.addView(label(r.optString("value"),20,blue,true,Gravity.CENTER));
-                TextView name=label(title,11,muted,false,Gravity.CENTER);place(cell,name,5);pad(cell,3,7);
+                int color=statusInk(r,blue);
+                TextView number=label(r.optString("value"),20,color,true,Gravity.CENTER);
+                number.setFontFeatureSettings("tnum");cell.addView(number);
+                TextView name=label(title,11,statusInk(r,muted),false,Gravity.CENTER);
+                Glyph.prefix(name,r.optString("glyph","chart-column"),dp(14),dp(3));
+                place(cell,name,5);pad(cell,3,7);
+                cell.setContentDescription(title+"，"+r.optString("value"));
             }else{
                 if(on)cell.setBackground(new GlassMaterial.Shell(this,22,false));
                 boolean dot=code.startsWith("color:");
-                TextView t=label(title,dot?24:picks?13:13,dot?tint(tone):on?blue:muted,on,Gravity.CENTER);t.setMaxLines(2);
+                int tintColor=statusInk(r,on?blue:muted);
+                TextView t=label(title,dot?24:13,dot?tint(tone):tintColor,on,Gravity.CENTER);t.setMaxLines(2);
                 if(!dot){
-                    ImageView symbol=Glyph.icon(this,r.optString("glyph"),on?blue:muted,picks?14:17);
+                    ImageView symbol=Glyph.icon(this,r.optString("glyph"),tintColor,picks?14:17);
                     cell.addView(symbol,lp(dp(picks?14:17),dp(picks?14:17)));
                     place(cell,t,4);
                 }else cell.addView(t,lp(-1,-2));
@@ -508,6 +593,14 @@ final class NativeUI extends FrameLayout {
         if(group!=null)while(group.getChildCount()<columns)group.addView(new Space(host),flex(1));
         return box;
     }
+    private Long fieldDate(String text){
+        if(text.length()!=10)return null;
+        try{
+            Calendar c=Calendar.getInstance();c.clear();c.setLenient(false);
+            c.set(Integer.parseInt(text.substring(0,4)),Integer.parseInt(text.substring(5,7))-1,Integer.parseInt(text.substring(8,10)));
+            return c.getTimeInMillis();
+        }catch(IllegalArgumentException ignored){return null;}
+    }
     View input(JSONObject f){
         int id=f.optInt("id");String name=f.optString("title"),kind=f.optString("input"),value=f.optString("value");
         LinearLayout box=column();
@@ -520,7 +613,10 @@ final class NativeUI extends FrameLayout {
             }
             final int initial=pos;
             TextView sel=label(current,15,ink,false,Gravity.START|Gravity.CENTER_VERTICAL);
-            sel.setCompoundDrawablesRelative(null,null,Glyph.from(host,"chevron-down",muted,dp(18)),null);sel.setBackground(round(fieldBg,15,edge));pad(sel,14,13);sel.setMinHeight(dp(46));
+            boolean paired=!f.optString("pair").isEmpty();
+            sel.setCompoundDrawablesRelative(null,null,Glyph.from(host,"chevron-down",muted,dp(18)),null);
+            sel.setBackground(round(fieldBg,15,edge));pad(sel,paired?9:14,paired?10:13);sel.setMinHeight(dp(48));
+            sel.setContentDescription(name+"，"+current);
             sel.setOnClickListener(v->{
                 if(kind.equals("select")){
                     components.select(v,f);
@@ -532,12 +628,20 @@ final class NativeUI extends FrameLayout {
                         else local.set(Integer.parseInt(digits[0]),Integer.parseInt(digits[1])-1,Integer.parseInt(digits[2]));
                     }catch(Exception ignored){}
                     if(kind.equals("time"))new TimePickerDialog(host,(d,h,m)->field(id,String.format(Locale.ROOT,"%02d:%02d",h,m)),local.get(Calendar.HOUR_OF_DAY),local.get(Calendar.MINUTE),true).show();
-                    else new DatePickerDialog(host,(d,y,m,a)->field(id,String.format(Locale.ROOT,"%04d-%02d-%02d",y,m+1,a)),local.get(Calendar.YEAR),local.get(Calendar.MONTH),local.get(Calendar.DAY_OF_MONTH)).show();
+                    else{
+                        DatePickerDialog picker=new DatePickerDialog(host,(d,y,m,a)->field(id,String.format(Locale.ROOT,"%04d-%02d-%02d",y,m+1,a)),local.get(Calendar.YEAR),local.get(Calendar.MONTH),local.get(Calendar.DAY_OF_MONTH));
+                        Long min=fieldDate(f.optString("min")),max=fieldDate(f.optString("max"));
+                        if(min!=null&&max!=null&&min<=max){
+                            picker.getDatePicker().setMinDate(min);picker.getDatePicker().setMaxDate(max);
+                        }
+                        picker.show();
+                    }
                 }
             });
             place(box,sel,3);return box;
         }
-        EditText editor=new EditText(host);editor.setTag(Integer.valueOf(id));
+        EditText editor=new EditText(host);
+        editor.setTag(f.has("name")?"field:"+f.optString("name"):Integer.valueOf(id));
         editor.setTextSize(15);editor.setTextColor(ink);editor.setHintTextColor(muted);editor.setText(value);
         editor.setHint(f.optString("sub"));editor.setBackground(round(fieldBg,16,edge));pad(editor,14,12);editor.setMinHeight(dp(46));
         editor.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Math.max(1,Math.min(1000000,f.optInt("limit",6000))))});
@@ -552,6 +656,20 @@ final class NativeUI extends FrameLayout {
             public void beforeTextChanged(CharSequence s,int i,int n,int count){}
             public void onTextChanged(CharSequence s,int i,int old,int n){}
         });
+        if(kind.equals("search")&&"studyLookup".equals(f.optString("action"))){
+            LinearLayout line=row();line.setBaselineAligned(false);
+            TextView find=pill(f.optString("actionLabel","查询"),"studyLookup",true);
+            find.setMinHeight(dp(46));find.setMinWidth(dp(54));find.setContentDescription("查询学校课程");
+            Glyph.prefix(find,"search",dp(17),dp(5));
+            editor.setCompoundDrawablesRelative(null,null,null,null);
+            editor.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI|EditorInfo.IME_ACTION_SEARCH);
+            editor.setOnEditorActionListener((view,action,event)->{
+                if(action!=EditorInfo.IME_ACTION_SEARCH)return false;
+                find.performClick();return true;
+            });
+            line.addView(editor,flex(-2));addSpace(line,find,8);
+            return line;
+        }
         place(box,editor,3);return box;
     }
     private void hideKeyboard(){InputMethodManager im=(InputMethodManager)host.getSystemService(Context.INPUT_METHOD_SERVICE);if(im!=null)im.hideSoftInputFromWindow(getWindowToken(),0);}
@@ -610,6 +728,18 @@ final class NativeUI extends FrameLayout {
         lastSection=section;
         panelSignature=data;
         boolean fresh=sheet==null,replace=!key.equals(panelKey);
+        boolean query=panel.optBoolean("query");
+        if(query&&!fresh&&!replace&&!theme&&body!=null&&sheetScroll!=null&&
+                sheet.getLayoutParams().width==Math.min(safeWidth()-dp(14),dp(565))){
+            // ScrollView preserves its current offset during child layout, then
+            // clamps if the filtered content became shorter. No delayed jump,
+            // new IME, entrance replay or meter restart on the same query page.
+            updatingQuery=true;
+            try{studyRows.update(body,panel.optJSONArray("rows"),false);}
+            finally{updatingQuery=false;}
+            return;
+        }
+        studyRows.clear();
         boolean parts=panel.optString("title").equals("成绩明细");
         if(replace&&parts&&sheetScroll!=null)gradeScroll=sheetScroll.getScrollY();
         int previous=sheetScroll!=null&&!replace?sheetScroll.getScrollY():
@@ -660,13 +790,15 @@ final class NativeUI extends FrameLayout {
         sheetScroll=new ScrollView(host){
             @Override protected void onMeasure(int ws,int hs){
                 int h=Math.max(dp(35),Math.min(getHeightLimit(),MeasureSpec.getSize(hs)));
-                super.onMeasure(ws,MeasureSpec.makeMeasureSpec(h,MeasureSpec.AT_MOST));
+                super.onMeasure(ws,MeasureSpec.makeMeasureSpec(h,query?MeasureSpec.EXACTLY:MeasureSpec.AT_MOST));
             }
         };
         sheetScroll.setClipToPadding(true);sheetScroll.setVerticalScrollBarEnabled(false);
         sheetScroll.setVerticalFadingEdgeEnabled(true);sheetScroll.setFadingEdgeLength(dp(9));
         body=column();body.setPadding(dp(15),0,dp(15),dp(13));
-        addRows(body,panel.optJSONArray("rows"));sheetScroll.addView(body,new ScrollView.LayoutParams(-1,-2));
+        if(query)studyRows.update(body,panel.optJSONArray("rows"),true);
+        else addRows(body,panel.optJSONArray("rows"));
+        sheetScroll.addView(body,new ScrollView.LayoutParams(-1,-2));
         panelBox.addView(sheetScroll,lp(-1,-2));
         if(previous>0){ScrollView scroll=sheetScroll;scroll.post(()->scroll.scrollTo(0,previous));}
         if(focus!=null&&!replace){
@@ -677,6 +809,8 @@ final class NativeUI extends FrameLayout {
         }
         if(fresh)animateIn(sheet,0,tablet?35:115,.952f,360);
         else if(replace)animateIn(body,panel.optBoolean("back")?32:-16,8,.988f,270);
+        else if(changedSection&&key.startsWith("arrangement|"))revealRows(body,1);
+        else if(query){ /* Theme and window changes keep the sheet stationary. */ }
         else if(focus==null&&changedSection)revealRows(body,key.startsWith("gridStyle|")?4:0);
         else if(focus==null&&!panel.optBoolean("form")&&!key.startsWith("gridStyle|"))animateIn(body,0,5,1f,175);
         panelKey=key;
@@ -693,6 +827,7 @@ final class NativeUI extends FrameLayout {
         hideKeyboard();
         if(android.os.Build.VERSION.SDK_INT>=31)SheetBlur.set(pageHost,0);
         final View old=sheet,shade=mask;
+        studyRows.clear();
         sheet=null;sheetImage=null;mask=null;panelKey="";panelSignature="";sheetScroll=null;body=null;
         bar.animate().cancel();bar.setVisibility(VISIBLE);bar.animate().alpha(1f).translationY(0).setDuration(motion()?260:0).setInterpolator(settle).start();
         old.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);shade.setOnClickListener(null);
@@ -717,5 +852,5 @@ final class NativeUI extends FrameLayout {
         if(w>0&&(w!=ow||h!=oh))positionBar();
         if(last!=null&&w>0&&(w!=ow||h!=oh&&sheet==null)){signature="";panelSignature="";post(()->{if(!destroyed)apply(last);});}
     }
-    void dispose(){destroyed=true;bar.release();last=null;sheetImage=null;}
+    void dispose(){destroyed=true;studyRows.clear();bar.release();last=null;sheetImage=null;}
 }

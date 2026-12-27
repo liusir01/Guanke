@@ -90,11 +90,23 @@ async function run(engine){
   const wait=async(f,ms=43000)=>p.waitForFunction(f,null,{timeout:ms})
   const press=async key=>p.locator('[data-a="'+key+'"]:visible').first().click()
   await p.goto(open)
-  await wait(()=>!!window.gkSyncReport,5000)
+  // Windows WebKit can suspend animation frames when another test page is
+  // foregrounded. The bridge is installed during script loading, independent of RAF.
+  await p.waitForFunction(()=>typeof window.gkSyncReport==='function',null,{polling:50,timeout:5000})
   await snap(p,'welcome-'+engine)
   assert.ok(await p.locator('.firstSync').isVisible())
+  await p.evaluate(()=>window.addEventListener('gkTimetableReady',event=>{
+   const sheet=db.campus.sheets[event.detail.code]
+   window.gkReadyPhase=[event.detail.first,event.detail.termId===t.id,!!sheet.courseAt,sheet.changesAt,
+    sheet.issue,!!items.length,GKLink.isBusy(),demo,modal]
+  },{once:true}))
   await press('syncNow')
   await wait(()=>!!JSON.parse(localStorage.getItem('guanke-local-1')||'null')?.campus?.active)
+  const first=await p.evaluate(()=>window.gkReadyPhase)
+  assert.deepEqual(first,[true,true,true,0,'pending',true,true,false,''])
+  await p.evaluate(()=>moveWeek(6))
+  await wait(()=>!GKLink.isBusy())
+  assert.equal(await p.evaluate(()=>w),6)
   let db=await get()
   assert.equal(auth,1)
   assert.ok(calls.includes('reveal')&&calls.includes('home'))
@@ -104,6 +116,8 @@ async function run(engine){
   assert.equal(db.terms[0].overrides.length,2)
   assert.equal(db.campus.sheets[F.term].changes.length,2)
   assert.equal(db.campus.sheets[F.term].issue,'')
+  await chain
+  assert.equal((await a.evaluate(inspector+'({phase:"changes",bound:true,ticket:"unrelated"})')).type,'session')
   pass++
   await p.evaluate(()=>moveWeek(4))
   await snap(p,'linked-'+engine)
@@ -129,6 +143,7 @@ async function run(engine){
   await p.evaluate(()=>GKLink.handle('syncNow'))
   await p.waitForFunction(val=>JSON.parse(localStorage.getItem('guanke-local-1')).campus.sheets['2026-2027-1'].courseAt>val,old,{timeout:43000})
   assert.equal(await p.evaluate(()=>w),7)
+  await wait(()=>!GKLink.isBusy())
   db=await get()
   assert.equal(auth,1)
   assert.equal(db.terms[0].overrides.length,2)

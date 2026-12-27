@@ -6,9 +6,11 @@ const K=typeof module!=='undefined'?require('./core.js'):root.K
 const academic=['record','verify','status','comparison','graduation','conclusion','progress']
 const kinds=['grade','exam','attendance','completion','classroom','plan','result','inclass','level','teach','cal','list',...academic]
 const isText=v=>typeof v==='string'&&v.length<=200
+// The school may decorate a numeric cell with an icon font or invisible spacing.
+const gradeText=v=>String(v??'').replace(/[\u200b-\u200f\u2060\ufeff\ue000-\uf8ff]/g,'').trim()
 const num=v=>{
- const raw=String(v??'').trim().replace(/[０-９．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0))
- return /^\d{1,4}(?:\.\d{1,5})?$/.test(raw)?Number(raw):null
+ const raw=gradeText(v).replace(/[０-９．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0))
+ return /^\d{1,4}(?:\.\d{1,12})?$/.test(raw)?Number(raw):null
 }
 // The comparison screen can only select labels that the school supplied.
 // Never use a display label as a URL, script, selector or action identifier.
@@ -80,17 +82,18 @@ function partsValid(d){
 // Keep the raw response intact for identity and total checks. Apply only when displaying it.
 function visibleParts(parts){
  const clean=v=>{
-  const s=String(v??'').trim()
-  return /^(?:[-·–—―‐_\/\s]+|暂无(?:成绩|数据)?|未(?:公布|发布|录入|给出|填写|设置)|待公布|无|null|undefined|n\/a)$/i.test(s)?'':s
+  const s=gradeText(v)
+  return /^(?:[-·–—―‐_\/\s]+|暂无(?:成绩|数据)?|未(?:公布|发布|录入|给出|填写|设置)|待公布|无|null|undefined|n\/a)$/i.test(s.normalize('NFKC'))?'':s
  }
- return parts.map(({name,score,weight})=>({name,score:clean(score),weight:clean(weight)}))
-  .filter(({score,weight})=>{
-   // A published zero weight removes the component, even when the school
-   // fills the score with "0". A genuine zero score still counts otherwise.
-   const label=weight.normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]/g,'').replace(/^(?:占比|权重|比例)[:：]?/,'')
-   if(/^[+−-]?(?:0+(?:\.0*)?|\.0+)(?:%|‰)?$/.test(label))return false
-   return score!==''||weight!==''
-  })
+ // A genuine zero mark must remain visible unless the component is explicitly
+ // weighted at zero. Do not use parseFloat on a partially understood weight.
+ return parts.map(({name,score,weight})=>{
+  const label=clean(weight).normalize('NFKC').replace(/[\s]+/g,'')
+   .replace(/^(?:成绩|分数|考核)?(?:占比|权重|比例|比重|占总评比例)[:=]?/,'')
+   .replace(/\(([%‰])\)$/,'$1').replace(/^\((.+)\)$/,'$1')
+  return {name,score:clean(score),weight:clean(label)}
+ }).filter(({score,weight})=>
+  !/^[+−-]?(?:0+(?:\.0*)?|\.0+)(?:%|‰)?$/.test(weight)&&(score!==''||weight!==''))
 }
 function matchesGrade(result,row,index){
  return partsValid(result)&&!!row&&result.index===index+1&&result.name===row.name&&
@@ -163,8 +166,9 @@ function gradeProfiles(records){
   const elective=words.some(t=>/^(?:专业(?:任选|限选|选修)|专选)(?:课|课程)?$/.test(t))||
    words.some(t=>/^(?:选修|任选|限选)(?:课|课程)?$/.test(t))&&words.some(t=>/^专业(?:基础)?(?:课|课程)?$/.test(t))
   const code=(r.code||'').trim(),p=num(r.points)
+  const retake=gradeText(r.retake).normalize('NFKC')
   if(code&&courseCount.get(code)>1||/原始|无效|作废|不计|待定|未公布|免修|缓考|重修|补考/.test([r.flag,r.score,r.examType].join(' '))||
-     /[0-9\u4e00-\u9fa5]/.test(r.retake||'')||!num(r.credit)||p==null||p>10){
+     (/[0-9\u4e00-\u9fa5]/.test(retake)&&!/^(?:否|无|无补重修|正常|0)$/.test(retake))||!num(r.credit)||p==null||p>10){
    omitted++
    if(required||elective)uncertain++
    continue

@@ -7,13 +7,13 @@ window.GKLinks={
     0
   ],
   "classes": [
-    "课表综合查询系统",
+    "课表综合查询",
     "https://classroom.dgut.edu.cn/",
     "calendar-search",
     5
   ],
   "print": [
-    "学生自助打印系统",
+    "自助打印",
     "https://jwdy.dgut.edu.cn/",
     "file-down",
     6
@@ -25,43 +25,43 @@ window.GKLinks={
     2
   ],
   "calendar": [
-    "校历与上课时间",
-    "https://yjs.dgut.edu.cn/info/1892/22716.htm",
+    "2026–27 校历",
+    "https://yjs.dgut.edu.cn/info/1027/22486.htm",
     "calendar-days",
     1
   ],
   "bells": [
-    "教务部作息时间",
+    "作息时间",
     "https://jwdy.dgut.edu.cn/zxsj/",
     "clock",
     3
   ],
   "guide": [
-    "教务办事指南",
+    "办事指南",
     "https://jwb.dgut.edu.cn/bszn/jwk.htm",
     "clipboard-list",
     0
   ],
   "change": [
-    "学籍与成绩单办理",
+    "学籍与成绩单",
     "https://jwb.dgut.edu.cn/info/1161/31251.htm",
     "file-text",
     1
   ],
   "resources": [
-    "教务表格下载",
+    "表格下载",
     "https://jwb.dgut.edu.cn/xzzq/jwk.htm",
     "download",
     5
   ],
   "credit": [
-    "知行课程与活动",
+    "知行课程",
     "https://zxs.dgut.edu.cn/pc/activity",
     "activity",
     4
   ],
   "vpn": [
-    "校外访问 WebVPN",
+    "校外访问",
     "https://webvpn.dgut.edu.cn/",
     "lock-keyhole",
     3
@@ -71,8 +71,49 @@ window.GKLinks={
     "https://jwx.dgut.edu.cn/xskb/xskb_list.do",
     "calendar-range",
     0
+  ],
+  "campus": [
+    "学校主页",
+    "https://www.dgut.edu.cn/",
+    "school",
+    0
+  ],
+  "desk": [
+    "一网通办",
+    "https://ywtb.dgut.edu.cn/",
+    "layout-grid",
+    1
+  ],
+  "library": [
+    "图书馆",
+    "https://lib.dgut.edu.cn/",
+    "book-open",
+    3
+  ],
+  "dean": [
+    "教务部",
+    "https://jwb.dgut.edu.cn/",
+    "university",
+    4
+  ],
+  "career": [
+    "就业信息网",
+    "https://job.dgut.edu.cn/",
+    "graduation-cap",
+    2
+  ],
+  "calendarPrevious": [
+    "2025–26 校历",
+    "https://yjs.dgut.edu.cn/info/1027/12296.htm",
+    "calendar-range",
+    0
   ]
 };
+window.GKCampusGroups=[
+  ["常用服务",["desk","library","campus","vpn","credit","career"]],
+  ["教务办理",["dean","news","guide","resources","print","change"]],
+  ["教学安排",["classes","bells","calendar","calendarPrevious"]]
+];
 window.GKServices=[
   ["home","我的桌面","","个人中心","panels-top-left",0],
   ["profile","我的桌面","个人信息","修改个人信息","contact",0],

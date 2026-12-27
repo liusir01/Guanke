@@ -13,11 +13,11 @@ async function check(engine){
   page.on('pageerror',e=>issues.push(e.message))
   await page.route('**/*',r=>r.request().url().startsWith(home.slice(0,-10))?r.continue():r.abort())
   await page.addInitScript(ios=>{
-   window.calls=[];window.dock=[];window.requests=[];window.outlines=[];window.saves=[]
+   window.calls=[];window.campus=[];window.dock=[];window.requests=[];window.outlines=[];window.saves=[]
    const release=x=>window.requests.push(JSON.parse(x))
    const sync=x=>window.calls.push(JSON.parse(x)),layout=x=>window.view=JSON.parse(x)
-   if(ios)Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{save:{postMessage:x=>window.saves.push(x)},outline:{postMessage:x=>window.outlines.push(x)},sync:{postMessage:sync},release:{postMessage:release},layout:{postMessage:layout},school:{postMessage(){}},dock:{postMessage:x=>window.dock.push(x)}}}})
-   else window.GuankeDevice={save:(name,data)=>window.saves.push({name,data}),sync,layout,release,outline:x=>window.outlines.push(JSON.parse(x)),school(){},theme(){},preview(){}}
+   if(ios)Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{save:{postMessage:x=>window.saves.push(x)},outline:{postMessage:x=>window.outlines.push(x)},sync:{postMessage:sync},release:{postMessage:release},layout:{postMessage:layout},school:{postMessage:x=>window.campus.push(x.page)},dock:{postMessage:x=>window.dock.push(x)}}}})
+   else window.GuankeDevice={save:(name,data)=>window.saves.push({name,data}),sync,layout,release,outline:x=>window.outlines.push(JSON.parse(x)),school(){},campusPage:x=>window.campus.push(x),theme(){},preview(){}}
   },ios)
   await page.goto(home)
   await page.waitForFunction(()=>window.view,null,{timeout:8000})
@@ -38,6 +38,21 @@ async function check(engine){
   assert.equal(first.week.boards[1].days.filter(day=>day.today).length,1)
   assert.equal(first.week.boards.filter((b,i)=>b&&i!==1).flatMap(b=>b.days).some(day=>day.today),false)
   assert.equal(first.theme,'auto')
+  assert.equal(first.week.welcome,true)
+  assert.equal(await page.evaluate(()=>window.calls.length),0)
+  assert.equal((await tap('dismissWelcome')).week.welcome,false)
+  await page.reload()
+  await page.waitForFunction(()=>window.view,null,{timeout:8000})
+  assert.equal((await state()).week.welcome,false)
+  const profile=await tap('tab:me')
+  assert.equal(buttons(profile.rows).filter(x=>x.action==='campusLinks').length,1)
+  assert.equal(buttons(profile.rows).filter(x=>x.action.startsWith('official:')).length,0)
+  const sites=buttons((await tap('campusLinks')).modal.rows)
+  assert.equal(sites.length,16)
+  assert.equal(new Set(sites.map(x=>x.action)).size,16)
+  await tap('official:library');await tap('official:__proto__')
+  assert.deepEqual(await page.evaluate(()=>window.campus),['https://lib.dgut.edu.cn/'])
+  await close();await tap('tab:table')
   for(const mode of [true,false]){
    await page.evaluate(n=>window.gkSystemNight(n),mode)
    assert.equal((await state()).dark,mode)
@@ -64,6 +79,12 @@ async function check(engine){
   assert.equal((await tap('grid:frame:1')).week.style.frame,1)
   const tweaked=await tap('grid:expand')
   assert.equal(tweaked.modal.rows.filter(r=>r.type==='slider').length,3)
+  const roomy=(await tap('grid:spacing:roomy')).week.style
+  assert.deepEqual([roomy.gap,roomy.vertical,roomy.inset,roomy.frame],[7,8,6,1])
+  assert.equal((await tap('grid:spacing:compact')).week.style.vertical,2)
+  assert.equal((await tap('grid:spacing:normal')).week.style.gap,5)
+  assert.equal((await tap('grid:palette:grove')).week.style.palette,'grove')
+  assert.equal((await tap('grid:palette:lavender')).week.style.palette,'lavender')
   assert.equal((await tap('grid:section:text')).modal.rows.filter(r=>r.type==='filters').length,2)
   assert.equal((await tap('grid:section:paint')).modal.rows.filter(r=>r.type==='slider').length,1)
   await tap('grid:section:layout')
@@ -83,21 +104,31 @@ async function check(engine){
    assert.equal((await close()).modal,null)
   }
   const menu=await tap('tableMenu')
-  assert.ok(menu.modal.rows.some(x=>x.action==='grid:open'))
-  assert.ok(buttons(menu.modal.rows).some(x=>x.action==='alerts'))
-  assert.ok(buttons(menu.modal.rows).some(x=>x.action==='calendarInfo'))
+  assert.deepEqual(buttons(menu.modal.rows).map(x=>x.action),['add','free','changes','weekImage','grid:open'])
+  assert.equal((await tap('free')).modal.back,true)
+  assert.equal((await close()).modal.title,'课表选项')
+  await close()
   const alert=(await tap('alerts')).modal
   assert.equal(alert.title,'课程与考试提醒')
   assert.equal(alert.rows[0].on,false)
   assert.ok(alert.rows.some(x=>x.type==='styleSwitch'&&x.title==='考试提醒'&&x.action==='remind:examEnabled:1'))
   assert.equal(buttons(alert.rows).filter(r=>r.action.startsWith('remind:lead:')).length,6)
   assert.ok(buttons(alert.rows).some(r=>r.action==='remind:lead:10'&&r.on))
-  assert.equal((await close()).modal.title,'课表选项')
+  assert.equal((await close()).modal,null)
   const calendar=(await tap('calendarInfo')).modal
   assert.equal(calendar.title,'校历与节假日')
   assert.ok(buttons(calendar.rows).some(r=>r.action==='calendarUpdate'))
-  assert.equal((await close()).modal.title,'课表选项')
-  await tap('grid:open')
+  for(const [year,half,date,holiday] of [[2025,0,'2025/9/8','2026/1/24'],[2025,1,'2026/3/9','2026/7/25'],[2026,0,'2026/8/31','2027/1/16'],[2026,1,'2027/2/22','2027/7/10']]){
+   await tap('calendarYear:'+year)
+   const rows=(await tap('semester:'+half)).modal.rows
+   const facts=rows.find(row=>row.type==='facts').choices
+   assert.ok(facts.find(x=>x.title==='教学时间').value.startsWith(date))
+   assert.ok(facts.find(x=>x.title===(half?'暑假':'寒假')).value.startsWith(holiday))
+   assert.equal(facts.some(x=>x.title==='校运会'),!half)
+   assert.ok(buttons(rows).some(x=>x.action==='official:'+(year===2025?'calendarPrevious':'calendar')))
+  }
+  assert.equal((await close()).modal,null)
+  await tap('tableMenu');await tap('grid:open')
   assert.equal((await close()).modal.title,'课表选项')
   await close()
   assert.equal((await tap('grid:open')).modal.back,false)
@@ -228,10 +259,11 @@ async function check(engine){
   const checks=await page.evaluate(()=>{
    const samples=[],dates=['2026-08-31','2026-09-01','2026-09-02','2026-09-03','2026-09-04','2026-09-05','2026-09-06']
    const canvas=document.createElement('canvas')
+   const ctx=canvas.getContext('2d',{willReadFrequently:true})
    for(const theme of ['light','dark'])for(const days of [5,7])for(const frame of [0,1]){
     window.drawWeek(canvas,{theme,frame,days,dates,week:1,courses:[],events:[]})
-    const ctx=canvas.getContext('2d')
-    const pixel=(x,y)=>Array.from(ctx.getImageData(x,y,1,1).data).join(',')
+    const sample=ctx.getImageData(52,320,264,677)
+    const pixel=(x,y)=>{const i=((y-320)*sample.width+x-52)*4;return sample.data.slice(i,i+4).join(',')}
     const bg=pixel(52,320),y=324+4*168
     samples.push({top:pixel(315,324)===bg,axis:pixel(52,y)===bg,rule:pixel(315,y)!==bg,enabled:!!frame})
    }
@@ -262,7 +294,8 @@ async function check(engine){
   await tap('newCourse')
   await setField('学期名称','原生测试学期')
   const course=await tap('nativeSubmit')
-  assert.equal(course.modal?.title,'添加课程')
+  assert.equal(course.modal?.title,'添加安排')
+  assert.equal(course.modal.rows.find(x=>x.name==='kind')?.value,'课程')
   await setField('课程名称','交互测试课')
   await setField('上课地点','科教楼 203')
   await setField('星期','2')

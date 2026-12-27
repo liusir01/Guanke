@@ -81,7 +81,7 @@ test('同步只读桥固定查询范围，屏蔽敏感的考试与考勤列',()=
  for(const p of ['/kscj/cjcx_frm','/xsks/xsksap_query','/kqgl/xskq_list.do','/xxwcqk/xxwcqk_idxontx.do','/kbxx/jsjy_query'])a.ok(source.includes(p))
 })
 test('零占比优先于得分，半角全角和空格的写法一致',()=>{
- const weights=['0','0.00','0 %','０．００％',' 0 . 0 ％ ','.0%','-0%','＋0.0％','占比：0%','比例0.0％','0.00‰','０\u200b％']
+ const weights=['0','0.00','0 %','０．００％',' 0 . 0 ％ ','.0%','-0%','＋0.0％','占比：0%','比例0.0％','0%\uE6C2','0.0（%）','成绩比例：0%','﹙0.0％﹚','\u200B０．００００\u2060％','比重:0%','0.00‰','０\u200b％']
  const rows=weights.flatMap(weight=>['','0','良','93','缓考'].map(score=>({name:'期中',weight,score})))
  a.deepEqual(S.visibleParts(rows),[])
  const keep=[['0','20%'],['0','0.1%'],['95',''],['','30%'],['优','40%']].map(([score,weight])=>({name:'成绩',score,weight}))
@@ -101,4 +101,13 @@ test('等级成绩用教务绩点、学分加权，均分单独计算，公选�
  a.equal(report.all.total,24);a.equal(report.omitted,1)
  a.equal(report.groups[2].total,22);a.equal(report.groups[2].pointCredits,8)
  a.equal(report.groups[0].gpa,16/6);a.equal(report.groups[1].gpa,3)
+})
+test('图标和全角占位不算成绩，非零占比的零分仍保留',()=>{
+ const rows=[['－－','／'],['\u200b','－'],['\ue123','\u200b'],['0','成绩比例： 0.1（%）'],['良','0–20%']]
+ a.deepEqual(S.visibleParts(rows.map(([score,weight])=>({name:'考核',score,weight}))),[
+  {name:'考核',score:'0',weight:'0.1%'},{name:'考核',score:'良',weight:'0–20%'}])
+ const rows2=[{attribute:'必修',credit:'2',points:'3.500000',score:'良',retake:'无'},
+  {attribute:'专业选修',credit:'1',points:'0\u200b',score:'0',retake:'否'}]
+ const {all}=S.gradeProfiles(rows2)
+ a.equal(all.total,7);a.equal(all.gpa,7/3);a.equal(all.weighted,0);a.equal(all.markCredits,1)
 })

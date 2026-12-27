@@ -17,7 +17,58 @@ window.GKStudyUI=(()=>{
  const strip=v=>String(v||'').slice(0,110)
  const num=GKStudy.num
  const choices=(items,selected,all)=> (all?opt('',all,selected):'')+items.map(x=>Array.isArray(x)?opt(x[0],x[1],selected):opt(x,x,selected)).join('')
- const select=(key,label,list,selected,all='')=>'<label>'+label+'<select data-study="'+key+'">'+choices(list,selected,all)+'</select></label>'
+ // Keep the actual selection untouched. Compact captions are presentation
+ // only; menus and screen readers always use the school's full option text.
+ const filterLabels={
+  '开课学期':['学期','calendar-days','calendar'],'课程属性':['属性','shapes','square.grid.2x2'],
+  '课程性质':['性质','book-open','book'],'排序':['排序','rows-3','arrow.up.arrow.down'],
+  '考勤结果':['考勤','calendar-check','checkmark.circle'],'教学周':['周次','calendar-range','calendar'],
+  '星期':['星期','calendar-days','calendar'],'开始节次':['从','clock','clock'],'结束节次':['至','clock-3','clock'],
+  '校区':['校区','map-pin','mappin.and.ellipse'],'教学楼':['楼栋','school','building.2'],
+  '教室类型':['类型','shapes','square.grid.2x2'],'开课院系':['院系','university','building.columns']
+ }
+ const brief=(key,value)=>key==='order'?({'成绩从高到低':'成绩降序','绩点从高到低':'绩点降序','学分从高到低':'学分降序'})[value]||value:
+  ['roomWeek','first','last'].includes(key)?value.replace(/\s/g,''):value
+ function select(key,label,list,selected,all=''){
+  const [caption,glyph,symbol]=filterLabels[label]||[label,'list-filter','line.3.horizontal.decrease.circle']
+  const option=list.find(o=>String(Array.isArray(o)?o[0]:o)===String(selected))
+  const value=Array.isArray(option)?option[1]:option||all
+  return '<label class="studyChoice'+(String(selected)!==''?' applied':'')+'"><span aria-hidden="true">'+I(glyph,14)+E(caption)+'</span>'+
+   '<b aria-hidden="true">'+E(brief(key,String(value)))+'</b><select aria-label="'+E(label)+'" data-study="'+key+'" data-caption="'+E(caption)+'" data-glyph="'+glyph+'" data-symbol="'+symbol+'">'+choices(list,selected,all)+'</select></label>'
+ }
+ function syncFilterCaptions(){
+  for(const menu of SHEET.querySelectorAll('.studyFilter select[data-study]')){
+   const box=menu.closest('.studyChoice'),title=menu.selectedOptions[0]?.textContent||''
+   box.classList.toggle('applied',menu.value!=='')
+   box.querySelector('b').textContent=brief(menu.dataset.study,title)
+  }
+ }
+ let locationFilters={}
+ // Some query pages only return a room name. Offer facets only for explicit
+ // labels or well-formed room codes, never guess a campus from a building.
+ function roomLabel(r,key){
+  const name=String(kind==='list'?r.room||'':r.name||'').trim()
+  const area=name.match(/^[（(【\[]?([\u3400-\u9fff]{1,9}校区)[）)】\]]?/)
+  if(key==='campus')return r.campus||area?.[1]||''
+  if(key==='building'){
+   const short=name.slice(area?.[0].length||0).replace(/^[\s·\-－]+/,'')
+   return r.building||short.match(/^([\u3400-\u9fff\dA-Za-z]{1,10}(?:楼|栋))(?=[\s·\-－\dA-Za-z]|$)/)?.[1]||
+    short.match(/^(\d{1,2}[A-Za-z]?|[A-Za-z]\d{0,2})[-－]\d{2,4}(?!\d)/)?.[1]||''
+  }
+  return r[key]||''
+ }
+ function locations(rows,keys){
+  let buttons=''
+  for(const [key,label] of keys){
+   const values=[...new Set(rows.map(r=>roomLabel(r,key)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}))
+   if(values.length<2||!values.includes(locationFilters[key]))delete locationFilters[key]
+   if(values.length<2)continue
+   const list=key==='day'?values.map(day=>[day,/^[1-7]$/.test(day)?nameOf(+day):day]):values
+   buttons+=select(key,label,list,locationFilters[key]||'','全部')
+  }
+  return buttons
+ }
+ const matchesLocation=r=>Object.entries(locationFilters).every(([k,v])=>!v||roomLabel(r,k)===v)
  const stat=(v,n)=>'<div><b>'+E(v)+'</b><small>'+E(n)+'</small></div>'
  const stats=(...a)=>'<div class="studyStats">'+a.join('')+'</div>'
  const div=(cls,body)=>'<div class="'+cls+'">'+body+'</div>'
@@ -33,7 +84,12 @@ window.GKStudyUI=(()=>{
  const groupShort=['已获学分','未获学分','计划外','尚未修读']
  const past=new Map()
  let selection=[],graduateGroup=1
- const academicStage=()=>kind==='comparison'?'plan'+selection.length:kind==='conclusion'?'courses'+graduateGroup:''
+ let studyStatus='all'
+ // Indexes refer only to the active response. Keep explicit user choices when
+ // searching or appending rows, never across a refresh or a different plan.
+ const expanded=new Map()
+ const resetGroups=()=>{expanded.clear();studyStatus='all'}
+ const academicStage=()=>kind==='comparison'?'plan'+selection.length:''
  const canCompareBack=()=>kind==='comparison'&&selection.length>0
  function choosePlan(path,back=false){
   if(kind!=='comparison'||!GKStudy.validChoices(path))return
@@ -42,11 +98,18 @@ window.GKStudyUI=(()=>{
    GKLink.cancelStudy()
   }
   const key=JSON.stringify(path),previous=past.get(key)
-  selection=path.slice();query='';limit=30;loading=false;requestError='';rows=[]
+  resetGroups();selection=path.slice();query='';limit=30;loading=false;requestError='';rows=[]
   cache.delete(kind)
   if(back&&previous&&Date.now()-previous.at<lifetime(kind)){
    cache.set(kind,previous);armExpiry();draw()
   }else refresh()
+ }
+ function reselectComparison(index){
+  if(kind!=='comparison'||modal!=='study'||index<0||index>=selection.length)return
+  for(const [key,list] of past)if(list.step>=index)past.delete(key)
+  loading=false
+  choosePlan(selection.slice(0,index))
+  toast('学校可选项有变，请重新选择'+targets[index])
  }
  function changeGroup(n){
   if(kind!=='conclusion'||loading||!Number.isInteger(n)||n<1||n>4||graduateGroup===n)return
@@ -104,13 +167,13 @@ window.GKStudyUI=(()=>{
   }).join('')
  }
  function forget(inDetail=false){
-  past.clear()
+  past.clear();resetGroups()
   resetAnalysis();keyword='';cache.clear();hidden.clear();rows=[];partCache.clear();selectedPart=null
   if(inDetail&&modal==='study')draw()
   clearTimeout(timer)
  }
  function dismiss(){
-  selectedPart=null;resetAnalysis();GKLink.cancelStudy();kind='';loading=false;requestError='';query='';rows=[];hidden.clear()
+  resetGroups();selectedPart=null;resetAnalysis();GKLink.cancelStudy();kind='';loading=false;requestError='';query='';rows=[];hidden.clear()
   cancelAnimationFrame(refreshFrame)
  }
  function progress(n,total,firstPage){
@@ -143,6 +206,7 @@ window.GKStudyUI=(()=>{
    if(s.step<3)past.set(JSON.stringify(selection),s)
   }
   if(k==='conclusion'&&s.group!==graduateGroup)return failed(k,'学校返回了其他分组，请重新查询。')
+  if(k==='completion'||k==='comparison')resetGroups()
   cache.set(k,s);requestError='';wanted=0
   armExpiry()
   draw()
@@ -169,7 +233,7 @@ window.GKStudyUI=(()=>{
  function open(k,week=0,period=null){
   if(!GKStudy.kinds.includes(k))return
   if(modal==='study')dismiss()
-  kind=k;query='';filter='';category='';order='';hidden.clear();limit=30;wanted=week
+  kind=k;query='';filter='';category='';order='';locationFilters={};hidden.clear();limit=30;wanted=week
   roomDay=day(today())
   first=Math.max(1,TIMES.findIndex(x=>x[1]>now().time)+1)
   last=Math.min(11,first+(first%2))
@@ -204,7 +268,7 @@ window.GKStudyUI=(()=>{
   const search='<div class="searchBox">'+I('search',18)+'<input type="search" id="studySearch" autocomplete="off" maxlength="80" placeholder="'+(kind==='classroom'?'教学楼、教室名或类型':kind==='comparison'&&s.step<3?'搜索'+targets[s.step]:kind==='completion'||kind==='comparison'?'课程体系、课程名或编号':'输入课程名或课程编号')+'" value="'+E(query)+'" aria-label="搜索当前查询结果"></div>'
   if(GKStudy.academic.includes(kind)&&!['comparison','conclusion'].includes(kind))return ''
   if(kind==='comparison'&&s.step<3&&a.length<6)return ''
-  let top=''
+  let top='',extra=''
   if(kind==='grade'){
    if(!gradePick)return gradeActions()+search
    const terms=unique(a,'term').sort().reverse()
@@ -218,24 +282,33 @@ window.GKStudyUI=(()=>{
   }else if(kind==='classroom'){
    const weeks=range(1,Math.max(20,s.week)).map(n=>[n,'第 '+n+' 周'])
    const pp=range(1,11).map(n=>[n,n+' 节'])
-   top=select('roomWeek','教学周',weeks,s.week)+select('roomDay','星期',range(1,7).map(n=>[n,nameOf(n)]),roomDay)+select('first','从',pp,first)+select('last','至',pp,last)
+   top=select('roomWeek','教学周',weeks,s.week)+select('roomDay','星期',range(1,7).map(n=>[n,nameOf(n)]),roomDay)+select('first','开始节次',pp,first)+select('last','结束节次',pp,last)
+   extra=locations(a,[['campus','校区'],['building','教学楼'],['roomType','教室类型']])
+  }else if(kind==='list'){
+   top=locations(a,[['day','星期'],['campus','校区'],['building','教学楼'],['unit','开课院系']])
   }
-  return (kind==='grade'?gradeActions():'')+(top?div('studyFilter '+kind,top):'')+(kind==='cal'?search.replace('输入课程名或课程编号','搜索教学周或备注'):kind==='level'?search.replace('输入课程名或课程编号','搜索考试名称或等级'):search)
+  const local=kind==='list'?(a.length>6?search.replace('输入课程名或课程编号','在结果中筛选课程、教师或教室'):''):search
+  return (kind==='grade'?gradeActions():'')+(top?div('studyFilter '+kind,top):'')+(extra?div('studyFilter places',extra):'')+
+   (kind==='cal'?local.replace('输入课程名或课程编号','搜索教学周或备注'):kind==='level'?local.replace('输入课程名或课程编号','搜索考试名称或等级'):local)
  }
  function draw(){
   if(!kind)return
   const s=cache.get(kind)
   const emptyState=(!s&&!loading&&kind!=='list')?empty('cloud-off','暂时没有可显示的结果','你可以重新查询，或在学校原页核对。',btn('studyRefresh','重新查询','secondary')):''
   const footer=div('studyFooter',btn('studyClear','清除查询记录','text')+btn('studySource',I('external-link',15)+'核对学校原页','text'))
-  const finder=kind==='list'?'<label>学校课程名称或编号<input type="search" id="catalogueTerm" maxlength="48" placeholder="至少 2 个字" value="'+E(keyword)+'"></label>'+(loading?'':btn('studyLookup','查询学校课程','primary block')):''
+  const finder=kind==='list'?div('catalogueFind','<input aria-label="学校课程名称或编号" type="search" id="catalogueTerm" maxlength="48" placeholder="课程名或编号，至少 2 字" value="'+E(keyword)+'">'+
+   (loading?'':btn('studyLookup',I('search',16)+'查询','primary','查询学校课程'))):''
   const tools=s&&s.rows.length?controls(s):''
   const ready=kind==='grade'&&s?.rows.length
+  const preserve=modal==='study'&&$('#subject')?.textContent===title(kind)
+  const y=preserve?SHEET.scrollTop:0
   const pending=kind==='grade'&&loading&&!s?' data-grade-pending="1"':''
   // A cache hit should publish a complete grid in the first sheet update.
   const body=ready?resultList(s):''
   show(title(kind),'<section class="study">'+finder+intro(s)+academicHeader(s)+tools+'<div id="studyResults"'+pending+'>'+body+'</div>'+emptyState+
    '<p class="hint">查询结果仅在本次使用中暂存，退出学校登录时清除。'+(['exam','inclass'].includes(kind)?'单独加入日程的考试会保留。':'')+'</p>'+footer+'</section>','study')
   if(!ready)results()
+  if(y)SHEET.scrollTop=y
  }
  function gradeActions(){
   const showPick=gradePick?'完成筛选':'筛选试算'
@@ -305,7 +378,8 @@ window.GKStudyUI=(()=>{
   if(loading||kind!=='grade'||!rows[i])return
   const row=rows[i],index=cache.get(kind)?.rows.indexOf(row)??-1
   if(index<0)return
-  selectedPart={row,index,i,data:force?null:partCache.get(row)}
+  if(force)partCache.delete(row)
+  selectedPart={row,index,i,data:partCache.get(row)}
   breakdown()
   if(selectedPart.data)return
   loading=true
@@ -344,26 +418,66 @@ window.GKStudyUI=(()=>{
   return graph('attendance')+'<div class="studyBadges">'+counts+'</div><p class="hint">共 '+a.length+' 条校方记录。未登记的课次不计作缺勤。</p>'+
    div('studyList',a.slice(0,limit).map(x=>'<article>'+head(x.name,join(x.week?/周/.test(x.week)?x.week:'第 '+x.week+' 周':'',x.day&&/^[1-7]$/.test(x.day)?nameOf(+x.day):x.day,x.periods),chip(x.status,/迟到|旷课|缺勤|早退/.test(x.status)?'bad':''))+'<small>'+join(x.time,x.units?'学时/次数 '+x.units:'')+'</small></article>').join(''))
  }
+ const progressFilters=[
+  ['all','全部','list-filter',-1],['done','已修','circle-check',1],
+  ['active','修读中','clock',0],['remaining','未修','hourglass',2]
+ ]
+ function progressBar(s){
+  const available=progressFilters.filter(([, , ,n])=>n<0||s.rows.some(r=>r.courses.some(c=>GKStatus.enrollment(c.status)===n)))
+  if(available.length<3)return ''
+  return div('segment progressFilter',available.map(([key,label,icon])=>
+   btn('studyStatus:'+key,I(icon,15)+label,studyStatus===key?'on':'',label,'aria-pressed="'+(studyStatus===key)+'"')).join(''))
+ }
+ function rememberGroups(){
+  const node=$('#studyResults')
+  if(!node)return
+  for(const item of node.querySelectorAll('details[data-module-id]')){
+   const id=item.dataset.moduleId
+   if(item.open===(item.dataset.startOpen==='1'))continue
+   expanded.set(id,item.open)
+  }
+ }
  function completion(s){
-  const a=GKStudy.search(s.rows,query)
+  const selected=progressFilters.find(([key])=>key===studyStatus)[3]
+  const narrowed=!!query.trim()||selected!==-1,bar=progressBar(s)
+  const found=GKStudy.search(s.rows,query),filtered=new Map()
+  const a=found.filter(r=>{
+   let courses=r.courses
+   if(query.trim()&&!GKStudy.search([{...r,courses:[]}],query).length)courses=GKStudy.search(courses,query)
+   if(selected!==-1)courses=courses.filter(c=>GKStatus.enrollment(c.status)===selected)
+   filtered.set(r,courses)
+   return selected===-1||courses.length
+  })
   rows=a
-  if(!a.length)return noMatches()
+  if(!a.length)return div('progressOverview',stats(stat(0,'课程体系'),stat(0,'未修满的体系'),stat(0,'匹配课程')))+bar+noMatches()
   const sections=a.filter(x=>x.name!=='合计'&&(kind!=='comparison'||[x.got,x.need,x.taking,x.left].some(Boolean)))
   const unfinished=sections.filter(x=>num(x.left)>0)
   const total=a.find(r=>r.name==='合计')
-  const statsRow=kind==='comparison'&&total&&!query?stats(stat(total.need||'—','要求'),stat(total.got||'—','已修'),stat(total.taking||'—','正修读'),stat(total.left||'—','未修')):
-   stats(stat(sections.length,'课程体系'),stat(unfinished.length,'未修满的体系'),stat(a.reduce((n,r)=>n+r.courses.length,0),'课程明细'))
-  return statsRow+graph('credits')+
-   '<p class="hint">学分要求按体系分别列出，可能交叉计算。毕业资格请以学校审核为准。</p>'+
-   a.slice(0,limit).map(r=>{
-    const got=num(r.got),need=num(r.need),left=num(r.left)
-    const progress=need&&got!=null?'<progress aria-label="'+E(r.name)+'" value="'+Math.min(got,need)+'" max="'+need+'"></progress>':''
-    const courses=query&&!r.name.toLowerCase().includes(query.toLowerCase())?GKStudy.search(r.courses,query):r.courses
-    const text=join(got!=null?'已修 '+got:'',need!=null?'要求 '+need:'',r.taking?'正修 '+r.taking:'',left!=null?'未修 '+left:'')||(courses.length?courses.length+' 门课':'学校未列出学分要求')
-    if(!courses.length)return '<article class="studyCard">'+head(r.name,text,r.status?chip(r.status,left>0?'bad':''):'')+progress+'</article>'
-    return '<details class="studyCard" '+(query?'open':'')+'><summary>'+head(r.name,text,r.status?chip(r.status,left>0?'bad':''):'')+progress+'<small>'+courses.length+' 门课 · 查看明细</small></summary>'+
-     courses.map(c=>'<div class="moduleLine">'+head(c.name,join(c.term,c.code,c.credit?c.credit+' 学分':'',c.attr,c.nature,c.degree==='是'?'学位课':'',c.score?'成绩 '+c.score:''),chip(c.status||'待核对'))+'</div>').join('')+'</details>'
-   }).join('')
+  const statsRow=total&&!narrowed?stats(stat(total.need||'—','要求'),stat(total.got||'—','已修'),stat(total.taking||'—','正修读'),stat(total.left||'—','未修')):
+   stats(stat(sections.length,'课程体系'),stat(unfinished.length,'未修满的体系'),stat(a.reduce((n,r)=>n+filtered.get(r).length,0),narrowed?'匹配课程':'课程明细'))
+  // Bound automatic disclosure on broad searches. The other groups remain
+  // individually accessible; do not flood the native channel with 30 plans.
+  let autoRows=0
+  const cards=a.slice(0,limit).map(r=>{
+   if(r===total&&!narrowed&&!r.courses.length)return ''
+   const index=s.rows.indexOf(r),got=num(r.got),need=num(r.need)
+   const progress=need&&got!=null?'<progress aria-label="'+E(r.name)+'已修学分" value="'+Math.min(got,need)+'" max="'+need+'"></progress>':''
+   const courses=filtered.get(r)
+   const values=[['已修',r.got,1],['修读中',r.taking,0],['未修',r.left,2]].filter(([,v])=>num(v)!=null)
+   const facts=values.length?div('creditFacts',values.map(([label,v,n])=>'<span data-signal="'+n+'"><small>'+label+'</small><b>'+E(fmt(num(v),5))+'</b></span>').join('')):''
+   const info=join(need!=null?'要求 '+need+' 学分':'',courses.length?courses.length+' 门'+(narrowed?'匹配课程':'课程'):'')||(!values.length?'学校未列出学分要求':'')
+   const state=r.status?chip(r.status,'enrollment e'+GKStatus.enrollment(r.status)):''
+   const title=head(r.name,info,state)+progress+facts
+   const key=' data-module-id="'+index+'"'
+   if(!courses.length)return '<article class="studyCard creditBox"'+key+'>'+title+'</article>'
+   const open=expanded.get(String(index))===true||narrowed&&(autoRows===0||autoRows+courses.length<=48)
+   if(open)autoRows+=courses.length
+   return '<details class="studyCard creditBox"'+key+' data-start-open="'+(open?1:0)+'"'+(open?' open':'')+'><summary>'+title+
+    '<span class="creditToggle">'+I('chevron-down',16)+'课程明细</span></summary>'+
+    courses.map(c=>'<div class="moduleLine" data-course-id="'+r.courses.indexOf(c)+'">'+head(c.name,join(c.term,c.code,c.credit?c.credit+' 学分':'',c.attr,c.nature,c.degree==='是'?'学位课':'',c.score?'成绩 '+c.score:''),chip(c.status||'待核对','enrollment e'+GKStatus.enrollment(c.status)))+'</div>').join('')+'</details>'
+  }).join('')
+  return div('progressOverview',statsRow)+bar+cards+(!narrowed&&a.length<=limit?graph('credits'):'')+
+   '<p class="hint">学分按课程体系分别核对，可能交叉计算。'+(narrowed?'筛选只改变课程明细，学分仍为该体系的完整数据。':'')+'毕业资格以学校审核为准。</p>'
  }
 
  // Course-level read-only modules. Settings that would submit academic
@@ -371,7 +485,7 @@ window.GKStudyUI=(()=>{
  const factTable=pairs=>div('details',pairs.filter(([,value])=>value!=null&&String(value).trim())
    .map(([label,value])=>'<span>'+E(label)+'</span><span>'+E(value)+'</span>').join(''))
  function moduleRows(s){
-  const a=GKStudy.search(s.rows,query).filter(r=>(!filter||r.term===filter)&&(!category||r.category===category))
+  const a=GKStudy.search(s.rows,query).filter(r=>(!filter||r.term===filter)&&(!category||r.category===category)&&(kind!=='list'||matchesLocation(r)))
   rows=a
   if(!a.length)return noMatches()
   if(kind==='cal'){
@@ -415,7 +529,7 @@ window.GKStudyUI=(()=>{
   const text=(field?.value||'').trim()
   if(text.length<2||text.length>48||/[<>\u0000-\u001f]/.test(text))return toast('请输入 2 至 48 个字的课程名或课程编号。')
   if(loading)return
-  keyword=text;query='';filter='';category='';limit=30
+  keyword=text;query='';filter='';category='';locationFilters={};limit=30
   cache.delete('list');rows=[]
   refresh()
  }
@@ -460,7 +574,7 @@ window.GKStudyUI=(()=>{
  }
 
  function rooms(s){
-  const a=GKStudy.search(GKStudy.roomSlots(s,roomDay,first,last),query)
+  const a=GKStudy.search(GKStudy.roomSlots(s,roomDay,first,last),query).filter(matchesLocation)
   rows=a
   const rangeText='第 '+s.week+' 周 · '+nameOf(roomDay)+' · '+TIMES[first-1][0]+'–'+TIMES[last-1][1]
   const sameTerm=!demo&&K.TERMS[s.term]===t.start&&s.week<=t.count
@@ -500,11 +614,11 @@ window.GKStudyUI=(()=>{
  function addSeat(i){
   const s=cache.get('classroom'),r=rows[i]
   if(!s||!r||kind!=='classroom'||demo||K.TERMS[s.term]!==t.start||s.week>t.count)return
-  dismiss();eventForm('','活动')
-  const f=$('#eventForm')
-  if(!f)return
   const at=K.times({first,last,room:r.name})
-  for(const [k,v] of Object.entries({name:'自习',date:dateOf(t,s.week,roomDay),begin:at.begin,end:at.end,room:r.name,note:'个人日程，不代表预约成功。请到场核对教室开放情况。'}))f.elements[k].value=v
+  const date=dateOf(t,s.week,roomDay)
+  dismiss()
+  eventForm('','活动',{name:'自习',date,first,last,...at,room:r.name,
+   note:'个人日程，不代表预约成功。请到场核对教室开放情况。'})
  }
  function action(code){
   const [a,b]=code.split(':')
@@ -538,7 +652,12 @@ window.GKStudyUI=(()=>{
    case 'studyCancel':close();break
    case 'studyClear':forget();close();toast('本次查询数据已清除');break
    case 'studySource':{const prev=kind;close();live(prev);break}
-   case 'studyMore':limit+=30;results();break
+   case 'studyStatus':
+    if((kind==='completion'||kind==='comparison'&&selection.length===3)&&!loading&&b!==studyStatus&&progressFilters.some(([key])=>key===b)){
+     rememberGroups();studyStatus=b;limit=30;results()
+    }
+    break
+   case 'studyMore':rememberGroups();limit+=30;results();break
    case 'studyReset':hidden.clear();results();break
    case 'studyExam':addExam(+b);break
    case 'studySeat':addSeat(+b);break
@@ -549,7 +668,7 @@ window.GKStudyUI=(()=>{
  }
  document.addEventListener('input',e=>{
   if(e.target.id!=='studySearch'||!kind)return
-  query=e.target.value;limit=30
+  rememberGroups();query=e.target.value;limit=30
   cancelAnimationFrame(refreshFrame);refreshFrame=requestAnimationFrame(results)
  })
  document.addEventListener('change',e=>{
@@ -571,12 +690,17 @@ window.GKStudyUI=(()=>{
    case 'roomWeek':
     if(loading){el.value=cache.get(kind)?.week;return}
     wanted=+val;refresh();return
+   case 'campus':case 'building':case 'roomType':case 'day':case 'unit':
+    if(kind!=='classroom'&&kind!=='list')return
+    if(val)locationFilters[el.dataset.study]=val
+    else delete locationFilters[el.dataset.study]
+    break
    case 'roomDay':roomDay=+val;break
    case 'first':first=+val;last=Math.max(first,last);$('[data-study=last]').value=last;break
    case 'last':last=+val;first=Math.min(first,last);$('[data-study=first]').value=first;break
    default:return
   }
-  limit=30;results()
+  syncFilterCaptions();limit=30;results()
  })
- return {title,figures,academicStage,canCompareBack,open,loaded,failed,progress,dismiss,forget,action,partLoaded,partFailed,partBack}
+ return {title,figures,academicStage,canCompareBack,reselectComparison,open,loaded,failed,progress,dismiss,forget,action,partLoaded,partFailed,partBack}
 })()

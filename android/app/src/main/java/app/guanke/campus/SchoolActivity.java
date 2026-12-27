@@ -36,7 +36,10 @@ public final class SchoolActivity extends BaseScreen {
         l.setPadding(dp(6),0,dp(6),0);return l;
     }
     private boolean isCourse(){return "schedule".equals(id);}
-    private String target(){return PORTAL;}
+    private String target(){
+        String page=getIntent().getStringExtra("page");
+        return "home".equals(id)&&page!=null&&page.length()<=512&&campus(Uri.parse(page))?page:PORTAL;
+    }
     private void read(){
         if(!schoolPage()) {note("请先完成学校登录，打开学期理论课表。");return;}
         web.evaluateJavascript(asset("read-school.js"),raw->{
