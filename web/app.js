@@ -561,7 +561,7 @@ function summaryPanel(){
   (demo?'<p class="hint">这是示例周。登录同步后显示你的真实数据。</p>':'')+conflicts+section('各科节次',btn('free','查空闲'))+(byCourse?group(byCourse):empty('coffee','这周没有课','可以安排一些自己的计划。')))
 }
 function schoolPage(){
- const queryTiles=[['study:grade','chart-column','课程成绩','筛选与绩点试算',3],['study:exam','clipboard-check','考试安排','倒计时与冲突提醒',2],['study:attendance','calendar-check','我的考勤','按课程和周次查看',1],['study:completion','goal','学业进度','已修与还需学分',0]]
+ const queryTiles=[['study:grade','chart-column','课程成绩','筛选与绩点试算',3],['study:exam','clipboard-check','考试安排','倒计时与冲突提醒',2],['study:attendance','calendar-check','我的考勤','按课程和周次查看',1],['study:completion','goal','学业进度','已修与未修学分',0]]
  const built=divCards(queryTiles)
  return title('教务','东莞理工学院',ib('live:home','external-link','学校原站','flat'))+
  (GKLink.available?group(row('syncPanel','folder-sync','教务同步',GKLink.brief(),0)):'')+

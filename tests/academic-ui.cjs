@@ -116,6 +116,7 @@ async function test(engine){
   assert.ok(await visible('实验班'))
   await read('comparePick:0','comparison',{choices})
   assert.ok(await visible('正修读'));assert.ok(await visible('专业基础'))
+  assert.ok(await visible('未修'));assert.equal(!!(await visible('还需')),false)
   assert.ok((await nodes()).some(r=>r.type==='figure'))
   const courseGroup=(await nodes()).find(r=>r.title==='专业基础'&&r.action)
   await tap(courseGroup.action);assert.ok(await visible('数据结构'));assert.ok(await visible('成绩 88'))

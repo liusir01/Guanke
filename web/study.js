@@ -77,6 +77,15 @@ function partsValid(d){
    !/[<>]/.test(p.name+p.weight+p.score))&&
   new Set(d.parts.map(p=>p.name)).size===d.parts.length
 }
+// Keep the raw response intact for identity and total checks. Apply only when displaying it.
+function visibleParts(parts){
+ const clean=v=>{
+  const s=String(v??'').trim()
+  return /^(?:[-·–—―‐_\/\s]+|暂无(?:成绩|数据)?|未(?:公布|发布|录入|给出|填写|设置)|待公布|无|null|undefined|n\/a)$/i.test(s)?'':s
+ }
+ return parts.map(({name,score,weight})=>({name,score:clean(score),weight:clean(weight)}))
+  .filter(({score,weight})=>score!==''||weight!==''&&!/^[+-]?0+(?:\.0+)?\s*[%％]?$/.test(weight.normalize('NFKC')))
+}
 function matchesGrade(result,row,index){
  return partsValid(result)&&!!row&&result.index===index+1&&result.name===row.name&&
   result.term===row.term&&result.code===(row.code||'')&&result.score===row.score&&
@@ -155,6 +164,6 @@ function gradeProfiles(records){
  return {groups:groups.map(g=>({title:g.title,count:g.rows.length,...metrics(g.rows),
   total:g.rows.reduce((a,r)=>a+num(r.credit)*num(r.points),0)})),uncertain}
 }
-const api={gradeProfiles,kinds,academic,validChoices,valid,partsValid,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
+const api={gradeProfiles,kinds,academic,validChoices,valid,partsValid,visibleParts,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
 if(typeof module!=='undefined')module.exports=api;else root.GKStudy=api
 })(globalThis)

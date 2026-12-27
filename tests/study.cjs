@@ -7,6 +7,15 @@ test('绩点、均分采用各自的有效学分，不把空项和等级成绩�
  a.equal(g.gpa,2.96);a.equal(g.weighted,77.25)
  a.equal(S.metrics([]).weighted,null);a.equal(S.metrics([{credit:'3',points:'缺考',score:'缺考'}]).gpa,null)
 })
+test('分项只隐藏空项，保留真实零分、有效占比和定性结果',()=>{
+ const rows=[['',''],['—','--'],['未公布','0%'],[null,'０．０％'],[' ','0.00'],['未录入','25%'],['0',''],['0','0%'],['缺考','—'],['良好','30%'],['未公布','0.1%']].map(([score,weight],i)=>({name:String(i),score,weight}))
+ const saved=JSON.stringify(rows)
+ a.deepEqual(S.visibleParts(rows).map(r=>[r.name,r.score,r.weight]),[
+  ['5','','25%'],['6','0',''],['7','0','0%'],['8','缺考',''],['9','良好','30%'],['10','','0.1%']
+ ])
+ a.deepEqual(S.visibleParts(rows.slice(0,5)),[])
+ a.equal(JSON.stringify(rows),saved)
+})
 test('含特殊成绩标记时不猜测成绩或绩点',()=>{
  const marks=[{credit:'2',score:'87（缓考）',points:'-1'},{credit:'-1',score:'90',points:'4'},{credit:'3',score:'101',points:'+'}]
  a.deepEqual(S.metrics(marks),{credits:5,pointCredits:0,pointRows:0,markCredits:0,markRows:0,weighted:null,gpa:null})

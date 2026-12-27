@@ -47,9 +47,10 @@ const entries={
 const termInput='<input readonly type="text" value="'+term+'">'
 const scoreRoute='/kscj/pscj_list.do'
 function components(mode='normal'){
- const keys=['seq','cjxm4','cjxm4bl','cjxm3','cjxm3bl','cjxm2','cjxm2bl','cjxm1','cjxm1bl','zcj']
- const labels=['序号','技能成绩','技能成绩比例','平时成绩','平时成绩比例','期中成绩','期中成绩比例','期末成绩','期末成绩比例','总成绩']
- const values=['1','','0%','93','50%','0','0%','85','50%',mode==='mismatch'?'70':'89']
+ const keys=['seq','cjxm4','cjxm4bl','cjxm3','cjxm3bl','cjxm2','cjxm2bl','cjxm1','cjxm1bl','cjxm5','cjxm5bl','cjxm6','cjxm6bl','zcj']
+ const labels=['序号','技能成绩','技能成绩比例','平时成绩','平时成绩比例','期中成绩','期中成绩比例','期末成绩','期末成绩比例','预留成绩','预留比例','空置成绩','空置比例','总成绩']
+ const values=['1','','10%','93','40%','0','0%','85','50%','','0%','—','',mode==='mismatch'?'70':'89']
+ if(mode==='noParts')values.fill('',1,values.length-1)
  return doc('<div class="layui-table-view"><div class="layui-table-box"><div class="layui-table-header"><table><tr>'+keys.map((k,i)=>'<th data-field="'+k+'">'+labels[i]+'</th>').join('')+'</tr></table></div><div class="layui-table-main"><table><tbody><tr>'+keys.map((k,i)=>'<td data-field="'+k+'">'+values[i]+'</td>').join('')+'</tr></tbody></table></div></div></div>')
 }
 function list(k,mode){
@@ -60,7 +61,7 @@ function list(k,mode){
  const visible=columns.map((t,i)=>k==='grade'?heads[k].indexOf(t):i)
  const field=i=>visible[i]===-1?'extra'+i:key(visible[i])
  const header=columns.map((t,i)=>'<th data-field="'+field(i)+'">'+t+'</th>').join('')+'<th></th>'
- const long=k==='grade'&&['long','mismatch','nodetail'].includes(mode)
+ const long=k==='grade'&&['long','mismatch','nodetail','noParts'].includes(mode)
  const per=k==='grade'&&!long?2:20,records=mode==='empty'?[]:long?Array.from({length:29},(_,i)=>[i+1,term,'G'+(700+i),'模拟课程'+(i+1),'89','','2','3.5','必修','学科基础','FORBIDDEN']):entries[k]
  const total=records.length+(mode==='partial'?1:0)
  const extra={'总学时':'32','考核方式':'考查','考试性质':'正常考试'}

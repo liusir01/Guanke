@@ -523,7 +523,7 @@
  }
  function school(out){
   out.title='教务';out.sub='东莞理工学院';out.action='live:home'
-  out.rows.push(tiles([['课程成绩','study:grade','分项得分与绩点',3],['考试安排','study:exam','时间、座位与冲突',2],['我的考勤','study:attendance','课程出勤记录',1],['学业进度','study:completion','已修与还需学分',0]]))
+  out.rows.push(tiles([['课程成绩','study:grade','分项得分与绩点',3],['考试安排','study:exam','时间、座位与冲突',2],['我的考勤','study:attendance','课程出勤记录',1],['学业进度','study:completion','已修与未修学分',0]]))
   out.rows.push(heading('课堂'),tiles([['教学大纲','outline','',3],['找教室','study:classroom','',5],['调停课','changes','',2],['查空闲','free','',1],
    ['课程清单','find','',0],['本周统计','summaryPanel','',3],['作息时间','bells','',1],['校历与节假日','calendarInfo','',5]],true))
   out.rows.push(heading('学业与考试'),tiles([['教学计划','study:plan','',1],['选课结果','study:result','',0],['随堂考试','study:inclass','',2],['等级成绩','study:level','',3],

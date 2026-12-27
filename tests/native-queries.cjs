@@ -111,6 +111,8 @@ async function test(engine){
   assert.equal(gradeParts.title,'成绩明细')
   const parts=gradeParts.rows.filter(n=>n.type==='part')
   assert.equal(parts[0].value,'未公布')
+  assert.match(parts[0].sub,/10%/)
+  assert.ok(!parts.some(p=>/预留|空置/.test(p.title)))
   assert.equal(parts[2].value,'0')
   assert.ok(parts.some(p=>p.sub.includes('50%')))
   await invoke('back')

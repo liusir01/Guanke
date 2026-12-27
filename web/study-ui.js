@@ -265,12 +265,14 @@ window.GKStudyUI=(()=>{
   const extra=join(row.term,row.code,row.method,row.examType,row.flag)
   const nav=btn('partsBack',I('chevron-left',16)+'全部成绩','text')
   const title=head(row.name,extra,'<strong data-grade-flag="'+E(row.flag||'')+'">'+E(row.score||'待公布')+'</strong>')
-  const detail=data?'<div class="gradeParts">'+data.parts.map(p=>{
+  const parts=data?GKStudy.visibleParts(data.parts):[]
+  const detail=parts.length?'<div class="gradeParts">'+parts.map(p=>{
    const percent=p.weight.trim().match(/^(\d+(?:\.\d+)?)\s*[%％]$/)
    const frac=percent?Math.min(100,+percent[1]):null
    const tag=p.weight?'占比 '+p.weight:'占比未公布'
    return '<section class="component" data-fraction="'+(frac==null?'':frac)+'">'+head(p.name,E(tag),'<strong>'+E(p.score||'未公布')+'</strong>')+(frac==null?'':'<progress max="100" value="'+frac+'"></progress>')+'</section>'
-  }).join('')+'</div><p class="hint">分数、占比与总评按学校明细分别展示。空白表示未公布，零分和 0% 保留原值。</p>':
+  }).join('')+'</div><p class="hint">分项得分、占比和总评按学校公布的记录展示。</p>':
+  data?'<p class="note">学校暂未公布分项得分或占比。</p>':
   error?'<p class="note warn">'+E(error)+'</p>':div('studyLoading','<i></i>正在查询本门课的分项成绩…')
   show('成绩明细','<section class="study"><div class="studyBar">'+nav+(data||error?btn('partRefresh','重新查询','text'):btn('partsBack','取消','text'))+'</div><div id="studyResults">'+title+detail+'</div>'+btn('studySource','核对学校原页','text block')+'</section>','study')
  }
@@ -334,15 +336,15 @@ window.GKStudyUI=(()=>{
   const sections=a.filter(x=>x.name!=='合计'&&(kind!=='comparison'||[x.got,x.need,x.taking,x.left].some(Boolean)))
   const unfinished=sections.filter(x=>num(x.left)>0)
   const total=a.find(r=>r.name==='合计')
-  const statsRow=kind==='comparison'&&total&&!query?stats(stat(total.need||'—','要求'),stat(total.got||'—','已修'),stat(total.taking||'—','正修读'),stat(total.left||'—','还需')):
-   stats(stat(sections.length,'课程体系'),stat(unfinished.length,'还需学分的体系'),stat(a.reduce((n,r)=>n+r.courses.length,0),'课程明细'))
+  const statsRow=kind==='comparison'&&total&&!query?stats(stat(total.need||'—','要求'),stat(total.got||'—','已修'),stat(total.taking||'—','正修读'),stat(total.left||'—','未修')):
+   stats(stat(sections.length,'课程体系'),stat(unfinished.length,'未修满的体系'),stat(a.reduce((n,r)=>n+r.courses.length,0),'课程明细'))
   return statsRow+graph('credits')+
    '<p class="hint">学分要求按体系分别列出，可能交叉计算。毕业资格请以学校审核为准。</p>'+
    a.slice(0,limit).map(r=>{
     const got=num(r.got),need=num(r.need),left=num(r.left)
     const progress=need&&got!=null?'<progress aria-label="'+E(r.name)+'" value="'+Math.min(got,need)+'" max="'+need+'"></progress>':''
     const courses=query&&!r.name.toLowerCase().includes(query.toLowerCase())?GKStudy.search(r.courses,query):r.courses
-    const text=join(got!=null?'已修 '+got:'',need!=null?'要求 '+need:'',r.taking?'正修 '+r.taking:'',left!=null?'还需 '+left:'')||(courses.length?courses.length+' 门课':'学校未列出学分要求')
+    const text=join(got!=null?'已修 '+got:'',need!=null?'要求 '+need:'',r.taking?'正修 '+r.taking:'',left!=null?'未修 '+left:'')||(courses.length?courses.length+' 门课':'学校未列出学分要求')
     if(!courses.length)return '<article class="studyCard">'+head(r.name,text,r.status?chip(r.status,left>0?'bad':''):'')+progress+'</article>'
     return '<details class="studyCard" '+(query?'open':'')+'><summary>'+head(r.name,text,r.status?chip(r.status,left>0?'bad':''):'')+progress+'<small>'+courses.length+' 门课 · 查看明细</small></summary>'+
      courses.map(c=>'<div class="moduleLine">'+head(c.name,join(c.term,c.code,c.credit?c.credit+' 学分':'',c.attr,c.nature,c.degree==='是'?'学位课':'',c.score?'成绩 '+c.score:''),chip(c.status||'待核对'))+'</div>').join('')+'</details>'
@@ -437,7 +439,7 @@ window.GKStudyUI=(()=>{
   }
   if(type==='credits'){
    const a=rows.filter(r=>r.name!=='合计'&&num(r.need)>0&&num(r.got)!=null)
-   return plot('学分进度','按培养体系分别核对，学分不跨组相加',a.slice(0,10).map(r=>line(r.name,r.got+' / '+r.need,num(r.got)/num(r.need),num(r.got)>=num(r.need)?1:0,r.left?'还需 '+r.left+' 学分':'')))
+   return plot('学分进度','按培养体系分别核对，学分不跨组相加',a.slice(0,10).map(r=>line(r.name,r.got+' / '+r.need,num(r.got)/num(r.need),num(r.got)>=num(r.need)?1:0,r.left?'未修 '+r.left+' 学分':'')))
   }
   return null
  }
