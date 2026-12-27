@@ -44,6 +44,13 @@ final class OutlineDocument {
         CRC32 checksum=new CRC32();checksum.update(content);require(checksum.getValue()==crc);
         return content;
     }
+    static String actual(byte[] b,String requested) throws IOException {
+        require(b.length>=8&&b.length<=LIMIT);
+        String ext=requested;
+        if(requested.equals("doc")||requested.equals("docx"))ext=u16(b,0)==0x4b50?"docx":"doc";
+        validate(b,ext);
+        return ext;
+    }
     static void validate(byte[] b,String ext) throws IOException {
         require(b.length>=8 && b.length<=LIMIT);
         switch(ext){

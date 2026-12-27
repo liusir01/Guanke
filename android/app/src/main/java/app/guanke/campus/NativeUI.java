@@ -75,6 +75,7 @@ final class NativeUI extends FrameLayout {
         loading.addView(label("莞课",22,ink,true,Gravity.CENTER),lp(-1,dp(64)));
         waiting=loading;addView(loading,new FrameLayout.LayoutParams(-1,-1));
         bar=new GlassBar(this);bar.setVisibility(GONE);
+        addView(bar.edgeFade,new FrameLayout.LayoutParams(-1,0,Gravity.BOTTOM));
         FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-1,dp(80),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         p.setMargins(dp(9),0,dp(9),dp(3));addView(bar,p);
         postDelayed(()->{if(last==null&&!destroyed){
@@ -88,6 +89,7 @@ final class NativeUI extends FrameLayout {
         fieldBg=night?0xaa293c58:0x99edf4ff;blue=night?0xffabd1ff:0xff084ba8;
         canvasBg=night?0xff0c1526:0xfff1f6fe;
         setBackground(new GlassMaterial.Sky(night));
+        if(bar!=null)bar.edgeFade.invalidate();
     }
     // Consistent contrast across cards, narrow schedule cells and both system appearances.
     int statusInk(JSONObject data,int fallback){
@@ -222,6 +224,7 @@ final class NativeUI extends FrameLayout {
     boolean landscapeTablet(){return safeWidth()>=dp(975)&&safeHeight()>=dp(515)&&safeWidth()>safeHeight();}
     private void positionBar(){
         boolean high=landscapeTablet();
+        bar.edgeFade.insets(bottomSafe,high);
         int width=safeWidth()>dp(630)?dp(high?368:435):-1;
         FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(width,dp(80),(high?Gravity.TOP:Gravity.BOTTOM)|Gravity.CENTER_HORIZONTAL);
         p.setMargins(dp(9),0,dp(9),high?0:bottomSafe+dp(2));bar.setLayoutParams(p);

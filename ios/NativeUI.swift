@@ -1554,6 +1554,36 @@ private struct Availability: View {
             }
         }
     }
+    private func dayRow(_ day: Entry, active: Bool) -> some View {
+        let cells: [Bool] = day.raw["cells"] as? [Bool] ?? []
+        let titleColor: Color = day.flag("today") ? Color.accentColor : Color.primary
+        let shade: Color = Color.accentColor.opacity(active ? 0.11 : 0)
+        return HStack(spacing:8) {
+            VStack(spacing:1) {
+                Text(day["title"]).font(.subheadline.weight(.semibold)).foregroundStyle(titleColor)
+                Text(day["sub"]).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            }.lineLimit(1).minimumScaleFactor(0.72).frame(width:43)
+            periods(cells,active:active)
+            Text(day["count"]).font(.subheadline.monospacedDigit().bold())
+                .foregroundStyle(Color.primary).lineLimit(1).minimumScaleFactor(0.65).frame(width:23)
+        }
+        .frame(minHeight:44).padding(.horizontal,6).contentShape(Rectangle())
+        .background(shade,in:RoundedRectangle(cornerRadius:13))
+    }
+    private func dayButton(_ day: Entry) -> some View {
+        let active: Bool = day.flag("on")
+        let action: String = day["action"]
+        let summary = "\(day["title"]) \(day["sub"])，空闲 \(day["count"]) 节"
+        let traits: AccessibilityTraits = active ? .isSelected : []
+        let motion: Animation? = reduced ? nil : .easeOut(duration:0.19)
+        return Button(action:{ app.tap(action) }) {
+            dayRow(day,active:active)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(summary))
+        .accessibilityAddTraits(traits)
+        .animation(motion,value:active)
+    }
     var body: some View {
         let days = data.items("choices")
         VStack(spacing:8) {
@@ -1579,27 +1609,7 @@ private struct Availability: View {
             }.font(.caption2.monospacedDigit()).foregroundStyle(.secondary).padding(.horizontal,6)
             VStack(spacing:2) {
                 ForEach(days.indices,id:\.self) { i in
-                    let day = days[i]
-                    let cells = day.raw["cells"] as? [Bool] ?? []
-                    let active = day.flag("on")
-                    Button { app.tap(day["action"]) } label: {
-                        HStack(spacing:8) {
-                            VStack(spacing:1) {
-                                Text(day["title"]).font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(day.flag("today") ? Color.accentColor:Color.primary)
-                                Text(day["sub"]).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                            }.lineLimit(1).minimumScaleFactor(0.72).frame(width:43)
-                            periods(cells,active:active)
-                            Text(day["count"]).font(.subheadline.monospacedDigit().bold())
-                                .foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.65).frame(width:23)
-                        }
-                        .frame(minHeight:44).padding(.horizontal,6).contentShape(Rectangle())
-                        .background(Color.accentColor.opacity(active ? 0.11:0),in:RoundedRectangle(cornerRadius:13))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(day["title"]+" "+day["sub"]+"，空闲 "+day["count"]+" 节")
-                    .accessibilityAddTraits(active ? .isSelected:[])
-                    .animation(reduced ? nil:.easeOut(duration:0.19),value:active)
+                    dayButton(days[i])
                 }
             }
             HStack(spacing:6) {

@@ -1,9 +1,7 @@
 package app.guanke.campus;
 
-import android.app.AlertDialog;
+import android.app.*;
 import android.content.*;
-import android.graphics.*;
-import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.*;
 import android.view.*;
@@ -13,28 +11,27 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.concurrent.*;
-import java.util.zip.*;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.*;
-import org.xmlpull.v1.XmlPullParser;
 
 /** The bridge accepts indices, never a URL, a path, or a student's search terms. */
 final class OutlineReader {
     private final MainActivity host;
     private final ExecutorService queue=Executors.newSingleThreadExecutor();
     private JSONObject catalog;
-    private AlertDialog dialog;
+    private Dialog dialog;
+    private OutlineReader child;
     private volatile int generation;
     private volatile HttpsURLConnection connection;
     OutlineReader(MainActivity activity){host=activity;}
     private boolean alive(int seq){return generation==seq && !host.isDestroyed() && !host.isFinishing();}
     void dispose(){
-        generation++;
-        if(dialog!=null)dialog.dismiss();
+        stop();dismiss();
         queue.shutdownNow();
     }
     private void stop(){
         generation++;
+        if(child!=null){child.dispose();child=null;}
         HttpsURLConnection c=connection;
         if(c!=null)new Thread(c::disconnect,"Close outline").start();
     }
@@ -47,6 +44,10 @@ final class OutlineReader {
             cmd=obj.getString("cmd");id=obj.getInt("id");
             if(!cmd.matches("department|page|read") || id<0)return;
         }catch(JSONException e){return;}
+        open(cmd,id);
+    }
+    private void open(String cmd,int id){
+        if(queue.isShutdown()||host.isFinishing()||host.isDestroyed())return;
         stop();dismiss();
         int seq=generation;
         if(cmd.equals("read")){
@@ -58,7 +59,7 @@ final class OutlineReader {
             try{fetch(seq,cmd,id);}
             catch(Exception e){
                 host.runOnUiThread(()->{if(alive(seq)){
-                    dismiss();host.note("学院文件暂时无法读取，请检查网络或打开学院原页。");
+                    unreadable(cmd,id,null);
                 }});
             }
         });
@@ -82,15 +83,21 @@ final class OutlineReader {
         String origin="https://"+slug+".dgut.edu.cn",source=origin+path;
         if(!read){
             host.runOnUiThread(()->{if(alive(seq))try{
-                host.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(source)).addCategory(Intent.CATEGORY_BROWSABLE));
-            }catch(RuntimeException e){host.note("请先安装支持 HTTPS 的浏览器。");}});
+                dismiss();
+                OutlinePage browser=new OutlinePage(host,source,school.optString(1),url->publicLink(seq,url));
+                browser.setOnDismissListener(d->{
+                    if(dialog==d){dialog=null;stop();}
+                });
+                dialog=browser;browser.show();
+            }catch(RuntimeException e){host.note("学院页面暂时无法读取。");}});
             return;
         }
         String wb=file.getString(2);
         int owner=file.getInt(1);
         check(owner>0 && wb.matches("[0-9A-F]{32}"));
         boolean archive=file.getString(3).equals("zip");
-        String ext=archive?entry.getString(4):file.getString(3);
+        check(entry.length()==(archive?10:4));
+        String declared=archive?entry.getString(4):file.getString(3);
         int packed=archive?entry.getInt(6):0;
         long offset=archive?entry.getLong(5):0;
         check(!archive || (packed>0 && packed<=OutlineDocument.LIMIT && offset>=0 && offset<0x100000000L));
@@ -111,7 +118,9 @@ final class OutlineReader {
         }finally{connection=null;c.disconnect();}
         if(!alive(seq))return;
         if(archive)bytes=OutlineDocument.extract(bytes,packed,entry.getInt(7),entry.getLong(8),entry.getInt(9));
-        OutlineDocument.validate(bytes,ext);
+        // Some college attachments use the other Word suffix. Only switch
+        // between these two approved types, after checking the container.
+        String ext=OutlineDocument.actual(bytes,declared);
         File dir=OutlineFile.directory(host);
         check(dir.isDirectory()||dir.mkdirs());
         File[] previous=dir.listFiles();
@@ -120,95 +129,76 @@ final class OutlineReader {
         File out=new File(dir,UUID.randomUUID().toString().replace("-","")+"."+ext);
         try(FileOutputStream os=new FileOutputStream(out)){os.write(bytes);}
         String title=entry.getString(0);
-        String text=ext.equals("docx")?extractText(out):"";
+        OutlineWord parsed=null;
+        if(!ext.equals("pdf")){
+            try{parsed=OutlineWord.read(out,ext);}
+            catch(Exception unreadable){/* Offer an explicit original document action below. */}
+        }
+        final OutlineWord word=parsed;
         host.runOnUiThread(()->{
             if(!alive(seq))return;
             dismiss();
-            if(ext.equals("pdf"))new Pages(seq,out,title).show();
-            else if(!text.isEmpty())preview(out,title,text);
-            else external(out);
+            try{
+                if(ext.equals("pdf"))dialog=new OutlinePdf(host,out,title,queue,()->external(out),()->{
+                    if(alive(seq))unreadable("read",id,out);
+                });
+                else if(word!=null)dialog=new OutlineText(host,word,title,ext,()->external(out),out,queue);
+                else{unreadable("read",id,out);return;}
+                dialog.setOnDismissListener(d->{if(dialog==d)dialog=null;});
+                dialog.show();
+            }catch(RuntimeException error){unreadable("read",id,out);}
         });
     }
-    // A bounded text preview for Word documents; retain the original for system readers.
-    private static String extractText(File file){
-        try(ZipFile zip=new ZipFile(file)){
-            ZipEntry doc=zip.getEntry("word/document.xml");
-            if(doc==null || doc.getSize()<=0 || doc.getSize()>4194304)return "";
-            try(InputStream in=zip.getInputStream(doc)){
-                byte[] xml=OutlineDocument.load(in,4194304);
-                XmlPullParser p=android.util.Xml.newPullParser();
-                p.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false);
-                p.setInput(new ByteArrayInputStream(xml),null);
-                StringBuilder buf=new StringBuilder();
-                for(int event=p.next();event!=XmlPullParser.END_DOCUMENT && buf.length()<100000;event=p.next()){
-                    if(event==XmlPullParser.START_TAG && "t".equals(p.getName()))buf.append(p.nextText());
-                    if(event==XmlPullParser.END_TAG && "p".equals(p.getName()))buf.append('\n');
+    private void publicLink(int seq,Uri url){
+        if(!alive(seq)||!BaseScreen.campus(url))return;
+        String wb=url.getQueryParameter("wbfileid"),owner=url.getQueryParameter("owner");
+        if(wb==null||!wb.matches("[0-9a-fA-F]{32}")||owner==null||!owner.matches("[0-9]{1,10}"))return;
+        try{
+            JSONArray files=catalog.getJSONArray("files"),items=catalog.getJSONArray("items");
+            for(int i=0;i<files.length();i++){
+                JSONArray f=files.getJSONArray(i);
+                if(!owner.equals(f.getString(1))||!wb.equalsIgnoreCase(f.getString(2)))continue;
+                JSONArray page=catalog.getJSONArray("pages").getJSONArray(f.getInt(0));
+                String hostname=catalog.getJSONArray("departments").getJSONArray(page.getInt(0)).getString(0)+".dgut.edu.cn";
+                if(!hostname.equalsIgnoreCase(url.getHost()))return;
+                if(f.getString(3).equals("zip")){
+                    host.note("这是整包资料，请返回教学大纲搜索课名，点「查看文件」单独阅读。");return;
                 }
-                return buf.toString().trim()+(buf.length()>=100000?"\n…请用其他应用查看完整文件。":"");
+                for(int k=0;k<items.length();k++){
+                    JSONArray entry=items.getJSONArray(k);
+                    if(entry.length()!=4||entry.getInt(1)!=i)continue;
+                    if(child==null){child=new OutlineReader(host);child.catalog=catalog;}
+                    child.open("read",k);return;
+                }
+                break;
             }
-        }catch(Exception ignored){return "";}
+        }catch(JSONException ignored){}
+        host.note("暂未收录这份附件，请返回教学大纲搜索课名。");
     }
+    private void unreadable(String cmd,int id,File original){
+        dismiss();
+        if(host.isDestroyed()||host.isFinishing())return;
+        String msg=original==null?"请检查网络，或到学院原页核对附件。":"无法生成此文档的正文预览，原件仍保留在本机。";
+        AlertDialog.Builder b=new AlertDialog.Builder(host).setTitle("暂时无法预览").setMessage(msg)
+            .setNegativeButton("关闭",null);
+        if(original!=null)b.setPositiveButton("其他应用打开",(d,i)->external(original));
+        else b.setPositiveButton("重试",(d,i)->open(cmd,id));
+        if(cmd.equals("read")&&catalog!=null){
+            try{
+                int f=catalog.getJSONArray("items").getJSONArray(id).getInt(1);
+                int page=catalog.getJSONArray("files").getJSONArray(f).getInt(0);
+                b.setNeutralButton("学院原页",(d,i)->open("page",page));
+            }catch(JSONException ignored){}
+        }
+        dialog=b.show();
+        dialog.setOnDismissListener(d->{if(dialog==d)dialog=null;});
+    }
+    // The system viewer is offered only when the user explicitly requests it.
     private void external(File out){
         Uri uri=new Uri.Builder().scheme("content").authority(OutlineFile.AUTHORITY).appendPath(out.getName()).build();
         Intent intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,OutlineFile.mime(out.getName().substring(33)))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try{host.startActivity(intent);}
-        catch(RuntimeException e){host.note("请安装支持此格式的阅读器，或打开学院原页。");}
-    }
-    private void preview(File original,String title,String text){
-        TextView body=new TextView(host);body.setText(text);body.setTextSize(16);
-        body.setTextIsSelectable(true);body.setLineSpacing(8,1.1f);body.setPadding(44,24,44,24);
-        ScrollView scroll=new ScrollView(host);scroll.addView(body);
-        dialog=new AlertDialog.Builder(host).setTitle(title+" · 文字预览").setView(scroll)
-            .setNegativeButton("完成",null).setPositiveButton("打开原件",(d,i)->external(original)).show();
-    }
-    private final class Pages {
-        final int seq;
-        final File file;
-        final String title;
-        final ImageView image=new ImageView(host);
-        final ScrollView scroll=new ScrollView(host);
-        final Button prev=new Button(host),next=new Button(host);
-        int serial,index;
-        boolean closed;
-        Pages(int seq,File f,String title){this.seq=seq;file=f;this.title=title;}
-        void show(){
-            LinearLayout panel=new LinearLayout(host);panel.setOrientation(LinearLayout.VERTICAL);
-            image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_START);
-            scroll.addView(image,new FrameLayout.LayoutParams(-1,-2));
-            panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-            LinearLayout controls=new LinearLayout(host);panel.addView(controls);
-            Button open=new Button(host);open.setText("打开原件");open.setOnClickListener(v->external(file));
-            prev.setText("上一页");next.setText("下一页");prev.setOnClickListener(v->draw(index-1));next.setOnClickListener(v->draw(index+1));
-            for(Button b:new Button[]{prev,open,next})controls.addView(b,new LinearLayout.LayoutParams(0,-2,1));
-            dialog=new AlertDialog.Builder(host).setTitle(title).setView(panel).setNegativeButton("完成",null).show();
-            dialog.setOnDismissListener(d->{closed=true;image.setImageDrawable(null);});
-            dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,(int)(host.getResources().getDisplayMetrics().heightPixels*.86));
-            draw(0);
-        }
-        void draw(int number){
-            prev.setEnabled(false);next.setEnabled(false);int stamp=++serial;
-            int width=Math.min(1800,host.getResources().getDisplayMetrics().widthPixels);
-            queue.execute(()->{
-                try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY);
-                    PdfRenderer pdf=new PdfRenderer(fd);
-                    PdfRenderer.Page page=pdf.openPage(number)){
-                    int count=pdf.getPageCount();
-                    float scale=Math.min(width/(float)page.getWidth(),2640f/page.getHeight());
-                    Bitmap bitmap=Bitmap.createBitmap(Math.max(1,(int)(page.getWidth()*scale)),
-                        Math.max(1,(int)(page.getHeight()*scale)),Bitmap.Config.ARGB_8888);
-                    bitmap.eraseColor(Color.WHITE);
-                    page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                    host.runOnUiThread(()->{
-                        if(closed||!alive(seq)||stamp!=serial)return;
-                        index=number;
-                        String position="第 "+(index+1)+" / "+count+" 页";
-                        dialog.setTitle(title+" · "+position);
-                        image.setContentDescription(title+" "+position);image.setImageBitmap(bitmap);scroll.scrollTo(0,0);
-                        prev.setEnabled(number>0);next.setEnabled(number+1<count);
-                    });
-                }catch(Exception e){host.runOnUiThread(()->{if(!closed&&alive(seq)){dismiss();external(file);}});}
-            });
-        }
+        catch(RuntimeException e){host.note("设备上没有能打开原件的应用。");}
     }
 }

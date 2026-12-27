@@ -11,7 +11,7 @@ import android.view.View;
  * coordinates and edge dispersion, independently of the background blur.
  */
 final class GlassInk {
-    private static final int NX=36,NY=10;
+    private static final int NX=44,NY=12;
     private final float[] vertices=new float[(NX+1)*(NY+1)*2];
     private final Paint neutral=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final Paint active=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
@@ -21,7 +21,7 @@ final class GlassInk {
     private Bitmap stamp;
     private BitmapShader source;
     private Filter optics;
-    private int tint;
+    private int tint,base;
 
     GlassInk(float d){
         density=d;
@@ -31,7 +31,8 @@ final class GlassInk {
         }
     }
     void palette(int ink,int selected){
-        tint=selected;
+        if(tint==selected&&base==ink)return;
+        tint=selected;base=ink;
         neutral.setColorFilter(new PorterDuffColorFilter(ink,PorterDuff.Mode.SRC_IN));
         active.setColorFilter(new PorterDuffColorFilter(selected,PorterDuff.Mode.SRC_IN));
     }
@@ -76,9 +77,9 @@ final class GlassInk {
             for(int x=0;x<=NX;x++){
                 float u=stamp.getWidth()*x/(float)NX,dx=u-cx;
                 float a=Math.max(0,1-(dx*dx/(w*w)+dy*dy/(h*h))*.88f);
-                float bend=(.08f+.19f*press+.30f*speed)*a;
+                float bend=(.024f+.169f*press+.275f*speed)*a;
                 vertices[n++]=u+dx*bend;
-                vertices[n++]=cy+dy*(1+bend)-press*density*a;
+                vertices[n++]=v+(cy-stamp.getHeight()*.5f-press*density)*a+dy*bend;
             }
         }
         save=c.save();c.clipPath(cut);
@@ -100,8 +101,9 @@ final class GlassInk {
            " float2 q=p-clamp(p,-straight,straight);"+
            " float t=length(q)/max(1.,r); float edge=smoothstep(0.58,1.,t);"+
            " float2 n=q/max(0.1,length(q));"+
-           " float2 sampleAt=xy+(float2(0.,level-center.y+dp*amount*3.)-p*amount)*(1.-edge);"+
-           " float2 ray=n*dp*amount*6.4*edge*(1.-edge);"+
+           " float gain=amount*(1.-edge);"+
+           " float2 sampleAt=xy+float2(0.,(level-center.y)*(1.-edge)+dp*gain*3.8)-p*gain;"+
+           " float2 ray=n*dp*amount*8.9*edge*(1.-edge);"+
            " half a=glyph.eval(sampleAt).a; half b=glyph.eval(sampleAt+ray).a; half f=glyph.eval(sampleAt-ray).a;"+
            " half opacity=max(a,max(b,f)*0.76);"+
            " half3 ink=pigment.rgb*a+half3(max(b-a,0.)*.24,max(f-a,0.)*.38,max(f-a,0.)*.70);"+
@@ -115,7 +117,7 @@ final class GlassInk {
             lens.setFloatUniform("extent",r.width()*.5f,r.height()*.5f);
             lens.setFloatUniform("dp",density);
             lens.setFloatUniform("level",cy);
-            lens.setFloatUniform("amount",Math.max(.01f,Math.min(.32f,.022f+.129f*press+speed*.24f)));
+            lens.setFloatUniform("amount",Math.max(.0f,Math.min(.214f,.154f*press+speed*.295f)));
             lens.setColorUniform("pigment",tint);
             return lens;
         }
