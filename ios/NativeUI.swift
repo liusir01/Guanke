@@ -964,7 +964,8 @@ private struct CalendarGrid: View {
     let split:Bool
     var body:some View {
         let days=data.items("days")
-        Canvas { context,size in
+        // Date highlights span the column. Only the 11 lesson rows have grid lines.
+        Canvas { context,_ in
             for i in days.indices {
                 let value=days[i],x=side+CGFloat(i)*cell
                 let today=value.flag("today")
@@ -977,11 +978,11 @@ private struct CalendarGrid: View {
             if style.flag("frame") {
                 for i in days.indices {
                     let x=side+CGFloat(i)*cell
-                    context.fill(Path(CGRect(x:x,y:10,width:0.55,height:head+11*step-16)),with:.color(Color.secondary.opacity(0.18)))
+                    context.fill(Path(CGRect(x:x,y:head,width:0.55,height:11*step)),with:.color(Color.secondary.opacity(0.18)))
                 }
                 for i in 1..<11 {
                     let key=i==4 || i==8
-                    let line=CGRect(x:7,y:head+CGFloat(i)*step,width:max(1,size.width-14),height:key ? 0.8:0.55)
+                    let line=CGRect(x:side,y:head+CGFloat(i)*step,width:CGFloat(days.count)*cell,height:key ? 0.8:0.55)
                     let alpha=style.flag("lines") ? (key ? 0.39:0.26):(key ? 0.23:0.14)
                     context.fill(Path(line),with:.color(Color.secondary.opacity(alpha)))
                 }

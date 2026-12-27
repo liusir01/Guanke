@@ -76,7 +76,9 @@ window.drawWeek=function(canvas,opt){
  const delayed=courses.some(x=>K.shifted(x)&&x.first<=4&&x.last>=3)
  for(let i=1;i<=11;i++){
   const y=top+(i-1)*row
-  ctx.fillStyle=line;ctx.fillRect(39,y,W-78,(i===1||i===5||i===9)?4:1)
+  if(i>1 && opt.frame!==0){
+   ctx.fillStyle=line;ctx.fillRect(left,y,W-left-side,(i===5||i===9)?4:1)
+  }
   center(i,78,y+50,39,ink,730)
   center(K.TIMES[i-1][0],78,y+96,29,sub,500)
   center(K.TIMES[i-1][1],78,y+130,29,sub,500)

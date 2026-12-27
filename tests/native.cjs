@@ -223,6 +223,25 @@ async function check(engine){
     }
    }
   }
+  // A ruled export must keep both the dates and the time gutter clear.
+  // Sample blank, solid pixels so results are independent of text and font rendering.
+  const checks=await page.evaluate(()=>{
+   const samples=[],dates=['2026-08-31','2026-09-01','2026-09-02','2026-09-03','2026-09-04','2026-09-05','2026-09-06']
+   const canvas=document.createElement('canvas')
+   for(const theme of ['light','dark'])for(const days of [5,7])for(const frame of [0,1]){
+    window.drawWeek(canvas,{theme,frame,days,dates,week:1,courses:[],events:[]})
+    const ctx=canvas.getContext('2d')
+    const pixel=(x,y)=>Array.from(ctx.getImageData(x,y,1,1).data).join(',')
+    const bg=pixel(52,320),y=324+4*168
+    samples.push({top:pixel(315,324)===bg,axis:pixel(52,y)===bg,rule:pixel(315,y)!==bg,enabled:!!frame})
+   }
+   canvas.width=canvas.height=1
+   return samples
+  })
+  for(const check of checks){
+   assert.ok(check.top && check.axis,'no rule under dates or behind the clock')
+   assert.equal(check.rule,check.enabled)
+  }
   const preview=(await tap('weekImage')).modal
   const image=preview.rows.find(x=>x.type==='weekPreview')
   assert.match(image.png,/^iVBORw0KGgo/)

@@ -506,7 +506,7 @@ function makeWeekImage(){
  const days=db.days==='all'||selected.some(x=>x.day>=6)?7:5
  show('第 '+w+' 周课表图片',`<p class="hint">包含课程、日程与地点，省略教师和个人备注。长课名可能缩略，分享前请核对。</p><canvas id="weekPrint" aria-label="本周课程与日程" style="display:block;width:100%;height:auto;border-radius:16px"></canvas><div class="pictureSave">${btn('saveImage',I('file-down',19)+'保存课表图片','primary block')}</div>`,'weekImage')
  try{
-  window.drawWeek($('#weekPrint'),{days,week:w,dates:range(1,7).map(i=>dateOf(t,w,i)),courses:selected.filter(x=>!x.event),events:selected.filter(x=>x.event),demo,theme:document.documentElement.classList.contains('dark')?'dark':'light'})
+  window.drawWeek($('#weekPrint'),{days,week:w,frame:GKGrid.normalize(db.grid).frame,dates:range(1,7).map(i=>dateOf(t,w,i)),courses:selected.filter(x=>!x.event),events:selected.filter(x=>x.event),demo,theme:document.documentElement.classList.contains('dark')?'dark':'light'})
  }catch(e){close();toast(e.message||'无法生成课表图片。')}
 }
 function saveImage(){

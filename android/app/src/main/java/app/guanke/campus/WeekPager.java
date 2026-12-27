@@ -234,11 +234,12 @@ final class WeekPager extends FrameLayout {
             if(style.optInt("frame",1)==0)return;
             boolean strong=style.optInt("lines")==1;
             grid.setColor(NativeUI.alpha(ui.muted,strong?52:30));grid.setStrokeWidth(Math.max(1,ui.density*.5f));
-            for(int i=0;i<cols;i++)c.drawLine(side+i*dx,ui.dp(10),side+i*dx,getHeight()-ui.dp(9),grid);
+            // Keep the date strip and time gutter free of rules, including in split view.
+            for(int i=0;i<cols;i++)c.drawLine(side+i*dx,header,side+i*dx,header+11*line,grid);
             for(int i=1;i<11;i++){
                 boolean cut=i==4||i==8;grid.setColor(NativeUI.alpha(ui.muted,strong?(cut?68:47):(cut?42:24)));
                 grid.setStrokeWidth(Math.max(1,ui.density*(cut?.74f:.5f)));
-                c.drawLine(ui.dp(7),header+i*line,getWidth()-ui.dp(8),header+i*line,grid);
+                c.drawLine(side,header+i*line,side+cols*dx,header+i*line,grid);
             }
         }
     }

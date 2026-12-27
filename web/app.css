@@ -121,7 +121,7 @@ p{line-height:1.62}
 #board{--slots:11;--cols:5;--tick:clamp(48px,6.55vh,71px);--gutter:41px;--gap:4px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);border-radius:20px;padding:0 6px 7px 2px;margin:0 -9px;position:relative;isolation:isolate;touch-action:pan-y pinch-zoom}
 #board.all{--gap:3px;--gutter:36px}
 #board.short{--tick:clamp(44px,5.4vh,55px)}
-.days{display:grid;grid-template-columns:var(--gutter) repeat(var(--cols),minmax(0,1fr));align-items:center;column-gap:var(--gap);padding:6px 0;background:var(--surface);border-radius:19px 19px 0 0;position:sticky;top:var(--sa);z-index:5;border-bottom:1px solid var(--line)}
+.days{display:grid;grid-template-columns:var(--gutter) repeat(var(--cols),minmax(0,1fr));align-items:center;column-gap:var(--gap);padding:6px 0;background:var(--surface);border-radius:19px 19px 0 0;position:sticky;top:var(--sa);z-index:5}
 .days button{flex-direction:column;border-radius:13px;gap:1px;font-size:.88rem;min-height:48px}
 .days button span{font-size:.77rem;color:var(--soft)}
 .days .today,.days .pick{color:white;background:var(--primary)}
