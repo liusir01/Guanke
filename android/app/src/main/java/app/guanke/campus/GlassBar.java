@@ -7,7 +7,7 @@ import android.view.animation.*;
 import android.widget.*;
 
 /** The dock samples only our local views, never a school page. It reuses a
- * reduced resolution strip, and moves its tinted lens on the render thread. */
+ * low resolution strip. Motion uses only cached shaders, geometry and view transforms. */
 final class GlassBar extends FrameLayout {
     final NativeUI ui;
     final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
@@ -17,7 +17,7 @@ final class GlassBar extends FrameLayout {
     final RectF gleam=new RectF();
     LinearGradient water,lightRay;
     RadialGradient caustic;
-    float stretch,previousPos,highlight;
+    float stretch,previousPos,tilt;int glideTo=-1,hover=-1;
     private final Matrix glint=new Matrix();
     final IconView[] glyphs=new IconView[4];
     final TextView[] labels=new TextView[4];
@@ -50,7 +50,7 @@ final class GlassBar extends FrameLayout {
         if(night!=dark||chosen<0){night=dark;materials();}
         boolean first=chosen<0;
         for(int i=0;i<4;i++){
-            boolean on=i==index;int color=night?(on?0xfff4faff:0xffd4e7fe):(on?0xff063b82:0xff304660);
+            boolean on=i==index;int color=night?(on?0xffaadcff:0xffe0e8f5):(on?0xff005ac5:0xff354761);
             glyphs[i].ink(color);labels[i].setTextColor(color);slots[i].setSelected(on);
             if(i==index&&chosen!=index&&!first&&ui.motion()){
                 glyphs[i].animate().cancel();glyphs[i].setScaleX(.78f);glyphs[i].setScaleY(.78f);
@@ -59,40 +59,85 @@ final class GlassBar extends FrameLayout {
         }
         chosen=index;
         if(first||!ui.motion()){pos=index;invalidate();}
-        else slide(index);
+        else if(!drag)slide(index);
         requestSample();
     }
     float slotWidth(){return Math.max(1,(getWidth()-ui.dp(18))/4f);}
+    void updatePosition(){
+        for(int i=0;i<4;i++){
+            float near=Math.max(0,1-Math.abs(pos-i)*1.3f);
+            float k=1+near*(.13f*pulse+.055f*stretch);
+            slots[i].setScaleX(k);slots[i].setScaleY(k);
+            slots[i].setTranslationY(-near*pulse*ui.density*1.6f);
+        }
+        invalidate();
+    }
     void slide(int index){
+        if(glide!=null&&glide.isRunning()&&glideTo==index)return;
         if(glide!=null)glide.cancel();
-        if(!ui.motion()||Math.abs(pos-index)<.001f){pos=index;invalidate();return;}
-        glide=ValueAnimator.ofFloat(pos,index);glide.setDuration(305);
-        glide.setInterpolator(new OvershootInterpolator(.68f));
-        glide.addUpdateListener(v->{pos=(float)v.getAnimatedValue();stretch=.34f*(float)Math.sin(v.getAnimatedFraction()*Math.PI);invalidate();});glide.start();
+        glideTo=index;
+        if(!ui.motion()||Math.abs(pos-index)<.004f){pos=index;stretch=0;updatePosition();return;}
+        final float from=pos,amount=Math.min(1,Math.abs(index-from));
+        glide=ValueAnimator.ofFloat(0,1);glide.setDuration(360);
+        glide.setInterpolator(new LinearInterpolator());
+        glide.addUpdateListener(v->{
+            float t=(float)v.getAnimatedValue();
+            float damp=(float)(Math.exp(-7.3*t)*(Math.cos(6.6*t)+1.10*Math.sin(6.6*t)));
+            pos=t>=1?index:from+(index-from)*(1-damp);
+            stretch=amount*(float)Math.sin(t*Math.PI)*.39f*(1-t);
+            updatePosition();
+        });
+        glide.start();
     }
     void press(float goal){
-        if(!ui.motion())return;
         if(pressure!=null)pressure.cancel();
-        pressure=ValueAnimator.ofFloat(pulse,goal);pressure.setDuration(goal==1?123:310);
-        pressure.setInterpolator(goal==1?ui.settle:new OvershootInterpolator(1));
-        pressure.addUpdateListener(v->{pulse=(float)v.getAnimatedValue();invalidate();});pressure.start();
+        if(!ui.motion()){pulse=0;stretch=0;tilt=0;updatePosition();return;}
+        final float lean=tilt;
+        pressure=ValueAnimator.ofFloat(pulse,goal);pressure.setDuration(goal==1?125:305);
+        pressure.setInterpolator(goal==1?ui.settle:new OvershootInterpolator(.75f));
+        pressure.addUpdateListener(v->{
+            pulse=(float)v.getAnimatedValue();
+            if(goal==0)tilt=lean*(1-v.getAnimatedFraction());
+            updatePosition();
+        });pressure.start();
+    }
+    private float at(float x){return Math.max(0,Math.min(3,(x-ui.dp(9))/slotWidth()-.5f));}
+    private void follow(MotionEvent e){
+        previousPos=pos;pos=at(e.getX());
+        stretch=Math.min(.26f,Math.abs(previousPos-pos)*1.2f);
+        tilt=Math.max(-1,Math.min(1,(e.getY()/Math.max(1,getHeight())-.5f)*2));
+        int target=Math.round(pos);
+        if(hover!=target){hover=target;performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);}
+        updatePosition();
     }
     @Override public boolean onInterceptTouchEvent(MotionEvent e){
         float x=e.getX();
         switch(e.getActionMasked()){
-            case MotionEvent.ACTION_DOWN:down=x;drag=false;press(1);break;
+            case MotionEvent.ACTION_DOWN:
+                down=x;drag=false;hover=Math.round(at(x));press(1);
+                if(ui.motion())slide(hover);break;
             case MotionEvent.ACTION_MOVE:
-                if(Math.abs(x-down)>ui.dp(9)){
-                    if(glide!=null)glide.cancel();drag=true;return true;
+                if(Math.abs(x-down)>ui.dp(7)){
+                    if(glide!=null)glide.cancel();
+                    drag=true;follow(e);return true;
                 }break;
-            case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:press(0);break;
+            case MotionEvent.ACTION_CANCEL:
+                slide(Math.max(0,chosen));press(0);break;
+            case MotionEvent.ACTION_UP:
+                if(e.getY()<0||e.getY()>getHeight())slide(Math.max(0,chosen));
+                press(0);break;
         }
         return false;
     }
     @Override public boolean onTouchEvent(MotionEvent e){
-        if(!drag)return super.onTouchEvent(e);
-        previousPos=pos;pos=Math.max(0,Math.min(3,(e.getX()-ui.dp(9))/slotWidth()-.5f));stretch=Math.min(.25f,Math.abs(previousPos-pos)*.95f);invalidate();
+        if(!drag){
+            if(e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_CANCEL){
+                press(0);slide(Math.max(0,chosen));
+            }
+            return super.onTouchEvent(e);
+        }
         int act=e.getActionMasked();
+        if(act!=MotionEvent.ACTION_CANCEL)follow(e);
         if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){
             drag=false;stretch=0;press(0);
             int to=act==MotionEvent.ACTION_UP?Math.round(pos):Math.max(0,chosen);
@@ -105,12 +150,12 @@ final class GlassBar extends FrameLayout {
     }
     void materials(){
         float h=Math.max(getHeight(),1);
-        veil=new LinearGradient(0,0,0,h,night?0xa6284265:0x8affffff,night?0xb811213d:0x68eaf6ff,Shader.TileMode.CLAMP);
-        shine=new LinearGradient(0,0,Math.max(1,getWidth()),h,new int[]{0xffffffff,0x2c87bbeb,0xbaffffff,0x477493c5,0xeaffffff},null,Shader.TileMode.CLAMP);
-        water=new LinearGradient(0,0,0,h,night?new int[]{0xbc83c9ff,0xba2154a3,0xad23568e,0xa283ddeb}:
-          new int[]{0xe6ffffff,0xac96d3ff,0x9e72afff,0xe9d9fcff},new float[]{0,.31f,.76f,1},Shader.TileMode.CLAMP);
-        lightRay=new LinearGradient(0,0,0,h,new int[]{0x9cffffff,0x12ffffff,0x05123464,0x39ffffff},new float[]{0,.37f,.74f,1},Shader.TileMode.CLAMP);
-        caustic=new RadialGradient(0,0,h*.68f,night?0xa497ecff:0xeeffffff,0x01ffffff,Shader.TileMode.CLAMP);
+        veil=new LinearGradient(0,0,0,h,night?0xb7263851:0x8bffffff,night?0xac101e36:0x75f9faff,Shader.TileMode.CLAMP);
+        shine=new LinearGradient(0,0,Math.max(1,getWidth()),h,new int[]{0xeaffffff,0x28ffffff,0x86ffffff,0x12ffffff,0xcdffffff},null,Shader.TileMode.CLAMP);
+        water=new LinearGradient(0,0,0,h,night?new int[]{0x5a9bcdff,0x22283b58,0x4d789dd0}:
+          new int[]{0xb9ffffff,0x70f3fbff,0x9fffffff},new float[]{0,.54f,1},Shader.TileMode.CLAMP);
+        lightRay=new LinearGradient(0,0,0,h,new int[]{0x56ffffff,0x02ffffff,0x0b34517a,0x32ffffff},new float[]{0,.28f,.83f,1},Shader.TileMode.CLAMP);
+        caustic=new RadialGradient(0,0,h*.67f,night?0x749fcdfc:0x8cffffff,0x00ffffff,Shader.TileMode.CLAMP);
         invalidate();
     }
     void requestSample(){
@@ -119,17 +164,21 @@ final class GlassBar extends FrameLayout {
     void resample(){
         pending=false;
         if(released||!isAttachedToWindow()||getWidth()<6||getHeight()<6)return;
-        int w=Math.max(2,getWidth()/9),h=Math.max(2,getHeight()/9);
+        int w=Math.max(2,getWidth()/6),h=Math.max(2,getHeight()/6);
         if(sample==null||sample.getWidth()!=w||sample.getHeight()!=h){
             sample=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
             shader=new BitmapShader(sample,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
         }
         sample.eraseColor(ui.canvasBg);Canvas c=new Canvas(sample);
-        getLocationInWindow(origin);ui.pageHost.getLocationInWindow(dest);
-        c.scale(w/(float)getWidth(),h/(float)getHeight());c.translate(dest[0]-origin[0],dest[1]-origin[1]);
+        getLocationInWindow(origin);
+        c.scale(w/(float)getWidth(),h/(float)getHeight());
         try{
-            if(ui.getBackground()!=null)ui.getBackground().draw(c);
-            ui.pageHost.draw(c);
+            if(ui.getBackground()!=null){
+                int save=c.save();ui.getLocationInWindow(dest);
+                c.translate(dest[0]-origin[0],dest[1]-origin[1]);ui.getBackground().draw(c);c.restoreToCount(save);
+            }
+            ui.pageHost.getLocationInWindow(dest);
+            c.translate(dest[0]-origin[0],dest[1]-origin[1]);ui.pageHost.draw(c);
         }catch(RuntimeException ignored){sample.eraseColor(ui.canvasBg);}
         invalidate();
     }
@@ -155,32 +204,25 @@ final class GlassBar extends FrameLayout {
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);
         float d=ui.density,r=32*d,w=getWidth(),h=getHeight();
-        rim.set(2*d,10*d,w-2*d,h-2*d);
-        fill(c,rim,r,night?0x30142135:0x14204172,null);
-        rim.inset(1.3f*d,1.2f*d);fill(c,rim,r,night?0x4811223d:0x142d5e94,null);
         rim.set(3*d,7*d,w-3*d,h-7*d);
-        refraction(c,rim,r,1.018f,246);
+        gleam.set(rim);gleam.offset(0,2.3f*d);gleam.inset(-d,-d);
+        fill(c,gleam,r+d,night?0x26101a30:0x0d263b67,null);
+        refraction(c,rim,r,1.038f,245);
         fill(c,rim,r,Color.WHITE,veil);fill(c,rim,r,Color.WHITE,lightRay);
-        outline(c,rim,r,d*1.55f,night?165:252);
-        gleam.set(rim);gleam.inset(2*d,2*d);
-        outline(c,gleam,r,d*.8f,night?44:138);
+        outline(c,rim,r,d*.92f,night?105:202);
         float a=slotWidth(),cx=9*d+(pos+.5f)*a;
-        float wide=a*(.47f+stretch*.44f)+3*d*pulse;
-        float top=d*(12-5.6f*pulse+5*stretch);
-        lens.set(Math.max(3*d,cx-wide),top,Math.min(w-3*d,cx+wide),h-top);
-        gleam.set(lens);gleam.offset(0,1.65f*d);
-        fill(c,gleam,r,night?0x51152b55:0x2b306497,null);
-        refraction(c,lens,r,1.16f+.11f*pulse,246);
-        fill(c,lens,r,Color.WHITE,water);
-        glint.setTranslate(lens.left+14*d+pulse*8*d,lens.top-12*d);caustic.setLocalMatrix(glint);
-        fill(c,lens,r,0xcaffffff,caustic);
-        outline(c,lens,r,d*1.55f,night?190:254);
-        paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeWidth(1.55f*d);paint.setColor(night?0xbeddefff:0xfaffffff);
-        float arc=lens.height()-4*d;
-        c.drawArc(lens.left+2*d,lens.top+2*d,lens.left+2*d+arc,lens.bottom-2*d,183,76,false,paint);
-        paint.setColor(night?0x988ad1ff:0xe9f0fcff);
-        c.drawArc(lens.right-arc-2*d,lens.top+2*d,lens.right-2*d,lens.bottom-2*d,15,61,false,paint);
+        float wide=a*(.478f+stretch*.64f)+4*d*pulse;
+        float top=d*(11.8f-7.3f*pulse+6*stretch);
+        float shift=tilt*3*d;
+        lens.set(Math.max(1.6f*d,cx-wide),top+shift,Math.min(w-1.6f*d,cx+wide),h-top+shift);
+        float radius=lens.height()*.5f;
+        gleam.set(lens);gleam.offset(0,d*(1.1f+1.5f*pulse));
+        fill(c,gleam,radius,night?0x1d071622:0x10456988,null);
+        refraction(c,lens,radius,1.15f+.19f*pulse,244);
+        fill(c,lens,radius,Color.WHITE,water);
+        glint.setTranslate(lens.left+17*d+pulse*8*d,lens.top-8*d);caustic.setLocalMatrix(glint);
+        fill(c,lens,radius,night?0x42ffffff:0x8affffff,caustic);
+        outline(c,lens,radius,d*(.85f+.65f*pulse),night?130:228);
     }
     void release(){
         released=true;removeCallbacks(refresh);if(glide!=null)glide.cancel();if(pressure!=null)pressure.cancel();

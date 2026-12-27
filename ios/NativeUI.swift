@@ -1075,7 +1075,7 @@ private struct Marks: View {
                     .frame(maxWidth:.infinity,alignment:.leading)
                 Button { app.input(item,selected ? "0":"1") } label: {
                     Image(systemName:selected ? "checkmark.circle.fill":"circle").font(.body.weight(.medium))
-                }.actionMaterial().buttonBorderShape(.circle)
+                }.actionMaterial().gradeToggleShape()
                     .accessibilityLabel("绩点试算计入"+item["title"])
                     .accessibilityValue(selected ? "是":"否")
             }
@@ -1146,6 +1146,13 @@ private struct ListRows: View {
                 }
             }
         }
+    }
+}
+
+private extension View {
+    @ViewBuilder func gradeToggleShape() -> some View {
+        if #available(iOS 17.0, *) { self.buttonBorderShape(.circle) }
+        else { self.buttonBorderShape(.capsule) }
     }
 }
 

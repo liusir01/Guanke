@@ -80,7 +80,7 @@ final class NativeUI extends FrameLayout {
     }
     void colors(boolean night){
         dark=night;ink=night?0xffeff4ff:0xff1d3048;muted=night?0xffc4d5eb:0xff455972;
-        card=night?0xcf20324b:0xbfffffff;edge=night?0x32ffffff:0xe3ffffff;
+        card=night?0xcf20324b:0xbfffffff;edge=0;
         fieldBg=night?0xaa293c58:0x99edf4ff;blue=night?0xffabd1ff:0xff084ba8;
         canvasBg=night?0xff0c1526:0xfff1f6fe;
         setBackground(new GlassMaterial.Sky(night));
@@ -186,6 +186,7 @@ final class NativeUI extends FrameLayout {
             if(turn||old==null)animateIn(content,turn?(prev<now?38:-38):0,turn?0:13,.989f,300);
             bar.requestSample();
         }
+        bar.setImportantForAccessibility(modal==null?IMPORTANT_FOR_ACCESSIBILITY_AUTO:IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         pageHost.setImportantForAccessibility(modal==null?IMPORTANT_FOR_ACCESSIBILITY_AUTO:IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         if(modal==null)hidePanel();else showPanel(modal,changedTheme);
         String notice=model.optString("toast");
