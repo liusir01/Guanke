@@ -1472,14 +1472,29 @@ private struct SmallAction: View {
 private struct Marks: View {
     @EnvironmentObject var app: Campus
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduced
     let grades:[Entry]
     var body: some View {
         let n = typeSize.isAccessibilitySize ? 1:2
         LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:1),spacing:10),count:n),spacing:10) {
             ForEach(grades.indices,id:\.self) { i in
-                card(grades[i])
+                if grades[i].flag("placeholder") { placeholder }
+                else { card(grades[i]) }
             }
         }
+        .animation(reduced ? nil:.easeOut(duration:0.18),value:grades.first?.flag("placeholder"))
+    }
+    private var placeholder: some View {
+        VStack(alignment:.leading,spacing:9) {
+            RoundedRectangle(cornerRadius:6).frame(width:46,height:24)
+            RoundedRectangle(cornerRadius:5).frame(height:13).padding(.trailing,9)
+            RoundedRectangle(cornerRadius:5).frame(height:13).padding(.trailing,38)
+            RoundedRectangle(cornerRadius:5).frame(height:11).padding(.trailing,20).opacity(0.75)
+            Capsule().frame(height:16).padding(.trailing,34).opacity(0.75)
+        }
+        .foregroundStyle(Color.secondary.opacity(0.21))
+        .frame(maxWidth:.infinity,minHeight:123,alignment:.leading)
+        .padding(13).glassCard(22).accessibilityHidden(true).allowsHitTesting(false)
     }
     private func card(_ item:Entry) -> some View {
         let credit=item["credit"], point=item["point"]
@@ -1489,7 +1504,7 @@ private struct Marks: View {
         return VStack(alignment:.leading,spacing:4) {
             HStack(spacing:4) {
                 Text(item["value"]).font(.system(size:27,weight:.bold,design:.rounded))
-                    .foregroundStyle(item.signal ?? .primary).lineLimit(1).minimumScaleFactor(0.6)
+                    .foregroundStyle(item.signal ?? .primary).lineLimit(2)
                     .frame(maxWidth:.infinity,alignment:.leading)
                 if item.flag("selectable") && item.raw["id"] != nil {
                     Button { app.input(item,selected ? "0":"1") } label: {
@@ -1499,20 +1514,32 @@ private struct Marks: View {
                         .accessibilityValue(selected ? "是":"否")
                 }
             }
-            Button { app.tap(item["action"]) } label: {
-                VStack(alignment:.leading,spacing:5) {
-                    Text(item["title"]).font(.subheadline.weight(.semibold))
-                        .lineLimit(2,reservesSpace:true).multilineTextAlignment(.leading)
-                    if !item["flag"].isEmpty && item["flag"] != item["value"] {
-                        Text(item["flag"]).font(.caption.bold()).foregroundStyle(item.signal ?? .secondary).lineLimit(1)
-                    }
-                    Text(details.isEmpty ? item["attribute"]:details).font(.caption)
-                        .lineLimit(1).minimumScaleFactor(0.78).foregroundStyle(.secondary)
-                    Label("分项得分",systemImage:"chart.bar").font(.caption.weight(.medium))
-                        .foregroundStyle(.blue).padding(.top,4)
-                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(item["title"]+"，"+item["value"]+"，查看分项得分")
+            if item.flag("preview") {
+                caption(item,details).accessibilityElement(children:.combine)
+            } else {
+                Button { app.tap(item["action"]) } label: {
+                    caption(item,details)
+                }.buttonStyle(.plain).accessibilityLabel(item["title"]+"，"+item["value"]+"，查看分项得分")
+            }
         }.padding(13).glassCard(22)
+    }
+    private func caption(_ item:Entry,_ details:String) -> some View {
+        VStack(alignment:.leading,spacing:5) {
+            Text(item["title"]).font(.subheadline.weight(.semibold))
+                .lineLimit(2,reservesSpace:true).multilineTextAlignment(.leading)
+            if !item["flag"].isEmpty && item["flag"] != item["value"] {
+                Text(item["flag"]).font(.caption.bold()).foregroundStyle(item.signal ?? .secondary).lineLimit(1)
+            }
+            Text(details.isEmpty ? item["attribute"]:details).font(.caption)
+                .lineLimit(2).foregroundStyle(.secondary)
+            if item.flag("preview") {
+                Label("正在核对",systemImage:"hourglass").font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary).padding(.top,4)
+            } else {
+                Label("分项得分",systemImage:"chart.bar").font(.caption.weight(.medium))
+                    .foregroundStyle(.blue).padding(.top,4)
+            }
+        }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
     }
 }
 
@@ -1952,15 +1979,18 @@ private struct FormPanel: View {
     @EnvironmentObject var app: Campus
     var data: Entry { app.scene.group("modal") }
     var body: some View {
+        let rows = data.items("rows")
+        // Pagination changes row counts, not the identity of the grade grid.
+        let layout = rows.contains { $0["type"] == "grade" } ? ["grade"] : rows.map { $0["type"] }
         NavigationStack {
             ScrollView {
-                ListRows(rows:data.items("rows"))
+                ListRows(rows:rows)
                     .padding(.horizontal,16).padding(.top,12).padding(.bottom,28)
                     .id(data["key"])
                     .transition(reduced ? .identity:.asymmetric(insertion:.opacity.combined(with:.offset(x:14,y:5)),removal:.opacity))
             }
             .animation(reduced ? nil:.easeInOut(duration:0.25),value:data["key"])
-            .animation(reduced ? nil:.easeInOut(duration:0.21),value:data.items("rows").map { $0["type"] })
+            .animation(reduced ? nil:.easeInOut(duration:0.21),value:layout)
             .scrollDismissesKeyboard(.interactively)
             .clipped()
             .navigationTitle(data["title"])

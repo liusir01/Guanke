@@ -106,3 +106,44 @@ test('手动检查显示明确结果、可重试、忽略过时回调，关闭�
   finish({type:'verify'});a.match(g.body,/安装包校验失败/)
  }
 })
+test('备用清单仅传递安全的附件编号，落后的副本不得覆盖新版或已就绪的文件',()=>{
+ for(const android of [true,false]){
+  const store=new Map(),sent=[]
+  const open=()=>{
+   const send=raw=>sent.push(JSON.parse(raw))
+   const app={document:{hidden:false,addEventListener(){}},navigator:{onLine:true},addEventListener(){},toast(){},modal:'',tab:'me',render(){},setTimeout(){},clearTimeout(){},setInterval(){},GKLink:{isBusy:()=>false},
+    localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
+    E:x=>x,I:()=>'',btn:(id,label)=>label,segmented:()=>'',md:()=>'',now:()=>({date:'',time:''}),show:(title,body,mode)=>{app.body=body;app.modal=mode}}
+   if(android)app.GuankeDevice={release:send}
+   else app.webkit={messageHandlers:{release:{postMessage:send}}}
+   vm.createContext(app);vm.runInContext(src('web/update.js'),app);app.GKUpdate.init();return app
+  }
+  const app=open()
+  const deliver=(r,origin='snapshot')=>{
+   app.GKUpdate.action('versionCheck')
+   app.gkRelease({id:sent.at(-1).id,type:'metadata',origin,release:r})
+  }
+  app.GKUpdate.action('version')
+  app.gkRelease({id:sent.at(-1).id,type:'metadata',origin:'snapshot',release:release('2.0.0')})
+  a.doesNotMatch(app.body,/已是最新版/);a.equal(store.size,0)
+  deliver(release());a.match(app.body,/已是最新版/);a.match(app.body,/备用线路/)
+  const r=release('3.4.1')
+  r.assets.forEach((x,i)=>x.id=8452+i)
+  deliver(r,'github')
+  const valid=[...store.values()][0]
+  for(const artifact of [release('3.4.0'),{...r,assets:[]},{...r,assets:r.assets.map(a=>({...a,digest:'sha256:'+'f'.repeat(64)}))}]){
+   deliver(artifact)
+   a.equal([...store.values()][0],valid)
+   a.doesNotMatch(app.body,/已是最新版/)
+  }
+  const fresh=open();fresh.GKUpdate.action('version')
+  a.match(fresh.body,/3\.4\.1/);fresh.GKUpdate.action('versionDownload')
+  const job=sent.at(-1)
+  a.equal(job.assetId,android?8452:8453);a.equal(job.cmd,'download')
+  a.ok(!('url' in job))
+  for(const id of ['https://example.org',-1,0,0.5,Number.MAX_SAFE_INTEGER+1]){
+   const record={...r,assets:r.assets.map(a=>({...a,id}))}
+   a.ok(!('assetId' in U.metadata(record,android)))
+  }
+ }
+})

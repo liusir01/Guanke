@@ -7,7 +7,7 @@ const academic=['record','verify','status','comparison','graduation','conclusion
 const kinds=['grade','exam','attendance','completion','classroom','plan','result','inclass','level','teach','cal','list',...academic]
 const isText=v=>typeof v==='string'&&v.length<=200
 const num=v=>{
- const raw=String(v??'').trim()
+ const raw=String(v??'').trim().replace(/[０-９．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0))
  return /^\d{1,4}(?:\.\d{1,5})?$/.test(raw)?Number(raw):null
 }
 // The comparison screen can only select labels that the school supplied.
@@ -84,7 +84,13 @@ function visibleParts(parts){
   return /^(?:[-·–—―‐_\/\s]+|暂无(?:成绩|数据)?|未(?:公布|发布|录入|给出|填写|设置)|待公布|无|null|undefined|n\/a)$/i.test(s)?'':s
  }
  return parts.map(({name,score,weight})=>({name,score:clean(score),weight:clean(weight)}))
-  .filter(({score,weight})=>score!==''||weight!==''&&!/^[+-]?0+(?:\.0+)?\s*[%％]?$/.test(weight.normalize('NFKC')))
+  .filter(({score,weight})=>{
+   // A published zero weight removes the component, even when the school
+   // fills the score with "0". A genuine zero score still counts otherwise.
+   const label=weight.normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]/g,'').replace(/^(?:占比|权重|比例)[:：]?/,'')
+   if(/^[+−-]?(?:0+(?:\.0*)?|\.0+)(?:%|‰)?$/.test(label))return false
+   return score!==''||weight!==''
+  })
 }
 function matchesGrade(result,row,index){
  return partsValid(result)&&!!row&&result.index===index+1&&result.name===row.name&&
@@ -144,25 +150,35 @@ function search(rows,q){
 // Exclude ambiguous retakes instead of guessing which attempt is effective.
 function gradeProfiles(records){
  const groups=['必修','专业选修','必修与专业选修'].map(title=>({title,rows:[]}))
+ const all={title:'全部课程',rows:[]}
  const courseCount=new Map()
  for(const r of records){
   const code=(r.code||'').trim()
   if(code)courseCount.set(code,(courseCount.get(code)||0)+1)
  }
- let uncertain=0
+ let uncertain=0,omitted=0
  for(const r of records){
   const words=[r.attribute,r.category].map(x=>String(x||'').normalize('NFKC').trim())
   const required=words.some(t=>/^(?:(?:公共|专业|学科|通识|专业基础|公共基础|实践|基础|核心|教育))?必修(?:课|课程)?$/.test(t))
   const elective=words.some(t=>/^(?:专业(?:任选|限选|选修)|专选)(?:课|课程)?$/.test(t))||
    words.some(t=>/^(?:选修|任选|限选)(?:课|课程)?$/.test(t))&&words.some(t=>/^专业(?:基础)?(?:课|课程)?$/.test(t))
-  if(!required&&!elective)continue
   const code=(r.code||'').trim(),p=num(r.points)
-  if(required===elective||code&&courseCount.get(code)>1||/原始|无效|作废|不计|待定|未公布|免修|缓考|重修|补考/.test([r.flag,r.score,r.examType].join(' '))||
-     /[0-9\u4e00-\u9fa5]/.test(r.retake||'')||!num(r.credit)||p==null||p>10){uncertain++;continue}
+  if(code&&courseCount.get(code)>1||/原始|无效|作废|不计|待定|未公布|免修|缓考|重修|补考/.test([r.flag,r.score,r.examType].join(' '))||
+     /[0-9\u4e00-\u9fa5]/.test(r.retake||'')||!num(r.credit)||p==null||p>10){
+   omitted++
+   if(required||elective)uncertain++
+   continue
+  }
+  // Include published GPAs for qualitative marks and public electives.
+  // Marks and grade points never substitute for one another.
+  all.rows.push(r)
+  if(!required&&!elective)continue
+  if(required===elective){uncertain++;continue}
   groups[required?0:1].rows.push(r);groups[2].rows.push(r)
  }
- return {groups:groups.map(g=>({title:g.title,count:g.rows.length,...metrics(g.rows),
-  total:g.rows.reduce((a,r)=>a+num(r.credit)*num(r.points),0)})),uncertain}
+ const aggregate=g=>({title:g.title,count:g.rows.length,...metrics(g.rows),
+  total:g.rows.reduce((a,r)=>a+num(r.credit)*num(r.points),0)})
+ return {groups:groups.map(aggregate),uncertain,all:aggregate(all),omitted}
 }
 const api={gradeProfiles,kinds,academic,validChoices,valid,partsValid,visibleParts,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
 if(typeof module!=='undefined')module.exports=api;else root.GKStudy=api

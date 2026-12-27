@@ -123,11 +123,20 @@
    }
    return
   }
+  if(node.id==='studyResults'&&node.dataset.gradePending==='1'){
+   // The sheet's first measure already contains three two-column rows.
+   // Do not include placeholders in the school data, filters or totals.
+   const cards=node.querySelectorAll('.gradeRow')
+   for(const card of cards)describe(card,out)
+   for(let i=cards.length;i<6;i++)out.push({type:'grade',placeholder:true})
+   return
+  }
   if(c.contains('gradeRow')){
    const ctl=node.querySelector('[data-include]'),main=node.querySelector('[data-a^="parts:"]')
    const b=block('grade',txt(node.querySelector('b')),txt(node.querySelector('small')),main?.dataset.a||'',txt(node.querySelector('strong')))
    Object.assign(b,{credit:node.dataset.credit||'',point:node.dataset.point||'',attribute:node.dataset.attr||'',term:node.dataset.term||'',tone:0,signal:GKStatus.grade(b.value,node.dataset.flag),flag:node.dataset.flag||''})
-   if(ctl){b.id=fields.push(ctl)-1;b.on=ctl.checked;b.selectable=true}
+   if(!main)b.preview=true
+   else if(ctl){b.id=fields.push(ctl)-1;b.on=ctl.checked;b.selectable=true}
    out.push(b);return
   }
   if(c.contains('component')){out.push(component(node));return}
@@ -561,7 +570,7 @@
   if(!demo)data.push(['课表图片','weekImage','',3],['日历提醒','export','',2])
   data.push(['备份学期','backup','',0],['恢复课表','import','',5])
   out.rows.push(heading('数据与分享'),tiles(data,true),heading('关于'),tiles([
-   ['应用更新','version',GKUpdate.summary(),0],['关于莞课','about','版本 3.2.2',1]]))
+   ['应用更新','version',GKUpdate.summary(),0],['关于莞课','about','版本 3.2.3',1]]))
  }
  function publish(){
   nextFrame=false

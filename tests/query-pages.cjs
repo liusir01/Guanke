@@ -49,7 +49,7 @@ const scoreRoute='/kscj/pscj_list.do'
 function components(mode='normal'){
  const keys=['seq','cjxm4','cjxm4bl','cjxm3','cjxm3bl','cjxm2','cjxm2bl','cjxm1','cjxm1bl','cjxm5','cjxm5bl','cjxm6','cjxm6bl','zcj']
  const labels=['序号','技能成绩','技能成绩比例','平时成绩','平时成绩比例','期中成绩','期中成绩比例','期末成绩','期末成绩比例','预留成绩','预留比例','空置成绩','空置比例','总成绩']
- const values=['1','','10%','93','40%','0','0%','85','50%','','0%','—','',mode==='mismatch'?'70':'89']
+ const values=['1','','10%','93','40%','0','0%','85','50%','95','0%','—','',mode==='mismatch'?'70':'89']
  if(mode==='noParts')values.fill('',1,values.length-1)
  return doc('<div class="layui-table-view"><div class="layui-table-box"><div class="layui-table-header"><table><tr>'+keys.map((k,i)=>'<th data-field="'+k+'">'+labels[i]+'</th>').join('')+'</tr></table></div><div class="layui-table-main"><table><tbody><tr>'+keys.map((k,i)=>'<td data-field="'+k+'">'+values[i]+'</td>').join('')+'</tr></tbody></table></div></div></div>')
 }

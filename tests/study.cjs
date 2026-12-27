@@ -7,11 +7,11 @@ test('绩点、均分采用各自的有效学分，不把空项和等级成绩�
  a.equal(g.gpa,2.96);a.equal(g.weighted,77.25)
  a.equal(S.metrics([]).weighted,null);a.equal(S.metrics([{credit:'3',points:'缺考',score:'缺考'}]).gpa,null)
 })
-test('分项只隐藏空项，保留真实零分、有效占比和定性结果',()=>{
+test('明确为零的占比和空项不显示，保留有效零分与定性结果',()=>{
  const rows=[['',''],['—','--'],['未公布','0%'],[null,'０．０％'],[' ','0.00'],['未录入','25%'],['0',''],['0','0%'],['缺考','—'],['良好','30%'],['未公布','0.1%']].map(([score,weight],i)=>({name:String(i),score,weight}))
  const saved=JSON.stringify(rows)
  a.deepEqual(S.visibleParts(rows).map(r=>[r.name,r.score,r.weight]),[
-  ['5','','25%'],['6','0',''],['7','0','0%'],['8','缺考',''],['9','良好','30%'],['10','','0.1%']
+  ['5','','25%'],['6','0',''],['8','缺考',''],['9','良好','30%'],['10','','0.1%']
  ])
  a.deepEqual(S.visibleParts(rows.slice(0,5)),[])
  a.equal(JSON.stringify(rows),saved)
@@ -79,4 +79,26 @@ test('同步只读桥固定查询范围，屏蔽敏感的考试与考勤列',()=
  const source=fs.readFileSync(path.join(__dirname,'../bridge/school-sync.js'),'utf8')
  a.doesNotMatch(source,/准考证号|考勤人|身份证|手机号|密码|document\.cookie|sessionStorage|localStorage|fetch\(|XMLHttpRequest|\.submit\(/)
  for(const p of ['/kscj/cjcx_frm','/xsks/xsksap_query','/kqgl/xskq_list.do','/xxwcqk/xxwcqk_idxontx.do','/kbxx/jsjy_query'])a.ok(source.includes(p))
+})
+test('零占比优先于得分，半角全角和空格的写法一致',()=>{
+ const weights=['0','0.00','0 %','０．００％',' 0 . 0 ％ ','.0%','-0%','＋0.0％','占比：0%','比例0.0％','0.00‰','０\u200b％']
+ const rows=weights.flatMap(weight=>['','0','良','93','缓考'].map(score=>({name:'期中',weight,score})))
+ a.deepEqual(S.visibleParts(rows),[])
+ const keep=[['0','20%'],['0','0.1%'],['95',''],['','30%'],['优','40%']].map(([score,weight])=>({name:'成绩',score,weight}))
+ a.deepEqual(S.visibleParts(keep),keep)
+})
+test('等级成绩用教务绩点、学分加权，均分单独计算，公选课在全部课程中可查',()=>{
+ const rows=[
+  ['良','３．５','２','必修'],['优','4.0','1','专业选修'],['合格','2','1','公选课'],
+  ['中','0','1','必修'],['良','','3','专选'],['85','3','3','必修'],['70','2','1','专业选修']
+ ].map(([score,points,credit,attribute],i)=>({name:'例'+i,code:'T'+i,score,points,credit,attribute}))
+ const selected=S.metrics(rows)
+ a.equal(selected.pointRows,6);a.equal(selected.pointCredits,9);a.equal(selected.gpa,24/9)
+ a.equal(selected.markRows,2);a.equal(selected.markCredits,4);a.equal(selected.weighted,81.25)
+ a.equal(S.metrics(rows.slice(0,5)).weighted,null)
+ const report=S.gradeProfiles(rows)
+ a.equal(report.all.gpa,selected.gpa);a.equal(report.all.weighted,selected.weighted)
+ a.equal(report.all.total,24);a.equal(report.omitted,1)
+ a.equal(report.groups[2].total,22);a.equal(report.groups[2].pointCredits,8)
+ a.equal(report.groups[0].gpa,16/6);a.equal(report.groups[1].gpa,3)
 })

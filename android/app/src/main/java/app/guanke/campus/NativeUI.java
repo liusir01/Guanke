@@ -41,6 +41,7 @@ final class NativeUI extends FrameLayout {
     private boolean lastOverview;
     private LinearLayout body;
     private ScrollView mainScroll,sheetScroll;
+    private static final Object STUDY_PROGRESS_LABEL=new Object();
     private String active="",signature="",panelKey="",panelSignature="";
     private boolean dark=false,destroyed=false;
     private View waiting,toaster;
@@ -416,7 +417,8 @@ final class NativeUI extends FrameLayout {
             }
             case "loading":{
                 LinearLayout l=row();pad(l,10,14);l.addView(new ProgressBar(host),lp(dp(26),dp(26)));
-                TextView text=label(title,14,blue,false,Gravity.START);pad(text,12,3);l.addView(text,flex(-2));return l;
+                TextView text=label(title,14,blue,false,Gravity.START);text.setTag(STUDY_PROGRESS_LABEL);
+                pad(text,12,3);l.addView(text,flex(-2));return l;
             }
             case "meter":return meter(data.optDouble("progress"),tone);
             default:break;
@@ -587,6 +589,21 @@ final class NativeUI extends FrameLayout {
     }
     void showPanel(JSONObject panel,boolean theme){
         String key=panel.optString("key");String data=panel.toString();
+        // A new page count alone should not replay the panel entrance, reset
+        // the scroll position or replace every grade view during pagination.
+        if("课程成绩".equals(panel.optString("title"))){
+            JSONArray rows=panel.optJSONArray("rows");
+            for(int i=0;rows!=null&&i<rows.length();i++){
+                JSONObject r=rows.optJSONObject(i);
+                if(r==null||!"loading".equals(r.optString("type")))continue;
+                data=data.replace(r.toString(),"null");
+                if(!theme&&data.equals(panelSignature)&&body!=null){
+                    TextView label=body.findViewWithTag(STUDY_PROGRESS_LABEL);
+                    if(label!=null){label.setText(r.optString("title"));return;}
+                }
+                break;
+            }
+        }
         if(!theme&&data.equals(panelSignature))return;
         String section=sectionState(panel.optJSONArray("rows"));
         boolean changedSection=!section.equals(lastSection);

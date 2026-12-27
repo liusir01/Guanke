@@ -115,12 +115,15 @@ window.GKStudyUI=(()=>{
  }
  function progress(n,total,firstPage){
   const label=$('#studyLoading')
-  if(label&&kind)label.textContent='已核对 '+n+(total?' / '+total:'')+' 条，正在翻页…'
   const pane=$('#studyResults')
-  if(kind==='grade'&&loading&&pane&&!pane.children.length&&!cache.has('grade')&&
+  if(!kind||!loading||!label)return
+  const message='已核对 '+n+(total?' / '+total:'')+' 条，正在翻页…'
+  label.textContent=message
+  if(kind==='grade'&&pane?.dataset.gradePending==='1'&&!pane.children.length&&!cache.has('grade')&&
      firstPage?.rows?.length&&GKStudy.valid('grade',firstPage)){
-   pane.innerHTML='<p class="hint">先显示已读课程，全部核对完成后可筛选并查看分项。</p>'+
-    firstPage.rows.slice(0,20).map(row=>'<article class="studyCard">'+head(row.name,join(row.term,row.credit?row.credit+' 学分':''),'<strong>'+E(row.score||'待公布')+'</strong>')+'</article>').join('')
+   // Preview the first verified page without assigning actions, selection
+   // indices or summary values until all pages have been checked.
+   pane.innerHTML=div('studyList',firstPage.rows.slice(0,20).map((x,i)=>gradeCard(x,i,true)).join(''))
   }
  }
  function failed(k,msg,code){
@@ -225,9 +228,14 @@ window.GKStudyUI=(()=>{
   const emptyState=(!s&&!loading&&kind!=='list')?empty('cloud-off','暂时没有可显示的结果','你可以重新查询，或在学校原页核对。',btn('studyRefresh','重新查询','secondary')):''
   const footer=div('studyFooter',btn('studyClear','清除查询记录','text')+btn('studySource',I('external-link',15)+'核对学校原页','text'))
   const finder=kind==='list'?'<label>学校课程名称或编号<input type="search" id="catalogueTerm" maxlength="48" placeholder="至少 2 个字" value="'+E(keyword)+'"></label>'+(loading?'':btn('studyLookup','查询学校课程','primary block')):''
-  show(title(kind),'<section class="study">'+finder+intro(s)+academicHeader(s)+(s&&s.rows.length?controls(s):'')+'<div id="studyResults"></div>'+emptyState+
+  const tools=s&&s.rows.length?controls(s):''
+  const ready=kind==='grade'&&s?.rows.length
+  const pending=kind==='grade'&&loading&&!s?' data-grade-pending="1"':''
+  // A cache hit should publish a complete grid in the first sheet update.
+  const body=ready?resultList(s):''
+  show(title(kind),'<section class="study">'+finder+intro(s)+academicHeader(s)+tools+'<div id="studyResults"'+pending+'>'+body+'</div>'+emptyState+
    '<p class="hint">查询结果仅在本次使用中暂存，退出学校登录时清除。'+(['exam','inclass'].includes(kind)?'单独加入日程的考试会保留。':'')+'</p>'+footer+'</section>','study')
-  results()
+  if(!ready)results()
  }
  function gradeActions(){
   const showPick=gradePick?'完成筛选':'筛选试算'
@@ -236,13 +244,14 @@ window.GKStudyUI=(()=>{
  function showAnalysis(){
   const current=cache.get('grade')
   if(loading||kind!=='grade'||!current?.rows.length||modal!=='study')return
-  const {groups,uncertain}=GKStudy.gradeProfiles(current.rows)
+  const {groups,uncertain,all,omitted}=GKStudy.gradeProfiles(current.rows)
   let html=div('studyBar',btn('partsBack',I('chevron-left',16)+'课程成绩','text')+'<small>已查学期 · 全部课程</small>')
   analysisOpen=true
-  html+=segmented('analysisGroup',[['0','必修'],['1','专业选修'],['2','合计']],String(analysisGroup),'full')
-  const g=groups[analysisGroup]
+  html+=segmented('analysisGroup',[['3','全部'],['0','必修'],['1','专业选修'],['2','两类合计']],String(analysisGroup),'full')
+  const g=analysisGroup===3?all:groups[analysisGroup]
+  const excluded=analysisGroup===3?omitted:uncertain
   html+='<h3>'+g.title+'</h3>'+stats(stat(g.count?fmt(g.gpa,3):'—','平均绩点'),stat(g.count?fmt(g.pointCredits):'—','计入学分'),stat(g.count?fmt(g.total,3):'—','学分绩点和'))
-  html+='<p class="hint">按已查到的课程属性、性质和教务绩点试算，含 '+g.count+' 门。'+(uncertain?'有 '+uncertain+' 条重复、补重修或信息不全的记录未纳入。':'')+'统计范围可能与学校有效成绩不同。</p>'
+  html+='<p class="hint">共 '+g.count+' 门。等级成绩有教务绩点时按学分计入绩点，均分仅计数字成绩。'+(excluded?'另有 '+excluded+' 条重复、补重修或信息不全的记录未纳入。':'')+'结果仅供参考。</p>'
   show('成绩分析','<section class="study">'+html+'</section>','study')
  }
  function grades(s){
@@ -252,12 +261,18 @@ window.GKStudyUI=(()=>{
   const included=a.filter(x=>!hidden.has(x)),g=GKStudy.metrics(included)
   let top=stats(stat(fmt(g.gpa),'加权绩点'),stat(fmt(g.weighted),'加权均分'),stat(fmt(g.pointCredits),'计入绩点的学分'))
   top+=graph('grade')
-  if(gradePick)top+='<details class="studyExplain"><summary>已选 '+included.length+' 门 · '+g.pointRows+' 门有可计绩点</summary><p>按所选课程的校方绩点和学分加权，均分只计算有数字成绩的课程。课程缺少对应数值时不参与该项，重修与重复课程请自行取消勾选。仅供试算，校方认定以正式成绩单为准。</p></details>'
+  if(gradePick)top+='<details class="studyExplain"><summary>已选 '+included.length+' 门 · '+g.pointRows+' 门有可计绩点</summary><p>等级成绩有教务绩点时按学分计入绩点，均分只计算数字成绩。重修与重复课程请自行取消勾选。仅供试算，校方认定以正式成绩单为准。</p></details>'
   if(!a.length)return top+noMatches()
   if(gradePick)top+='<div class="studyTitle"><b>科目明细</b>'+btn('studyReset','全部计入','text')+'</div>'
-  return top+div('studyList',a.slice(0,limit).map((x,i)=>'<article class="gradeRow" data-flag="'+E(x.flag||'')+'" data-credit="'+E(x.credit||'')+'" data-point="'+E(x.points||'')+'" data-attr="'+E(x.attribute||'')+'" data-term="'+E(x.term||'')+'">'+
-    (gradePick?'<label class="studyCheck"><input type="checkbox" data-include="'+i+'" aria-label="计入 '+E(x.name)+'" '+(hidden.has(x)?'':'checked')+'></label>':'')+
-    btn('parts:'+i,head(x.name,join(x.credit?x.credit+' 学分':'',x.points?'绩点 '+x.points:'',x.attribute),'<strong>'+E(x.score||'待公布')+'</strong>')+'<small>查看分项 '+I('chevron-right',14)+'</small>','gradeDetail')+'</article>').join(''))
+  return top+div('studyList',a.slice(0,limit).map((x,i)=>gradeCard(x,i,false)).join(''))
+ }
+ function gradeCard(x,i,preview){
+  const heading=head(x.name,join(x.credit?x.credit+' 学分':'',x.points?'绩点 '+x.points:'',x.attribute),'<strong>'+E(x.score||'待公布')+'</strong>')
+  const detail=preview?div('gradeDetail',heading+'<small>正在核对</small>'):
+   btn('parts:'+i,heading+'<small>查看分项 '+I('chevron-right',14)+'</small>','gradeDetail')
+  return '<article class="gradeRow" data-flag="'+E(x.flag||'')+'" data-credit="'+E(x.credit||'')+'" data-point="'+E(x.points||'')+'" data-attr="'+E(x.attribute||'')+'" data-term="'+E(x.term||'')+'">'+
+   (!preview&&gradePick?'<label class="studyCheck"><input type="checkbox" data-include="'+i+'" aria-label="计入 '+E(x.name)+'" '+(hidden.has(x)?'':'checked')+'></label>':'')+
+   detail+'</article>'
  }
  function breakdown(){
   if(!selectedPart)return
@@ -467,7 +482,10 @@ window.GKStudyUI=(()=>{
    return
   }
   if(!s.rows.length){rows=[];node.innerHTML=empty('calendar-check','学校暂未查到记录',kind==='exam'?'当前学期没有已公布的考试安排，后续可刷新查看。':'已按学校默认范围查询。请留意学校公布时间。');return}
-  node.innerHTML=(({grade:grades,exam:exams,inclass:exams,attendance,completion,classroom:rooms})[kind]||moduleRows)(s)+(rows.length>limit?btn('studyMore','再看 '+Math.min(30,rows.length-limit)+' 条','secondary block top'):'')
+  node.innerHTML=resultList(s)
+ }
+ function resultList(s){
+  return (({grade:grades,exam:exams,inclass:exams,attendance,completion,classroom:rooms})[kind]||moduleRows)(s)+(rows.length>limit?btn('studyMore','再看 '+Math.min(30,rows.length-limit)+' 条','secondary block top'):'')
  }
  function addExam(i){
   if(!['exam','inclass'].includes(kind)||!rows[i]||demo)return
@@ -509,8 +527,8 @@ window.GKStudyUI=(()=>{
      draw()
     }
     break
-   case 'gradeAnalysis':analysisGroup=0;showAnalysis();break
-   case 'analysisGroup':if(analysisOpen&&/^[0-2]$/.test(b)){analysisGroup=Number(b);showAnalysis()}break
+   case 'gradeAnalysis':analysisGroup=3;showAnalysis();break
+   case 'analysisGroup':if(analysisOpen&&/^[0-3]$/.test(b)){analysisGroup=Number(b);showAnalysis()}break
    case 'parts':pickPart(+b);break
    case 'partsBack':partBack();break
    case 'partRefresh':if(selectedPart)pickPart(selectedPart.i,true);break

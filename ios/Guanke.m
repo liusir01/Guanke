@@ -85,6 +85,253 @@ static UIButton *button(id target,SEL action,NSString *title){
     return b;
 }
 
+// The embedded app requests a version or an asset id. Endpoints, filenames
+// and redirect rules are native constants, independent of the school WebView.
+static BOOL GKReleaseVersion(NSString *v){
+    if(v.length<5||v.length>14)return NO;
+    NSArray *parts=[v componentsSeparatedByString:@"."];
+    if(parts.count!=3)return NO;
+    for(NSUInteger i=0;i<parts.count;i++){
+        NSString *p=parts[i];
+        if(!p.length||p.length>4||(p.length>1&&[p characterAtIndex:0]=='0'))return NO;
+        for(NSUInteger j=0;j<p.length;j++){
+            unsigned short c=[p characterAtIndex:j];
+            if(c<'0'||c>'9')return NO;
+        }
+    }
+    return YES;
+}
+static NSInteger GKReleaseNumber(id n){
+    if(![n isKindOfClass:[NSNumber class]]||[n isKindOfClass:[@YES class]])return 0;
+    double value=[n doubleValue];
+    return value>0&&value<=9007199254740991.0&&value==(double)[n integerValue]?[n integerValue]:0;
+}
+static BOOL GKReleaseHash(NSString *hash){
+    if(hash.length!=64)return NO;
+    for(NSUInteger i=0;i<64;i++){
+        unsigned short c=[hash characterAtIndex:i];
+        if((c<'0'||c>'9')&&(c<'a'||c>'f'))return NO;
+    }
+    return YES;
+}
+static NSString *GKReleaseFile(NSString *v){
+    return [NSString stringWithFormat:@"Guanke-%@-ios-unsigned.ipa",v];
+}
+static NSString *GKReleaseURL(NSString *v){
+    return [NSString stringWithFormat:@"https://github.com/spark-official701/Guanke/releases/download/v%@/%@",v,GKReleaseFile(v)];
+}
+static BOOL GKReleaseSize(NSInteger n){return n>=10000&&n<=33554432;}
+
+// A partial release is valid while an installer is still being published.
+// A present but malformed iOS installer instead warrants trying another source.
+static NSDictionary *GKReleaseMetadata(NSData *body){
+    id obj=[NSJSONSerialization JSONObjectWithData:body options:0 error:0];
+    if(![obj isKindOfClass:[NSDictionary class]])return nil;
+    NSDictionary *item=obj;
+    NSString *tag=str(item[@"tag_name"]);
+    if(![tag hasPrefix:@"v"]||![item[@"draft"] isKindOfClass:[@NO class]]||[item[@"draft"] boolValue]||
+       ![item[@"prerelease"] isKindOfClass:[@NO class]]||[item[@"prerelease"] boolValue])return nil;
+    NSString *v=[tag substringFromIndex:1];
+    NSArray *assets=item[@"assets"];
+    if(!GKReleaseVersion(v)||![assets isKindOfClass:[NSArray class]])return nil;
+    NSString *file=GKReleaseFile(v);
+    BOOL found=NO;
+    for(NSUInteger i=0;i<assets.count;i++){
+        NSDictionary *entry=assets[i];
+        if(![entry isKindOfClass:[NSDictionary class]])return nil;
+        if(![str(entry[@"name"]) isEqualToString:file]||![str(entry[@"state"]) isEqualToString:@"uploaded"])continue;
+        NSString *digest=str(entry[@"digest"]);
+        if(found||![str(entry[@"browser_download_url"]) isEqualToString:GKReleaseURL(v)]||
+           !GKReleaseSize(GKReleaseNumber(entry[@"size"]))||![digest hasPrefix:@"sha256:"]||
+           !GKReleaseHash([digest substringFromIndex:7]))return nil;
+        found=YES;
+    }
+    return item;
+}
+
+typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
+
+// Metadata sources can overlap if the primary stalls. Each has an independent
+// buffer and result. Package downloads are sequential, even after redirects.
+@interface GKReleaseAttempt : NSObject
+@property(nonatomic,strong) NSMutableData *body;
+@property(nonatomic,copy) NSString *reason;
+@property(nonatomic) NSUInteger index,redirects;
+@property(nonatomic) BOOL accepted;
+@end
+@implementation GKReleaseAttempt
+@end
+
+@interface GKReleaseTransfer : NSObject <NSURLSessionDataDelegate>
+@property(nonatomic,strong) NSURLSession *session;
+@property(nonatomic,strong) NSMutableDictionary *active;
+@property(nonatomic,copy) NSArray<NSString *> *sources;
+@property(nonatomic,copy) NSString *digest,*failure;
+@property(nonatomic,copy) GKReleaseReply reply;
+@property(nonatomic) NSUInteger expected,nextIndex;
+- (void)begin:(NSArray<NSString *> *)sources size:(NSUInteger)size digest:(NSString *)digest reply:(GKReleaseReply)reply;
+@end
+
+@implementation GKReleaseTransfer
+- (void)finish:(NSDictionary *)result verified:(NSData *)data{
+    GKReleaseReply reply=self.reply;
+    if(!reply)return;
+    self.reply=nil;
+    self.active=nil;
+    [self.session invalidateAndCancel];
+    self.session=nil;
+    reply(result,data);
+}
+// Every state transition, including timeouts, runs on the serial delegate
+// queue. Late timers and cancelled callbacks cannot complete a second time.
+- (void)after:(NSTimeInterval)seconds perform:(void (^)(GKReleaseTransfer *))action{
+    __weak GKReleaseTransfer *weakSelf=self;
+    __weak NSOperationQueue *queue=self.session.delegateQueue;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(seconds*NSEC_PER_SEC)),dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
+        [queue addOperationWithBlock:^{
+            GKReleaseTransfer *current=weakSelf;
+            if(current.reply)action(current);
+        }];
+    });
+}
+- (NSMutableURLRequest *)requestForURL:(NSURL *)url{
+    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:url];
+    request.cachePolicy=NSURLRequestReloadIgnoringLocalCacheData;
+    request.HTTPShouldHandleCookies=NO;
+    // The request timeout is an inactivity limit. The resource timeout caps
+    // a transfer that keeps trickling, and the operation has a final deadline.
+    request.timeoutInterval=self.expected?30:9;
+    [request setValue:@"Guanke-Release-Check" forHTTPHeaderField:@"User-Agent"];
+    [request setValue:@"no-cache" forHTTPHeaderField:@"Cache-Control"];
+    NSString *accept=[url.host.lowercaseString isEqualToString:@"api.github.com"]?@"application/vnd.github+json":@"application/json, text/plain";
+    [request setValue:self.expected?@"application/octet-stream":accept forHTTPHeaderField:@"Accept"];
+    if(self.expected)[request setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
+    return request;
+}
+- (void)nextSource{
+    if(!self.reply)return;
+    if(self.nextIndex>=self.sources.count){
+        if(!self.active.count)[self finish:@{@"type":self.failure?:@"error"} verified:nil];
+        return;
+    }
+    GKReleaseAttempt *attempt=[GKReleaseAttempt new];
+    attempt.index=self.nextIndex++;
+    attempt.body=[NSMutableData data];
+    NSURL *url=[NSURL URLWithString:self.sources[attempt.index]];
+    NSURLSessionDataTask *task=[self.session dataTaskWithRequest:[self requestForURL:url]];
+    self.active[@(task.taskIdentifier)]=attempt;
+    [task resume];
+    if(!self.expected&&self.nextIndex<self.sources.count){
+        NSUInteger standby=self.nextIndex;
+        [self after:2.5 perform:^(GKReleaseTransfer *operation){
+            if(operation.nextIndex==standby)[operation nextSource];
+        }];
+    }
+}
+- (void)begin:(NSArray<NSString *> *)sources size:(NSUInteger)size digest:(NSString *)digest reply:(GKReleaseReply)reply{
+    self.sources=sources;
+    self.expected=size;
+    self.digest=digest;
+    self.reply=reply;
+    self.active=[NSMutableDictionary dictionary];
+    NSURLSessionConfiguration *config=[NSURLSessionConfiguration ephemeralSessionConfiguration];
+    config.HTTPShouldSetCookies=NO;
+    config.HTTPCookieStorage=nil;
+    config.URLCredentialStorage=nil;
+    config.URLCache=nil;
+    config.waitsForConnectivity=NO;
+    config.timeoutIntervalForRequest=size?30:9;
+    config.timeoutIntervalForResource=size?120:9;
+    self.session=[NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:nil];
+    [self after:size?175:15 perform:^(GKReleaseTransfer *operation){
+        NSString *reason=[operation.failure isEqualToString:@"verify"]?@"verify":@"timeout";
+        [operation finish:@{@"type":reason} verified:nil];
+    }];
+    [self.session.delegateQueue addOperationWithBlock:^{[self nextSource];}];
+}
+- (BOOL)allowsURL:(NSURL *)url attempt:(GKReleaseAttempt *)attempt{
+    if(![url.scheme.lowercaseString isEqualToString:@"https"]||!url.host.length||url.user||url.password||
+       (url.port&&url.port.integerValue!=443))return NO;
+    NSString *source=self.sources[attempt.index];
+    if([url.absoluteString isEqualToString:source])return YES;
+    // Metadata and Pages assets are pinned to their exact URLs. GitHub
+    // redirects release assets to a short-lived signed URL on its own CDN.
+    if(!self.expected||[source hasPrefix:@"https://spark-official701.github.io/"])return NO;
+    return [url.absoluteString isEqualToString:self.sources.firstObject]||
+           [@[@"objects.githubusercontent.com",@"release-assets.githubusercontent.com",
+              @"github-releases.githubusercontent.com"] containsObject:url.host.lowercaseString];
+}
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest *))completion{
+    GKReleaseAttempt *attempt=self.active[@(task.taskIdentifier)];
+    BOOL allow=attempt&&attempt.redirects<4&&[request.HTTPMethod isEqualToString:@"GET"]&&[self allowsURL:request.URL attempt:attempt];
+    if(allow)attempt.redirects++;
+    completion(allow?[self requestForURL:request.URL]:nil);
+}
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completion{
+    GKReleaseAttempt *attempt=self.active[@(task.taskIdentifier)];
+    if(!attempt){completion(NSURLSessionResponseCancel);return;}
+    NSInteger status=[response isKindOfClass:[NSHTTPURLResponse class]]?[(NSHTTPURLResponse *)response statusCode]:0;
+    long long count=response.expectedContentLength;
+    BOOL download=self.expected>0;
+    if(![self allowsURL:response.URL attempt:attempt])attempt.reason=@"error";
+    else if(status!=200)attempt.reason=status==429||status==403?@"limited":status==404&&!download?@"missing":@"error";
+    else if([response.MIMEType.lowercaseString containsString:@"html"])attempt.reason=@"error";
+    else if(download&&count>=0&&count!=(long long)self.expected)attempt.reason=@"verify";
+    else if(!download&&(count==0||count>262144))attempt.reason=@"error";
+    attempt.accepted=!attempt.reason;
+    completion(attempt.accepted?NSURLSessionResponseAllow:NSURLSessionResponseCancel);
+}
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)chunk{
+    GKReleaseAttempt *attempt=self.active[@(task.taskIdentifier)];
+    if(!attempt.accepted)return;
+    NSUInteger limit=self.expected?:262144;
+    if(chunk.length<=limit-attempt.body.length){
+        [attempt.body appendData:chunk];
+        if(!self.expected||attempt.body.length<4)return;
+        const unsigned char *p=attempt.body.bytes;
+        if(p[0]=='P'&&p[1]=='K'&&p[2]==3&&p[3]==4)return;
+    }
+    attempt.reason=self.expected?@"verify":@"error";
+    attempt.accepted=NO;
+    [task cancel];
+}
+- (BOOL)matchesDigest:(GKReleaseAttempt *)attempt{
+    if(attempt.body.length!=self.expected)return NO;
+    unsigned char bytes[32];char hex[65];const char *digits="0123456789abcdef";
+    CC_SHA256(attempt.body.bytes,(unsigned int)attempt.body.length,bytes);
+    for(int i=0;i<32;i++){hex[i*2]=digits[bytes[i]>>4];hex[i*2+1]=digits[bytes[i]&15];}
+    hex[64]=0;
+    return [[NSString stringWithUTF8String:hex] isEqualToString:self.digest];
+}
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error{
+    NSNumber *key=@(task.taskIdentifier);
+    GKReleaseAttempt *attempt=self.active[key];
+    if(!attempt)return;
+    [self.active removeObjectForKey:key];
+    if(!error&&attempt.accepted){
+        if(self.expected){
+            if([self matchesDigest:attempt]){
+                [self finish:@{@"type":@"ready"} verified:attempt.body];
+                return;
+            }
+            attempt.reason=@"verify";
+        }else{
+            NSDictionary *item=GKReleaseMetadata(attempt.body);
+            if(item){
+                NSString *origin=attempt.index?@"snapshot":@"github";
+                [self finish:@{@"type":@"metadata",@"origin":origin,@"release":item} verified:nil];
+                return;
+            }
+        }
+    }
+    NSString *reason=attempt.reason?:(error.code==NSURLErrorTimedOut?@"timeout":@"error");
+    // Preserve primary API errors and a failed integrity check even if a
+    // later backup is missing or offline.
+    if(!self.failure||!attempt.index||[reason isEqualToString:@"verify"])self.failure=reason;
+    [self nextSource];
+}
+@end
+
 @class GKHome;
 @interface GKChannel : NSObject <WKScriptMessageHandler>
 @property(nonatomic,weak) GKHome *owner;
@@ -635,8 +882,7 @@ static UIButton *button(id target,SEL action,NSString *title){
     };
     [owner presentViewController:vc animated:YES completion:nil];
 }
-// Public release lookups use a separate ephemeral URL session. This never
-// uses the WebKit cookie store, and accepts no user-controlled download URL.
+// Never accept an arbitrary URL, destination or filename from web content.
 - (void)releaseCommand:(NSDictionary *)cfg{
     NSString *op=str(cfg[@"cmd"]);
     if([op isEqualToString:@"releases"]){
@@ -645,70 +891,47 @@ static UIButton *button(id target,SEL action,NSString *title){
     }
     BOOL download=[op isEqualToString:@"download"];
     if(!download&&![op isEqualToString:@"check"])return;
-    NSNumber *requestID=@([cfg[@"id"] integerValue]);
+    NSNumber *requestID=@(GKReleaseNumber(cfg[@"id"]));
     if(self.releaseBusy){[self send:@"gkRelease" args:@[@{@"type":@"busy",@"id":requestID}]];return;}
-    NSString *v=str(cfg[@"v"]),*digest=str(cfg[@"hash"]);
-    NSInteger size=[cfg[@"size"] integerValue];
-    NSString *path=@"https://api.github.com/repos/spark-official701/Guanke/releases/latest";
-    NSString *file=nil;
+    NSArray *sources=@[@"https://api.github.com/repos/spark-official701/Guanke/releases/latest",
+                       @"https://spark-official701.github.io/Guanke/latest.json",
+                       @"https://raw.githubusercontent.com/spark-official701/Guanke/main/docs/latest.json"];
+    NSString *file=nil,*digest=nil;
+    NSInteger size=0;
     if(download){
-        BOOL valid=v.length>=5&&v.length<=14&&[v componentsSeparatedByString:@"."].count==3&&
-            digest.length==64&&size>=10000&&size<=33554432;
-        for(NSUInteger i=0;valid&&i<v.length;i++){
-            unsigned short x=[v characterAtIndex:i];
-            if((x<'0'||x>'9')&&x!='.')valid=NO;
+        NSString *v=str(cfg[@"v"]);
+        digest=str(cfg[@"hash"]);
+        size=GKReleaseNumber(cfg[@"size"]);
+        if(!GKReleaseVersion(v)||!GKReleaseHash(digest)||!GKReleaseSize(size)){
+            [self send:@"gkRelease" args:@[@{@"type":@"verify",@"id":requestID}]];
+            return;
         }
-        if(!valid){[self send:@"gkRelease" args:@[@{@"type":@"verify",@"id":requestID}]];return;}
-        file=[NSString stringWithFormat:@"Guanke-%@-ios-unsigned.ipa",v];
-        path=[NSString stringWithFormat:@"https://github.com/spark-official701/Guanke/releases/download/v%@/%@",v,file];
+        file=GKReleaseFile(v);
+        NSString *direct=GKReleaseURL(v);
+        NSString *pages=[@"https://spark-official701.github.io/Guanke/files/" stringByAppendingString:file];
+        NSInteger assetID=GKReleaseNumber(cfg[@"assetId"]);
+        if(assetID){
+            NSString *api=[NSString stringWithFormat:@"https://api.github.com/repos/spark-official701/Guanke/releases/assets/%ld",(long)assetID];
+            sources=@[direct,pages,api];
+        }else sources=@[direct,pages]; // Existing installations may have an older cached descriptor.
     }
     self.releaseBusy=YES;
-    NSURLSessionConfiguration *config=[NSURLSessionConfiguration ephemeralSessionConfiguration];
-    config.HTTPShouldSetCookies=NO;
-    config.timeoutIntervalForRequest=20;
-    config.timeoutIntervalForResource=download?180:30;
-    NSURLSession *session=[NSURLSession sessionWithConfiguration:config];
-    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:path]];
-    request.cachePolicy=NSURLRequestReloadIgnoringLocalCacheData;
-    [request setValue:@"Guanke-Release-Check" forHTTPHeaderField:@"User-Agent"];
-    [request setValue:@"no-cache" forHTTPHeaderField:@"Cache-Control"];
-    [request setValue:(download?@"application/octet-stream":@"application/vnd.github+json") forHTTPHeaderField:@"Accept"];
-    NSURLSessionDataTask *job=[session dataTaskWithRequest:request completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
-        NSInteger status=[response isKindOfClass:[NSHTTPURLResponse class]]?[(NSHTTPURLResponse *)response statusCode]:0;
-        NSString *reason=error.code==NSURLErrorTimedOut?@"timeout":
-            (status==429||status==403)?@"limited":(status==404&&!download)?@"missing":@"error";
-        NSDictionary *result=@{@"type":reason};
-        NSURL *u=response.URL,*out=nil;
-        BOOL ok=!error&&[response isKindOfClass:[NSHTTPURLResponse class]]&&
-            [(NSHTTPURLResponse *)response statusCode]==200&&[u.scheme isEqualToString:@"https"]&&
-            !u.user&&!u.password&&(!u.port||u.port.integerValue==443);
-        if(ok&&!download&&[u.host.lowercaseString isEqualToString:@"api.github.com"]&&data.length>0&&data.length<=262144){
-            id item=[NSJSONSerialization JSONObjectWithData:data options:0 error:0];
-            if([item isKindOfClass:[NSDictionary class]])result=@{@"type":@"metadata",@"release":item};
-        }else if(ok&&download&&[@[@"github.com",@"objects.githubusercontent.com",@"release-assets.githubusercontent.com",@"github-releases.githubusercontent.com"] containsObject:u.host.lowercaseString]){
-            result=@{@"type":@"verify"};
-            if(data.length==(NSUInteger)size){
-                unsigned char bytes[32];char hex[65];const char *digits="0123456789abcdef";
-                CC_SHA256(data.bytes,(unsigned int)data.length,bytes);
-                for(int i=0;i<32;i++){hex[i*2]=digits[bytes[i]>>4];hex[i*2+1]=digits[bytes[i]&15];}
-                hex[64]=0;
-                if([[NSString stringWithUTF8String:hex] isEqualToString:digest]){
-                    NSURL *dest=[self temp:file];
-                    if(dest&&[data writeToURL:dest atomically:YES]){
-                        out=dest;result=@{@"type":@"ready"};
-                    }else result=@{@"type":@"error"};
-                }
-            }
+    GKReleaseTransfer *transfer=[GKReleaseTransfer new];
+    [transfer begin:sources size:(NSUInteger)size digest:digest reply:^(NSDictionary *result,NSData *verified){
+        NSMutableDictionary *reply=[result mutableCopy];
+        reply[@"id"]=requestID;
+        NSURL *out=nil;
+        if(verified){
+            NSURL *dest=[self temp:file];
+            if(dest&&[verified writeToURL:dest atomically:YES])out=dest;
+            else reply[@"type"]=@"error";
         }
         [[NSOperationQueue mainQueue] addOperationWithBlock:^{
             self.releaseBusy=NO;
-            NSMutableDictionary *reply=[result mutableCopy];
-            reply[@"id"]=requestID;
             [self send:@"gkRelease" args:@[reply]];
             if(out)[self share:out];
         }];
     }];
-    [job resume];[session finishTasksAndInvalidate];
 }
 - (void)exportFile:(NSString *)name data:(NSString *)text{
     if(text.length>6000000||!text.length||![@[@"ics",@"png",@"json"] containsObject:name.pathExtension.lowercaseString])return;

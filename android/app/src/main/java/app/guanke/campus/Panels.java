@@ -108,8 +108,28 @@ final class Panels {
         int tone=r.optInt("tone",0),signal=ui.statusInk(r,ui.ink);
         LinearLayout card=ui.column();
         card.setBackground(ui.round(ui.night()?0xe624354c:0xefffffff,21,ui.edge));ui.pad(card,12,10);
+        if(r.optBoolean("placeholder")){
+            // No example marks or fake buttons in the accessibility tree.
+            card.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            View placeholder=new View(host){
+                final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+                @Override protected void onDraw(Canvas c){
+                    float w=getWidth(),radius=dp(5);
+                    paint.setColor(NativeUI.alpha(ui.muted,ui.night()?56:38));
+                    c.drawRoundRect(0,dp(3),w*.38f,dp(27),radius,radius,paint);
+                    c.drawRoundRect(0,dp(40),w*.92f,dp(53),radius,radius,paint);
+                    c.drawRoundRect(0,dp(61),w*.62f,dp(73),radius,radius,paint);
+                    paint.setAlpha(ui.night()?39:26);
+                    c.drawRoundRect(0,dp(84),w*.82f,dp(95),radius,radius,paint);
+                    c.drawRoundRect(0,dp(107),w,dp(132),dp(13),dp(13),paint);
+                }
+            };
+            card.addView(placeholder,ui.lp(-1,dp(132)));
+            return card;
+        }
+        boolean preview=r.optBoolean("preview");
         LinearLayout top=ui.row();
-        TextView value=ui.bounded(score,score.length()<=4?27:18,signal,true,1);
+        TextView value=ui.bounded(score,score.length()<=4?27:18,signal,true,2);
         value.setFontFeatureSettings("tnum");
         top.addView(value,ui.flex(-2));
         if(r.optBoolean("selectable")&&r.has("id")){
@@ -125,14 +145,20 @@ final class Panels {
         if(!remark.isEmpty()&&!remark.equals(score))ui.place(card,ui.bounded(remark,11,signal,true,1),2);
         String detail=(credit.isEmpty()?"":credit+" 学分")+((point.isEmpty()||credit.isEmpty())?"":"   ")+(point.isEmpty()?"":"绩点 "+point);
         if(detail.isEmpty())detail=r.optString("attribute","");
-        ui.place(card,ui.bounded(detail,11.5f,ui.muted,false,1),3);
-        TextView parts=ui.bounded("分项得分",12,ui.front(tone),true,1);
-        Glyph.prefix(parts,"chart-column",dp(15),dp(5));parts.setBackground(ui.round(ui.pale(tone),16,0));
+        ui.place(card,ui.bounded(detail,11.5f,ui.muted,false,2),3);
+        TextView parts=ui.bounded(preview?"正在核对":"分项得分",12,preview?ui.muted:ui.front(tone),true,2);
+        Glyph.prefix(parts,preview?"hourglass":"chart-column",dp(15),dp(5));
+        if(!preview)parts.setBackground(ui.round(ui.pale(tone),16,0));
         ui.pad(parts,9,6);ui.place(card,parts,10);
-        ui.tap(card,r.optString("action"));return card;
+        if(!preview)ui.tap(card,r.optString("action"));
+        return card;
     }
     void grades(LinearLayout parent,JSONArray rows,int start,int end){
-        int columns=available()<dp(295)||host.getResources().getConfiguration().fontScale>1.30f?1:2;
+        // Measure the final sheet width rather than an unlaid-out child. A
+        // 320dp phone has 276dp here. Keep type sizes and wrap long metadata.
+        int width=available();
+        float scale=host.getResources().getConfiguration().fontScale;
+        int columns=width>0&&(width<dp(256)||scale>1.30f&&width<dp(260*scale))?1:2;
         for(int i=start;i<end;i+=columns){
             LinearLayout row=ui.row();row.setBaselineAligned(false);ui.place(parent,row,10);
             for(int col=0;col<columns;col++){
