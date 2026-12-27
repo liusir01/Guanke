@@ -162,6 +162,8 @@ struct Entry {
     @objc public var ready: Bool { !campus.scene.empty && !campus.scene.flag("fault") }
     #if targetEnvironment(simulator)
     @objc public var currentTab: String { campus.scene["tab"] }
+    @objc public var agendaSelection: String { campus.scene["filter"] }
+    @objc public var agendaHasRows: Bool { campus.scene.items("rows").contains { $0["type"]=="agendaSlot" } }
     @objc public var weekNumber: Int {
         let wk = campus.scene.group("week")
         let b = wk.items("boards")
@@ -236,16 +238,18 @@ private struct LocalImport: ViewModifier {
 }
 
 private struct Announcement: View {
+    @Environment(\.accessibilityReduceMotion) var reduced
     @EnvironmentObject var app: Campus
     var body: some View {
-        if !app.toast.isEmpty {
+        Group { if !app.toast.isEmpty {
             Text(app.toast).font(.subheadline.weight(.medium))
                 .multilineTextAlignment(.center)
                 .padding(.vertical,12).padding(.horizontal,18)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:22))
                 .frame(maxWidth:500).padding(.horizontal,18).padding(.top,8)
-                .allowsHitTesting(false).transition(.opacity.combined(with:.move(edge:.top)))
-        }
+                .allowsHitTesting(false)
+                .transition(reduced ? .identity:.opacity.combined(with:.move(edge:.top)))
+        }}.animation(reduced ? nil:.easeOut(duration:0.235),value:app.toast)
     }
 }
 
@@ -293,12 +297,114 @@ private struct TabScreen: View {
         let data = app.page(key)
         NavigationStack {
             if data.empty { ProgressView().controlSize(.large) }
-            else { Landing(screen:data) }
+            else if key=="agenda" { AgendaPage(screen:data).modifier(Arrival(index:0)) }
+            else { Landing(screen:data).modifier(Arrival(index:0)) }
         }
     }
 }
 
+// Keep the filters in place while changing a timeline. IDs survive a
+// pagination append. System controls still provide their own press feedback.
+private struct Arrival: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) var reduced
+    @State private var visible = false
+    let index:Int
+    func body(content:Content) -> some View {
+        content.opacity(visible || reduced ? 1:0.18)
+            .offset(y:visible || reduced ? 0:10)
+            .onAppear {
+                guard !visible else { return }
+                if reduced { visible = true }
+                else { withAnimation(.easeOut(duration:0.235).delay(Double(min(6,index))*0.014)) { visible = true } }
+            }
+    }
+}
+private struct AgendaPage: View {
+    @EnvironmentObject var app:Campus
+    @Environment(\.accessibilityReduceMotion) var reduced
+    let screen:Entry
+    var body:some View {
+        let rows=screen.items("rows")
+        let filters=rows.first?.items("choices") ?? []
+        let selected=screen["filter"]
+        VStack(alignment:.leading,spacing:8) {
+            if !screen["sub"].isEmpty {
+                Text(screen["sub"]).font(.subheadline).foregroundStyle(.secondary).padding(.horizontal,5)
+            }
+            Picker("日程分类",selection:Binding(get:{ "filter:"+selected },set:{ app.tap($0) })) {
+                ForEach(filters.indices,id:\.self) { i in
+                    let choice=filters[i]
+                    Label(choice["title"],systemImage:choice.icon).labelStyle(.titleAndIcon)
+                        .accessibilityLabel(choice["title"]).tag(choice["action"])
+                }
+            }.pickerStyle(.segmented)
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:9) {
+                    ForEach(rows.indices.dropFirst(),id:\.self) { index in
+                        let row=rows[index]
+                        Group {
+                            if row["type"]=="agendaSlot" { AgendaRow(row:row) }
+                            else if row["type"]=="heading" {
+                                Text(row["title"]).font(.headline).padding(.leading,4).padding(.top,11)
+                                    .accessibilityAddTraits(.isHeader)
+                            } else if row["type"]=="note" { Note(item:row) }
+                            else if row["type"]=="strip" { Options(data:row) }
+                            else { LineItem(item:row) }
+                        }
+                        .id(String(index)+row["action"]+row["title"])
+                        .modifier(Arrival(index:index-1))
+                        .transition(reduced ? .identity:.opacity.combined(with:.offset(y:10)))
+                    }
+                }
+                .padding(.horizontal,2).padding(.bottom,16)
+                .animation(reduced ? nil:.easeOut(duration:0.23),value:rows.count)
+            }
+            .scrollIndicators(.hidden)
+            .id(selected)
+            .transition(reduced ? .identity:.asymmetric(insertion:.opacity.combined(with:.offset(y:10)),removal:.opacity))
+        }
+        .animation(reduced ? nil:.easeInOut(duration:0.23),value:selected)
+        .frame(maxWidth:800).padding(.horizontal,16).padding(.top,6)
+        .frame(maxWidth:.infinity)
+        .background(Color(uiColor:.systemGroupedBackground))
+        .navigationTitle("日程").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ScreenToolbar(screen:screen,compact:false) }
+    }
+}
+private struct AgendaRow: View {
+    @EnvironmentObject var app:Campus
+    let row: Entry
+    var body: some View {
+        let color=row.signal ?? row.accent
+        let live=row.flag("live") && row.signal == nil
+        Button { app.tap(row["action"]) } label: {
+            HStack(spacing:10) {
+                VStack(spacing:5) {
+                    Text(row["begin"]).font(.subheadline.weight(.semibold))
+                    Text(row["end"]).font(.caption).foregroundStyle(.secondary)
+                }.monospacedDigit().fixedSize()
+                Circle().fill(row.accent).frame(width:8,height:8)
+                VStack(alignment:.leading,spacing:5) {
+                    Text(row["title"]).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
+                    if !row["place"].isEmpty {
+                        Text(row["place"]).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+                if !row["value"].isEmpty || live {
+                    Text(live ? "进行中":row["value"]).font(.caption.weight(.medium))
+                        .foregroundStyle(color).lineLimit(2).minimumScaleFactor(0.82)
+                        .padding(.horizontal,7).padding(.vertical,4)
+                        .background(color.opacity(0.10),in:Capsule())
+                }
+            }.padding(.vertical,8).padding(.horizontal,2).multilineTextAlignment(.leading)
+        }
+        .actionMaterial().buttonBorderShape(.roundedRectangle(radius:20))
+        .accessibilityLabel([row["title"],row["sub"],row["value"]].joined(separator:" "))
+    }
+}
+
 private struct Landing: View {
+    @Environment(\.accessibilityReduceMotion) var reduced
     @EnvironmentObject var app: Campus
     @Environment(\.horizontalSizeClass) var size
     let screen: Entry
@@ -307,7 +413,7 @@ private struct Landing: View {
         let boards = week.items("boards")
         GeometryReader { geo in
             let regular = size == .regular && geo.size.width >= 690
-            let split = regular && geo.size.width >= 965 && geo.size.height >= 455 &&
+            let split = regular && geo.size.width >= 810 && geo.size.height >= 455 &&
                         geo.size.width>geo.size.height && boards.count==3 && !week.flag("daily")
             let margin:CGFloat = regular ? 19:7
             HStack(alignment:.top,spacing:18) {
@@ -321,14 +427,22 @@ private struct Landing: View {
                                 .padding(.horizontal,5).padding(.bottom,4)
                         }
                         ListRows(rows:screen.items("rows"))
+                            .id(week.flag("daily") ? "daily-"+(boards.count>1 ? boards[1]["action"]:""):"normal")
+                            .transition(reduced ? .identity:.opacity.combined(with:.offset(y:8)))
                     }
                     .padding(.top,week.empty ? 12:4).padding(.bottom,18)
                     .frame(maxWidth:week.empty ? 910:.infinity)
                     .frame(maxWidth:.infinity)
-                }.scrollIndicators(.hidden)
+                }
+                .animation(reduced ? nil:.easeInOut(duration:0.24),value:week.flag("daily"))
+                .animation(reduced ? nil:.easeInOut(duration:0.22),value:week.flag("overview"))
+                .animation(reduced ? nil:.easeOut(duration:0.22),value:week.flag("daily") && boards.count>1 ? boards[1]["action"]:"")
+                .scrollIndicators(.hidden)
                 if split {
                     DayInspector(board:boards[1],term:week["term"],demo:week.flag("demo"))
-                        .frame(width:min(max(286,geo.size.width*0.263),382))
+                        .id(boards[1]["action"])
+                        .modifier(Arrival(index:0))
+                        .frame(width:min(max(245,geo.size.width*0.266),382))
                         .padding(.top,4)
                 }
             }
@@ -388,7 +502,7 @@ private struct ScreenToolbar: ToolbarContent {
                     }
                     Section("课表管理") {
                         item("课程与学期","books.vertical","terms")
-                        item("添加课程","plus.rectangle.on.rectangle","add")
+                        item("添加课程","plus.rectangle.on.rectangle","newCourse")
                         item("查询空闲","cup.and.saucer","free")
                         item("本周课量","chart.bar","summaryPanel")
                         item(week.flag("overview") ? "收起概览":"下节课","clock.badge.checkmark","overview")
@@ -1246,6 +1360,7 @@ private struct LineItem: View {
 }
 
 private struct Options: View {
+    @Environment(\.accessibilityReduceMotion) var reduced
     @EnvironmentObject var app: Campus
     @Environment(\.horizontalSizeClass) var size
     let data: Entry
@@ -1280,6 +1395,7 @@ private struct Options: View {
                     } else {
                         Button { app.tap(entry["action"]) } label: { chip(entry) }
                             .actionMaterial(prominent:entry.flag("on"))
+                            .animation(reduced ? nil:.easeOut(duration:0.19),value:entry.flag("on"))
                             .accessibilityAddTraits(entry.flag("on") ? .isSelected:[])
                     }
                 }
@@ -1326,6 +1442,7 @@ private struct Options: View {
 }
 
 private struct FormPanel: View {
+    @Environment(\.accessibilityReduceMotion) var reduced
     @EnvironmentObject var app: Campus
     var data: Entry { app.scene.group("modal") }
     var body: some View {
@@ -1334,7 +1451,10 @@ private struct FormPanel: View {
                 ListRows(rows:data.items("rows"))
                     .padding(.horizontal,16).padding(.top,12).padding(.bottom,28)
                     .id(data["key"])
+                    .transition(reduced ? .identity:.asymmetric(insertion:.opacity.combined(with:.offset(x:14,y:5)),removal:.opacity))
             }
+            .animation(reduced ? nil:.easeInOut(duration:0.25),value:data["key"])
+            .animation(reduced ? nil:.easeInOut(duration:0.21),value:data.items("rows").map { $0["type"] })
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(data["title"])
             .navigationBarTitleDisplayMode(.inline)

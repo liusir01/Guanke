@@ -59,6 +59,7 @@ window.GKSymbols=(()=>{
   const key=String(r.action||''),[a,b]=key.split(':')
   if((!r.glyph||!r.symbol)&&(key||r.input||['field','facts','part','metric'].includes(parent)||['part','stats','heading','loading','warning'].includes(r.type))){
    let pair=icons[key]||icons[a==='study'?b:a]
+   if(a==='close'&&r.title==='完成')pair='check checkmark'
    if(a==='service'||a==='live'){
     const service=GKServices.find(x=>x[0]===b)
     if(service)pair=icons[b]||service[4]+' '+(serviceSymbols[b]||'doc.text')

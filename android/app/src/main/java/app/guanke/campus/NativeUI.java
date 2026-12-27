@@ -34,6 +34,10 @@ final class NativeUI extends FrameLayout {
     final FrameLayout pageHost;
     private JSONObject last;
     private View content,mask,sheet;
+    private AgendaPane agenda;
+    private String lastView="",lastSection="";
+    private int lastDay;
+    private boolean lastOverview;
     private LinearLayout body;
     private ScrollView mainScroll,sheetScroll;
     private String active="",signature="",panelKey="",panelSignature="";
@@ -183,6 +187,15 @@ final class NativeUI extends FrameLayout {
             boolean turn=!active.isEmpty()&&!active.equals(tab);
             int y=mainScroll!=null&&!turn?mainScroll.getScrollY():0;
             View old=content;active=tab;signature=id;
+            JSONObject nextWeek=model.optJSONObject("week");
+            String mode=nextWeek==null?tab:nextWeek.optBoolean("daily")?"day":"week";
+            boolean overview=nextWeek!=null&&nextWeek.optBoolean("overview");
+            int day=nextWeek!=null?nextWeek.optJSONArray("boards").optJSONObject(1).optInt("day"):0;
+            boolean modeChange=!turn&&!mode.equals(lastView);
+            boolean reveal=!turn&&lastOverview!=overview;
+            int previousDay=lastDay;
+            lastView=mode;lastOverview=overview;lastDay=day;
+            if(turn||!tab.equals("agenda"))agenda=null;
             content=mainPage(model);bar.choose(Math.max(now,0),dark);
             if(old!=null){
                 old.animate().cancel();
@@ -196,6 +209,8 @@ final class NativeUI extends FrameLayout {
             pageHost.addView(content,param);
             if(y>0){ScrollView saved=mainScroll;saved.post(()->saved.scrollTo(0,y));}
             if(turn||old==null)animateIn(content,turn?(prev<now?38:-38):0,turn?0:13,.989f,300);
+            else if(modeChange||reveal||changedTheme)animateIn(mainScroll!=null?mainScroll:content,0,modeChange?15:8,.996f,240);
+            else if(day>0&&previousDay!=day&&"day".equals(mode))animateIn(mainScroll,day>previousDay?15:-15,0,1,220);
             bar.requestSample();
         }
         bar.setImportantForAccessibility(modal==null?IMPORTANT_FOR_ACCESSIBILITY_AUTO:IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -262,6 +277,13 @@ final class NativeUI extends FrameLayout {
             Glyph.prefix(b,model.optString("glyph","settings-2"),dp(17),dp(6));top.addView(b);
         }
         outer.addView(top,lp(-1,-2));
+        if(tab.equals("agenda")){
+            mainScroll=null;
+            agenda=new AgendaPane(this,model,inset,bottomSafe+dp(high?16:82),agenda);
+            FrameLayout centered=new FrameLayout(host);
+            centered.addView(agenda,new FrameLayout.LayoutParams(Math.min(dp(820),safeWidth()),-1,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+            outer.addView(centered,new LinearLayout.LayoutParams(-1,0,1));return outer;
+        }
         mainScroll=new ScrollView(host);mainScroll.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);mainScroll.setVerticalScrollBarEnabled(false);
         mainScroll.setClipToPadding(false);mainScroll.setOnScrollChangeListener((v,x,y,px,py)->bar.requestSample());
         LinearLayout page=column();int gutter=wk!=null?dp(getWidth()>dp(680)?18:8):inset;
@@ -290,7 +312,9 @@ final class NativeUI extends FrameLayout {
         LinearLayout.LayoutParams fill=new LinearLayout.LayoutParams(-1,0,1);
         if(split){
             LinearLayout workspace=row();workspace.setGravity(Gravity.TOP);workspace.addView(mainScroll,flex(-1));
-            workspace.addView(new TermViews(this).dayPane(wk,wk.optJSONArray("boards").optJSONObject(1)),
+            View inspector=new TermViews(this).dayPane(wk,wk.optJSONArray("boards").optJSONObject(1));
+            animateIn(inspector,13,0,1f,265);
+            workspace.addView(inspector,
                 lp(Math.min(dp(380),Math.max(dp(296),Math.round(.26f*safeWidth()))),-1));
             outer.addView(workspace,fill);
         }else if(wk==null&&getWidth()>dp(890)){
@@ -520,9 +544,44 @@ final class NativeUI extends FrameLayout {
         place(box,editor,3);return box;
     }
     private void hideKeyboard(){InputMethodManager im=(InputMethodManager)host.getSystemService(Context.INPUT_METHOD_SERVICE);if(im!=null)im.hideSoftInputFromWindow(getWindowToken(),0);}
+    private String sectionState(JSONArray rows){
+        StringBuilder state=new StringBuilder();
+        if(rows==null)return "";
+        for(int i=0;i<rows.length();i++){
+            JSONObject r=rows.optJSONObject(i);if(r==null)continue;
+            state.append(r.optString("type")).append('|');
+            if("filters".equals(r.optString("type"))||"strip".equals(r.optString("type"))){
+                JSONArray choices=r.optJSONArray("choices");
+                if(choices!=null)for(int j=0;j<choices.length();j++){
+                    JSONObject choice=choices.optJSONObject(j);if(choice==null)continue;
+                    if(choice.optBoolean("on"))state.append(choice.optString("action"));
+                    state.append(choice.optString("value")).append('/');
+                }
+            }
+        }
+        return state.toString();
+    }
+    private void revealRows(LinearLayout rows,int skip){
+        if(!motion())return;
+        rows.post(()->{
+            if(!rows.isAttachedToWindow())return;
+            int delay=0;
+            for(int i=skip;i<rows.getChildCount();i++){
+                View child=rows.getChildAt(i);
+                if(!child.getLocalVisibleRect(new Rect()))continue;
+                child.setAlpha(.48f);child.setTranslationY(dp(8));
+                child.animate().alpha(1).translationY(0).setStartDelay(delay).setDuration(208)
+                    .setInterpolator(settle).withEndAction(()->child.animate().setStartDelay(0)).start();
+                delay=Math.min(68,delay+12);
+            }
+        });
+    }
     void showPanel(JSONObject panel,boolean theme){
         String key=panel.optString("key");String data=panel.toString();
         if(!theme&&data.equals(panelSignature))return;
+        String section=sectionState(panel.optJSONArray("rows"));
+        boolean changedSection=!section.equals(lastSection);
+        lastSection=section;
         panelSignature=data;
         boolean fresh=sheet==null,replace=!key.equals(panelKey);
         boolean parts=panel.optString("title").equals("成绩明细");
@@ -585,6 +644,8 @@ final class NativeUI extends FrameLayout {
         }
         if(fresh)animateIn(sheet,0,tablet?35:115,.952f,360);
         else if(replace)animateIn(body,panel.optBoolean("back")?32:-16,8,.988f,270);
+        else if(focus==null&&changedSection)revealRows(body,key.startsWith("gridStyle|")?3:0);
+        else if(focus==null&&!panel.optBoolean("form")&&!key.startsWith("gridStyle|"))animateIn(body,0,5,1f,175);
         panelKey=key;
     }
     @android.annotation.TargetApi(31)

@@ -122,6 +122,23 @@ async function check(engine){
    const m=await tap('tab:'+name)
    assert.equal(m.tab,name)
    if(name==='school')assert.ok(m.rows.some(row=>row.choices?.some(x=>x.action==='study:grade')))
+   if(name==='agenda'){
+    for(const key of ['exams','other','all','next','all']){
+     const screen=await tap('filter:'+key)
+     assert.equal(screen.filter,key)
+     assert.equal(screen.rows[0].choices.filter(x=>x.on).length,1)
+     if(key==='all'){
+      const slots=screen.rows.filter(x=>x.type==='agendaSlot')
+      assert.ok(slots.length>0&&slots.every(x=>x.begin&&x.end&&x.date))
+      const next=await tap('agendaMore')
+      const after=next.rows.filter(x=>x.type==='agendaSlot')
+      assert.ok(after.length>=slots.length)
+      assert.deepEqual(after.slice(0,slots.length),slots)
+      assert.ok((await tap(after[0].action)).modal.rows.some(x=>x.type==='classHero'))
+      assert.equal((await close()).filter,key)
+     }
+    }
+   }
   }
   const setField=async(name,value)=>{
    const x=(await state()).modal.rows.find(el=>el.type==='field'&&el.title===name)

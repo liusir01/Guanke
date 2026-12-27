@@ -339,15 +339,20 @@
  }
  function agenda(out){
   out.title='日程';out.sub=demo?'示例安排':t.title;out.action='newEvent'
+  out.filter=agendaFilter
   out.rows.push(options([['接下来','next'],['考试','exams'],['自定义','other'],['全学期','all']].map(([n,id])=>[n,'filter:'+id,agendaFilter===id])))
   if(agendaFilter==='exams')out.rows.push(item('查询学校考试安排','倒计时和冲突提醒','study:exam','',2))
   const nowAt=now(),a=items.filter(x=>agendaFilter==='all'||(agendaFilter==='next'?x.date>nowAt.date||x.date===nowAt.date&&x.end>nowAt.time:agendaFilter==='exams'?x.kind==='考试':x.event))
   let last=''
   for(const x of a.slice(0,maxAgenda)){
    if(x.date!==last){out.rows.push(heading((x.date===nowAt.date?'今天   ':'')+pretty(x.date)+'   ·   第 '+x.week+' 周'));last=x.date}
-   out.rows.push(item(x.name,x.begin+' – '+x.end+'    '+shortRoom(x.room),'detail:'+x.key,x.conflict?'冲突':x.extra?'补课':x.change?'调课':x.kind||fmtParts(x),x.color))
+   const status=x.conflict?'冲突':x.extra?'补课':x.change?'调课':x.kind||fmtParts(x)
+   out.rows.push({...item(x.name,x.begin+' – '+x.end+'    '+shortRoom(x.room),'detail:'+x.key,status,x.color),
+    type:'agendaSlot',begin:x.begin,end:x.end,place:shortRoom(x.room),date:x.date,
+    live:x.date===nowAt.date&&x.begin<=nowAt.time&&nowAt.time<x.end})
   }
-  if(!a.length)out.rows.push(info('暂无安排','你可以在这里添加作业、考试和个人计划。'))
+  if(!a.length)out.rows.push(info(agendaFilter==='exams'?'暂时没有考试安排':agendaFilter==='other'?'还没有自己的日程':'暂无安排',
+   agendaFilter==='exams'?'可以查询学校考试，或手动添加。':'可以在这里添加作业、考试和个人计划。'))
   if(a.length>maxAgenda)out.rows.push(item('查看更多日程','','agendaMore'))
   out.rows.push(options([['添加日程','newEvent'],['添加考试','addExam'],['日历提醒','export']]))
  }

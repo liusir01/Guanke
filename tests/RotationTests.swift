@@ -9,7 +9,7 @@ final class RotationTests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         device.orientation = .portrait
-        app.launchEnvironment = ["GUANKE_SMOKE":"0", "GUANKE_NETWORK":"0"]
+        app.launchEnvironment = ["GUANKE_SMOKE":"0", "GUANKE_NETWORK":"0", "GUANKE_ROTATION":"1"]
         app.launch()
     }
 
@@ -33,7 +33,7 @@ final class RotationTests: XCTestCase {
     }
 
     private func save(_ label: String) {
-        let image = XCTAttachment(screenshot: app.screenshot())
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = label
         image.lifetime = .keepAlways
         add(image)
@@ -59,6 +59,8 @@ final class RotationTests: XCTestCase {
         XCTAssertTrue(midweek.waitForExistence(timeout: 6))
         midweek.tap()
         XCTAssertTrue(labeled("当日安排").waitForExistence(timeout: 6))
+        XCTAssertTrue(free.isHittable, "The side panel must be visible and reachable")
+        XCTAssertLessThanOrEqual(free.frame.maxX, landscape.maxX)
         save("Guanke-iPad-rotated")
         let weeks = labeled("选择教学周，当前")
         XCTAssertTrue(weeks.waitForExistence(timeout: 5))

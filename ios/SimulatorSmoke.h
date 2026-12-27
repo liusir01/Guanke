@@ -37,9 +37,25 @@
     if(!shown) { [self gkSmokeWrite:@"failed initial native timetable"];return; }
     [self.local evaluateJavaScript:@"Boolean(window.gkReady && window.GKNative && !document.querySelector('#board'))" completionHandler:^(id ok,NSError *error) {
         if(error || ![ok boolValue]) { [self gkSmokeWrite:@"failed local data bridge"]; return; }
+        [self.nativeUI smoke:@"tab:agenda"];
+        [self performSelector:@selector(gkSmokeAgenda:) withObject:@0 afterDelay:0.95];
+    }];
+}
+- (void)gkSmokeAgenda:(NSNumber *)index {
+    NSArray *filters=@[@"next",@"exams",@"other",@"all"];
+    NSUInteger i=index.unsignedIntegerValue;
+    if(![self.nativeUI.currentTab isEqualToString:@"agenda"]||![self.nativeUI.agendaSelection isEqualToString:filters[i]]){
+        [self gkSmokeWrite:@"failed native agenda filter"];return;
+    }
+    if(i+1<filters.count){
+        [self.nativeUI smoke:[@"filter:" stringByAppendingString:filters[i+1]]];
+        [self performSelector:@selector(gkSmokeAgenda:) withObject:@(i+1) afterDelay:0.72];
+    }else{
+        if(!self.nativeUI.agendaHasRows){[self gkSmokeWrite:@"failed native timeline"];return;}
+        [self gkSmokeCapture:@"gk-agenda.png"];
         [self.nativeUI smoke:@"tab:school"];
         [self performSelector:@selector(gkSmokeAfterTap) withObject:nil afterDelay:0.95];
-    }];
+    }
 }
 - (void)gkSmokeAfterTap {
     if(![self.nativeUI.currentTab isEqualToString:@"school"] || !self.nativeUI.toolsAvailable) {
@@ -73,7 +89,7 @@
     [self performSelector:@selector(gkSmokePicker) withObject:nil afterDelay:1.0];
 }
 - (void)gkSmokeCapture:(NSString *)slug {
-    if(self.site||self.inSync||![self.nativeUI.currentTab isEqualToString:@"table"])return;
+    if(self.site||self.inSync||![@[@"table",@"agenda"] containsObject:self.nativeUI.currentTab])return;
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     UIGraphicsImageRendererFormat *format=[UIGraphicsImageRendererFormat defaultFormat];format.scale=1;
     UIView *target=[self gkSmokeHasSheet]?self.view.window:self.view;
@@ -82,6 +98,16 @@
         [target drawViewHierarchyInRect:target.bounds afterScreenUpdates:YES];
     }];
     [UIImagePNGRepresentation(image) writeToURL:[dir URLByAppendingPathComponent:slug] atomically:YES];
+}
+// XCUITest may export a portrait framebuffer for a rotated application.
+// Also capture the actual app window, in points, after layout has settled.
+- (void)gkCaptureWideScene {
+    if(![[NSProcessInfo.processInfo environment][@"GUANKE_ROTATION"] isEqualToString:@"1"]||
+       !self.nativeUI.ready||self.site||self.inSync||!self.view.window||self.view.bounds.size.width<=self.view.bounds.size.height)return;
+    if([self.nativeUI.panelKind isEqualToString:@"weekPicker"]&&self.view.window.rootViewController.presentedViewController)
+        [self gkSmokeCapture:@"gk-window-weeks.png"];
+    else if(!self.nativeUI.panelTitle.length)
+        [self gkSmokeCapture:@"gk-window-wide.png"];
 }
 - (void)gkSmokePicker {
     if(![self.nativeUI.panelKind isEqualToString:@"weekPicker"] || ![self gkSmokeHasSheet]){
@@ -101,6 +127,22 @@
     }
     [self gkSmokeCapture:@"gk-course.png"];
     [self.nativeUI smoke:@"close"];
+    [self performSelector:@selector(gkSmokeStyle) withObject:nil afterDelay:0.87];
+}
+- (void)gkSmokeStyle {
+    [self.nativeUI smoke:@"grid:open"];
+    [self performSelector:@selector(gkSmokeStyleDetail) withObject:nil afterDelay:1.10];
+}
+- (void)gkSmokeStyleDetail {
+    if(![self.nativeUI.panelKind isEqualToString:@"preview"]||![self gkSmokeHasSheet]){
+        [self gkSmokeWrite:@"failed native grid controls"];return;
+    }
+    [self.nativeUI smoke:@"grid:expand"];
+    [self performSelector:@selector(gkSmokeCloseStyle) withObject:nil afterDelay:0.95];
+}
+- (void)gkSmokeCloseStyle {
+    [self gkSmokeCapture:@"gk-style.png"];
+    [self.nativeUI smoke:@"close"];
     [self performSelector:@selector(gkSmokeDone) withObject:nil afterDelay:1.15];
 }
 - (void)gkSmokeDone {
@@ -108,7 +150,7 @@
     BOOL wide=size.width>size.height && size.width>=975;
     if(self.inSync||self.site||self.nativeUI.panelTitle.length){[self gkSmokeWrite:@"failed manual-only sync"];return;}
     NSString *mode=wide?@"landscape scene":@"portrait";
-    [self gkSmokeWrite:[NSString stringWithFormat:@"passed SwiftUI, native timetable, 11 time pairs, system TabView, Liquid Glass available, academic tools, panel, week chooser, course details, manual-only sync and %@ layout %.0fx%.0f",mode,size.width,size.height]];
+    [self gkSmokeWrite:[NSString stringWithFormat:@"passed SwiftUI, native timetable, 11 time pairs, system TabView, Liquid Glass available, four agenda filters, academic tools, panel, grid style, week chooser, course details, manual-only sync and %@ layout %.0fx%.0f",mode,size.width,size.height]];
     if([[[NSProcessInfo processInfo] environment][@"GUANKE_NETWORK"] isEqualToString:@"1"])
         [self performSelector:@selector(gkSmokeProbe) withObject:nil afterDelay:5.0];
 }

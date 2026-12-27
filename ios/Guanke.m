@@ -211,6 +211,12 @@ static UIButton *button(id target,SEL action,NSString *title){
     self.nativeUI.controller.view.frame=bounds;
     self.local.frame=CGRectMake(0,0,1,1);
     self.panel.frame=bounds;
+#if TARGET_OS_SIMULATOR
+    if(bounds.size.width>bounds.size.height&&[[NSProcessInfo.processInfo environment][@"GUANKE_ROTATION"] isEqualToString:@"1"]){
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(gkCaptureWideScene) object:nil];
+        [self performSelector:@selector(gkCaptureWideScene) withObject:nil afterDelay:0.65];
+    }
+#endif
 }
 - (void)send:(NSString *)method args:(NSArray *)args{
     if(!localPage(self.local.URL))return;
@@ -235,6 +241,11 @@ static UIButton *button(id target,SEL action,NSString *title){
     NSString *name=m.name;id body=m.body;
     if([name isEqualToString:@"layout"]){
         [self.nativeUI apply:str(body)];
+#if TARGET_OS_SIMULATOR
+        if([[NSProcessInfo.processInfo environment][@"GUANKE_ROTATION"] isEqualToString:@"1"]){
+            [self performSelector:@selector(gkCaptureWideScene) withObject:nil afterDelay:0.62];
+        }
+#endif
         self.useSystemAppearance=self.nativeUI.followsSystem;
         self.overrideUserInterfaceStyle=self.useSystemAppearance?UIUserInterfaceStyleUnspecified:(self.nativeUI.prefersNight?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight);
         if(!self.started){ self.nativeUI.controller.view.hidden=NO; [self finishBoot]; }

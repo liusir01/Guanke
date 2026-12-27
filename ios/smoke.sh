@@ -88,7 +88,7 @@ PY
         fi
         echo "$kind $run: $(cat "$result")"
         mv "$result" "$tmp/$kind-$run.txt"
-        for view in weeks course; do
+        for view in weeks course agenda style; do
             frame="$container/Documents/gk-$view.png"
             test -s "$frame"
             if [[ "$run" == fresh ]]; then
@@ -138,6 +138,12 @@ if manifest.exists():
 PY
         fi
         if [[ "$rc" != 0 ]]; then tail -65 "$log"; exit "$rc"; fi
+        if rotdata="$(xcrun simctl get_app_container "$selected" "$bundle" data)"; then
+            for view in wide weeks; do
+                frame="$rotdata/Documents/gk-window-$view.png"
+                if [[ -s "$frame" ]]; then cp "$frame" "$out/iPad-window-$view.png"; fi
+            done
+        fi
         echo "XCUITest: iPad rotation passed"
     fi
     shutdown_sim
