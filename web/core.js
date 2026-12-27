@@ -55,19 +55,67 @@ function times(c){
  const bell=i=>shifted(c)&&i===3?['10:30','11:15']:shifted(c)&&i===4?['11:20','12:05']:TIMES[i-1]
  return {begin:bell(c.first)[0],end:bell(c.last)[1]}
 }
+// Only the school can move an entire teaching day. Workdays from the public
+// holiday calendar never participate. Keep the moves separate from one-off
+// overrides so a corrected notice can be removed without losing the base course.
+function dayMoves(t,values){
+ if(!Array.isArray(values)||values.length>64)return []
+ const unique=new Map(),use=new Map()
+ const inside=d=>validDate(d)&&week(t,d)>=1&&week(t,d)<=t.count
+ for(const v of values){
+  if(!v||!inside(v.from)||!inside(v.to)||v.from===v.to)continue
+  const key=v.from+'/'+v.to
+  if(unique.has(key))continue
+  unique.set(key,{from:v.from,to:v.to,...(v.calendar===true?{calendar:true}:{})})
+  for(const d of [v.from,v.to])use.set(d,(use.get(d)||0)+1)
+ }
+ // Contradictory or chained dates require a more specific school record.
+ return Array.from(unique.values()).filter(v=>use.get(v.from)===1&&use.get(v.to)===1)
+}
+function projectDays(t,rows,moves){
+ if(!moves?.length)return rows
+ const targets=new Map(moves.map(m=>[m.from,m.to]))
+ const destinations=new Set(targets.values()),byTime=new Map()
+ const key=(x,date)=>date+'/'+x.first+'/'+x.last+'/'+x.name.trim()
+ for(const x of rows)if(x.school&&destinations.has(x.date)){
+  const k=key(x,x.date)
+  if(!byTime.has(k))byTime.set(k,[])
+  byTime.get(k).push(x)
+ }
+ const out=[]
+ for(const x of rows){
+  const target=x.school&&!x.change&&targets.get(x.date)
+  if(!target){out.push(x);continue}
+  const placed=byTime.get(key(x,target))?.filter(y=>!x.teacher||!y.teacher||x.teacher===y.teacher)
+  // Some semesters already include the rescheduled meeting in the base
+  // timetable. Keep its assigned room, identity, and bell times.
+  if(placed?.length===1){
+   Object.assign(placed[0],{extra:true,change:true,makeupFrom:x.date})
+   continue
+  }
+  if(placed?.length){out.push(x);continue}
+  x.makeupFrom=x.date
+  x.extra=x.change=true
+  x.date=target;x.day=day(target);x.week=week(t,target)
+  out.push(x)
+ }
+ return out
+}
 function slots(t){
  const index=new Map(t.overrides.map(o=>[o.id+'/'+o.w,o]))
- const out=[]
+ let out=[]
  for (let c of t.courses){
   for(let w of c.weeks){
    const o=index.get(c.id+'/'+w)
    if(o&&o.skip)continue
    let x={...c,origin:w,date:dateOf(t,w,c.day),change:!!o||!!c.extra,key:c.id+'_'+w}
+   if(o?.school&&o.extra)x.extra=true
    if(o){Object.assign(x,{date:o.date,day:day(o.date),first:o.first,last:o.last,room:o.room,teacher:o.teacher||c.teacher,bell:o.bell||'auto'})}
    Object.assign(x,times(x),{week:week(t,x.date)})
    out.push(x)
   }
  }
+ if(t.makeups?.length)out=projectDays(t,out,t.makeups)
  for(const e of t.events)out.push({...e,key:e.id,day:day(e.date),week:week(t,e.date),event:true})
  out.sort((a,b)=>a.date.localeCompare(b.date)||a.begin.localeCompare(b.begin)||a.end.localeCompare(b.end))
  for(let i=0;i<out.length;i++){
@@ -92,12 +140,15 @@ function cleanTerm(src){
  })
  t.notes=arr(src.notes||[],90).map(n=>str(n,480)).filter(Boolean)
  const inside=d=>validDate(d)&&week(t,d)>0&&week(t,d)<=t.count
+ const moves=dayMoves(t,src.makeups)
+ if(moves.length)t.makeups=moves
  const done=new Set()
  t.overrides=arr(src.overrides||[],7500).map(o=>{
   if(!t.courses.some(c=>c.id===o.id&&c.weeks.includes(o.w))||done.has(o.id+'/'+o.w))bad()
   done.add(o.id+'/'+o.w)
   let m={id:o.id,w:o.w,skip:!!o.skip,...(o.school?{school:true}:{})}
   if(m.skip)return m
+  if(o.school&&o.extra)m.extra=true
   if(!inside(o.date))bad()
   return {...m,...parts(o),date:o.date,room:str(o.room),...(o.school&&o.teacher?{teacher:str(o.teacher)}:{})}
  })
@@ -114,7 +165,7 @@ function toICS(items,alarm=15){
  const ts=stamp(Date.now())
  for(const a of items){
   const time=s=>stamp(a.date+'T'+s+':00+08:00')
-  list.push('BEGIN:VEVENT','UID:'+a.key+'@guanke.local','DTSTAMP:'+ts,'DTSTART:'+time(a.begin),'DTEND:'+time(a.end),'SUMMARY:'+esc((a.kind?a.kind+' · ':'')+a.name),'LOCATION:'+esc(a.room),'DESCRIPTION:'+esc(['第'+a.week+'周',a.teacher,a.change?'调课':'',a.note].filter(Boolean).join(' · ')))
+  list.push('BEGIN:VEVENT','UID:'+a.key+'@guanke.local','DTSTAMP:'+ts,'DTSTART:'+time(a.begin),'DTEND:'+time(a.end),'SUMMARY:'+esc((a.kind?a.kind+' · ':'')+a.name),'LOCATION:'+esc(a.room),'DESCRIPTION:'+esc(['第'+a.week+'周',a.teacher,a.extra?'补课':a.change?'调课':'',a.note].filter(Boolean).join(' · ')))
   if(alarm>0)list.push('BEGIN:VALARM','ACTION:DISPLAY','TRIGGER:-PT'+alarm+'M','DESCRIPTION:'+esc(a.name),'END:VALARM')
   list.push('END:VEVENT')
  }
@@ -122,6 +173,6 @@ function toICS(items,alarm=15){
  const enc=new TextEncoder()
  return list.map(line=>{let n=0,v='';for(const c of line){let len=enc.encode(c).length;if(n+len>75){v+='\r\n ';n=1}v+=c;n+=len}return v}).join('\r\n')+'\r\n'
 }
-const api={DAYS,TIMES,TERMS,uid,range,z,now,validDate,plus,diff,day,monday,week,dateOf,md,mins,termTitle,blank,parseWeeks,weekText,shortRoom,shifted,times,slots,cleanTerm,toICS}
+const api={DAYS,TIMES,TERMS,uid,range,z,now,validDate,plus,diff,day,monday,week,dateOf,md,mins,termTitle,blank,parseWeeks,weekText,shortRoom,shifted,times,dayMoves,slots,cleanTerm,toICS}
 if(typeof module!=='undefined')module.exports=api;else root.K=api
 })(globalThis)

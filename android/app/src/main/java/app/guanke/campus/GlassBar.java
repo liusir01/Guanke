@@ -15,9 +15,11 @@ final class GlassBar extends FrameLayout {
     final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     final RectF rim=new RectF(),lens=new RectF();
     final Matrix zoom=new Matrix();
-    GlassMaterial.Optics optics,crystal;
+    private KyantLens trackLens;
     private final GlassInk ink;
-    private final Matrix lowerLight=new Matrix();
+    private final Matrix tintMotion=new Matrix(),lowerLight=new Matrix();
+    private boolean replay,captureWarning;
+    private float depth,motion;
     final RectF gleam=new RectF();
     final Path cut=new Path();
     float[] mesh;
@@ -26,10 +28,11 @@ final class GlassBar extends FrameLayout {
     private Canvas recorder;
     private long lastDrag,lastMove;
     private float flow,velocity;
-    private final Runnable afterTurn=this::requestSample;
+    private final Runnable midTurn=this::requestSample;
+    private final Runnable afterTurn=this::atRest;
     private final Runnable rest=this::settleDrag;
     private final Runnable confirm=this::verifyChoice;
-    LinearGradient water,lightRay;
+    LinearGradient water;
     RadialGradient caustic,pool;
     LinearGradient equator;
     private float finger=.45f;
@@ -49,15 +52,15 @@ final class GlassBar extends FrameLayout {
     GlassBar(NativeUI app){
         super(app.getContext());ui=app;setClipChildren(false);setWillNotDraw(false);
         edgeFade=new GlassMaterial.EdgeFade(ui);
-        optics=GlassMaterial.create();crystal=GlassMaterial.create();ink=new GlassInk(ui.density);
+        trackLens=KyantLens.create();ink=new GlassInk(ui.density);
         setOutlineProvider(new ViewOutlineProvider(){
             @Override public void getOutline(View v,Outline out){
                 int d=ui.dp(3),y=ui.dp(7);
                 if(v.getHeight()<=y*2||v.getWidth()<=d*2)out.setEmpty();
-                else{out.setRoundRect(d,y,v.getWidth()-d,v.getHeight()-y,(v.getHeight()-y*2)/2f);out.setAlpha(.43f);}
+                else{out.setRoundRect(d,y,v.getWidth()-d,v.getHeight()-y,(v.getHeight()-y*2)/2f);out.setAlpha(.32f);}
             }
         });
-        setElevation(ui.dp(7));
+        setElevation(ui.dp(6));
         if(android.os.Build.VERSION.SDK_INT>=28){
             setOutlineAmbientShadowColor(0xff375684);setOutlineSpotShadowColor(0xff1c3a68);
         }
@@ -77,17 +80,19 @@ final class GlassBar extends FrameLayout {
     void choose(int index,boolean dark){
         if(night!=dark||chosen<0){night=dark;materials();}
         boolean first=chosen<0;
-        int accent=night?0xffc9ebff:0xff004291,base=night?0xfff1f5ff:0xff28374a;
+        int accent=night?0xffc6e8ff:0xff0054bb,base=night?0xffedf4ff:0xff303a48;
         removeCallbacks(confirm);
-        removeCallbacks(afterTurn);
-        // The page under the floating bar animates for up to 365 ms.
-        // Refresh once at rest rather than retaining a faded outgoing page.
-        if(ui.motion())postDelayed(afterTurn,412);
+        removeCallbacks(afterTurn);removeCallbacks(midTurn);
+        // Sample an incoming page after its predecessor has faded, then once
+        // after the staggered rows settle. Finger tracking reuses the field.
+        if(ui.motion()){
+            if(!first&&chosen!=index)postDelayed(midTurn,158);
+            postDelayed(afterTurn,392);
+        }
         ink.palette(base,accent);
         for(int i=0;i<4;i++){
             boolean on=i==index;int color=on?accent:base;
             glyphs[i].ink(color);labels[i].setTextColor(color);slots[i].setSelected(on);
-            // During a drag GlassInk magnifies the real glyphs in one optical field.
         }
         chosen=index;
         if(first||!ui.motion()){
@@ -113,12 +118,9 @@ final class GlassBar extends FrameLayout {
         updatePosition();
     }
     @Override protected void dispatchDraw(Canvas canvas){
-        // At rest Android paints the original text and vector icons directly.
-        // The moving pass only needs a small, cached alpha mask of the four labels.
-        boolean moving=pulse>.015f||stretch>.006f||drag||Math.abs(pos-chosen)>.025f;
-        if(moving&&ui.motion()&&lens.width()>0&&ink.ready(slots,getWidth(),getHeight())){
-            ink.draw(canvas,lens,Math.max(0,pulse),stretch);
-        }else super.dispatchDraw(canvas);
+        if(replay)ink.draw(canvas,lens,sample,shader,veil,water,depth,motion);
+        else super.dispatchDraw(canvas);
+        if(!lens.isEmpty()&&equator!=null)highlights(canvas);
     }
     void slide(int index){
         if(glide!=null&&glide.isRunning()&&glideTo==index)return;
@@ -162,7 +164,7 @@ final class GlassBar extends FrameLayout {
         previousPos=pos;pos=at(e.getX());
         lastDrag=now;lastMove=SystemClock.uptimeMillis();
         if(ui.motion()){
-            velocity=Math.min(1,Math.max(-1,(pos-previousPos)*80f/step));
+            velocity=Math.min(1,Math.max(-1,(pos-previousPos)*slotWidth()*1000f/(step*ui.density*970f)));
             flow+=.54f*(velocity-flow);
             stretch+=.62f*(.205f*Math.abs(flow)-stretch);
             finger=Math.max(.08f,Math.min(.92f,(e.getX()-9*ui.density-pos*slotWidth())/slotWidth()-.25f*flow));
@@ -180,7 +182,11 @@ final class GlassBar extends FrameLayout {
                 removeCallbacks(confirm);removeCallbacks(rest);
                 lastDrag=e.getEventTime();
                 down=x;drag=false;hover=Math.round(at(x));finger=Math.max(.08f,Math.min(.92f,(x-9*ui.density-hover*slotWidth())/slotWidth()));press(1);
-                if(ui.motion())slide(hover);break;
+                if(ui.motion()){
+                    tilt=Math.max(-1,Math.min(1,e.getY()*2f/Math.max(1,getHeight())-1));
+                    slide(hover);
+                }
+                break;
             case MotionEvent.ACTION_MOVE:
                 if(Math.abs(x-down)>ui.dp(7)){
                     if(glide!=null)glide.cancel();
@@ -215,18 +221,33 @@ final class GlassBar extends FrameLayout {
         super.onSizeChanged(w,h,ow,oh);ink.reset();invalidateOutline();materials();requestSample();
     }
     void materials(){
-        float h=Math.max(getHeight(),1);
-        float w=Math.max(getWidth(),1);
-        veil=new LinearGradient(0,0,w*.06f,h,night?new int[]{0x5b293852,0x4612253d,0x4c19283d}:
-            new int[]{0x72ffffff,0x69ffffff,0x5affffff},new float[]{0,.47f,1},Shader.TileMode.CLAMP);
-        shine=new LinearGradient(w*.04f,0,w*.96f,h,new int[]{0xf5ffffff,0x32ffffff,0x99f2f9ff,0x26ffffff,0xefffffff},null,Shader.TileMode.CLAMP);
-        water=new LinearGradient(0,h*.08f,h*.12f,h*.90f,night?new int[]{0x645880af,0x3e35639c,0x40297eb3}:
-            new int[]{0x74ffffff,0x205792e1,0x50f4fdff},new float[]{0,.57f,1},Shader.TileMode.CLAMP);
-        lightRay=new LinearGradient(0,h*.08f,0,h*.93f,new int[]{0x36ffffff,0x00ffffff,0x03121d3c,0x1affffff},new float[]{0,.19f,.87f,1},Shader.TileMode.CLAMP);
-        caustic=new RadialGradient(0,0,h*.47f,night?0xc498d8ff:0xf8ffffff,0x00ffffff,Shader.TileMode.CLAMP);
-        pool=new RadialGradient(0,0,h*.38f,night?0xac77dfff:0xe4ffffff,0x00a9ddff,Shader.TileMode.CLAMP);
-        equator=new LinearGradient(0,h*.045f,h*.12f,h*.96f,new int[]{0xfffaffff,0x42f0fcff,0x2986b4d1,0x83c6edff,0xfeffffff},new float[]{0,.15f,.52f,.81f,1},Shader.TileMode.CLAMP);
+        float h=Math.max(getHeight(),1),w=Math.max(getWidth(),1);
+        // A restrained neutral wash lets the hue of the real content pass.
+        // Only the base has a permanent frost. The lifted selection clears.
+        veil=new LinearGradient(0,0,0,h,
+            night?new int[]{0x43223047,0x50121b2c,0x43142136}:
+                  new int[]{0x51ffffff,0x42ffffff,0x3bffffff},
+            new float[]{0,.52f,1},Shader.TileMode.CLAMP);
+        water=new LinearGradient(0,0,0,h*2,
+            night?new int[]{0x36f0f7ff,0x28e2f2ff,0x117cbcff,0x069cd9ff}:
+                  new int[]{0x6dffffff,0x46ffffff,0x28ffffff,0x12ffffff},
+            new float[]{0,.45f,.69f,1},Shader.TileMode.CLAMP);
+        shine=new LinearGradient(w*.04f,0,w*.96f,h,
+            new int[]{0xe5ffffff,0x25f6fbff,0x0affffff,0x31fbfeff,0xbaf6fbff},
+            null,Shader.TileMode.CLAMP);
+        equator=new LinearGradient(0,h*.02f,h*.17f,h*.93f,
+            new int[]{0xe9ffffff,0x29effaff,0x06ffffff,0x32d6f0fe,0xdbffffff},
+            new float[]{0,.18f,.50f,.78f,1},Shader.TileMode.CLAMP);
+        caustic=new RadialGradient(0,0,h*.37f,0xeeffffff,0x00ffffff,Shader.TileMode.CLAMP);
+        pool=new RadialGradient(0,0,h*.30f,0xebceefff,0x00bdecff,Shader.TileMode.CLAMP);
         invalidate();
+    }
+    private void atRest(){
+        if(released||!isAttachedToWindow())return;
+        // Keep the first pointer movement free of label allocations. At
+        // rest there is no recurrent work or permanent animation loop.
+        if(ui.motion())ink.ready(slots,getWidth(),getHeight());
+        requestSample();
     }
     void requestSample(){
         // Coalesce native scroll callbacks. The lens itself never asks the
@@ -238,13 +259,14 @@ final class GlassBar extends FrameLayout {
         if(released||!isAttachedToWindow()||getWidth()<6||getHeight()<6)return;
         pad=ui.dp(19);
         int fullW=getWidth()+2*pad,fullH=getHeight()+2*pad;
-        float step=Math.max(2f,ui.density*1.78f);
+        float step=Math.max(2f,ui.density*1.86f);
         int w=Math.max(2,Math.round(fullW/step)),h=Math.max(2,Math.round(fullH/step));
         if(sample==null||sample.getWidth()!=w||sample.getHeight()!=h){
             sample=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
             recorder=new Canvas(sample);
             pixels=new int[w*h];buffer=new int[w*h];
             shader=new BitmapShader(sample,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
+            GlassInk.filtered(shader);
         }
         sample.eraseColor(ui.canvasBg);
         // Match final dock coordinates even if a sheet is fading out.
@@ -253,97 +275,135 @@ final class GlassBar extends FrameLayout {
         int restore=c.save();
         c.scale(w/(float)fullW,h/(float)fullH);
         c.translate(pad,pad);
+        // Capture local content only. The system-edge fade belongs to the
+        // final window composition. Capturing it again erases the lower lens.
         try{
-            if(ui.getBackground()!=null){
-                int save=c.save();ui.getLocationInWindow(dest);
-                c.translate(dest[0]-origin[0],dest[1]-origin[1]);ui.getBackground().draw(c);c.restoreToCount(save);
-            }
+            sky(c);
             ui.pageHost.getLocationInWindow(dest);
             c.translate(dest[0]-origin[0],dest[1]-origin[1]);ui.pageHost.draw(c);
-            if(edgeFade.getHeight()>0){
-                c.translate(edgeFade.getLeft()-ui.pageHost.getLeft(),edgeFade.getTop()-ui.pageHost.getTop());
-                edgeFade.draw(c);
+        }catch(RuntimeException unavailable){
+            sample.eraseColor(ui.canvasBg);
+            if(!captureWarning){
+                captureWarning=true;
+                android.util.Log.w("GuankeGlass","Local scene unavailable for optical replay");
             }
-        }catch(RuntimeException ignored){sample.eraseColor(ui.canvasBg);}
+        }
         finally{c.restoreToCount(restore);}
         sample.getPixels(pixels,0,w,0,0,w,h);
-        GlassField.soften(pixels,buffer,w,h,3,night);
+        GlassField.soften(pixels,buffer,w,h,4,night);
         sample.setPixels(pixels,0,w,0,0,w,h);
         zoom.setScale(fullW/(float)w,fullH/(float)h);
         zoom.postTranslate(-pad,-pad);
         shader.setLocalMatrix(zoom);
         invalidate();
     }
-    void fill(Canvas c,RectF box,float radius,int color,Shader s){
+    private void sky(Canvas c){
+        if(ui.getBackground()==null)return;
+        int save=c.save();
+        ui.getLocationInWindow(dest);
+        c.translate(dest[0]-origin[0],dest[1]-origin[1]);
+        ui.getBackground().draw(c);
+        c.restoreToCount(save);
+    }
+    private void fill(Canvas c,RectF box,float radius,int color,Shader s){
         paint.setStyle(Paint.Style.FILL);paint.setColor(color);paint.setShader(s);
         c.drawRoundRect(box,radius,radius,paint);paint.setShader(null);
     }
-    void outline(Canvas c,RectF box,float radius,float stroke,int alpha){
-        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(stroke);paint.setShader(shine);paint.setAlpha(alpha);
+    private void highlight(Canvas c,RectF box,float radius,float width,Shader s,int alpha){
+        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(width);
+        paint.setShader(s);paint.setAlpha(alpha);
         c.drawRoundRect(box,radius,radius,paint);paint.setShader(null);
     }
-    void refraction(Canvas c,RectF box,float radius,float factor,int alpha){
-        if(shader==null||box.isEmpty())return;
-        boolean focus=box==lens;
-        float power=focus?1.14f+pulse*.47f:.90f;
-        GlassMaterial.Optics glass=focus?crystal:optics;
-        if(glass!=null&&c.isHardwareAccelerated()){
-            float light=focus?-.65f+.78f*flow+(finger-.5f)*pulse:-.66f;
+    private void drawTrack(Canvas c,float radius){
+        if(shader==null){
+            fill(c,rim,radius,night?0xe51a2a41:0xe6f3f7ff,null);
+            return;
+        }
+        if(trackLens!=null&&c.isHardwareAccelerated()){
             try{
-                Shader effect=glass.warp(shader,box,ui.density,power,light,factor,night);
-                fill(c,box,radius,NativeUI.alpha(Color.WHITE,alpha),effect);
-                return;
-            }catch(RuntimeException unavailable){optics=crystal=null;}
+                Shader optic=trackLens.refract(shader,rim,radius,8f*ui.density,12f*ui.density,0f);
+                if(optic!=null){fill(c,rim,radius,Color.WHITE,optic);return;}
+            }catch(RuntimeException unsupported){
+                trackLens=null;paint.setShader(null);
+                android.util.Log.w("GuankeGlass","Using bitmap mesh for the navigation track");
+            }
         }
         if(mesh==null)mesh=new float[2*(GlassField.COLS+1)*(GlassField.ROWS+1)];
-        GlassField.warp(mesh,box.centerX(),box.centerY(),box.width()*.5f,box.height()*.5f,
-            getWidth(),getHeight(),pad,.33f*power,factor);
-        cut.rewind();cut.addRoundRect(box,radius,radius,Path.Direction.CW);
+        GlassField.warp(mesh,rim.centerX(),rim.centerY(),rim.width()*.5f,radius,
+            getWidth(),getHeight(),pad,.33f,1f);
+        cut.rewind();cut.addRoundRect(rim,radius,radius,Path.Direction.CW);
         int save=c.save();c.clipPath(cut);
-        paint.setColor(Color.WHITE);paint.setAlpha(alpha);paint.setShader(null);paint.setStyle(Paint.Style.FILL);
+        paint.setColor(Color.WHITE);paint.setShader(null);paint.setStyle(Paint.Style.FILL);
         c.drawBitmapMesh(sample,GlassField.COLS,GlassField.ROWS,mesh,0,null,0,paint);
         c.restoreToCount(save);
     }
+    private void shadow(Canvas c,float radius){
+        // Project the contact shadow outside the chip only. Its soft edge
+        // lengthens as the chip lifts. Neither letters nor the centre dim.
+        final float d=ui.density;
+        cut.rewind();cut.addRoundRect(lens,radius,radius,Path.Direction.CW);
+        int save=c.save();c.clipOutPath(cut);
+        for(int i=1;i<=4;i++){
+            float spread=d*i*(.50f+.48f*depth);
+            gleam.set(lens);gleam.inset(-spread,-spread);
+            gleam.offset(-flow*d*.68f,d*(.42f+1.5f*depth));
+            int alpha=(int)((5-i)*(night?3.1f:1.75f)*(1+depth));
+            fill(c,gleam,radius+spread,NativeUI.alpha(night?0xff030817:0xff344569,alpha),null);
+        }
+        c.restoreToCount(save);
+    }
+    private void highlights(Canvas c){
+        final float d=ui.density,radius=.5f*Math.min(lens.width(),lens.height());
+        // Soft corner reflections replace the old pair of solid bevel lines.
+        highlight(c,lens,radius,Math.max(1,d*.5f),equator,
+            (int)((night?48:73)+depth*93));
+        if(depth<.015f)return;
+        float x=.18f+.42f*finger+.16f*flow;
+        glint.setTranslate(lens.left+lens.width()*x,lens.top-3*d);
+        caustic.setLocalMatrix(glint);
+        lowerLight.setTranslate(lens.right-lens.width()*x,lens.bottom+4*d);
+        pool.setLocalMatrix(lowerLight);
+        highlight(c,lens,radius,d*(.6f+.45f*depth),caustic,(int)(depth*201));
+        highlight(c,lens,radius,d*(.55f+.40f*depth),pool,(int)(depth*183));
+    }
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);
+        replay=false;lens.setEmpty();
+        if(released||veil==null||chosen<0)return;
         float d=ui.density,w=getWidth(),h=getHeight();
-        rim.set(3*d,7*d,w-3*d,h-7*d);
-        if(rim.isEmpty()||veil==null)return;
-        float r=rim.height()*.5f;
-        refraction(c,rim,r,1.023f,251);
+        depth=Math.min(1f,Math.max(0f,pulse));
+        motion=Math.min(1f,Math.abs(flow));
+        // The carrier responds to contact too, on a smaller scale than the
+        // clear lens. Leave all accessibility bounds and hit boxes in place.
+        float side=d*(3f-2.45f*depth),rise=d*(7f-1.85f*depth);
+        float drift=.42f*d*flow;
+        rim.set(side+drift,rise,w-side+drift,h-rise);
+        if(rim.isEmpty())return;
+        float r=.5f*rim.height();
+        drawTrack(c,r);
         fill(c,rim,r,Color.WHITE,veil);
-        fill(c,rim,r,Color.WHITE,lightRay);
-        outline(c,rim,r,d*.79f,night?124:221);
-        float a=slotWidth(),cx=9*d+(pos+.5f)*a;
-        float depth=Math.max(0,Math.min(1,pulse));
-        float wide=a*(.476f+stretch*.59f)+6.4f*d*depth;
-        float top=d*(12f-9.3f*depth+9.2f*stretch);
-        float shift=tilt*2.15f*d;
-        lens.set(Math.max(1.3f*d,cx-wide),Math.max(1f*d,top+shift),Math.min(w-1.3f*d,cx+wide),Math.min(h-1f*d,h-top+shift));
+        highlight(c,rim,r,Math.max(1f,d*.52f),shine,night?88:146);
+
+        float spacing=slotWidth(),cx=ui.dp(9)+(pos+.5f)*spacing;
+        float halfWidth=Math.min(w*.49f,spacing*(.47f+stretch*.44f)+7.8f*d*depth);
+        float halfHeight=Math.min(h*.48f,d*(27f+10.8f*depth-10f*stretch));
+        float cy=h*.5f+depth*d*(tilt*.98f-1.04f);
+        cx=Math.max(halfWidth+.55f*d,Math.min(w-halfWidth-.55f*d,cx));
+        cy=Math.max(halfHeight+.55f*d,Math.min(h-halfHeight-.55f*d,cy));
+        lens.set(cx-halfWidth,cy-halfHeight,cx+halfWidth,cy+halfHeight);
         if(lens.isEmpty())return;
-        float radius=Math.min(lens.height(),lens.width())*.5f;
-        // Two very soft contact shadows keep the lifted lens separate from
-        // the carrier, without drawing an opaque ring around it.
-        gleam.set(lens);gleam.offset(0,d*(1.2f+1.55f*depth));gleam.inset(-.5f*d,-.55f*d);
-        fill(c,gleam,radius+d,night?0x24071622:0x10516c94,null);
-        gleam.inset(-.95f*d,-.95f*d);gleam.offset(0,.7f*d);
-        fill(c,gleam,radius+2*d,night?0x16071622:0x07516c94,null);
-        refraction(c,lens,radius,1.13f+.18f*depth,247);
-        fill(c,lens,radius,NativeUI.alpha(Color.WHITE,(int)(232-116*depth)),water);
-        float light=.22f+(.10f+finger*.45f)*depth+.13f*flow;
-        glint.setTranslate(lens.left+lens.width()*light,lens.top-3*d);caustic.setLocalMatrix(glint);
-        fill(c,lens,radius,night?0x50ffffff:0x9effffff,caustic);
-        lowerLight.setTranslate(lens.right-lens.width()*(light+.01f),lens.bottom+3*d);pool.setLocalMatrix(lowerLight);
-        fill(c,lens,radius,night?0x56ffffff:0xacffffff,pool);
-        paint.setShader(equator);paint.setStyle(Paint.Style.STROKE);
-        paint.setAlpha(Math.min(255,(night?166:222)+(int)(depth*32)));
-        paint.setStrokeWidth(d*(.91f+.36f*depth));
-        c.drawRoundRect(lens,radius,radius,paint);paint.setShader(null);
+        float radius=Math.min(halfWidth,halfHeight);
+        boolean moving=depth>.006f||Math.abs(stretch)>.004f||drag||Math.abs(pos-chosen)>.009f;
+        replay=moving&&ui.motion()&&sample!=null&&shader!=null&&ink.ready(slots,getWidth(),getHeight());
+        tintMotion.setTranslate(0,-h*depth);
+        water.setLocalMatrix(tintMotion);
+        shadow(c,radius);
+        if(!replay)fill(c,lens,radius,Color.WHITE,water);
     }
     void release(){
         released=true;removeCallbacks(refresh);if(glide!=null)glide.cancel();if(pressure!=null)pressure.cancel();
-        removeCallbacks(afterTurn);removeCallbacks(rest);removeCallbacks(confirm);
-        optics=crystal=null;ink.reset();shader=null;sample=null;recorder=null;
+        removeCallbacks(afterTurn);removeCallbacks(midTurn);removeCallbacks(rest);removeCallbacks(confirm);
+        trackLens=null;ink.release();shader=null;sample=null;recorder=null;replay=false;
         mesh=null;pixels=buffer=null;
     }
 }

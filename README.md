@@ -27,6 +27,7 @@
 
 ![iPad 横屏周课表和选中日期的课程、空闲节次及课量分布](docs/previews/tablet.jpg)
 
+- **补课**　同步时读取调停课记录与课表备注。查看本学期教学日历时，应用也会识别明确的整日调课安排。补课显示在实际上课日，单独的调休上班标记不会改动课程。
 - **查空闲**　按周查看课程和日程的占用情况。选择连续空闲时段，可直接查询教室或添加日程。
 - **课程与考试提醒**　两类提醒可单独设置。首次添加未来的考试时可授权通知。应用按照本机保存的安排排程，手动同步后会更新变动的课次。省电、勿扰、通知权限和系统调度可能影响送达。
 - **分享和备份**　课表图片可先放大预览，默认省略教师和个人备注。可另行导出日历或备份文件。系统日历里的已导出事件不会随教务变动自动修改。
@@ -75,16 +76,17 @@ node --test --test-concurrency=1 tests/verify.cjs tests/study.cjs tests/sync.cjs
 ## 数据来源与致谢
 
 - [校历](https://yjs.dgut.edu.cn/info/1027/22486.htm) · [作息时间](https://jwdy.dgut.edu.cn/zxsj/) · [教学大纲通知](https://jwb.dgut.edu.cn/info/1101/30541.htm) · [节假日数据](https://github.com/NateScarlet/holiday-cn)。节假日标记供参考，具体上课安排请以校方通知为准。
-- Android 玻璃交互参考[教务助手](https://github.com/znjhahaha/zhengfang-apk)。图标采用 [Lucide](web/Lucide-LICENSE.txt)，表格解析使用 [SheetJS CE](web/SheetJS-LICENSE.txt)。
+- Android 玻璃交互参考[教务助手](https://github.com/znjhahaha/zhengfang-apk)，折射效果改编自 [Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.2/backdrop)（[Apache 2.0](android/Kyant-LICENSE.txt)）。
+- 图标采用 [Lucide](web/Lucide-LICENSE.txt)，表格解析使用 [SheetJS CE](web/SheetJS-LICENSE.txt)。
 
 ## 更新日志
 
 ### 3.2.2
 
 - 新增学籍与毕业查询、学业对比及个人成绩分析。
-- 支持考试提醒、空闲时段查询和课表图片预览。
-- 优化课程资料匹配、文档阅读和成绩明细展示。
-- 修复部分设备启动异常、切换教学周时课表无法显示及 iPad 翻页停滞的问题。
+- 支持补课安排、考试提醒、空闲时段查询和课表图片预览。
+- 改进 Android 玻璃动效、教学大纲检索、文档预览和成绩明细。
+- 修复部分设备启动异常、切周后课表不显示及 iPad 翻页卡顿。
 
 <details>
 <summary>3.2.1</summary>

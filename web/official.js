@@ -19,7 +19,10 @@ function fromSchool(source){
   const first=value(row[0])
   if(row.map(value).join('').replace(/\s/g,'').match(/星期一.*星期二.*星期三.*星期四.*星期五/)){header=true;continue}
   if(!header)continue
-  if(/^备\s*注/.test(first)){t.notes=row.map(value).join(' ').replace(/^备\s*注\s*[:：]?/,'').split(/[;；\n]/).map(a=>a.trim()).filter(Boolean);continue}
+  if(/^(?:备\s*注|调课安排|补课安排)/.test(first)){
+   t.notes.push(...row.map(value).join(' ').replace(/^(?:备\s*注|调课安排|补课安排)\s*[:：]?/,'').split(/[;；\n]/).map(a=>a.trim()).filter(Boolean))
+   continue
+  }
   if(!/节/.test(first))continue
   let day=1
   const skip=()=>{while(carries[day]>0){carries[day]--;day++}}

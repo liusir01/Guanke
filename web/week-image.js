@@ -23,7 +23,11 @@ window.drawWeek=function(canvas,opt){
  const extras=[...warnings,...events].sort((a,b)=>a.day-b.day||a.begin.localeCompare(b.begin))
  const end=top+row*11
  if(extras.length>24)throw Error('本周附加日程较多，请改用日历导出，避免遗漏。')
- canvas.width=W;canvas.height=end+145+(extras.length?extras.length*68+106:0)
+ // A reset allocates a full backing store on WebKit. Reuse it for the
+ // same export size. The opaque background below clears the previous frame.
+ const height=end+145+(extras.length?extras.length*68+106:0)
+ if(canvas.width!==W)canvas.width=W
+ if(canvas.height!==height)canvas.height=height
  const ctx=canvas.getContext('2d')
  if(!ctx)throw Error('当前设备不支持生成图片。')
  const round=(x,y,w,h,r,color)=>{
@@ -89,7 +93,7 @@ window.drawWeek=function(canvas,opt){
   round(x,y,span-10,h,19,palette[0])
   const title=conflict?c.group.length+' 项冲突':entry.title
   const desc=conflict?'见下方':K.shortRoom(entry.room)
-  const flag=!conflict&&(entry.conflict?'冲突':entry.change?'调课':K.shifted(entry)&&entry.first<=4&&entry.last>=3?'错峰':'')
+  const flag=!conflict&&(entry.conflict?'冲突':entry.extra?'补课':entry.change?'调课':K.shifted(entry)&&entry.first<=4&&entry.last>=3?'错峰':'')
   const linesHeight=block(title,x+11,y+12,width,h-68-(flag&&h>=220?47:0),days===7?36:39,25,palette[1])
   const pos=y+36+linesHeight
   text(desc,x+11,pos,31,palette[1],610,'left',width)

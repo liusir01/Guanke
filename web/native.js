@@ -77,6 +77,7 @@
      facts.push(['任课教师',course.teacher||'暂未提供'],['上课周次',weekText(course.weeks)])
      if(K.shifted(course)&&course.first<=4&&course.last>=3)facts.push(['作息时间','松山湖 7 号楼错峰'])
     }
+    if(course.makeupFrom)facts.push(['原课日期',pretty(course.makeupFrom)])
     if(course.school)facts.push(['课程来源',course.extra?'学校补课':'教务系统'])
     if(course.note)facts.push(['我的备注',course.note])
     if(facts.length)out.push({type:'facts',choices:facts.map(([title,value])=>({title,value}))})
@@ -239,6 +240,10 @@
     {title:'暑假',value:'2027/7/10 – 8/29'}
    ]})
   }
+  const makeupDays=(t.makeups||[]).filter(x=>x.to.startsWith(String(year)+'-'))
+  if(makeupDays.length)rows.push(heading('补课安排'),{type:'facts',choices:makeupDays.map(m=>({
+   title:md(m.to)+' 周'+DAYS[day(m.to)-1],value:'补 '+md(m.from)+' 周'+DAYS[day(m.from)-1]+' 的课'
+  }))})
   const groups=book.groups(year)
   if(groups.length)rows.push(heading(year+' 年放假与调休'),{type:'facts',choices:groups.map(r=>({
    title:r.name+(r.isOffDay?'':' · 班'),value:md(r.date)+(r.date===r.end?'':' – '+md(r.end))+(r.isOffDay?' 放假':' 上班')
@@ -421,6 +426,11 @@
  function weekModel(n,dd){
   if(n<1||n>t.count)return null
   const a=items.filter(x=>x.week===n),stamp=now()
+  const byDay=Array.from({length:8},()=>[]),load=Array(7).fill(0),added=new Set()
+  for(const x of a)if(!x.event){
+   byDay[x.day].push(x);load[x.day-1]+=x.last-x.first+1
+   if(x.extra)added.add(x.day)
+  }
   const weekend=[6,7].some(i=>{
    const date=dateOf(t,n,i),label=GKCalendar.lookup(date)
    return date===stamp.date||label.off||label.work||!!label.campus
@@ -429,13 +439,14 @@
   const b=range(1,cols).map(i=>{
    const date=dateOf(t,n,i)
    const calendar=GKCalendar.lookup(date)
-   const caption=calendar.off?calendar.holiday+'放假':calendar.work?calendar.holiday+'调休上班':calendar.campus
-   const badge=calendar.off?'休':calendar.work?'班':calendar.campus==='校运会'?'运':calendar.campus?'假':''
+   const projection=t.makeups?.find(v=>v.to===date)
+   const caption=added.has(i)?(projection?'补 '+md(projection.from)+' 的课':'有补课安排'):calendar.off?calendar.holiday+'放假':calendar.work?calendar.holiday+'调休上班':calendar.campus
+   const badge=added.has(i)?'补':calendar.off?'休':calendar.work?'班':calendar.campus==='校运会'?'运':calendar.campus?'假':''
    return {...calendar,caption,badge,title:'周'+DAYS[i-1],date:String(+date.slice(-2)),today:date===stamp.date,selected:view==='day'&&i===dd,action:'day:'+i}
   })
   const events=[],courses=[],focused=n===w&&dd===d
   for(let i=1;i<=cols;i++){
-   const dayRows=a.filter(x=>x.day===i&&!x.event)
+   const dayRows=byDay[i]
    for(let k=0;k<dayRows.length;k++){
     const x=dayRows[k],set=[x];let end=x.last
     while(k+1<dayRows.length&&dayRows[k+1].first<=end){set.push(dayRows[++k]);end=Math.max(end,dayRows[k].last)}
@@ -460,7 +471,7 @@
   const dayStamp=pretty(dateOf(t,n,dd))+(b[dd-1]?.caption?' · '+b[dd-1].caption:'')
   const available=range(1,11).filter(j=>!a.some(x=>x.day===dd&&(x.event?x.begin<TIMES[j-1][1]&&x.end>TIMES[j-1][0]:j>=x.first&&j<=x.last)))
   const from=dateOf(t,n,1),to=dateOf(t,n,7)
-  return {week:n,day:dd,active:dateOf(t,n,dd)===stamp.date,title:'第 '+n+' 周',sub:md(from)+' – '+md(to),month:+from.slice(5,7)+'月',days:b,cols,courses,events,timeline,dayStamp,available,load:range(1,7).map(i=>a.filter(x=>x.day===i&&!x.event).reduce((n,x)=>n+x.last-x.first+1,0)),
+  return {week:n,day:dd,active:dateOf(t,n,dd)===stamp.date,title:'第 '+n+' 周',sub:md(from)+' – '+md(to),month:+from.slice(5,7)+'月',days:b,cols,courses,events,timeline,dayStamp,available,load,
    signal:GKStatus.status(changes[0]?.kind),change:changes.length?(changes[0].kind+' · '+changes[0].name+(changes.length>1?' 等 '+changes.length+' 条':'')):'',
    action:'slot:'+n+':'+dd,count:a.filter(x=>!x.event).length}
  }

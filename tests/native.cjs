@@ -354,6 +354,52 @@ async function check(engine){
   await page.evaluate(t=>gkSyncReport(t,{type:'blocked'}),start.ticket)
   assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.cmd==='recover').length),1)
   await page.evaluate(t=>gkSyncReport(t,{type:'cancel'}),start.ticket)
+  // Route two synthetic school replies through the same bridge as a device.
+  // Only explicit notices move classes. The original date is not a second alarm.
+  await tap('syncMain')
+  await page.evaluate(()=>{
+   const job=window.calls.filter(x=>x.cmd==='start').at(-1)
+   const term='2026-2027-1'
+   const source={term,all:true,rows:[
+    ['节次','星期一','星期二','星期三','星期四','星期五','星期六','星期日'],
+    ['第一节','示例设计 老师:甲;时间:1-18周[1-2节];地点:6A-102','','','','','',''],
+    ['备注','9月20日（周日）补9月21日（周一）的课']
+   ]}
+   gkSyncReport(job.ticket,{type:'course',source})
+   gkSyncReport(job.ticket,{type:'changes',data:{term,more:false,
+    headers:['课程名称','任课教师','调课类型','原上课时间','原上课地点','调整后时间','调整后地点','审核状态'],
+    rows:[['示例设计','甲','补课','第5周 星期一 1-2节','6A-102','第3周 星期六 3-4节','7B-105','通过']]}})
+  })
+  const supplement=(await tap('week:3')).week.boards[1]
+  assert.equal(supplement.cols,7)
+  assert.deepEqual(supplement.days.slice(-2).map(x=>x.badge),['补','补'])
+  assert.equal(supplement.courses.filter(x=>x.flag==='补课').length,2)
+  const sunday=supplement.courses.find(x=>x.day===7)
+  assert.ok(sunday&&sunday.first===1&&sunday.last===2)
+  const details=(await tap(sunday.action)).modal
+  assert.ok(all(details.rows).some(x=>x.title==='原课日期'))
+  await close()
+  const freeChart=(await tap('free')).modal.rows.find(x=>x.type==='freeChart')
+  assert.deepEqual(freeChart.choices[6].cells.slice(0,3),[false,false,true])
+  await close()
+  assert.equal((await tap('week:4')).week.boards[1].courses.length,0)
+  assert.ok((await tap('week:5')).week.boards[1].courses.some(x=>x.day===1))
+  await tap('tab:school');await tap('study:cal')
+  await page.evaluate(()=>{
+   const job=window.calls.filter(x=>x.cmd==='start').at(-1)
+   const rows=K.range(1,20).map(n=>({week:String(n),name:'第'+n+'周',start:K.md(K.dateOf(t,n,1),true),
+     end:K.md(K.dateOf(t,n,7),true),remark:n===6?'10月10日上10月5日的课':''}))
+   gkSyncReport(job.ticket,{type:'study',data:{term:'2026-2027-1',more:false,rows}})
+  })
+  await close();await tap('tab:table')
+  const afterCalendar=(await tap('week:6')).week.boards[1]
+  assert.deepEqual(afterCalendar.courses.map(x=>[x.day,x.first,x.flag]),[[6,1,'补课']])
+  const count=await page.evaluate(()=>window.calls.filter(c=>c.cmd==='start').length)
+  await page.reload()
+  await page.waitForFunction(()=>window.view?.week)
+  assert.equal((await tap('week:6')).week.boards[1].days[5].badge,'补')
+  assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.cmd==='start').length),0)
+  assert.equal(count,3)
   assert.deepEqual(issues,[])
   console.log('PASS',engine,'native timetable, time pairs, adjacent week, panels, four tabs, update status and retry, manual sync and protected login return')
  }catch(e){console.error('bridge issues',issues);throw e}finally{await browser.close()}

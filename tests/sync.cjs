@@ -155,3 +155,121 @@ test('校方调停课列表出现停课、变动行缺失、时段不合法或�
  bad[15]='审核不通过'
  a.equal(S.merge(input(),null,[schoolPage([bad])]).history.length,0)
 })
+
+test('单独补课引用调前地点或原节次时仍保留原课，跨周落在周末',()=>{
+ const row=F.coded(1,'声音基础','甲','部分补课','1-18','10102','7B207','4','5','60304','7B-309')
+ const r=S.merge(input(),null,[schoolPage([row])])
+ a.equal(r.issue,'')
+ a.equal(r.history[0].kind,'补课')
+ a.ok(slots(r).some(x=>x.date==='2026-09-21'&&x.first===1&&!x.extra))
+ const added=slots(r).filter(x=>x.extra)
+ a.equal(added.length,1)
+ a.deepEqual([added[0].date,added[0].week,added[0].day,added[0].first,added[0].room,added[0].begin],
+   ['2026-10-03',5,6,3,'7B-309','10:30'])
+ const next=S.merge(input(),r.term,[schoolPage([row,row])],r.history)
+ a.deepEqual(slots(next),slots(r))
+ const locationOnly=[...extra];locationOnly[4]='6A-311'
+ a.equal(slots(data([locationOnly])).filter(x=>x.extra).length,1)
+ a.equal(slots(data([],r)).length,26)
+})
+test('课表已经含补课，同一节不重复，标记仅保留到该次课',()=>{
+ const existing=['声音基础','甲','补课','','','第4周 周一 1-2节','7B207','通过']
+ const r=data([existing,existing])
+ a.equal(r.issue,'');a.equal(slots(r).length,26)
+ const read=K.slots(K.cleanTerm(JSON.parse(JSON.stringify(r.term))))
+ a.deepEqual(read.filter(x=>x.extra).map(x=>x.date),['2026-09-21'])
+ a.equal(slots(data([],r)).some(x=>x.extra),false)
+})
+test('不同教师同名不吞课，补课记录换序保持自己的备注',()=>{
+ const x=['声音基础','丁','补课','','','第4周 周一 1-2节','7B207','通过']
+ const y=['声音基础','丙','补课','','','第4周 周一 1-2节','7B207','通过']
+ const r=data([x,y])
+ a.equal(slots(r).filter(n=>n.date==='2026-09-21').length,3)
+ for(const c of r.term.courses)if(c.extra)c.note=c.teacher
+ const r2=data([y,x],r)
+ a.ok(slots(r2).filter(x=>x.extra).every(x=>x.note===x.teacher))
+ const wrong=move.slice();wrong[1]='丁'
+ const bad=data([wrong])
+ a.ok(bad.issue);a.equal(slots(bad).length,26)
+ const missing=data([['声音基础','丙','补课','','','第4周 周六 1-2节','','通过']])
+ a.equal(slots(missing).find(x=>x.extra).room,'')
+ a.throws(()=>S.merge(input(),r2.term,null,[]),/keep-changes/)
+})
+test('仅提供调后周次或调后星期时，从唯一源课次补齐另一项',()=>{
+ for(const [text,date] of [['第5周 3-4节','2026-09-28'],['星期六 3-4节','2026-09-26']]){
+  const row=move.slice();row[3]='第4周 1-2节';row[5]=text
+  const r=data([row])
+  a.equal(r.issue,'');a.equal(r.history[0].from.date,'2026-09-21')
+  a.equal(slots(r).find(x=>x.change).date,date)
+ }
+ const f=F.coded(1,'声音基础','甲','部分调课','1-18','10102','7B207','4,6','8,5','60304','6A-111')
+ const r=S.merge(input(),null,[schoolPage([f])])
+ a.deepEqual(r.history.map(v=>[v.from.week,v.to.week]),[[4,8],[6,5]])
+})
+test('单独的补课日期和时间列，缺少校方日期时拒绝推算',()=>{
+ const headers=['课程名称','教师','补课日期','补课节次','补课地点','审核状态']
+ const row=['色彩构成','乙','2026-09-20','3-4','6A-301','已通过']
+ const read=()=>S.merge(input(),null,[page([row],{headers})])
+ const r=read()
+ a.equal(r.issue,'');a.equal(slots(r).filter(x=>x.date==='2026-09-20'&&x.extra).length,1)
+ row[2]=''
+ a.ok(read().issue)
+})
+const withNotice=(line,rows=[])=>{
+ const sourceTable=source()
+ sourceTable.rows.push(['备注',line])
+ return S.merge(S.readTerm(sourceTable),null,[page(rows)])
+}
+test('明确的整日补课按原教学周投射，周末、跨周、单双周、导出与提醒一致',()=>{
+ const r=withNotice('9月20日（星期日）补上9月30日（星期三）的课；第六周星期六按第五周周一的课表上课')
+ a.equal(r.issue,'')
+ const q=slots(r).filter(x=>x.makeupFrom)
+ a.deepEqual(q.map(x=>[x.makeupFrom,x.date,x.week,x.day,x.origin,x.extra]),
+  [['2026-09-30','2026-09-20',3,7,5,true],['2026-09-28','2026-10-10',6,6,5,true]])
+ a.equal(slots(r).length,26)
+ a.ok(!slots(r).some(x=>['2026-09-30','2026-09-28'].includes(x.date)))
+ a.deepEqual(K.slots(K.cleanTerm(r.term)),slots(r))
+ const exportData=K.toICS(q)
+ a.match(exportData,/DTSTART:20260920T022500Z/);a.match(exportData,/补课/)
+ const alerts=require('../web/planner.js').plan(q,10,0)
+ a.equal(alerts.length,2);a.ok(alerts[0].title.startsWith('补课'))
+ a.equal(alerts[0].at,Date.parse('2026-09-20T10:15:00+08:00'))
+ const even=withNotice('9月20日补9月23日的课')
+ a.equal(slots(even).filter(x=>x.extra).length,0)
+})
+test('个人停课和明确改期优先，已排实课保留实际教室，不挪动个人日程',()=>{
+ const notice='9月21日（周一）的课程调整至9月26日（周六）补上'
+ const r=withNotice(notice,[move])
+ a.ok(!slots(r).some(x=>x.date==='2026-09-26'))
+ const s=withNotice(notice,[['声音基础','甲','停课',move[3],move[4],'','','通过']])
+ a.equal(slots(s).some(x=>x.date==='2026-09-26'),false)
+ const q=withNotice(notice)
+ q.term.events.push({id:'xx',kind:'考试',date:'2026-09-21',name:'测试',begin:'08:30',end:'09:15',room:'',note:'',color:1})
+ q.term.courses.push({...q.term.courses[0],id:'exists',weeks:[4],day:6,room:'7A-118'})
+ const day=slots(q).filter(x=>x.date==='2026-09-26')
+ a.equal(day.length,1);a.equal(day[0].room,'7A-118');a.equal(day[0].makeupFrom,'2026-09-21')
+ a.equal(slots(q).find(x=>x.event).date,'2026-09-21')
+})
+test('仅有国家调休、限定范围、矛盾日期、模糊提示或外学期均不擅自排课',()=>{
+ for(const s of ['9月20日调休上班','9月20日补周一的课','2026-09-20补2027-02-22的课',
+  '9月20日（周六）补9月21日的课','部分专业9月20日补9月21日的课','9月20日上午补9月21日的课',
+  '9月20日补9月21日的课，9月26日补9月21日的课','9月20日不补9月21日的课','上课安排另行通知']){
+  a.equal(withNotice(s).term.makeups,undefined,s)
+ }
+})
+test('教学日历的周界与学期对齐后只采纳明确日期，更新与撤回不污染本地日程',()=>{
+ const t=data([]).term
+ const rows=K.range(1,20).map(w=>({name:'第'+w+'周',week:String(w),start:K.md(K.dateOf(t,w,1),true),end:K.md(K.dateOf(t,w,7),true),remark:''}))
+ rows[2].remark='9月20日补9月21日的课'
+ a.equal(S.calendarDays(t,term,{term:'2025-2026-1',rows}),null)
+ a.equal(S.calendarDays(t,term,{term,rows,more:true}),null)
+ const shifts=S.calendarDays(t,term,{term,rows})
+ a.deepEqual(shifts,[{from:'2026-09-21',to:'2026-09-20',calendar:true}])
+ t.makeups=shifts
+ const again=S.merge(input(),t,[page([])],[])
+ a.equal(slots(again).find(x=>x.extra).date,'2026-09-20')
+ rows[2].remark=''
+ a.deepEqual(S.calendarDays(t,term,{term,rows}),[])
+ rows[0].start='8月30日'
+ a.equal(S.calendarDays(t,term,{term,rows}),null)
+})

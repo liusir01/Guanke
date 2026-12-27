@@ -18,16 +18,15 @@ final class GlassField {
             blur(pixels,scratch,width,height,span-1);
             blur(scratch,pixels,height,width,span-1);
         }
-        // Retain the colour of a card or the sky without letting dark text
-        // underneath a light dock (or vice versa) compete with its labels.
-        final int low=night?10:165,high=night?86:255;
+        // Saturate relative to each pixel's own luminance. The material above
+        // the image supplies contrast, so text and cards retain their hue.
+        final int gain=night?11:12;
         for(int i=0;i<width*height;i++){
             int pixel=pixels[i],r=(pixel>>16)&255,g=(pixel>>8)&255,b=pixel&255;
             int y=(54*r+183*g+19*b+128)>>8;
-            int base=night?Math.min(67,y):Math.max(194,y);
-            r=Math.max(low,Math.min(high,base+((r-y)*5>>2)));
-            g=Math.max(low,Math.min(high,base+((g-y)*5>>2)));
-            b=Math.max(low,Math.min(high,base+((b-y)*5>>2)));
+            r=Math.max(0,Math.min(255,y+(((r-y)*gain+4)>>3)));
+            g=Math.max(0,Math.min(255,y+(((g-y)*gain+4)>>3)));
+            b=Math.max(0,Math.min(255,y+(((b-y)*gain+4)>>3)));
             pixels[i]=0xff000000|(r<<16)|(g<<8)|b;
         }
     }

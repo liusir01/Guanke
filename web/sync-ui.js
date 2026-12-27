@@ -105,6 +105,20 @@ function oldSheet(source){
  const choices=db.terms.filter(a=>a.start===K.TERMS[code]&&a.title===K.termTitle(code))
  return choices.length===1?choices[0]:null
 }
+// A teaching calendar is already being read at the student's request. Keep
+// only confirmed date pairs belonging to the open, synchronized term.
+function applyCalendar(page){
+ if(demo||broken||!active()||!t?.courses?.some(c=>c.school))return
+ const code=Object.keys(db.campus.sheets||{}).find(k=>db.campus.sheets[k]?.id===t.id)
+ if(!code)return
+ const moves=GKSchool.calendarDays(t,code,page)
+ if(!moves||JSON.stringify(moves)===JSON.stringify(t.makeups||[]))return
+ if(t.makeups?.some(v=>v.calendar)&&page.rows.length<t.count-1)return
+ if(modify(a=>{if(moves.length)a.makeups=moves;else delete a.makeups})){
+  window.GKNative?.schedule()
+  toast('已更新本学期补课安排')
+ }
+}
 function end(job){
  if(current!==job)return false
  clearTimeout(job.timer);clearTimeout(job.watch);current=null
@@ -236,7 +250,9 @@ function report(ticket,reply){
     if(data.total!=null&&data.total!==job.seen)return error(job,'incomplete')
     const snapshot={...job.pages[0],rows:job.pages.flatMap(s=>s.rows),more:false,at:Date.now()}
     if(!GKStudy.valid(job.phase,snapshot))return error(job,'incomplete')
-    end(job);GKStudyUI.loaded(job.phase,snapshot)
+    end(job)
+    if(job.phase==='cal')applyCalendar(snapshot)
+    GKStudyUI.loaded(job.phase,snapshot)
     return
    }
    if(!job.part)GKStudyUI.progress(job.seen,data.total,job.pages[0])

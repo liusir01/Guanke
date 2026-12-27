@@ -5,121 +5,166 @@ import android.os.Build;
 import android.view.View;
 
 /**
- * Optical foreground of the dock. All hit targets and accessibility nodes
- * stay native. Cache only their glyph coverage at display resolution, never
- * the user's timetable. While the lens moves its shape controls the sampling
- * coordinates and edge dispersion, independently of the background blur.
+ * One native tab layout, replayed in two colours during the spring. The
+ * selected replay is merged with the blurred local scene BEFORE refraction.
+ * The unselected replay stops at the lens. No second copy of a glyph can
+ * show through from the original row underneath. At rest the actual Views
+ * take over again, including accessibility focus and text rasterisation.
  */
 final class GlassInk {
-    private static final int NX=44,NY=12;
-    private final float[] vertices=new float[(NX+1)*(NY+1)*2];
-    private final Paint neutral=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-    private final Paint active=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-    private final Paint fluid=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+    private final Paint basePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint surface=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final Path cut=new Path();
     private final float density;
-    private Bitmap stamp;
-    private BitmapShader source;
-    private Filter optics;
-    private int tint,base;
+    private final Matrix lift=new Matrix();
+    private final RectF sourceBounds=new RectF();
+    private Bitmap marks;
+    private BitmapShader selected;
+    private Shader oldScene,oldWash,oldTint,combined;
+    private KyantLens lens=KyantLens.create();
+    private int accent,base;
+    private float contentRadius;
 
-    GlassInk(float d){
-        density=d;
-        if(Build.VERSION.SDK_INT>=33){
-            try{optics=new Dispersion();}
-            catch(RuntimeException e){android.util.Log.w("GuankeGlass","Using mesh for dock symbols");}
-        }
+    // On API 26–32 deform the same composited image. Do not resample the
+    // page, allocate bitmaps or redraw text as the user's finger moves.
+    private Bitmap legacy;
+    private Canvas meshRecorder;
+    private int legacyVersion;
+    private float[] mesh;
+
+    GlassInk(float density){this.density=density;}
+
+    void palette(int ink,int active){
+        if(accent==active&&base==ink)return;
+        reset();
+        accent=active;base=ink;
+        basePaint.setColorFilter(new PorterDuffColorFilter(base,PorterDuff.Mode.SRC_IN));
     }
-    void palette(int ink,int selected){
-        if(tint==selected&&base==ink)return;
-        tint=selected;base=ink;
-        neutral.setColorFilter(new PorterDuffColorFilter(ink,PorterDuff.Mode.SRC_IN));
-        active.setColorFilter(new PorterDuffColorFilter(selected,PorterDuff.Mode.SRC_IN));
+
+    void reset(){
+        marks=null;selected=null;
+        combined=oldScene=oldWash=oldTint=null;
+        legacy=null;meshRecorder=null;mesh=null;
+        surface.setShader(null);
     }
-    void reset(){stamp=null;source=null;fluid.setShader(null);}
-    boolean ready(View[] buttons,int width,int height){
-        if(width<8||height<8||buttons[0].getWidth()<1)return false;
-        if(stamp!=null&&stamp.getWidth()==width&&stamp.getHeight()==height)return true;
-        stamp=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
-        Canvas plane=new Canvas(stamp);
-        for(View slot:buttons){
-            if(!slot.isLaidOut()){reset();return false;}
-            int s=plane.save();
-            plane.translate(slot.getLeft(),slot.getTop());
-            slot.draw(plane);
-            plane.restoreToCount(s);
-        }
-        source=new BitmapShader(stamp,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
-        return true;
-    }
-    void draw(Canvas c,RectF lens,float press,float speed){
-        float radius=.50f*Math.min(lens.width(),lens.height());
-        cut.rewind();cut.addRoundRect(lens,radius,radius,Path.Direction.CW);
-        int save=c.save();
-        c.clipOutPath(cut);
-        c.drawBitmap(stamp,0,0,neutral);
-        c.restoreToCount(save);
-        if(optics!=null&&c.isHardwareAccelerated()){
-            try{
-                fluid.setShader(optics.update(source,lens,density,stamp.getHeight()/2f,press,speed,tint));
-                c.drawRoundRect(lens,radius,radius,fluid);return;
-            }catch(RuntimeException noShader){
-                optics=null;fluid.setShader(null);
-                android.util.Log.w("GuankeGlass","Using mesh on this GPU");
-            }
-        }
-        // Deform an existing texture on older devices. The field approaches
-        // zero at the rim so letters do not jump when crossing the boundary.
-        float cx=lens.centerX(),cy=lens.centerY(),w=lens.width()*.5f,h=lens.height()*.5f;
-        int n=0;
-        for(int y=0;y<=NY;y++){
-            float v=stamp.getHeight()*y/(float)NY,dy=v-stamp.getHeight()*.5f;
-            for(int x=0;x<=NX;x++){
-                float u=stamp.getWidth()*x/(float)NX,dx=u-cx;
-                float a=Math.max(0,1-(dx*dx/(w*w)+dy*dy/(h*h))*.88f);
-                float bend=(.024f+.169f*press+.275f*speed)*a;
-                vertices[n++]=u+dx*bend;
-                vertices[n++]=v+(cy-stamp.getHeight()*.5f-press*density)*a+dy*bend;
-            }
-        }
-        save=c.save();c.clipPath(cut);
-        c.drawBitmapMesh(stamp,NX,NY,vertices,0,null,0,active);
-        c.restoreToCount(save);
-    }
-    private interface Filter {
-        Shader update(BitmapShader coverage,RectF r,float density,float cy,float press,float speed,int tint);
+
+    void release(){reset();lens=null;}
+
+    static void filtered(BitmapShader s){
+        if(Build.VERSION.SDK_INT>=33)Filter33.linear(s);
     }
     @android.annotation.TargetApi(33)
-    private static final class Dispersion implements Filter {
-        private static final String PROGRAM=
-           "uniform shader glyph; uniform float2 center; uniform float2 extent;"+
-           "uniform float dp; uniform float amount; uniform float level;"+
-           "layout(color) uniform half4 pigment;"+
-           "half4 main(float2 xy){"+
-           " float2 p=xy-center; float r=min(extent.x,extent.y);"+
-           " float2 straight=extent-float2(r);"+
-           " float2 q=p-clamp(p,-straight,straight);"+
-           " float t=length(q)/max(1.,r); float edge=smoothstep(0.58,1.,t);"+
-           " float2 n=q/max(0.1,length(q));"+
-           " float gain=amount*(1.-edge);"+
-           " float2 sampleAt=xy+float2(0.,(level-center.y)*(1.-edge)+dp*gain*3.8)-p*gain;"+
-           " float2 ray=n*dp*amount*8.9*edge*(1.-edge);"+
-           " half a=glyph.eval(sampleAt).a; half b=glyph.eval(sampleAt+ray).a; half f=glyph.eval(sampleAt-ray).a;"+
-           " half opacity=max(a,max(b,f)*0.76);"+
-           " half3 ink=pigment.rgb*a+half3(max(b-a,0.)*.24,max(f-a,0.)*.38,max(f-a,0.)*.70);"+
-           " return half4(min(half3(opacity),ink),opacity);"+
-           "}";
-        final RuntimeShader lens=new RuntimeShader(PROGRAM);
-        @Override public Shader update(BitmapShader coverage,RectF r,float density,float cy,float press,float speed,int tint){
-            coverage.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
-            lens.setInputShader("glyph",coverage);
-            lens.setFloatUniform("center",r.centerX(),r.centerY());
-            lens.setFloatUniform("extent",r.width()*.5f,r.height()*.5f);
-            lens.setFloatUniform("dp",density);
-            lens.setFloatUniform("level",cy);
-            lens.setFloatUniform("amount",Math.max(.0f,Math.min(.214f,.154f*press+speed*.295f)));
-            lens.setColorUniform("pigment",tint);
-            return lens;
+    private static final class Filter33 {
+        static void linear(BitmapShader s){s.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);}
+    }
+
+    boolean ready(View[] slots,int width,int height){
+        if(width<8||height<8)return false;
+        if(marks!=null&&marks.getWidth()==width&&marks.getHeight()==height)return true;
+        for(View slot:slots)if(!slot.isLaidOut()||slot.getWidth()<1)return false;
+        reset();
+        marks=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+        Canvas canvas=new Canvas(marks);
+        float outer=0;
+        for(View slot:slots){
+            View parent=(View)slot.getParent();
+            float x=parent.getLeft()+slot.getLeft(),y=parent.getTop()+slot.getTop();
+            int save=canvas.save();
+            canvas.translate(x,y);
+            slot.draw(canvas);
+            canvas.restoreToCount(save);
+            // The bell of the lens should not pick up a reflected copy of
+            // a label when the system font or display size has been raised.
+            android.view.ViewGroup group=(android.view.ViewGroup)slot;
+            for(int i=0;i<group.getChildCount();i++){
+                View v=group.getChildAt(i);
+                outer=Math.max(outer,Math.max(height*.5f-y-v.getTop(),y+v.getBottom()-height*.5f));
+            }
         }
+        contentRadius=outer;
+        canvas.drawColor(accent,PorterDuff.Mode.SRC_IN);
+        selected=new BitmapShader(marks,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
+        filtered(selected);
+        sourceBounds.set(0,0,width,height);
+        return true;
+    }
+
+    private Shader activeLayer(Shader scene,Shader wash,Shader tint){
+        if(combined==null||scene!=oldScene||wash!=oldWash||tint!=oldTint){
+            // ComposeShader takes the destination first. Both the carrier and
+            // the moving colour wash stay under the glyph coverage.
+            Shader carrier=new ComposeShader(scene,wash,PorterDuff.Mode.SRC_OVER);
+            Shader chip=new ComposeShader(carrier,tint,PorterDuff.Mode.SRC_OVER);
+            combined=new ComposeShader(chip,selected,PorterDuff.Mode.SRC_OVER);
+            oldScene=scene;oldWash=wash;oldTint=tint;
+        }
+        return combined;
+    }
+
+    void draw(Canvas canvas,RectF box,Bitmap pixels,BitmapShader scene,
+              Shader wash,Shader tint,float pressure,float motion){
+        final float radius=.5f*Math.min(box.width(),box.height());
+        cut.rewind();cut.addRoundRect(box,radius,radius,Path.Direction.CW);
+        int save=canvas.save();
+        canvas.clipOutPath(cut);
+        canvas.drawBitmap(marks,null,sourceBounds,basePaint);
+        canvas.restoreToCount(save);
+
+        // The carrier image has already been diffused. This second, moving
+        // piece is clear. A little pressure also raises just its active ink.
+        float depth=Math.min(1,Math.max(pressure,motion*.44f));
+        if(lens!=null&&canvas.isHardwareAccelerated()){
+            try{
+                float expansion=1f+.068f*depth;
+                lift.setScale(expansion,expansion,box.centerX(),marks.getHeight()*.5f);
+                lift.postTranslate(0,box.centerY()-marks.getHeight()*.5f-.55f*density*depth);
+                selected.setLocalMatrix(lift);
+                Shader joined=activeLayer(scene,wash,tint);
+                float wall=Math.min(radius*.74f,density*depth*(12f+2.5f*motion));
+                float dispersion=Math.min(1,depth*.72f+motion*.69f);
+                // The two outer colour samples travel further than the
+                // central ray. Reserve their extra displacement as well, or
+                // a sliver of the selected caption repeats along the rim.
+                float half=box.width()*.5f;
+                float shoulder=Math.min(14f*density,Math.max(0,half-radius))/half;
+                float clearance=Math.max(0,radius-contentRadius*expansion-density*(.8f+.55f*depth));
+                float offset=Math.min(clearance/(1+dispersion*shoulder),density*depth*(18f+4f*motion));
+                Shader projected=wall>.25f&&offset>.25f?
+                    lens.refract(joined,box,radius,wall,offset,dispersion):joined;
+                if(projected!=null){
+                    surface.setShader(projected);
+                    canvas.drawRoundRect(box,radius,radius,surface);
+                    surface.setShader(null);
+                    return;
+                }
+            }catch(RuntimeException unsupported){
+                surface.setShader(null);lens=null;combined=null;
+                android.util.Log.w("GuankeGlass","Using mesh for the selected tab");
+            }
+        }
+        legacy(canvas,pixels,scene,wash,tint,box,depth,motion);
+    }
+
+    private void legacy(Canvas canvas,Bitmap pixels,BitmapShader scene,Shader wash,Shader tint,
+                        RectF box,float depth,float motion){
+        int width=marks.getWidth(),height=marks.getHeight(),version=pixels.getGenerationId();
+        if(legacy==null||legacyVersion!=version||oldWash!=wash||oldTint!=tint){
+            if(legacy==null){
+                legacy=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+                meshRecorder=new Canvas(legacy);
+                mesh=new float[2*(GlassField.COLS+1)*(GlassField.ROWS+1)];
+            }
+            Canvas field=meshRecorder;
+            surface.setShader(scene);field.drawRect(sourceBounds,surface);
+            surface.setShader(wash);field.drawRect(sourceBounds,surface);
+            surface.setShader(tint);field.drawRect(sourceBounds,surface);
+            surface.setShader(null);field.drawBitmap(marks,null,sourceBounds,surface);
+            oldWash=wash;oldTint=tint;legacyVersion=version;
+        }
+        GlassField.warp(mesh,box.centerX(),box.centerY(),box.width()*.5f,box.height()*.5f,
+            width,height,0,depth*(.29f+.12f*motion),1f+depth*.07f);
+        int save=canvas.save();canvas.clipPath(cut);
+        canvas.drawBitmapMesh(legacy,GlassField.COLS,GlassField.ROWS,mesh,0,null,0,surface);
+        canvas.restoreToCount(save);
     }
 }

@@ -34,6 +34,7 @@ final class NativeUI extends FrameLayout {
     final FrameLayout pageHost;
     private JSONObject last;
     private View content,mask,sheet;
+    Bitmap sheetImage;
     private AgendaPane agenda;
     private String lastView="",lastSection="";
     private int lastDay;
@@ -145,7 +146,8 @@ final class NativeUI extends FrameLayout {
             int type=e.getActionMasked();
             if(motion()&&(type==MotionEvent.ACTION_DOWN||type==MotionEvent.ACTION_UP||type==MotionEvent.ACTION_CANCEL)){
                 boolean down=type==MotionEvent.ACTION_DOWN;
-                float scale=down?.962f:1f;
+                boolean lens=view.getBackground() instanceof GlassMaterial.Shell&&view.getHeight()<=dp(55)&&view.getWidth()<=dp(132);
+                float scale=down?(lens?1.068f:.969f):1f;
                 view.animate().scaleX(scale).scaleY(scale).setDuration(down?84:235).setInterpolator(down?smooth:new OvershootInterpolator(.85f)).start();
             }
             return false;
@@ -192,7 +194,9 @@ final class NativeUI extends FrameLayout {
             JSONObject nextWeek=model.optJSONObject("week");
             String mode=nextWeek==null?tab:nextWeek.optBoolean("daily")?"day":"week";
             boolean overview=nextWeek!=null&&nextWeek.optBoolean("overview");
-            int day=nextWeek!=null?nextWeek.optJSONArray("boards").optJSONObject(1).optInt("day"):0;
+            JSONArray boards=nextWeek==null?null:nextWeek.optJSONArray("boards");
+            JSONObject center=boards==null?null:boards.optJSONObject(1);
+            int day=center==null?0:center.optInt("day");
             boolean modeChange=!turn&&!mode.equals(lastView);
             boolean reveal=!turn&&lastOverview!=overview;
             int previousDay=lastDay;
@@ -292,7 +296,7 @@ final class NativeUI extends FrameLayout {
         mainScroll.setClipToPadding(false);mainScroll.setOnScrollChangeListener((v,x,y,px,py)->bar.requestSample());
         LinearLayout page=column();int gutter=wk!=null?dp(getWidth()>dp(680)?18:8):inset;
         page.setPadding(gutter,dp(2),gutter,bottomSafe+dp(high?20:97));
-        if(wk!=null){
+        if(wk!=null&&wk.optJSONArray("boards")!=null&&wk.optJSONArray("boards").optJSONObject(1)!=null){
             JSONObject cur=wk.optJSONArray("boards").optJSONObject(1);
             if(wk.optBoolean("demo")&&!split||wk.optBoolean("problem")||wk.optBoolean("busy")){
                 LinearLayout intro=row();surface(intro,18);intro.setPadding(dp(14),dp(1),dp(6),dp(1));
@@ -595,9 +599,10 @@ final class NativeUI extends FrameLayout {
             replace&&panelKey.contains("成绩明细")?gradeScroll:0;
         View focused=findFocus();Object focus=focused instanceof EditText?focused.getTag():null;
         int cursor=focused instanceof EditText?((EditText)focused).getSelectionStart():-1;
+        if(fresh||theme||sheetImage==null)sheetImage=GlassMaterial.capture(this);
         if(fresh){
-            View backdrop=new View(host);backdrop.setBackgroundColor(0x510c1f39);
-            if(android.os.Build.VERSION.SDK_INT>=31&&pageHost.isHardwareAccelerated())SheetBlur.set(pageHost,dp(8));
+            View backdrop=new View(host);backdrop.setBackgroundColor(0x400c192e);
+            if(android.os.Build.VERSION.SDK_INT>=31&&pageHost.isHardwareAccelerated())SheetBlur.set(pageHost,dp(5));
             mask=backdrop;FrameLayout.LayoutParams dim=new FrameLayout.LayoutParams(-1,-1);
             dim.setMargins(-getPaddingLeft(),-getPaddingTop(),-getPaddingRight(),0);addView(backdrop,dim);
             if(motion()){mask.setAlpha(0);mask.animate().alpha(1).setDuration(230).start();}
@@ -671,7 +676,7 @@ final class NativeUI extends FrameLayout {
         hideKeyboard();
         if(android.os.Build.VERSION.SDK_INT>=31)SheetBlur.set(pageHost,0);
         final View old=sheet,shade=mask;
-        sheet=null;mask=null;panelKey="";panelSignature="";sheetScroll=null;body=null;
+        sheet=null;sheetImage=null;mask=null;panelKey="";panelSignature="";sheetScroll=null;body=null;
         bar.animate().cancel();bar.setVisibility(VISIBLE);bar.animate().alpha(1f).translationY(0).setDuration(motion()?260:0).setInterpolator(settle).start();
         old.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);shade.setOnClickListener(null);
         if(motion()){
@@ -691,8 +696,9 @@ final class NativeUI extends FrameLayout {
     }
     @Override protected void onSizeChanged(int w,int h,int ow,int oh){
         super.onSizeChanged(w,h,ow,oh);
+        if(w!=ow||h!=oh&&keyboard==0)sheetImage=null;
         if(w>0&&(w!=ow||h!=oh))positionBar();
         if(last!=null&&w>0&&(w!=ow||h!=oh&&sheet==null)){signature="";panelSignature="";post(()->{if(!destroyed)apply(last);});}
     }
-    void dispose(){destroyed=true;bar.release();last=null;}
+    void dispose(){destroyed=true;bar.release();last=null;sheetImage=null;}
 }

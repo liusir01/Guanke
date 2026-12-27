@@ -116,10 +116,19 @@
   const tbl=tables.find(e=>{
    const s=label(e).slice(0,650)
    return /课程名|课程信息|课程代码|科目|课程调整/.test(s)&&
-    (/原上课|原周次|调整前|调课前|调课后|调整后|变更前|调停课(?:类型|类别)|调课类型|原节次|原时间/.test(s)||fmt.test(title)&&/上课时间|节次|上课日期/.test(s))
+    (/原上课|原周次|调整前|调课前|调课后|调整后|变更前|调停课(?:类型|类别)|调课类型|原节次|原时间|调前周次|调后周次|补课(?:日期|时间|周次|节次)/.test(s)||fmt.test(title)&&/上课时间|节次|上课日期/.test(s))
   })
   if(!tbl)return null
   const fields=readable(doc),term=getTerm(doc,fields)
+  // Never interpret a week-filtered result as a complete semester.
+  const weekFilter=fields.find(e=>/^(?:第)?\d{1,2}周(?:次)?$/.test(value(e))||
+   (e.tagName==='SELECT'&&Array.from(e.options).some(x=>/^第?\d{1,2}周$/.test(x.textContent.trim()))))
+  if(weekFilter&&!allRE.test(value(weekFilter))){
+   if(mem.weekChosen&&Date.now()-mem.selectingWeek>5000)return {type:'incomplete'}
+   if(!mem.weekChosen){mem.selectingWeek=Date.now();chooseWeek(doc,[weekFilter],mem)}
+   return mem.weekChosen||mem.open?wait:{type:'incomplete'}
+  }
+  if(mem.selectingWeek&&Date.now()-mem.selectingWeek<1800)return wait
   const raw=Array.from(tbl.rows).filter(visible)
   const top=raw.findIndex(r=>/课程名|课程信息|课程代码|科目|课程调整/.test(label(r)))
   if(top<0||raw.length>510)return wait

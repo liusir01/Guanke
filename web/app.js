@@ -208,7 +208,8 @@ function tablePage(){
  const month=Number(dateOf(t,w,1).slice(5,7))
  const days=`<div class="days">${btn('bells',`<b>${month}月</b><small>节次</small>`,'month','查看作息时间')}${range(1,cols).map(i=>{
    const date=dateOf(t,w,i),cls=(view==='day'?i===d?'pick':'':date===today()?'today':'')||(i>=6?'offday':'')
-   return btn('day:'+i,`<b>${nameOf(i)}</b><span>${+date.slice(5,7)!==month?md(date):+date.slice(-2)}</span>`,cls,pretty(date)+' 日课表')
+   const makeup=normals.some(x=>x.day===i&&x.extra)
+   return btn('day:'+i,`<b>${nameOf(i)}${makeup?' · 补':''}</b><span>${+date.slice(5,7)!==month?md(date):+date.slice(-2)}</span>`,cls,pretty(date)+(makeup?' 补课':'')+' 日课表')
  }).join('')}</div>`
  let body=''
  if(view==='day'){
@@ -299,6 +300,7 @@ function detail(key){
  if(!o)return close()
  const details=[['日期',pretty(o.date)+' · 第 '+o.week+' 周'],['时间',label(o)+(o.event?'':'　'+fmtParts(o))],['地点',o.room||'地点待定']]
  if(!o.event){details.push(['任课教师',o.teacher||'未填写'],['上课周次',weekText(o.weeks)]);if(K.shifted(o)&&o.first<=4&&o.last>=3)details.push(['作息','松山湖 7 号楼错峰时间'])}
+ if(o.makeupFrom)details.push(['原课日期',pretty(o.makeupFrom)])
  if(o.school)details.push(['来源',o.extra?'学校补课':'教务系统'])
  if(o.note)details.push(['备注',o.note])
  const conflict=items.filter(x=>x!==o&&x.date===o.date&&x.begin<o.end&&x.end>o.begin)

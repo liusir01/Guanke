@@ -3,113 +3,105 @@ package app.guanke.campus;
 import android.animation.ValueAnimator;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
-import android.os.Build;
+import android.view.View;
+import android.view.ViewParent;
 
-/**
- * The backdrop belongs to the app. No screenshot APIs, school WebViews or
- * device wallpaper are sampled. The lens maps a small blurred local texture
- * through a curved edge. GlassInk handles the independent foreground pass.
- */
+/** Native page layers only. No screen capture, WebView or persistent images. */
 final class GlassMaterial {
+    private GlassMaterial() {}
+
     static final class Sky extends Drawable {
-        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
         private final boolean night;
-        private Shader base,light,blue,warm,glow,upper;
         private Bitmap backdrop;
-        private final Path bend=new Path();
-        private final Matrix projection=new Matrix();
-        private final Paint lensPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-        private final int[] parentOrigin=new int[2],controlOrigin=new int[2];
-        private BitmapShader source;
-        private Optics lens;
-        private boolean resolved;
-        Sky(boolean night){this.night=night;}
-        @Override protected void onBoundsChange(Rect r){
-            int w=Math.max(1,r.width()),h=Math.max(1,r.height());float radius=Math.min(w,h);
-            base=new LinearGradient(0,0,w*.84f,h,night?0xff0e1728:0xffedf5ff,night?0xff101c32:0xfff1f6fc,Shader.TileMode.CLAMP);
-            light=new RadialGradient(w*.25f,0,radius*.8f,night?0x87204768:0x74b1d6ff,0x0050b5fa,Shader.TileMode.CLAMP);
-            blue=new RadialGradient(w*.19f,h,radius*.60f,night?0xaa214a68:0x6d71dce7,0x0048b1f0,Shader.TileMode.CLAMP);
-            upper=new RadialGradient(w*.99f,h*.22f,radius*.82f,night?0x4c4c4286:0x62e8d9ff,0x0098b7ff,Shader.TileMode.CLAMP);
-            glow=new RadialGradient(w*.49f,h*1.08f,radius*.45f,night?0x854661b3:0x475996fb,0x00518cfa,Shader.TileMode.CLAMP);
-            warm=new RadialGradient(w*.78f,h*.98f,radius*.65f,night?0x99543e79:0x6eccbbf9,0x00737af8,Shader.TileMode.CLAMP);
-            // All six light sources are smooth and static between layout passes.
-            // Composite once so an animation never shades the entire screen six times.
-            int x=Math.max(2,w/5),y=Math.max(2,h/5);
-            backdrop=Bitmap.createBitmap(x,y,Bitmap.Config.ARGB_8888);source=null;
-            Canvas c=new Canvas(backdrop);
-            c.scale(x/(float)w,y/(float)h);
-            layer(c,base);layer(c,light);layer(c,upper);layer(c,blue);layer(c,warm);layer(c,glow);
-            // A broad sweep in the backdrop makes a lens legible even over
-            // the bottom padding of a short page. The strip is baked once.
-            float unit=Math.min(radius,h*.62f);
-            sweep(c,w,h,unit,false);
-            sweep(c,w,0,unit*.78f,true);
-            paint.setShader(null);paint.setFilterBitmap(true);paint.setDither(true);
+
+        Sky(boolean night) { this.night = night; }
+
+        @Override protected void onBoundsChange(Rect r) {
+            int w = Math.max(2, r.width() / 5), h = Math.max(2, r.height() / 5);
+            float unit = Math.min(w, h);
+            backdrop = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(backdrop);
+            c.drawColor(night ? 0xff101929 : 0xfff5f7fc);
+            light(c, .09f*w, .09f*h, unit*.87f, night ? 0x82234365 : 0x7ebddcff);
+            light(c, .98f*w, .24f*h, unit*.77f, night ? 0x464d3e75 : 0x65e2dbff);
+            light(c, .04f*w, .98f*h, unit*.69f, night ? 0x81224d60 : 0x6b8ddfe4);
+            light(c, .88f*w, .95f*h, unit*.72f, night ? 0x684a3f73 : 0x77e3c9fa);
+            light(c, .44f*w, 1.08f*h, unit*.50f, night ? 0x73354281 : 0x5490b1f5);
+            paint.setShader(null);
         }
-        // Header controls sit on this exact sky. Project one shared texture
-        // into their local coordinates instead of capturing the view tree.
-        // Secondary sheets and scrolling results retain their own material.
-        void project(Canvas c,NativeUI owner,android.view.View target,RectF box,float radius,
-                     float press,float touch,int alpha){
-            if(backdrop==null||!c.isHardwareAccelerated()||!target.isAttachedToWindow())return;
-            android.view.ViewParent parent=target.getParent();
-            while(parent instanceof android.view.View&&parent!=owner.pageHost&&parent!=owner)parent=parent.getParent();
-            if(parent!=owner.pageHost)return;
-            owner.getLocationInWindow(parentOrigin);target.getLocationInWindow(controlOrigin);
-            int x=controlOrigin[0]-parentOrigin[0],y=controlOrigin[1]-parentOrigin[1];
-            if(y<owner.getPaddingTop()-owner.dp(5)||y>owner.getPaddingTop()+owner.dp(65))return;
-            if(source==null)source=new BitmapShader(backdrop,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
-            if(!resolved){lens=create();resolved=true;}
-            projection.setScale(owner.getWidth()/(float)backdrop.getWidth(),owner.getHeight()/(float)backdrop.getHeight());
-            projection.postTranslate(-x,-y);
-            float magnification=1.08f+.32f*press;
-            Shader projected=null;
-            if(lens!=null)try{
-                source.setLocalMatrix(projection);
-                projected=lens.warp(source,box,owner.density,.70f+.66f*press,-.67f+press*(touch-.3f),magnification,night);
-            }catch(RuntimeException unavailable){lens=null;}
-            if(projected==null){
-                projection.postScale(magnification,magnification,box.centerX(),box.centerY());
-                source.setLocalMatrix(projection);projected=source;
-            }
-            lensPaint.setShader(projected);lensPaint.setAlpha(Math.round(alpha*(.48f+.29f*press)));
-            c.drawRoundRect(box,radius,radius,lensPaint);
-            lensPaint.setShader(null);
+        private void light(Canvas canvas, float x, float y, float size, int tint) {
+            paint.setShader(new RadialGradient(x, y, size, tint, tint & 0xffffff, Shader.TileMode.CLAMP));
+            canvas.drawPaint(paint);
         }
-        private void sweep(Canvas c,float w,float edge,float unit,boolean top){
-            int save=c.save();
-            c.translate(0,edge);
-            if(top)c.scale(1,-1);
-            final int[] tint=night?
-                new int[]{0x0033b1f4,0x933693b2,0x825589c9,0x855d72cd,0x665057b7,0x006458d3}:
-                new int[]{0x0076e9f6,0x704fc4de,0x755399ef,0x6a819dfc,0x718780ee,0x008780ee};
-            float[] points={0,.12f,.32f,.63f,.86f,1};
-            paint.setShader(new LinearGradient(0,0,w,0,tint,points,Shader.TileMode.CLAMP));
-            bend.rewind();
-            bend.moveTo(0,-unit*.16f);
-            bend.cubicTo(w*.28f,-unit*.48f,w*.54f,unit*.05f,w,-unit*.32f);
-            bend.cubicTo(w*.55f,unit*.17f,w*.23f,-unit*.31f,0,-unit*.03f);
-            bend.close();
-            paint.setMaskFilter(new BlurMaskFilter(Math.max(1,unit*(top?.021f:.011f)),BlurMaskFilter.Blur.NORMAL));
-            paint.setAlpha(top?51:103);
-            c.drawPath(bend,paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1,unit*.0065f));
-            paint.setShader(new LinearGradient(0,0,w,0,
-                new int[]{0x00ffffff,0xa2ffffff,0x12ffffff,0xbfffffff,0x00ffffff},null,Shader.TileMode.CLAMP));
-            paint.setAlpha(top?34:night?37:89);
-            c.drawPath(bend,paint);
-            paint.setStyle(Paint.Style.FILL);paint.setAlpha(255);paint.setMaskFilter(null);
-            c.restoreToCount(save);
+        @Override public void draw(Canvas c) {
+            if (backdrop != null) c.drawBitmap(backdrop, null, getBounds(), paint);
         }
-        void layer(Canvas c,Shader s){paint.setShader(s);c.drawRect(getBounds(),paint);}
-        @Override public void draw(Canvas c){
-            if(backdrop!=null)c.drawBitmap(backdrop,null,getBounds(),paint);
-        }
-        @Override public void setAlpha(int a){paint.setAlpha(a);}
-        @Override public void setColorFilter(ColorFilter f){paint.setColorFilter(f);}
-        @Override public int getOpacity(){return PixelFormat.OPAQUE;}
+        @Override public void setAlpha(int a) { paint.setAlpha(a); }
+        @Override public void setColorFilter(ColorFilter f) { paint.setColorFilter(f); }
+        @Override public int getOpacity() { return PixelFormat.OPAQUE; }
     }
+
+    // A sheet has a stationary underlay. Capture the current page once, before
+    // adding the scrim, at a fixed pixel budget even in tablet landscape.
+    static Bitmap capture(NativeUI ui) {
+        int width = ui.getWidth(), height = ui.getHeight();
+        if (width < 2 || height < 2 || ui.pageHost.getWidth() < 1) return null;
+        float step = Math.max(Math.max(1f, ui.density * 1.65f),
+                              (float)Math.sqrt((double)width * height / 176000));
+        int w = Math.max(2, Math.round(width / step)), h = Math.max(2, Math.round(height / step));
+        try {
+            Bitmap page = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            page.eraseColor(ui.canvasBg);
+            Canvas c = new Canvas(page);
+            c.scale(w / (float)width, h / (float)height);
+            if (ui.getBackground() != null) ui.getBackground().draw(c);
+            c.translate(ui.pageHost.getLeft(), ui.pageHost.getTop());
+            ui.pageHost.draw(c);
+            int[] rgb = new int[w*h], scratch = new int[w*h];
+            page.getPixels(rgb, 0, w, 0, 0, w, h);
+            GlassField.soften(rgb, scratch, w, h, Math.round(6f * ui.density / step), ui.night());
+            page.setPixels(rgb, 0, w, 0, 0, w, h);
+            return page;
+        } catch (RuntimeException | OutOfMemoryError e) {
+            // A hardware-only drawable or a memory constrained device may
+            // reject a software canvas. The material is optional.
+            return null;
+        }
+    }
+
+    private static boolean onMainPage(NativeUI ui, View view) {
+        ViewParent p = view.getParent();
+        while (p instanceof View && p != ui && p != ui.pageHost) p = p.getParent();
+        return p == ui.pageHost;
+    }
+
+    private static Bitmap backdrop(NativeUI ui, View view) {
+        if (ui.sheetImage != null && !onMainPage(ui, view)) return ui.sheetImage;
+        return ui.getBackground() instanceof Sky ? ((Sky)ui.getBackground()).backdrop : null;
+    }
+
+    /** Each thumb owns a shader. Moving one cannot shift the other controls. */
+    static BitmapShader scene(NativeUI ui, View target) {
+        Bitmap image = backdrop(ui, target);
+        if (image == null || !target.isAttachedToWindow() || ui.getWidth() < 1 || ui.getHeight() < 1)
+            return null;
+        BitmapShader source = new BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        align(ui, target, image, source, new Matrix(), new int[2]);
+        return source;
+    }
+
+    private static void align(NativeUI owner, View view, Bitmap image,
+                              BitmapShader source, Matrix matrix, int[] at) {
+        owner.getLocationInWindow(at);
+        int x = at[0], y = at[1];
+        view.getLocationInWindow(at);
+        matrix.setScale(owner.getWidth() / (float)image.getWidth(),
+                        owner.getHeight() / (float)image.getHeight());
+        matrix.postTranslate(x - at[0], y - at[1]);
+        source.setLocalMatrix(matrix);
+    }
+
     /**
      * Reintroduce the original sky as a scroll reaches the system controls.
      * There is no solid navigation strip, duplicate screenshot or touch target.
@@ -143,167 +135,176 @@ final class GlassMaterial {
                 local.setScale(ui.getWidth()/(float)last.getWidth(),ui.getHeight()/(float)last.getHeight());
                 local.postTranslate(-left,-top);scene.setLocalMatrix(local);
                 Shader mask=new LinearGradient(0,0,0,end,
-                    new int[]{0x00ffffff,0x29ffffff,0x77ffffff,0xeaffffff,0xffffffff},
-                    new float[]{0,.32f,.58f,.86f,1},Shader.TileMode.CLAMP);
+                    new int[]{0x00ffffff,0x03ffffff,0x20ffffff,0x8affffff,0xffffffff},
+                    new float[]{0,.28f,.55f,.83f,1},Shader.TileMode.CLAMP);
                 finish.setShader(new ComposeShader(scene,mask,PorterDuff.Mode.DST_IN));
             }
             c.drawRect(0,0,getWidth(),getHeight(),finish);
         }
     }
-    /** Bright crease on the lit edge, low-opacity inner shadow along the base. */
+    /** A refracted underlay and a narrow, directional specular edge. */
     static final class Shell extends Drawable {
-        private final boolean night,dense;
         private final NativeUI owner;
-        private final float radius,d;
-        final RectF box=new RectF(),inside=new RectF();
-        private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-        private Shader coat,rim,insideLight,spark;
-        private final Matrix move=new Matrix();
-        private float flash;
-        private final Matrix illum=new Matrix();
-        private float touchX=.28f,touchY=.18f;
-        private final RectF bevel=new RectF();
-        private boolean held;
+        private final float radius, d;
+        private final boolean dense, night;
+        private final RectF box = new RectF();
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final int[] position = new int[2];
+        private final Matrix transform = new Matrix();
+        private Bitmap last;
+        private BitmapShader source;
+        private KyantLens lens;
+        private Shader rim, coat, spot;
         private ValueAnimator press;
-        @Override public boolean isStateful(){return !dense;}
-        @Override public void setHotspot(float x,float y){
-            if(!dense&&spark!=null){
-                touchX=Math.min(1,Math.max(0,x/Math.max(1,getBounds().width())));
-                touchY=Math.min(1,Math.max(0,y/Math.max(1,getBounds().height())));
-                move.setTranslate(x,y);spark.setLocalMatrix(move);
-                if(flash>0)invalidateSelf();
-            }
+        private boolean tried, held, compact;
+        private int alpha = 255;
+        private float flash, touchX, touchY;
+
+        Shell(NativeUI ui, float radius, boolean dense) {
+            owner = ui;
+            night = ui.night();
+            d = ui.density;
+            this.radius = d * radius;
+            this.dense = dense;
         }
-        @Override protected boolean onStateChange(int[] states){
-            boolean down=false;
-            for(int s:states)if(s==android.R.attr.state_pressed)down=true;
-            if(held==down||dense)return false;
-            held=down;
-            if(press!=null)press.cancel();
-            float goal=down?1:0;
-            if(!ValueAnimator.areAnimatorsEnabled()||getCallback()==null){
-                flash=goal;invalidateSelf();return true;
-            }
-            if(down&&flash<.30f)flash=.30f;
-            press=ValueAnimator.ofFloat(flash,goal);
-            press.setDuration(down?120:260);
-            press.addUpdateListener(a->{flash=(float)a.getAnimatedValue();invalidateSelf();});
-            press.start();return true;
+
+        @Override public boolean isStateful() { return !dense; }
+
+        @Override public void setHotspot(float x, float y) {
+            if (spot == null) return;
+            touchX = Math.min(box.right, Math.max(box.left, x));
+            touchY = Math.min(box.bottom, Math.max(box.top, y));
+            transform.setTranslate(touchX, touchY);
+            spot.setLocalMatrix(transform);
+            if (flash > 0) invalidateSelf();
         }
-        @Override public void jumpToCurrentState(){
-            if(press!=null)press.end();
+
+        @Override protected boolean onStateChange(int[] states) {
+            boolean down = false;
+            for (int state : states) if (state == android.R.attr.state_pressed) down = true;
+            if (held == down || dense) return false;
+            held = down;
+            if (press != null) press.cancel();
+            float goal = down ? 1 : 0;
+            if (!owner.motion() || getCallback() == null) {
+                flash = goal;
+                invalidateSelf();
+                return true;
+            }
+            press = ValueAnimator.ofFloat(down ? Math.max(.23f, flash) : flash, goal);
+            press.setDuration(down ? 125 : 280);
+            press.addUpdateListener(a -> {
+                flash = (float)a.getAnimatedValue();
+                invalidateSelf();
+            });
+            press.start();
+            return true;
+        }
+
+        @Override public void jumpToCurrentState() {
+            if (press != null) press.end();
             super.jumpToCurrentState();
         }
-        Shell(NativeUI ui,float radius,boolean dense){
-            owner=ui;d=ui.density;night=ui.night();this.radius=d*radius;this.dense=dense;
-        }
-        @Override protected void onBoundsChange(Rect r){
-            box.set(r);box.inset(.65f*d,.65f*d);inside.set(box);inside.inset(1.1f*d,1.1f*d);
-            float w=Math.max(2,r.width()),h=Math.max(2,r.height());
-            boolean cap=w<h*2.4f&&h<58*d;
-            int[] colors=night?
-                (dense?new int[]{0xe431445f,0xcc1d2b43,0xe21c2940}:new int[]{0x77587593,0x56283e57,0x643a4d6b}):
-                (dense?new int[]{0xe4ffffff,0xc4f5f9ff,0xe2f8faff}:
-                cap?new int[]{0x95ffffff,0x22fbfdff,0x52fcfcff}:new int[]{0xbfffffff,0x6bfafcff,0x8ff8faff});
-            coat=new LinearGradient(0,0,w*.14f,h,colors,new float[]{0,.54f,1},Shader.TileMode.CLAMP);
-            if(!dense){
-                insideLight=new LinearGradient(0,0,w*.07f,h,night?new int[]{0x5fd2eaff,0x00ffffff,0x14203e5b,0x6170a8ed}:
-                    new int[]{0xbbffffff,0x00ffffff,0x16274d84,0x7fffffff},new float[]{0,.18f,.78f,1},Shader.TileMode.CLAMP);
-                spark=new RadialGradient(0,0,Math.max(28*d,Math.min(w,h)*1.06f),
-                    night?0xa18ccfff:0xc6ffffff,0x00ffffff,Shader.TileMode.CLAMP);
-                setHotspot(w*.28f,h*.18f);
+
+        @Override protected void onBoundsChange(Rect bounds) {
+            box.set(bounds);
+            float w = Math.max(2, bounds.width()), h = Math.max(2, bounds.height());
+            compact = !dense && w < 150*d && h < 59*d;
+            float margin = compact && Math.abs(w-h) < d && w >= 43*d ? 2*d : .48f*d;
+            box.inset(margin, margin);
+            boolean selected = compact && h <= 40*d;
+            int start, end;
+            if (dense) {
+                start = night ? 0xdf1d2a3f : 0xceffffff;
+                end = night ? 0xd2182437 : 0xc1f8faff;
+            } else if (compact) {
+                start = night ? (selected ? 0x57577495 : 0x372e405a) : (selected ? 0x91ffffff : 0x68ffffff);
+                end = night ? (selected ? 0x504a6280 : 0x29203047) : (selected ? 0x65ffffff : 0x38fafbff);
+            } else {
+                start = night ? 0x962b3e56 : 0x9effffff;
+                end = night ? 0x8022334b : 0x70f8faff;
             }
-            rim=new LinearGradient(0,0,w*.95f,h,night?
-                new int[]{0xbee5f6ff,0x344287ae,0x425782a8,0xafdbf7ff}:
-                new int[]{0xffffffff,0x76ffffff,0x27a0b3d0,0xf5ffffff},new float[]{0,.32f,.64f,1},Shader.TileMode.CLAMP);
-        }
-        @Override public void draw(Canvas c){
-            if(box.isEmpty())return;
-            final int opacity=p.getAlpha();
-            final float curve=Math.max(1,Math.min(radius,Math.min(box.width(),box.height())*.5f));
-            if(!dense&&box.height()<57*d&&box.width()<148*d&&getCallback() instanceof android.view.View
-                &&owner.getBackground() instanceof Sky){
-                Sky sky=(Sky)owner.getBackground();
-                sky.project(c,owner,(android.view.View)getCallback(),box,curve,flash,touchX,opacity);
+            coat = new LinearGradient(0, 0, w*.18f, h, start, end, Shader.TileMode.CLAMP);
+            rim = new LinearGradient(0, 0, w*.85f, h, night
+                    ? new int[]{0x99ffffff,0x1acccfed,0x09352c46,0x75e5eeff}
+                    : new int[]{0xffffffff,0x74ffffff,0x197a88a5,0xebffffff},
+                    new float[]{0,.32f,.63f,1}, Shader.TileMode.CLAMP);
+            if (!dense) {
+                spot = new RadialGradient(0, 0, Math.max(29*d, Math.min(w,h)),
+                    night ? 0x57c1d9ff : 0xafffffff, 0x00ffffff, Shader.TileMode.CLAMP);
+                setHotspot(.3f*w, .2f*h);
             }
-            p.setStyle(Paint.Style.FILL);p.setShader(coat);
-            c.drawRoundRect(box,curve,curve,p);
-            if(!dense&&insideLight!=null){
-                // Shift the broad internal reflection towards the contact point,
-                // keeping a fine directional highlight around the outer surface.
-                float depth=(1.3f+flash*1.85f)*d;
-                bevel.set(inside);bevel.inset(flash*d*.65f,flash*d*.65f);
-                p.setShader(insideLight);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(depth);
-                float inner=Math.max(1,curve-1.3f*d);
-                c.drawRoundRect(bevel,inner,inner,p);
-                if(flash>.01f){
-                    p.setStyle(Paint.Style.FILL);p.setShader(spark);
-                    p.setAlpha((int)(opacity*flash));c.drawRoundRect(box,curve,curve,p);
-                    p.setAlpha(opacity);
+        }
+
+        private void underlay(Canvas c, float curve) {
+            if (!c.isHardwareAccelerated() || !(getCallback() instanceof View)) return;
+            View v = (View)getCallback();
+            if (!v.isAttachedToWindow() || (!dense && !compact && flash <= .01f)) return;
+            boolean top = !dense && onMainPage(owner, v);
+            // Don't replace a resting card with an image of a different layer.
+            if (!dense && flash <= .01f) {
+                if (!top) return;
+                owner.getLocationInWindow(position);
+                int limit = position[1] + owner.getPaddingTop() + owner.dp(70);
+                v.getLocationInWindow(position);
+                if (position[1] > limit) return;
+            }
+            Bitmap image = backdrop(owner, v);
+            if (image == null) return;
+            if (image != last) {
+                last = image;
+                source = new BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            }
+            align(owner, v, image, source, transform, position);
+            Shader glass = source;
+            if (!tried) { lens = KyantLens.create(); tried = true; }
+            if (lens != null) {
+                try {
+                    glass = lens.refract(source, box, curve, d*(dense ? 10 : 6+4*flash),
+                            d*(dense ? 14 : 8+7*flash), flash*.75f);
+                } catch (RuntimeException e) {
+                    lens = null;
                 }
             }
-            if(!dense&&rim!=null){
-                illum.setTranslate((touchX-.5f)*box.width()*.65f*flash,(touchY-.5f)*box.height()*.68f*flash);
-                rim.setLocalMatrix(illum);
-            }
-            p.setShader(rim);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth((dense?.65f:.83f+.28f*flash)*d);
-            c.drawRoundRect(box,curve,curve,p);p.setShader(null);
+            p.setShader(glass);
+            p.setAlpha(Math.round(alpha*(dense ? .92f : top ? .68f : .34f*flash)));
+            c.drawRoundRect(box, curve, curve, p);
         }
-        @Override public void setAlpha(int a){p.setAlpha(a);}
-        @Override public void setColorFilter(ColorFilter f){p.setColorFilter(f);}
-        @Override public void getOutline(Outline out){
-            int inset=Math.round(.8f*d);
-            Rect r=getBounds();
-            if(r.width()<=inset*2||r.height()<=inset*2){out.setEmpty();return;}
-            out.setRoundRect(r.left+inset,r.top+inset,r.right-inset,r.bottom-inset,radius);
-            out.setAlpha(dense?.54f:.26f);
-        }
-        @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
-    }
 
-    interface Optics {
-        Shader warp(BitmapShader input,RectF r,float density,float power,float shineX,float zoom,boolean night);
-    }
-    static Optics create(){
-        if(Build.VERSION.SDK_INT>=33)try{return new Lens33();}catch(RuntimeException unavailable){android.util.Log.w("GuankeGlass","Using bitmap on this GPU");return null;}
-        return null;
-    }
-    @android.annotation.TargetApi(33)
-    private static final class Lens33 implements Optics {
-        // Use the capsule's distance field to bend only its bevel. The centre
-        // remains calm and the two edges catch different colours as it moves.
-        private static final String PROGRAM=
-            "uniform shader scene; uniform float2 center; uniform float2 extent;"+
-            "uniform float dp; uniform float power; uniform float shineX;"+
-            "uniform float zoom; uniform float night;"+
-            "half4 main(float2 xy){"+
-            " float2 p=xy-center; float r=max(1.0,min(extent.x,extent.y));"+
-            " float2 side=extent-r; float2 q=p-clamp(p,-side,side);"+
-            " float dist=length(q); float2 n=q/max(dist,0.01);"+
-            " float t=clamp(dist/r,0.0,1.0); float edge=smoothstep(.40,1.,t);"+
-            " float sag=1.-sqrt(max(.001,1.-t*t));"+
-            " float2 at=center+p/zoom-n*power*min(.48*r,12.7*dp)*sag;"+
-            " float2 ray=n*power*dp*edge*1.45;"+
-            " float3 rgb=float3(scene.eval(at+ray).r,scene.eval(at).g,scene.eval(at-ray).b);"+
-            " float2 dir=normalize(float2(shineX,-1.));"+
-            " float alignment=dot(n,dir);"+
-            " float crescent=max(0.,1.-abs(t-.81)*5.15);"+
-            " float shadow=crescent*(.036+.047*max(0.,-alignment));"+
-            " float edgeLight=pow(t,16.)*(.012+.164*pow(abs(alignment),4.));"+
-            " float body=pow(edge,4.)*.086*pow(max(0.,alignment),6.);"+
-            " float bright=(edgeLight+body)*(1.-night*.25);"+
-            " rgb=rgb*(1.-shadow)+float3(.86,.96,1.)*bright;"+
-            " return half4(half3(clamp(rgb,0.,1.)),1.0);}";
-        final RuntimeShader shader=new RuntimeShader(PROGRAM);
-        @Override public Shader warp(BitmapShader input,RectF r,float density,float power,float shineX,float zoom,boolean night){
-            input.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
-            shader.setInputShader("scene",input);
-            shader.setFloatUniform("center",r.centerX(),r.centerY());
-            shader.setFloatUniform("extent",r.width()*.5f,r.height()*.5f);
-            shader.setFloatUniform("dp",density);shader.setFloatUniform("power",power);
-            shader.setFloatUniform("shineX",shineX);
-            shader.setFloatUniform("zoom",zoom);shader.setFloatUniform("night",night?1f:0f);
-            return shader;
+        @Override public void draw(Canvas c) {
+            if (box.isEmpty() || coat == null) return;
+            float curve = Math.max(1, Math.min(radius, Math.min(box.width(), box.height())*.5f));
+            p.setStyle(Paint.Style.FILL);
+            underlay(c, curve);
+            p.setShader(coat);
+            p.setAlpha(Math.round(alpha*(1f-.37f*flash)));
+            c.drawRoundRect(box, curve, curve, p);
+            if (flash > .01f && spot != null) {
+                p.setShader(spot);
+                p.setAlpha(Math.round(alpha*flash*.5f));
+                c.drawRoundRect(box, curve, curve, p);
+            }
+            if (!dense) {
+                transform.setTranslate((touchX-box.centerX())*.62f*flash, (touchY-box.centerY())*.66f*flash);
+                rim.setLocalMatrix(transform);
+            }
+            p.setShader(rim);
+            p.setAlpha(Math.round(alpha*(dense ? .64f : compact ? 1f : .52f)));
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(1f,(compact ? .78f+.27f*flash : .56f)*d));
+            c.drawRoundRect(box, curve, curve, p);
+            p.setShader(null);
         }
+
+        @Override public void setAlpha(int a) { alpha = a; invalidateSelf(); }
+        @Override public int getAlpha() { return alpha; }
+        @Override public void setColorFilter(ColorFilter f) { p.setColorFilter(f); invalidateSelf(); }
+        @Override public void getOutline(Outline out) {
+            if (box.width() < 2 || box.height() < 2) { out.setEmpty(); return; }
+            out.setRoundRect(Math.round(box.left), Math.round(box.top),
+                             Math.round(box.right), Math.round(box.bottom), radius);
+            out.setAlpha(dense ? .52f : .23f);
+        }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 }

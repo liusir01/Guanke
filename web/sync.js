@@ -111,8 +111,21 @@ function position(t,fields,old){
  if(plain&&!(d||wk||dm||first&&last&&pm||dayless.includes(':')))fail('dates')
  return {date,week:wk?+wk[1]:0,day:d,first,last,room:str.room||'',teacher:str.teacher||''}
 }
+const isExtra=kind=>/^(?:部分|临时|单独|课程|安排|教学)?(?:补课|补排|补上|增课|加课|新增|增开|增加|补|加)(?:课|排课)?$/.test(kind)
+const sameTeacher=(a,b)=>!a||!b||tight(a)===tight(b)
 // 东莞理工的页面单独列出原排课范围、调整周次和调后周次。
 // 30506 表示星期三 05–06 节。按周次逐一配对，不能把整个原排课范围都移走。
+// The two week columns are parallel lists. Sorting each column separately
+// can silently swap the destinations of a multi-week record.
+function pairedWeeks(raw){
+ const value=tight(raw).replace(/[、，;；]/g,',')
+ const weeks=K.parseWeeks(value)
+ if(!weeks.length||!value.includes(','))return weeks
+ const parts=value.split(',').map(v=>K.parseWeeks(v))
+ const order=parts.flat().filter(n=>weeks.includes(n))
+ if(parts.some(x=>!x.length)||new Set(order).size!==weeks.length||order.length!==weeks.length)fail('multiweek')
+ return order
+}
 function dgutRows(p){
  const heads=p.headers.map(tight)
  const index=key=>heads.indexOf(key)
@@ -133,13 +146,13 @@ function dgutRows(p){
   const status=tight(src[index('状态')])
   if(/撤回|撤销|取消|作废|拒绝|驳回|不通过|未通过|不同意|未生效|待审|未审|审批中|审核中|无效|退回|未提交/.test(status))continue
   const type=tight(src[kind]),cancel=/停课|停上/.test(type)&&!/补/.test(type)
-  const extra=/补课|加课|新增/.test(type)&&absent(src[before])
-  const pre=decode(src[before]),post=cancel?'':decode(src[after])
-  let from=extra?[]:K.parseWeeks(src[when])
+  const extra=isExtra(type)
+  const pre=extra?'':decode(src[before]),post=cancel?'':decode(src[after])
+  let from=extra?[]:pairedWeeks(src[when])
   const original=K.parseWeeks(src[initial]||'')
   if(!from.length&&!extra&&absent(src[when])&&(/全|整/.test(type)||original.length===1))from=original
   if(!extra&&(!pre||!from.length))fail('multiweek')
-  let to=cancel?[]:K.parseWeeks(src[target])
+  let to=cancel?[]:pairedWeeks(src[target])
   if(!cancel&&!to.length&&absent(src[target])&&/地点|教室|场地|教师/.test(type))to=from.slice()
   if(!cancel&&(!to.length||!extra&&from.length!==to.length))fail('multiweek')
   if(!cancel&&!post&&!/地点|教室|场地|教师/.test(type))fail('period')
@@ -164,6 +177,8 @@ function parseChanges(t,code,pages){
  for(const [pi,p] of pages.entries()){
   if(!p||!Array.isArray(p.rows)||p.rows.length>500||p.more!== (pi+1<pages.length))fail('pages')
   const keys=headers(p.headers)
+  const supplementOnly=keys.kind===undefined&&!Object.keys(keys.before).length&&
+    p.headers.some(h=>/^补课(?:日期|时间|周次|星期|节次)/.test(tight(h)))
   if(p.term&&parseTerm(p.term)!==code&&keys.term===undefined)fail('different-term')
   if(parseTerm(p.term)===code)declared=true
   if(!p.rows.length&&!(pages.length===1&&p.empty===true&&declared))fail('empty')
@@ -171,7 +186,7 @@ function parseChanges(t,code,pages){
    if(!Array.isArray(r)||r.length!==p.headers.length||r.some(v=>typeof v!=='string'||v.length>700))fail('row')
    if(keys.term!==undefined&&parseTerm(r[keys.term])!==code){if(!parseTerm(r[keys.term]))fail('different-term');continue}
    relevant++
-   const kind=tight(r[keys.kind]),status=tight(r[keys.status])
+   const kind=supplementOnly?'补课':tight(r[keys.kind]),status=tight(r[keys.status])
    if(/撤回|撤销|已取消|已作废|拒绝|驳回|不通过|未通过|不同意|未生效|待审|未审|审批中|审核中|无效|退回|未提交|已废弃/.test(status+kind))continue
    if(keys.status!==undefined&&!/^(?:(?:已|审批|审核|已审核|已审批|学校审核|教务处审核|院系审核|最终审核|终审)?(?:通过|同意|生效|批准|完成|审核|审批)|正常|有效|是|已执行|已处理|已发布)$/.test(status))fail('status')
    const name=text(r[keys.name]).replace(/^\[[^\]]+\]\s*/,'')
@@ -181,10 +196,13 @@ function parseChanges(t,code,pages){
    const teacher=before.teacher||common.teacher||''
    delete common.teacher
    const cancel=/^停(?:课)?|停课|取消课程|停上/.test(kind)&&!/补/.test(kind)
-   const extra=/^(?:补|加|新增|增开|增加)(?:课|排课)?/.test(kind)
-   if(kind&&!/调|变更|变动|停|补|加|新增|增开|换|取消课程|更改|修改/.test(kind))fail('kind')
-   const from=extra&&!Object.keys(before).length?null:position(t,{...common,...before})
-   const to=cancel?null:position(t,{...(extra?common:{}),...after},from)
+   const extra=isExtra(kind)
+   if(kind&&!extra&&!/调|变更|变动|停|补|加|新增|增开|换|取消课程|更改|修改/.test(kind))fail('kind')
+   // An added lesson may cite a prior meeting for context. Only an
+   // explicit reschedule or cancellation removes a scheduled lesson.
+   const from=extra?null:position(t,{...common,...before})
+   const to=cancel?null:position(t,{...(extra&&!after.time&&!after.date&&!after.week?common:{}),...after},from)
+   if(extra&&to&&!to.room&&common.room)to.room=common.room
    if(!from&&!to||!from&&!extra||!cancel&&!to||cancel&&Object.keys(after).length)fail('incomplete')
    if(!from&&!to?.date||from&&!from.date&&!from.week)fail('dates')
    if(!from&&(!to.first||!to.last))fail('period')
@@ -198,6 +216,73 @@ function parseChanges(t,code,pages){
  if(!relevant&&!declared)fail('different-term')
  if(changes.length>500)fail('pages')
  return changes
+}
+// Read only an explicit, whole-day mapping. "调休上班" alone, scope-limited
+// notices and a bare weekday do not define which teaching week to project.
+function noticeDays(t,notes,calendar=false){
+ const moves=[]
+ const date=String.raw`(?:(?:20\d\d[年./-])?\d{1,2}[月./-]\d{1,2}日?(?:\((?:星期|周)[一二三四五六日天]\))?|第[一二三四五六七八九十\d]{1,3}(?:教学)?周(?:星期|周)[一二三四五六日天])`
+ const days=new RegExp(date,'g')
+ const digit=s=>'一二三四五六七八九'.indexOf(s||'-')+1
+ function number(s){
+  if(/^\d{1,2}$/.test(s))return +s
+  if(/^[一二]?十[一二三四五六七八九]?$|^三十$/.test(s)){
+   const [tens,units]=s.split('十')
+   return (digit(tens)||1)*10+digit(units)
+  }
+  return s.length===1?digit(s):0
+ }
+ function readDay(raw){
+  const wd=raw.match(/(?:星期|周)([一二三四五六日天])\)?$/)
+  const d=dayNumber(wd?.[1])
+  const wm=raw.match(/^第(.+?)(?:教学)?周(?:星期|周)/)
+  if(wm){
+   const w=number(wm[1])
+   return w>0&&w<=t.count&&d?K.dateOf(t,w,d):''
+  }
+  const m=raw.match(/^(?:(20\d\d)[年./-])?(\d{1,2})[月./-](\d{1,2})/)
+  if(!m)return ''
+  const y=+t.start.slice(0,4),tail='-'+K.z(+m[2])+'-'+K.z(+m[3])
+  const day=(m[1]?[+m[1]]:[y,y+1]).map(n=>n+tail).find(v=>inside(t,v))
+  return day&&(!d||d===K.day(day))?day:''
+ }
+ for(const raw of notes||[]){
+  const line=tight(text(raw).replace(/\n/g,';'))
+  if(!line||line.length>480||/年级|学院|专业|部分|校区|研究生|行政班|实验|选修|另行|不补|取消|撤销|待定|自行|酌情|除外|上午|下午|晚上|第\d+节|视情况/.test(line))continue
+  for(const part of line.split(/[。;；\n]/)){
+   if(!part)continue
+   for(const str of part.replace(/[,，](?=补上|补|按|改上|上第|调至)/g,'').split(/[,，]/)){
+    const found=str.match(days)
+    if(found?.length!==2)continue
+    const text=str.replace(days,'@').replace(/^(?:\d+[、.]|(?:国庆节?|中秋节?|劳动节|元旦|清明节|端午节|节假日)?(?:调休|补课|调课|教学)(?:安排|通知)?[:：])?/,'')
+     .replace(/^(?:全校|全体本科生|本科生|本科|学校)?(?:统一)?/,'')
+    const direct=/^@(?:的)?(?:全部|全天)?(?:课|课程|教学安排)?(?:调整到|调整至|调至|调到|移至|改至|改到|顺延至|提前至|安排在|改在|在)@(?:补上|补课|上课|进行)?$/.test(text)
+    const reverse=/^@(?:上|补|补上|补课|补回|改上|按|按原|执行|按照|安排上)@的?(?:全部|全天)?(?:课|课程|课表|教学安排|教学计划)(?:上课|执行|进行)?$/.test(text)
+    if(!direct&&!reverse||!/(?:课|教学|调至|调到|补上)/.test(text))continue
+    const pair=found.map(readDay)
+    if(!pair[0]||!pair[1]||pair[0]===pair[1])continue
+    moves.push({from:pair[direct?0:1],to:pair[direct?1:0],...(calendar?{calendar:true}:{})})
+   }
+  }
+ }
+ return moves
+}
+function calendarDays(t,code,page){
+ if(!page||!Array.isArray(page.rows)||!page.rows.length||page.rows.length>35||page.more)return null
+ const declared=parseTerm(page.term)
+ if(declared?declared!==code:page.term!=='校方当前教学日历'||page.rows.length<3)return null
+ let anchored=0
+ for(const [i,row] of page.rows.entries()){
+  if(!row||Number(row.week)!==i+1||typeof row.remark!=='string')return null
+  for(const [v,d] of [[row.start,1],[row.end,7]]){
+   const m=tight(v).match(/^(?:(\d{1,2})月)?(\d{1,2})日?$/)
+   const actual=K.dateOf(t,i+1,d)
+   if(!m||+m[2]!==+actual.slice(-2)||m[1]&&+m[1]!==+actual.slice(5,7))return null
+   if(m[1])anchored++
+  }
+ }
+ if(!anchored||!declared&&(anchored<2||K.TERMS[code]!==t.start||!inside(t,K.now().date)))return null
+ return K.dayMoves(t,[...noticeDays(t,t.notes),...noticeDays(t,page.rows.map(r=>r.remark),true)])
 }
 // 将新课表与授课规则对应。稳定 ID 可以保住颜色、短课名、备注和本地调课。
 function assign(t,old){
@@ -227,41 +312,62 @@ const fieldKey=(pos)=>pos?[pos.date,pos.first,pos.last,roomKey(pos.room)].join('
 const at=(x,pos)=>!!pos&&(!pos.date||x.date===pos.date)&&(!pos.week||x.week===pos.week)&&(!pos.day||x.day===pos.day)&&
  (!pos.first||pos.first===x.first&&pos.last===x.last)&&(!pos.room||roomKey(pos.room)===roomKey(x.room))
 function apply(t,changes,old){
- const base=t.courses.filter(c=>c.school),local=t.overrides.filter(o=>!o.school)
- const slots=K.slots({...t,courses:base,events:[],overrides:[]})
- const history=[]
- const todo=[...changes]
+ const base=t.courses.filter(c=>c.school)
+ if(!changes.length)return {term:t,history:[]}
+ const slots=K.slots({...t,courses:base,events:[],overrides:[],makeups:[]})
+ const history=[],todo=[...changes],byName=new Map()
+ const remember=x=>{
+  const k=nameKey(x.name)
+  if(!byName.has(k))byName.set(k,[])
+  byName.get(k).push(x)
+ }
+ slots.forEach(remember)
+ const slotKey=x=>x.id+'/'+x.origin
+ const indexes=new Map(t.overrides.map((o,i)=>[o.id+'/'+o.w,i]))
  // 部分教务表按最新一条在前排序。先应用找得到来源的一条，再重试依赖它的记录。
  const setOverride=o=>{
-  const i=t.overrides.findIndex(a=>a.id===o.id&&a.w===o.w)
-  if(i!==-1&&!t.overrides[i].school)fail('local-conflict')
-  if(i===-1)t.overrides.push(o);else t.overrides[i]=o
+  const k=o.id+'/'+o.w,i=indexes.get(k)
+  if(i!==undefined&&!t.overrides[i].school)fail('local-conflict')
+  if(i===undefined){indexes.set(k,t.overrides.length);t.overrides.push(o)}
+  else t.overrides[i]=o
  }
  function insert(c,pos){
-  const peer=base.find(b=>eq(b.name,c.name))
+  const staff=pos.teacher||c.teacher
+  const peers=base.filter(b=>eq(b.name,c.name)&&sameTeacher(b.teacher,staff))
+  const peer=staff&&peers.find(b=>tight(b.teacher)===tight(staff))||peers[0]
+  const rooms=new Set(peers.map(b=>b.room)),teachers=new Set(peers.map(b=>b.teacher))
   if(!inside(t,pos.date)||!pos.first||!pos.last)fail('dates')
   const week=K.week(t,pos.date),day=K.day(pos.date)
-  const prior=old?.courses.find(v=>v.extra&&eq(v.name,c.name)&&v.day===day&&v.first===pos.first&&v.weeks[0]===week&&!t.courses.some(n=>n.id===v.id))
+  const previous=old?.courses.filter(v=>v.extra&&eq(v.name,c.name)&&v.day===day&&v.first===pos.first&&
+    v.last===pos.last&&v.weeks[0]===week&&sameTeacher(staff,v.teacher)&&
+    (!pos.room||roomKey(pos.room)===roomKey(v.room))&&!t.courses.some(n=>n.id===v.id))
+  const prior=previous?.length===1?previous[0]:null
   const n={id:prior?.id||K.uid(),name:c.name,day,first:pos.first,last:pos.last,weeks:[week],
-    room:pos.room||peer?.room||'',teacher:pos.teacher||c.teacher||peer?.teacher||'',
+    room:pos.room||(rooms.size===1?peer.room:''),teacher:staff||(teachers.size===1?peer.teacher:''),
     short:prior?.short||peer?.short||'',color:prior?.color??peer?.color??(base.length%8),bell:'auto',note:prior?.note||'',school:true,extra:true}
   t.courses.push(n)
-  slots.push(...K.slots({...t,courses:[n],events:[],overrides:[]}))
+  K.slots({...t,courses:[n],events:[],overrides:[],makeups:[]}).forEach(remember)
  }
  function process(c,final){
-  const candidates=slots.filter(x=>!x.gone&&eq(x.name,c.name))
-  let a=candidates.filter(x=>at(x,c.from))
-  if(a.length>1&&c.teacher)a=a.filter(x=>tight(x.teacher)===tight(c.teacher))
+  const candidates=(byName.get(nameKey(c.name))||[]).filter(x=>!x.gone)
+  let a=candidates.filter(x=>at(x,c.from)&&sameTeacher(x.teacher,c.teacher))
+  if(a.length>1&&c.teacher){
+   const exact=a.filter(x=>tight(x.teacher)===tight(c.teacher))
+   if(exact.length)a=exact
+  }
   if(a.length>1)fail('ambiguous')
   const origin=a[0]
   if(c.from&&!origin&&!final)return false
-  const dest=c.to&&{...c.to,date:c.to.date||origin?.date,first:c.to.first||origin?.first,last:c.to.last||origin?.last,
-   room:c.to.room||origin?.room||'',teacher:c.to.teacher||origin?.teacher||''}
+  const from=origin?{...c.from,date:origin.date,week:origin.week,day:origin.day,first:origin.first,last:origin.last}:c.from
+  const targetDate=c.to&&(c.to.date||origin&&K.dateOf(t,c.to.week||origin.week,c.to.day||origin.day))
+  const dest=c.to&&{...c.to,date:targetDate,first:c.to.first||origin?.first,last:c.to.last||origin?.last,
+   room:c.to.room||origin?.room||'',teacher:c.to.teacher||origin?.teacher||c.teacher||''}
   if(dest&&(!inside(t,dest.date)||!dest.first||!dest.last))fail('dates')
   if(dest){dest.day=K.day(dest.date);dest.week=K.week(t,dest.date)}
-  const already=dest&&candidates.find(x=>x!==origin&&at(x,dest))
+  const existing=dest?candidates.filter(x=>x!==origin&&at(x,dest)&&sameTeacher(x.teacher,dest.teacher)):[]
+  if(existing.length>1)fail('ambiguous')
+  const already=existing[0]
   if(origin){
-   if(local.some(o=>o.id===origin.id&&o.w===origin.origin))fail('local-conflict')
    const o={id:origin.id,w:origin.origin,school:true,skip:!dest||!!already}
    if(!o.skip)Object.assign(o,{date:dest.date,first:dest.first,last:dest.last,room:dest.room,bell:'auto',teacher:dest.teacher})
    setOverride(o)
@@ -275,10 +381,11 @@ function apply(t,changes,old){
     insert(c,dest)
    }else if(!base.some(n=>eq(n.name,c.name))||candidates.some(x=>at(x,{...c.from,room:''})))fail('source')
   }
-  if(already&&!local.some(o=>o.id===already.id&&o.w===already.origin)&&!t.overrides.some(o=>o.id===already.id&&o.w===already.origin)){
-   setOverride({id:already.id,w:already.origin,school:true,skip:false,date:already.date,first:already.first,last:already.last,room:already.room,bell:already.bell})
+  if(already&&!indexes.has(slotKey(already))){
+   setOverride({id:already.id,w:already.origin,school:true,skip:false,date:already.date,first:already.first,last:already.last,room:already.room,bell:already.bell,
+    ...(!c.from?{extra:true}:{})})
   }
-  history.push({...c,to:dest||null})
+  history.push({...c,from,to:dest||null})
   return true
  }
  while(todo.length){
@@ -297,10 +404,12 @@ function merge(input,old,pages,previous){
   if(!prev.some(a=>t.courses.some(b=>eq(a.name,b.name))))fail('changed')
  }
  assign(t,old)
+ const makeupDays=K.dayMoves(t,[...noticeDays(t,t.notes),...(old?.makeups||[]).filter(v=>v.calendar)])
+ if(makeupDays.length)t.makeups=makeupDays
  let changes,issue=''
  try{changes=parseChanges(t,input.code,pages)}catch(e){issue=e.code||'unknown'}
  // 变动列表损坏时不能把已经核实过的变动抹掉。
- if(issue&&old&&previous?.length)fail('keep-changes')
+ if(issue&&old&&(previous?.length||old.courses.some(c=>c.school&&c.extra)||old.overrides.some(o=>o.school)))fail('keep-changes')
  if(issue)return {term:K.cleanTerm(t),history:[],issue}
  try{return {...apply(K.cleanTerm(t),changes,old),issue:''}}
  catch(e){
@@ -308,7 +417,7 @@ function merge(input,old,pages,previous){
   return {term:K.cleanTerm(t),history:[],issue:e.code||'unknown'}
  }
 }
-const api={parseTerm,readTerm,parseChanges,merge,headers,position,fieldKey}
+const api={parseTerm,readTerm,parseChanges,merge,headers,position,fieldKey,calendarDays}
 g.GKSchool=api
 if(typeof module!=='undefined')module.exports=api
 })(globalThis)
