@@ -23,7 +23,7 @@ public final class PlannerReceiver extends BroadcastReceiver {
         return manager(c).areNotificationsEnabled()&&(channel==null||channel.getImportance()!=NotificationManager.IMPORTANCE_NONE);
     }
     private static void channel(Context c){
-        NotificationChannel type=new NotificationChannel(CHANNEL,"上课提醒",NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel type=new NotificationChannel(CHANNEL,"上课与考试提醒",NotificationManager.IMPORTANCE_HIGH);
         type.setDescription("当前学期的课程时间和教室");
         type.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         manager(c).createNotificationChannel(type);
@@ -42,7 +42,7 @@ public final class PlannerReceiver extends BroadcastReceiver {
             Intent launch=new Intent(c,MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
             PendingIntent open=PendingIntent.getActivity(c,714,launch,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             Notification visible=new Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.gk_bell)
-                .setContentTitle("莞课").setContentText("有一条上课提醒").build();
+                .setContentTitle("莞课").setContentText("有一条日程提醒").build();
             Notification.Builder n=new Notification.Builder(c,CHANNEL).setContentTitle(title).setContentText(body)
                 .setSmallIcon(R.drawable.gk_bell).setContentIntent(open).setAutoCancel(true)
                 .setColor(0xff145cbe).setCategory(Notification.CATEGORY_REMINDER)
@@ -94,7 +94,7 @@ public final class PlannerReceiver extends BroadcastReceiver {
                 break;
             case "preview":
                 JSONObject v=result("preview");
-                try{v.put("ok",notify(host,"莞课 · 测试提醒","上课提醒已开启。这条通知不会修改课表。",700,0));}
+                try{v.put("ok",notify(host,"莞课 · 测试提醒","可以收到本机通知。这条通知不会修改课表。",700,0));}
                 catch(JSONException ignored){}host.plannerResult(v);
                 break;
             case "replace":case "cancel":
@@ -121,7 +121,7 @@ public final class PlannerReceiver extends BroadcastReceiver {
                 JSONObject r=source.optJSONObject(i);if(r==null)continue;
                 long at=r.optLong("at"),start=r.optLong("start");
                 String title=r.optString("title"),description=r.optString("body");
-                if(at<=previous||start<at||start-at>1800000||at>now+3660L*86400000||title.isEmpty()||title.length()>180||description.length()>336)continue;
+                if(at<=previous||start<at||start-at>86400000L||at>now+3660L*86400000||title.isEmpty()||title.length()>180||description.length()>336)continue;
                 previous=at;
                 if(at>now){
                     if(next==0)next=at;

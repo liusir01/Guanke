@@ -98,6 +98,30 @@ function search(rows,q){
   return keys.every(x=>combined.includes(x))
  })
 }
-const api={kinds,valid,partsValid,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
+// This is a personal estimate. A transcript is not a cohort distribution.
+// Exclude ambiguous retakes instead of guessing which attempt is effective.
+function gradeProfiles(records){
+ const groups=['必修','专业选修','必修与专业选修'].map(title=>({title,rows:[]}))
+ const courseCount=new Map()
+ for(const r of records){
+  const code=(r.code||'').trim()
+  if(code)courseCount.set(code,(courseCount.get(code)||0)+1)
+ }
+ let uncertain=0
+ for(const r of records){
+  const words=[r.attribute,r.category].map(x=>String(x||'').normalize('NFKC').trim())
+  const required=words.some(t=>/^(?:(?:公共|专业|学科|通识|专业基础|公共基础|实践|基础|核心|教育))?必修(?:课|课程)?$/.test(t))
+  const elective=words.some(t=>/^(?:专业(?:任选|限选|选修)|专选)(?:课|课程)?$/.test(t))||
+   words.some(t=>/^(?:选修|任选|限选)(?:课|课程)?$/.test(t))&&words.some(t=>/^专业(?:基础)?(?:课|课程)?$/.test(t))
+  if(!required&&!elective)continue
+  const code=(r.code||'').trim(),p=num(r.points)
+  if(required===elective||code&&courseCount.get(code)>1||/原始|无效|作废|不计|待定|未公布|免修|缓考|重修|补考/.test([r.flag,r.score,r.examType].join(' '))||
+     /[0-9\u4e00-\u9fa5]/.test(r.retake||'')||!num(r.credit)||p==null||p>10){uncertain++;continue}
+  groups[required?0:1].rows.push(r);groups[2].rows.push(r)
+ }
+ return {groups:groups.map(g=>({title:g.title,count:g.rows.length,...metrics(g.rows),
+  total:g.rows.reduce((a,r)=>a+num(r.credit)*num(r.points),0)})),uncertain}
+}
+const api={gradeProfiles,kinds,valid,partsValid,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
 if(typeof module!=='undefined')module.exports=api;else root.GKStudy=api
 })(globalThis)

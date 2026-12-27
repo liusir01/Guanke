@@ -18,6 +18,7 @@ window.GKSymbols=(()=>{
   remove:'x trash',delTerm:'calendar-x-2 trash',delCourse:'x trash',delEvent:'calendar-minus-2 trash',
   close:'x xmark',pick:'folder-open folder',import:'file-up square.and.arrow.down',export:'calendar-clock calendar.badge.plus',
   backup:'file-down externaldrive',paste:'clipboard-list doc.on.clipboard',copy:'copy doc.on.doc',widget:'layout-grid square.grid.2x2',
+  freeDay:'calendar-days calendar',freeSlot:'clock clock',freeMove:'calendar-days calendar',freeOpen:'list list.bullet',freeRoom:'school building.2',freeEvent:'calendar-plus calendar.badge.plus',
   weekImage:'share-2 photo',saveImage:'download square.and.arrow.down',theme:'sun-medium circle.lefthalf.filled',settings:'settings-2 slider.horizontal.3',
   about:'info info.circle',license:'shield-check checkmark.shield',nativeSubmit:'check checkmark',nativeExpand:'info info.circle',
   version:'cloud-download arrow.down.circle',versionCheck:'refresh-cw arrow.clockwise',versionDownload:'download arrow.down.circle',versionAuto:'cog gearshape',versions:'list list.bullet',
@@ -41,6 +42,7 @@ window.GKSymbols=(()=>{
   'view:day':'list list.bullet','view:week':'calendar-days calendar',
   field:'pencil pencil',search:'search magnifyingglass',select:'list-filter line.3.horizontal.decrease.circle',checkbox:'square-check-big checkmark.square',
   date:'calendar-days calendar',time:'clock clock',number:'calculator number',reset:'rotate-ccw arrow.counterclockwise',
+  gradeAnalysis:'chart-column chart.bar.fill',gradePick:'list-filter line.3.horizontal.decrease.circle',analysisGroup:'chart-column chart.bar.fill',
   gradeGraph:'chart-column chart.bar',gradeCalc:'calculator function',gradeTools:'settings-2 slider.horizontal.3'
  }
  const lookup=[
@@ -83,6 +85,8 @@ window.GKSymbols=(()=>{
   decorate(model)
   for(const list of [model.rows,model.modal?.rows])for(const r of list||[])decorate(r)
   for(const b of model.week?.boards||[]){
+   // At the first or last teaching week one adjacent page is intentionally absent.
+   if(!b)continue
    for(const row of b.events||[])decorate(row)
    for(const row of b.courses||[])decorate(row)
   }

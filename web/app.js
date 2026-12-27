@@ -361,16 +361,20 @@ function changes(){
   return row('undo:'+o.id+':'+o.w,'rotate-ccw',c.name,'原定 '+pretty(dateOf(t,o.w,c.day))+' · '+(o.skip?'已停课':'改为 '+pretty(o.date)+' '+fmtParts(o)),c.color)
  }).join('')||empty('calendar-check','没有本地调整','点开一节课，选择「只调整这一次」。')))
 }
-function eventForm(id,kind='考试'){
+function eventForm(id,kind='考试',initial={}){
  if(demo)return editTerm('new',kind==='考试'?'addExam':'newEvent')
- const e=t.events.find(x=>x.id===id)||{name:'',date:dateOf(t,w,d),begin:'09:00',end:'11:00',room:'',note:'',kind}
+ const e=t.events.find(x=>x.id===id)||{name:'',date:dateOf(t,w,d),begin:'09:00',end:'11:00',room:'',note:'',kind,...initial}
  show(id?'编辑日程':'添加日程',form('eventForm',`<input name="id" type="hidden" value="${E(id)}"><label>类型<select name="kind">${['考试','作业','活动','其他'].map(v=>opt(v,v,e.kind)).join('')}</select></label>${txt('name','名称',e.name,'课程或活动名称',120,'required')}${dateInput(e.date,t)}
  <div class="fieldrow"><label>开始<input type="time" name="begin" value="${e.begin}" required></label><label>结束<input type="time" name="end" value="${e.end}" required></label></div>${txt('room','地点',e.room,'教室或考场')}${noteField(e.note)}`))
 }
 function saveEvent(f){
  if(f.begin>=f.end)return fail('请输入晚于开始时间的结束时间。')
  const e={...f,id:f.id||uid(),color:({'考试':4,'作业':2,'活动':1,'其他':5})[f.kind]}
+ const prev=t.events.find(x=>x.id===e.id)
+ const changed=e.kind==='考试'&&(prev?.kind!=='考试'||prev.date!==e.date||prev.begin!==e.begin)
+ if(e.kind==='考试')e.addedAt=changed?Date.now():prev?.addedAt
  if(!modify(a=>{a.events=a.events.filter(v=>v.id!==e.id);a.events.push(e)}))return
+ if(changed)window.GKPlanner?.examAdded(e)
  w=week(t,e.date);d=day(e.date);tab='table';view='day'
  finish(items.find(x=>x.id===e.id)?.conflict?'已记录，有时间冲突，请核对。':'日程已保存',true)
 }
@@ -500,7 +504,7 @@ function makeWeekImage(){
  const selected=byWeek().map(x=>({...x,title:compactName(x)}))
  if(!selected.length)return toast('这一周没有课程或日程。')
  const days=db.days==='all'||selected.some(x=>x.day>=6)?7:5
- show('第 '+w+' 周课表图片',`<p class="hint">包含课程、日程与地点，省略教师和个人备注。长课名可能缩略，分享前请核对。</p><canvas id="weekPrint" aria-label="本周课程与日程" style="display:block;width:100%;height:auto;border-radius:16px"></canvas><div class="pictureSave">${btn('saveImage',I('file-down',19)+'保存课表图片','primary block')}</div>`)
+ show('第 '+w+' 周课表图片',`<p class="hint">包含课程、日程与地点，省略教师和个人备注。长课名可能缩略，分享前请核对。</p><canvas id="weekPrint" aria-label="本周课程与日程" style="display:block;width:100%;height:auto;border-radius:16px"></canvas><div class="pictureSave">${btn('saveImage',I('file-down',19)+'保存课表图片','primary block')}</div>`,'weekImage')
  try{
   window.drawWeek($('#weekPrint'),{days,week:w,dates:range(1,7).map(i=>dateOf(t,w,i)),courses:selected.filter(x=>!x.event),events:selected.filter(x=>x.event),demo,theme:document.documentElement.classList.contains('dark')?'dark':'light'})
  }catch(e){close();toast(e.message||'无法生成课表图片。')}
@@ -762,7 +766,7 @@ document.addEventListener('input',e=>{
  if(e.target.id==='serviceSearch'){$('#studyHome').hidden=!!e.target.value.trim();$('#serviceList').innerHTML=serviceList(e.target.value.trim())}
 })
 window.gkBack=()=>{
- if((modal==='reminders'||modal==='holidays')&&window.GKNative?.tableBack){GKNative.tableBack();return true}
+ if(['reminders','holidays','freeTime'].includes(modal)&&window.GKNative?.tableBack){GKNative.tableBack();return true}
  if(modal==='outline'&&window.GKOutline?.back())return true
  if(modal==='gridStyle'){if(window.GKNative?.gridBack)GKNative.gridBack();else settings();return true}
  if(modal==='study'&&GKStudyUI.partBack())return true

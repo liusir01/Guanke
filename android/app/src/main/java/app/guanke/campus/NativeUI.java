@@ -387,6 +387,9 @@ final class NativeUI extends FrameLayout {
             case "inline":return components.inline(data);
             case "commands":return choices(data);
             case "figure":return new TermViews(this).figure(data);
+            case "freeChart":return new WeekTools(this).chart(data);
+            case "freeRanges":return new WeekTools(this).ranges(data);
+            case "weekPreview":return new WeekTools(this).preview(data);
             case "weekPicker":return new TermViews(this).chooser(data);
             case "classHero":return classHero(data);
             case "facts":return facts(data);

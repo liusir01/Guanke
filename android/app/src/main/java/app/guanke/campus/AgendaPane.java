@@ -31,7 +31,7 @@ final class AgendaPane extends LinearLayout {
         list=new ListView(ui.host);
         list.setDivider(null);list.setDividerHeight(0);list.setVerticalScrollBarEnabled(false);
         list.setSelector(new ColorDrawable(Color.TRANSPARENT));list.setItemsCanFocus(true);
-        list.setPadding(0,dp(2),0,bottom);list.setClipToPadding(true);
+        list.setPadding(0,dp(2),0,bottom);list.setClipToPadding(false);
         list.setOnScrollChangeListener((v,x,y,px,py)->ui.bar.requestSample());
         list.setAdapter(new Timeline());
         addView(list,new LayoutParams(-1,0,1));

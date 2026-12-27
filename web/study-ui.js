@@ -7,6 +7,8 @@ window.GKStudyUI=(()=>{
  const title=k=>titles[k]||'教务查询'
  const cache=new Map(),partCache=new Map()
  let selectedPart=null,keyword=''
+ let gradePick=false,analysisOpen=false,analysisGroup=0
+ function resetAnalysis(){gradePick=false;analysisOpen=false;analysisGroup=0}
  let kind='',query='',filter='',category='',order='',limit=30,roomDay=1,first=1,last=2,wanted=0
  let loading=false,requestError='',rows=[],hidden=new Set(),timer=0,refreshFrame=0
  const fmt=(x,dec=2)=>x==null?'—':Number(x).toFixed(dec).replace(/\.0+$/,'').replace(/(\.\d*[1-9])0+$/,'$1')
@@ -24,12 +26,12 @@ window.GKStudyUI=(()=>{
  const unique=(data,key)=>[...new Set(data.map(x=>x[key]).filter(Boolean))]
  const countLabel=(a,unit='条')=>'<div class="studyCount">'+a.length+' '+unit+'</div>'
  function forget(inDetail=false){
-  keyword='';cache.clear();hidden.clear();rows=[];partCache.clear();selectedPart=null
+  resetAnalysis();keyword='';cache.clear();hidden.clear();rows=[];partCache.clear();selectedPart=null
   if(inDetail&&modal==='study')draw()
   clearTimeout(timer)
  }
  function dismiss(){
-  selectedPart=null;GKLink.cancelStudy();kind='';loading=false;requestError='';query='';rows=[];hidden.clear()
+  selectedPart=null;resetAnalysis();GKLink.cancelStudy();kind='';loading=false;requestError='';query='';rows=[];hidden.clear()
   cancelAnimationFrame(refreshFrame)
  }
  function progress(n,total,firstPage){
@@ -52,7 +54,7 @@ window.GKStudyUI=(()=>{
   loading=false
   hidden.clear()
   if(k==='classroom'&&wanted&&s.week!==wanted)return failed(k,'没有获取到所选周次，请重试。')
-  if(k==='grade')partCache.clear()
+  if(k==='grade'){partCache.clear();resetAnalysis()}
   if(k==='list')s.keyword=keyword
   cache.set(k,s);requestError='';wanted=0
   armExpiry()
@@ -67,7 +69,7 @@ window.GKStudyUI=(()=>{
    for(const [k,s] of cache){
     if(Date.now()-s.at<lifetime(k))continue
     cache.delete(k)
-    if(k==='grade')partCache.clear()
+    if(k==='grade'){partCache.clear();resetAnalysis()}
     if(modal==='study'&&kind===k&&!loading){
      rows=[];selectedPart=null;hidden.clear()
      failed(kind,'查询记录已过期，请刷新。')
@@ -76,16 +78,19 @@ window.GKStudyUI=(()=>{
    armExpiry()
   },Math.max(1000,expire-Date.now()+80))
  }
- function open(k,week=0){
+ function open(k,week=0,period=null){
   if(!GKStudy.kinds.includes(k))return
   if(modal==='study')dismiss()
   kind=k;query='';filter='';category='';order='';hidden.clear();limit=30;wanted=week
   roomDay=day(today())
   first=Math.max(1,TIMES.findIndex(x=>x[1]>now().time)+1)
   last=Math.min(11,first+(first%2))
+  if(k==='classroom'&&period?.day>=1&&period.day<=7&&period.first>=1&&period.first<=period.last&&period.last<=11){
+   roomDay=period.day;first=period.first;last=period.last
+  }
   loading=false;requestError=''
   const s=cache.get(kind)
-  if(s&&Date.now()-s.at>=lifetime(kind)){cache.delete(kind);if(kind==='grade')partCache.clear()}
+  if(s&&Date.now()-s.at>=lifetime(kind)){cache.delete(kind);if(kind==='grade'){partCache.clear();resetAnalysis()}}
   if(kind==='list'){keyword=cache.get(kind)?.keyword||'';return draw()}
   if(!cache.has(kind)||week&&s?.week!==week||kind==='classroom'&&Date.now()-s.at>90000)return refresh()
   draw()
@@ -108,6 +113,7 @@ window.GKStudyUI=(()=>{
   const search='<div class="searchBox">'+I('search',18)+'<input type="search" id="studySearch" autocomplete="off" maxlength="80" placeholder="'+(kind==='classroom'?'教学楼、教室名或类型':kind==='completion'?'课程体系或课程名':'输入课程名或课程编号')+'" value="'+E(query)+'" aria-label="搜索当前查询结果"></div>'
   let top=''
   if(kind==='grade'){
+   if(!gradePick)return gradeActions()+search
    const terms=unique(a,'term').sort().reverse()
    if(!terms.includes(filter))filter=''
    if(!unique(a,'attribute').includes(category))category=''
@@ -121,7 +127,7 @@ window.GKStudyUI=(()=>{
    const pp=range(1,11).map(n=>[n,n+' 节'])
    top=select('roomWeek','教学周',weeks,s.week)+select('roomDay','星期',range(1,7).map(n=>[n,nameOf(n)]),roomDay)+select('first','从',pp,first)+select('last','至',pp,last)
   }
-  return (top?div('studyFilter '+kind,top):'')+(kind==='cal'?search.replace('输入课程名或课程编号','搜索教学周或备注'):kind==='level'?search.replace('输入课程名或课程编号','搜索考试名称或等级'):search)
+  return (kind==='grade'?gradeActions():'')+(top?div('studyFilter '+kind,top):'')+(kind==='cal'?search.replace('输入课程名或课程编号','搜索教学周或备注'):kind==='level'?search.replace('输入课程名或课程编号','搜索考试名称或等级'):search)
  }
  function draw(){
   if(!kind)return
@@ -133,6 +139,22 @@ window.GKStudyUI=(()=>{
    '<p class="hint">查询结果仅在本次使用中暂存，退出学校登录时清除。单独加入日程的考试会保留。</p>'+footer+'</section>','study')
   results()
  }
+ function gradeActions(){
+  const showPick=gradePick?'完成筛选':'筛选试算'
+  return div('studyBar gradeActions',btn('gradeAnalysis',I('chart-column',16)+'成绩分析','text')+btn('gradePick',I('list-filter',16)+showPick,'text'))
+ }
+ function showAnalysis(){
+  const current=cache.get('grade')
+  if(loading||kind!=='grade'||!current?.rows.length||modal!=='study')return
+  const {groups,uncertain}=GKStudy.gradeProfiles(current.rows)
+  let html=div('studyBar',btn('partsBack',I('chevron-left',16)+'课程成绩','text')+'<small>已查学期 · 全部课程</small>')
+  analysisOpen=true
+  html+=segmented('analysisGroup',[['0','必修'],['1','专业选修'],['2','合计']],String(analysisGroup),'full')
+  const g=groups[analysisGroup]
+  html+='<h3>'+g.title+'</h3>'+stats(stat(g.count?fmt(g.gpa,3):'—','平均绩点'),stat(g.count?fmt(g.pointCredits):'—','计入学分'),stat(g.count?fmt(g.total,3):'—','学分绩点和'))
+  html+='<p class="hint">按已查到的课程属性、性质和教务绩点试算，含 '+g.count+' 门。'+(uncertain?'有 '+uncertain+' 条重复、补重修或信息不全的记录未纳入。':'')+'统计范围可能与学校有效成绩不同。</p>'
+  show('成绩分析','<section class="study">'+html+'</section>','study')
+ }
  function grades(s){
   const a=GKStudy.search(s.rows,query).filter(x=>(!filter||x.term===filter)&&(!category||x.attribute===category))
   if(order)a.sort((a,b)=>(num(b[order])??-1)-(num(a[order])??-1))
@@ -140,11 +162,11 @@ window.GKStudyUI=(()=>{
   const included=a.filter(x=>!hidden.has(x)),g=GKStudy.metrics(included)
   let top=stats(stat(fmt(g.gpa),'加权绩点'),stat(fmt(g.weighted),'加权均分'),stat(fmt(g.pointCredits),'计入绩点的学分'))
   top+=graph('grade')
-  top+='<details class="studyExplain"><summary>已选 '+included.length+' 门 · '+g.pointRows+' 门有可计绩点</summary><p>按所选课程的校方绩点和学分加权，均分只计算有数字成绩的课程。课程缺少对应数值时不参与该项，重修与重复课程请自行取消勾选。仅供试算，校方认定以正式成绩单为准。</p></details>'
+  if(gradePick)top+='<details class="studyExplain"><summary>已选 '+included.length+' 门 · '+g.pointRows+' 门有可计绩点</summary><p>按所选课程的校方绩点和学分加权，均分只计算有数字成绩的课程。课程缺少对应数值时不参与该项，重修与重复课程请自行取消勾选。仅供试算，校方认定以正式成绩单为准。</p></details>'
   if(!a.length)return top+noMatches()
-  top+='<div class="studyTitle"><b>科目明细</b>'+btn('studyReset','全部计入','text')+'</div>'
+  if(gradePick)top+='<div class="studyTitle"><b>科目明细</b>'+btn('studyReset','全部计入','text')+'</div>'
   return top+div('studyList',a.slice(0,limit).map((x,i)=>'<article class="gradeRow" data-flag="'+E(x.flag||'')+'" data-credit="'+E(x.credit||'')+'" data-point="'+E(x.points||'')+'" data-attr="'+E(x.attribute||'')+'" data-term="'+E(x.term||'')+'">'+
-    '<label class="studyCheck"><input type="checkbox" data-include="'+i+'" aria-label="计入 '+E(x.name)+'" '+(hidden.has(x)?'':'checked')+'></label>'+
+    (gradePick?'<label class="studyCheck"><input type="checkbox" data-include="'+i+'" aria-label="计入 '+E(x.name)+'" '+(hidden.has(x)?'':'checked')+'></label>':'')+
     btn('parts:'+i,head(x.name,join(x.credit?x.credit+' 学分':'',x.points?'绩点 '+x.points:'',x.attribute),'<strong>'+E(x.score||'待公布')+'</strong>')+'<small>查看分项 '+I('chevron-right',14)+'</small>','gradeDetail')+'</article>').join(''))
  }
  function breakdown(){
@@ -183,6 +205,7 @@ window.GKStudyUI=(()=>{
   if(!GKLink.queryStudy('grade',0,index+1))partFailed('请先结束正在进行的教务查询。')
  }
  function partBack(){
+  if(analysisOpen){analysisOpen=false;draw();return true}
   if(!selectedPart)return false
   if(loading)GKLink.cancelStudy()
   selectedPart=null;loading=false;draw();return true
@@ -346,8 +369,9 @@ window.GKStudyUI=(()=>{
   if(!['exam','inclass'].includes(kind)||!rows[i]||demo)return
   const row=rows[i],x=GKStudy.examInfo(row,t,items)
   if(!x.slot||!x.within||x.duplicate)return toast('请核对日期，或检查日程里是否已有这场考试。')
-  const record={id:uid(),name:row.name,...x.slot,kind:'考试',color:4,room:strip(row.room),note:[row.campus,row.seat?'座位 '+row.seat:'',row.remark].filter(Boolean).join(' · ')}
+  const record={id:uid(),addedAt:Date.now(),name:row.name,...x.slot,kind:'考试',color:4,room:strip(row.room),note:[row.campus,row.seat?'座位 '+row.seat:'',row.remark].filter(Boolean).join(' · ')}
   if(modify(a=>a.events.push(record))){
+   window.GKPlanner?.examAdded(record)
    results();render();toast(x.conflicts.length?'已加入日程，请注意时间冲突。':'已加入日程，可在「日程 → 考试」查看。')
   }
  }
@@ -365,6 +389,15 @@ window.GKStudyUI=(()=>{
   if(a==='study'&&GKStudy.kinds.includes(b)){open(b);return true}
   if(!kind||modal!=='study')return false
   switch(a){
+   case 'gradePick':
+    if(kind==='grade'&&!loading){
+     gradePick=!gradePick
+     if(!gradePick){hidden.clear();filter='';category='';order='';limit=30}
+     draw()
+    }
+    break
+   case 'gradeAnalysis':analysisGroup=0;showAnalysis();break
+   case 'analysisGroup':if(analysisOpen&&/^[0-2]$/.test(b)){analysisGroup=Number(b);showAnalysis()}break
    case 'parts':pickPart(+b);break
    case 'partsBack':partBack();break
    case 'partRefresh':if(selectedPart)pickPart(selectedPart.i,true);break

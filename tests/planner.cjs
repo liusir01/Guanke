@@ -84,7 +84,7 @@ test('新安装不请求通知权限；拒绝、授权、改提前量、清空�
   assert.equal(calls.at(-1).rows.length,0)
   p.control('enabled','0')
   assert.equal(calls.at(-1).op,'cancel')
-  assert.deepEqual(JSON.parse(cache),{enabled:false,lead:0})
+  assert.deepEqual(JSON.parse(cache),{enabled:false,lead:0,examEnabled:false,examChosen:false,examLead:30})
  }
 })
 test('官方放假、调休、校运会、考试和寒暑假分别标注',()=>{
@@ -129,4 +129,60 @@ test('电脑布局只影响教务主文档，跳过认证、其他域名、子�
  assert.equal(run('/','https://auth.dgut.edu.cn'),undefined)
  assert.equal(run('/',origin,true),undefined)
  assert.equal(run('/',origin,false,'application/pdf'),undefined)
+})
+
+const exam={id:'unit-exam',name:'组合数学',kind:'考试',date:'2026-09-20',begin:'13:00',end:'15:00',room:'A201',note:'Seat_Private',event:true}
+test('仅提醒已添加的考试，提前一天、过点后才添加、同一时刻与课程合并及排程限额',()=>{
+ const when=at('2026-09-20T13:00')
+ const [e]=plan([...slots,exam],10,start,60,1440,false)
+ assert.deepEqual(e,{at:when-86400000,start:when,title:'考试 · 组合数学',body:'13:00–15:00  A201'})
+ assert.equal(plan([exam],10,start,60,null).length,0)
+ assert.equal(plan([{...exam,kind:'活动'}],10,start,60,30).length,0)
+ assert.equal(plan([exam],10,when-1800000,60,30).length,0)
+ assert.equal(plan([{...exam,addedAt:when-450000}],10,when-80000,60,30)[0].at,when)
+ assert.equal(plan([{...exam,addedAt:when-450000}],10,when,60,30).length,0)
+ const other={...slots[0],date:exam.date,begin:'12:40',end:'13:20'}
+ const same=plan([other,exam],10,start,60,30)
+ assert.equal(same.length,1);assert.match(same[0].title,/^考试.*应用数学/)
+ assert.doesNotMatch(JSON.stringify(same),/Seat_Private|Teacher_Private|Note_Private/)
+ const many=Array.from({length:100},(_,i)=>({...slots[0],date:K.plus('2026-08-31',i)}))
+ const last={...exam,date:'2027-01-05'}
+ const out=plan([...many,last],10,start,60,30)
+ assert.equal(out.length,60)
+ assert.match(out[59].title,/考试/)
+ assert.equal(out[0].title,'应用数学')
+ assert.ok(out.every((c,i)=>i===0||c.at>out[i-1].at))
+})
+test('两端第一次添加考试才申请授权，改期、删考、关闭课程、再次打开都保留独立偏好',()=>{
+ for(const apple of [true,false]){
+  let cache=JSON.stringify({enabled:true,lead:5})
+  const calls=[],send=x=>calls.push(JSON.parse(x))
+  const load=()=>{
+   const target={localStorage:{getItem:()=>cache,setItem:(k,v)=>{cache=v}},GKNative:{schedule(){}}}
+   if(apple)target.webkit={messageHandlers:{planner:{postMessage:send}}}
+   else target.GuankeDevice={planner:send}
+   vm.runInNewContext(fs.readFileSync(require.resolve('../web/planner.js'),'utf8'),{window:target,Date:class extends Date{static now(){return start}}})
+   return target.GKPlanner
+  }
+  const p=load()
+  assert.equal(p.state.lead,5)
+  p.examAdded({...exam,date:'2026-07-01'});p.examAdded({...exam,kind:'其他'})
+  assert.equal(calls.length,0)
+  p.examAdded(exam);p.examAdded(exam)
+  assert.equal(calls.length,1);assert.equal(calls.at(-1).op,'request')
+  p.receive({type:'permission',enabled:true,request:true})
+  p.reconcile([...slots,exam],false,false)
+  assert.equal(calls.at(-1).rows.length,3);assert.equal(calls.at(-1).rows.at(-1).at,at('2026-09-20T12:30'))
+  p.control('enabled','0');p.control('examLead','60');p.control('examLead','38')
+  p.reconcile([...slots,exam],false,false)
+  assert.equal(calls.at(-1).rows.length,1)
+  assert.equal(calls.at(-1).rows[0].at,at('2026-09-20T12:00'))
+  const moved={...exam,date:'2026-09-24'}
+  p.reconcile([...slots,moved],false,false)
+  assert.equal(calls.at(-1).rows[0].at,at('2026-09-24T12:00'))
+  p.reconcile(slots,false,false);assert.equal(calls.at(-1).rows.length,0)
+  p.control('examEnabled','0');assert.equal(calls.at(-1).op,'cancel')
+  const q=load();q.examAdded(moved);assert.equal(calls.at(-1).op,'cancel')
+  assert.equal(q.state.examLead,60);assert.equal(q.state.examEnabled,false)
+ }
 })

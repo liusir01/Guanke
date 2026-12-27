@@ -162,7 +162,7 @@
     [self performSelector:@selector(gkSmokeAlertControls) withObject:nil afterDelay:2.3];
 }
 - (void)gkSmokeAlertControls {
-    if(![self.nativeUI.panelTitle isEqualToString:@"上课提醒"]||![self.nativeUI.panelKind isEqualToString:@"styleSwitch"]||![self gkSmokeHasSheet]){
+    if(![self.nativeUI.panelTitle isEqualToString:@"课程与考试提醒"]||![self.nativeUI.panelKind isEqualToString:@"styleSwitch"]||![self gkSmokeHasSheet]){
         [self gkSmokeWrite:@"failed native reminder controls"];return;
     }
     [self gkSmokeCapture:@"gk-alerts.png"];
@@ -179,14 +179,57 @@
     }
     [self gkSmokeCapture:@"gk-calendar.png"];
     [self.nativeUI smoke:@"close"];
-    [self performSelector:@selector(gkSmokeDone) withObject:nil afterDelay:1.15];
+    [self performSelector:@selector(gkSmokeRangeStart) withObject:nil afterDelay:1.15];
+}
+- (void)gkSmokeRangeStart {
+    [self.nativeUI smoke:@"week:1"];
+    [self performSelector:@selector(gkSmokeRangeEnd) withObject:nil afterDelay:1.05];
+}
+- (void)gkSmokeRangeEnd {
+    if(!self.nativeUI.ready||self.nativeUI.weekNumber!=1){
+        [self gkSmokeWrite:@"failed first week"];return;
+    }
+    if(self.nativeUI.teachingWeeks<1){[self gkSmokeWrite:@"missing week range"];return;}
+    [self.nativeUI smoke:[NSString stringWithFormat:@"week:%ld",(long)self.nativeUI.teachingWeeks]];
+    [self performSelector:@selector(gkSmokeAvailability) withObject:nil afterDelay:1.05];
+}
+- (void)gkSmokeAvailability {
+    if(!self.nativeUI.ready||self.nativeUI.weekNumber!=self.nativeUI.teachingWeeks){
+        [self gkSmokeWrite:@"failed last week"];return;
+    }
+    [self.nativeUI smoke:@"today"];
+    [self performSelector:@selector(gkSmokeShowFree) withObject:nil afterDelay:0.90];
+}
+- (void)gkSmokeShowFree {
+    [self.nativeUI smoke:@"free"];
+    [self performSelector:@selector(gkSmokeCaptureFree) withObject:nil afterDelay:1.8];
+}
+- (void)gkSmokeCaptureFree {
+    if(![self.nativeUI.panelKind isEqualToString:@"freeChart"]||![self gkSmokeHasSheet]){
+        [self gkSmokeWrite:@"failed availability map"];return;
+    }
+    [self gkSmokeCapture:@"gk-free.png"];
+    [self.nativeUI smoke:@"close"];
+    [self performSelector:@selector(gkSmokeShowImage) withObject:nil afterDelay:1.2];
+}
+- (void)gkSmokeShowImage {
+    [self.nativeUI smoke:@"weekImage"];
+    [self performSelector:@selector(gkSmokeCaptureImage) withObject:nil afterDelay:2.6];
+}
+- (void)gkSmokeCaptureImage {
+    if(![self.nativeUI.panelKind isEqualToString:@"weekPreview"]||![self gkSmokeHasSheet]){
+        [self gkSmokeWrite:@"failed native week image preview"];return;
+    }
+    [self gkSmokeCapture:@"gk-image.png"];
+    [self.nativeUI smoke:@"close"];
+    [self performSelector:@selector(gkSmokeDone) withObject:nil afterDelay:1.30];
 }
 - (void)gkSmokeDone {
     CGSize size=self.view.bounds.size;
     BOOL wide=size.width>size.height && size.width>=975;
     if(self.inSync||self.site||self.nativeUI.panelTitle.length){[self gkSmokeWrite:@"failed manual-only sync"];return;}
     NSString *mode=wide?@"landscape scene":@"portrait";
-    [self gkSmokeWrite:[NSString stringWithFormat:@"passed SwiftUI, native timetable, 11 time pairs, system TabView, Liquid Glass available, four agenda filters, academic tools, panel, school calendar, reminder controls, local notification trigger, grid style, week chooser, course details, manual-only sync, embedded %@ and %@ layout %.0fx%.0f",self.inMemory?@"memory":@"shell",mode,size.width,size.height]];
+    [self gkSmokeWrite:[NSString stringWithFormat:@"passed SwiftUI, native timetable, 11 time pairs, system TabView, Liquid Glass available, four agenda filters, academic tools, panel, school calendar, reminder controls, local notification trigger, grid style, week chooser, first and last week, availability map, preview before save, course details, manual-only sync, embedded %@ and %@ layout %.0fx%.0f",self.inMemory?@"memory":@"shell",mode,size.width,size.height]];
     if([[[NSProcessInfo processInfo] environment][@"GUANKE_NETWORK"] isEqualToString:@"1"])
         [self performSelector:@selector(gkSmokeProbe) withObject:nil afterDelay:5.0];
 }

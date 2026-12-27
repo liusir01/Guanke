@@ -112,10 +112,13 @@ final class Panels {
         TextView value=ui.bounded(score,score.length()<=4?27:18,signal,true,1);
         value.setFontFeatureSettings("tnum");
         top.addView(value,ui.flex(-2));
-        CheckBox pick=new CheckBox(host);pick.setContentDescription("绩点试算计入"+name);pick.setChecked(r.optBoolean("on"));
-        pick.setButtonTintList(android.content.res.ColorStateList.valueOf(r.optBoolean("on")?ui.blue:ui.muted));
-        pick.setOnCheckedChangeListener((v,on)->ui.field(r.optInt("id"),on?"1":"0"));
-        top.addView(pick,ui.lp(dp(36),dp(38)));card.addView(top,ui.lp(-1,-2));
+        if(r.optBoolean("selectable")&&r.has("id")){
+            CheckBox pick=new CheckBox(host);pick.setContentDescription("绩点试算计入"+name);pick.setChecked(r.optBoolean("on"));
+            pick.setButtonTintList(android.content.res.ColorStateList.valueOf(r.optBoolean("on")?ui.blue:ui.muted));
+            pick.setOnCheckedChangeListener((v,on)->ui.field(r.optInt("id"),on?"1":"0"));
+            top.addView(pick,ui.lp(dp(36),dp(38)));
+        }
+        card.addView(top,ui.lp(-1,-2));
         TextView title=ui.bounded(name,14.5f,ui.ink,true,2);title.setMinLines(2);title.setGravity(Gravity.TOP);
         title.setLineSpacing(dp(1),1.04f);ui.place(card,title,4);
         String remark=r.optString("flag");

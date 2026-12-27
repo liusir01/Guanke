@@ -43,7 +43,7 @@ final class RotationTests: XCTestCase {
         let menu = labeled("更多课表操作")
         XCTAssertTrue(menu.waitForExistence(timeout:25))
         menu.tap()
-        let item = labeled("上课提醒")
+        let item = labeled("课程与考试提醒")
         XCTAssertTrue(item.waitForExistence(timeout:8))
         item.tap()
         let toggle = app.switches.firstMatch
@@ -61,6 +61,7 @@ final class RotationTests: XCTestCase {
         }
         let send = labeled("发送测试")
         XCTAssertTrue(send.waitForExistence(timeout:10), "Notifications permission was not granted")
+        if !send.isHittable { app.swipeUp() }
         save("Guanke-iPad-notifications")
         send.tap()
         // A real UNCalendarNotificationTrigger runs five seconds after preview.
@@ -69,6 +70,33 @@ final class RotationTests: XCTestCase {
         XCTAssertTrue(app.state == .runningForeground)
         let control = app.switches.firstMatch
         if control.isHittable { control.coordinate(withNormalizedOffset:CGVector(dx:0.92,dy:0.5)).tap() }
+    }
+
+    private func checkSwipes() {
+        let picker = labeled("选择教学周，当前")
+        let monday = app.buttons["gk-day-1"], friday = app.buttons["gk-day-5"]
+        XCTAssertTrue(picker.waitForExistence(timeout:10))
+        XCTAssertTrue(monday.waitForExistence(timeout:10))
+        XCTAssertTrue(friday.waitForExistence(timeout:10))
+        guard let week = Int(picker.label.filter { $0.isNumber }),week>0 else {
+            XCTFail("Missing teaching week on toolbar");return
+        }
+        let origin = monday.frame.midX
+        let step = week>2 ? -1:1
+        var expected=week
+        for direction in [step,step,-step,-step] {
+            let from = (direction>0 ? friday:monday).coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+            let to = (direction>0 ? monday:friday).coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+            let down=CGVector(dx:0,dy:132)
+            from.withOffset(down).press(forDuration:0.09,thenDragTo:to.withOffset(down),withVelocity:.fast,thenHoldForDuration:0.02)
+            expected+=direction
+            let heading = labeled("选择教学周，当前第 \(expected) 周")
+            XCTAssertTrue(heading.waitForExistence(timeout:8), "Pager did not settle on week \(expected)")
+            XCTAssertTrue(monday.isHittable && friday.isHittable, "Only part of a week is visible")
+            XCTAssertLessThan(abs(monday.frame.midX-origin),app.frame.width*0.10)
+            XCTAssertFalse(labeled("此页暂时无法显示").exists)
+        }
+        print("iPad horizontal swipes returned to week \(week) with both edges visible")
     }
 
     func testRotateAndInspectSchedule() {
@@ -87,6 +115,7 @@ final class RotationTests: XCTestCase {
         XCTAssertTrue(free.waitForExistence(timeout: 12), "The daily inspector is missing")
         XCTAssertTrue(app.staticTexts["本周课量"].waitForExistence(timeout: 8))
         XCTAssertGreaterThan(free.frame.midX, landscape.midX)
+        checkSwipes()
         let midweek = app.buttons["星期三"]
         XCTAssertTrue(midweek.waitForExistence(timeout: 6))
         midweek.tap()

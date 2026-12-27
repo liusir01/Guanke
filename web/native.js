@@ -115,7 +115,7 @@
    const ctl=node.querySelector('[data-include]'),main=node.querySelector('[data-a^="parts:"]')
    const b=block('grade',txt(node.querySelector('b')),txt(node.querySelector('small')),main?.dataset.a||'',txt(node.querySelector('strong')))
    Object.assign(b,{credit:node.dataset.credit||'',point:node.dataset.point||'',attribute:node.dataset.attr||'',term:node.dataset.term||'',tone:0,signal:GKStatus.grade(b.value,node.dataset.flag),flag:node.dataset.flag||''})
-   if(ctl){b.id=fields.push(ctl)-1;b.on=ctl.checked}
+   if(ctl){b.id=fields.push(ctl)-1;b.on=ctl.checked;b.selectable=true}
    out.push(b);return
   }
   if(c.contains('component')){out.push(component(node));return}
@@ -162,10 +162,7 @@
    return
   }
   if(node.matches('h1,h2,h3,h4,legend,label')){if(txt(node))out.push(heading(txt(node)));return}
-  if(name==='CANVAS'){
-   if(node.width>0)out.push(info('图片已准备好','点下方按钮将本周课表保存到设备。'))
-   return
-  }
+  if(name==='CANVAS')return
   if(node.matches('.detail .kv,.detailRow,.infoLine')){out.push(info([...node.children].map(txt).join('    ')));return}
   if(node.matches('p,pre,small,.hint,.hintText,dt,dd')&&!node.querySelector('button,input,textarea,select')){
    const title=(name==='PRE'||node.style.whiteSpace==='pre-wrap')?node.textContent:txt(node)
@@ -241,27 +238,106 @@
  function reminderRows(){
   const p=GKPlanner,s=p.state
   const rows=[{type:'styleSwitch',title:'上课提醒',on:s.enabled,action:'remind:enabled:'+(s.enabled?0:1),glyph:'bell',symbol:'bell'}]
-  rows.push(heading('提醒时间'))
+  rows.push(heading('上课前'))
   rows.push(options(p.allowed.map((v,i)=>[v?'提前 '+v+' 分':'上课时','remind:lead:'+v,s.lead===v,i%4])))
+  rows.push({type:'styleSwitch',title:'考试提醒',on:s.examEnabled,action:'remind:examEnabled:'+(s.examEnabled?0:1),glyph:'graduation-cap',symbol:'graduationcap'})
+  if(s.examEnabled)rows.push(options(p.examTimes.map((v,i)=>[v===1440?'提前一天':v===120?'提前 2 小时':v===60?'提前 1 小时':v?'提前 '+v+' 分':'开考时','remind:examLead:'+v,s.examLead===v,i%4])))
+  else if(!s.examChosen)rows.push(info('首次添加考试时会询问通知权限','默认提前 30 分钟，关闭后将不再自动开启。'))
   if(s.pending)rows.push(info('正在等待系统授权'))
   if(s.error||s.permission==='denied')rows.push(info(s.error||'通知权限已关闭','可以在系统设置检查「莞课」的通知权限。'))
-  if(s.enabled&&s.permission==='granted'){
+  if(p.active()&&s.permission==='granted'){
    if(s.count>0){
     const n=K.now(s.next)
-    rows.push(info('下次提醒 · '+md(n.date,true)+' '+n.time,'已安排 '+s.count+' 条上课通知。'))
-   }else rows.push(info(demo?'示例课表不发上课通知':'还没有到提醒时间的后续课程','登录同步或添加课程后会自动安排。'))
+    rows.push(info('下次提醒 · '+md(n.date,true)+' '+n.time,'已安排 '+s.count+' 条通知。'))
+   }else rows.push(info(demo?'示例课表不发通知':'当前没有待提醒的安排','同步课表或添加考试后自动安排。'))
    rows.push(block('inline','本机通知','','remind:preview','发送测试'))
    if(p.android&&!s.precise)rows.push(block('inline','系统可能推迟提醒','','remind:exact','允许准时提醒'))
   }
-  if(s.enabled||s.error||s.permission==='denied')rows.push(block('inline','系统通知权限','','remind:settings','打开设置'))
-  rows.push(info('按当前学期提醒','只在本机排程，跟随教务同步和手动修改，停课撤销原提醒。假日以实际课表为准。'+(p.android?'省电和勿扰设置可能影响送达。':'先安排最近 60 个上课时段，打开应用时续排。')))
+  if(p.active()||s.error||s.permission==='denied')rows.push(block('inline','系统通知权限','','remind:settings','打开设置'))
+  rows.push(info('按当前学期提醒','只在本机排程，跟随教务同步和手动修改，停课撤销原提醒。假日以实际课表为准。'+(p.android?'省电和勿扰设置可能影响送达。':'最多安排 60 条，优先保留考试，打开应用时续排。')))
   return rows
+ }
+ let freeDay=0,freeStart=0,freeWeek=0
+ const previewCache=new WeakMap()
+ function imagePreview(canvas){
+  if(previewCache.has(canvas))return previewCache.get(canvas)
+  if(!canvas.width||!canvas.height)return null
+  try{
+   // Keep one bounded preview per actual export canvas. Never render from different data on save.
+   let scale=Math.min(1,1050/canvas.width,2250/canvas.height)
+   const small=document.createElement('canvas')
+   for(let i=0;i<3;i++){
+    small.width=Math.round(canvas.width*scale);small.height=Math.round(canvas.height*scale)
+    const ctx=small.getContext('2d')
+    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high'
+    ctx.drawImage(canvas,0,0,small.width,small.height)
+    const png=small.toDataURL('image/png').split(',')[1]
+    if(png&&png.length<=810000){
+     const row={type:'weekPreview',title:'第 '+w+' 周课表预览',png,width:small.width,height:small.height}
+     previewCache.set(canvas,row)
+     small.width=small.height=1
+     return row
+    }
+    scale*=.72
+   }
+  }catch(_){}
+  return null
+ }
+ function freeData(){
+  const list=items.filter(x=>x.week===freeWeek)
+  const days=range(1,7).map(i=>{
+   const date=dateOf(t,freeWeek,i),rows=list.filter(x=>x.day===i)
+   const cells=TIMES.map(([a,b],j)=>!rows.some(x=>x.event?x.begin<b&&x.end>a:x.first<=j+1&&x.last>=j+1))
+   const count=cells.filter(Boolean).length,today=date===now().date
+   const slots=[]
+   for(let a=1;a<=11;a++){
+    if(!cells[a-1])continue
+    let last=a
+    while(last<11&&cells[last]&&last!==4&&last!==8&&!rows.some(x=>x.event&&x.begin<TIMES[last][0]&&x.end>TIMES[last-1][1]))last++
+    slots.push({title:'第 '+a+(last===a?'':'–'+last)+' 节',sub:TIMES[a-1][0]+'–'+TIMES[last-1][1],
+     first:a,last,on:a===freeStart,action:'freeSlot:'+a,tone:1})
+    a=last
+   }
+   return {title:nameOf(i),sub:md(date),date,on:freeDay===i,today,count,cells,slots,action:'freeDay:'+i}
+  })
+  const chosen=days[freeDay-1]||days[0],ranges=chosen.slots
+  const target=ranges.find(x=>x.first===freeStart)||ranges[0]
+  const {slots:unused,...selected}=chosen
+  if(target)target.on=true
+  const chart={type:'freeChart',title:'第 '+freeWeek+' 周',sub:md(days[0].date)+' – '+md(days[6].date),
+    prev:freeWeek>1?'freeMove:-1':'',next:freeWeek<t.count?'freeMove:1':'',
+    choices:days.map(({slots,...day})=>day)}
+  const actions=[['看当天','freeOpen','',0]]
+  if(target)actions.push(['找教室','freeRoom','',1],['加日程','freeEvent','',3])
+  else actions.push(['加日程','freeEvent','',3])
+  return {selected,target,rows:[chart,heading(chosen.title+' · '+(chosen.count?chosen.count+' 节空闲':'暂无空闲节次')),
+   ...(ranges.length?[{type:'freeRanges',choices:ranges}]:[]),tiles(actions,true)]}
+ }
+ function freeAction(key,idx){
+  if(modal!=='freeTime')return
+  if(key==='freeDay'&&+idx>=1&&+idx<=7){freeDay=+idx;freeStart=0;return}
+  if(key==='freeMove'&&['-1','1'].includes(idx)){freeWeek=Math.min(t.count,Math.max(1,freeWeek+Number(idx)));freeStart=0;return}
+  const {selected:day,target}=freeData()
+  if(key==='freeSlot'){freeStart=Number(idx);return}
+  if(key==='freeRoom'&&target){
+   GKStudyUI.open('classroom',freeWeek,{day:freeDay,first:target.first,last:target.last,start:t.start})
+  }else if(key==='freeOpen'){
+   close();w=freeWeek;d=freeDay;tab='table';view='day';render(true)
+  }else if(key==='freeEvent'){
+   eventForm('','活动',{date:day.date,begin:target?TIMES[target.first-1][0]:'09:00',end:target?TIMES[target.last-1][1]:'10:00'})
+  }
  }
  function panel(){
   if(!modal||SHADE.hidden){previousPanel='';return null}
   const nodes=[]
   const title=txt(SHEET.querySelector('#subject'))
-  if(modal==='holidays')nodes.push(...calendarRows())
+  if(modal==='freeTime')nodes.push(...freeData().rows)
+  else if(modal==='weekImage'){
+   const image=imagePreview($('#weekPrint'))
+   if(image)nodes.push(image,tiles([['保存图片','saveImage','',0],['关闭','close','',3]],true),info('点图片放大核对','含课程、日程和地点，省略教师与个人备注。长课名可能缩略。'))
+   else nodes.push(info('未能生成预览','请关闭并重试，或减少本周的附加日程。'))
+  }
+  else if(modal==='holidays')nodes.push(...calendarRows())
   else if(modal==='reminders')nodes.push(...reminderRows())
   else if(modal==='outline'){
    nodes.push(...GKOutline.rows(field($('#outlineQuery'))))
@@ -274,9 +350,9 @@
   }else if(modal==='tableMenu'){
    nodes.push(block('inline','课表样式','','grid:open',GKGrid.active(GKGrid.normalize(db.grid))?.[1]||'自定义'))
    nodes.push(tiles([['回到今天','today','',0],['找课程','find','',3],['添加日程','newEvent','',1],['调停课','changes','',2]],true))
-   nodes.push(tiles([['上课提醒','alerts',GKPlanner.summary(),2],['校历与节假日','calendarInfo','放假与调休',1]]))
-   nodes.push(heading('课表管理'),tiles([['添加课程','newCourse','',4],['学期','terms','',5],['作息时间','bells','',1],['同步记录','syncPanel','',3],
-     ['查空闲','free','',5],['本周统计','summaryPanel','',0],[overviewOpen?'收起概览':'下节课','overview','',2],['显示设置','settings','',3]],true))
+   nodes.push(tiles([['课程与考试提醒','alerts',GKPlanner.summary(),2],['校历与节假日','calendarInfo','放假与调休',1]]))
+   nodes.push(heading('课表管理'),tiles([['添加课程','newCourse','',4],['学期','terms','',5],['作息时间','bells','',1],
+     ['查空闲','free','',5],['课表图片','weekImage','',0],['本周统计','summaryPanel','',0],[overviewOpen?'收起概览':'下节课','overview','',2],['显示设置','settings','',3]],true))
   }else if(title==='选择教学周'&&SHEET.querySelector('.gridWeeks')){
    nodes.push(weekPicker())
   }else for(const child of SHEET.children)describe(child,nodes)
@@ -306,7 +382,8 @@
     summary.emphasis=true
     summary.choices.forEach(c=>{if(c.title==='计入绩点的学分')c.title='计入学分'})
     nodes.splice(nodes.indexOf(summary),1)
-    nodes.splice(nodes.findIndex(r=>r.type==='filters'),0,summary)
+    const pos=nodes.findIndex(r=>r.type==='strip'||r.type==='filters'||r.type==='field')
+    nodes.splice(pos<0?0:pos,0,summary)
     if(figure){
      nodes.splice(nodes.indexOf(figure),1)
      nodes.push(figure)
@@ -316,7 +393,7 @@
   const key=modal+'|'+title+(modal==='outline'?'|'+GKOutline.stage():'')
   if(previousPanel!==key)serial++
   previousPanel=key
-  return {key:key+'|'+serial,title,rows:nodes,form:!!SHEET.querySelector('form'),back:title==='成绩明细'||utilityFromMenu&&(modal==='reminders'||modal==='holidays')||modal==='gridStyle'&&!!gridFrom||modal==='outline'&&GKOutline.canBack()}
+  return {key:key+'|'+serial,title,rows:nodes,form:!!SHEET.querySelector('form'),back:['成绩明细','成绩分析'].includes(title)||utilityFromMenu&&['reminders','holidays','freeTime'].includes(modal)||modal==='gridStyle'&&!!gridFrom||modal==='outline'&&GKOutline.canBack()}
  }
  function schedule(){
   if(nextFrame)return
@@ -384,7 +461,7 @@
   out.title=current.title;out.sub=current.sub;out.action='weeks'
   const style=GKGrid.normalize(db.grid)
   for(const board of boards)for(const course of board?.courses||[])course.tone=GKGrid.tone(style,course.tone)
-  out.week={boards,style,times:TIMES,short:db.size==='small',daily:view==='day',overview:overviewOpen,
+  out.week={boards,count:t.count,style,times:TIMES,short:db.size==='small',daily:view==='day',overview:overviewOpen,
    canToday:actual()>=1&&actual()<=t.count&&(w!==actual()||view==='day'&&d!==day(today())),
    busy:GKLink.isBusy(),demo,status,stamp:GKLink.brief(),term:t.title,problem:!!(db.campus?.error&&!['cancel','blocked'].includes(db.campus.error)||GKLink.entry(t.id)?.issue)}
   if(overviewOpen){
@@ -420,7 +497,7 @@
   out.title='教务';out.sub='东莞理工学院';out.action='live:home'
   out.rows.push(tiles([['课程成绩','study:grade','分项得分与绩点',3],['考试安排','study:exam','时间、座位与冲突',2],['我的考勤','study:attendance','课程出勤记录',1],['学业进度','study:completion','已修与还需学分',0]]))
   out.rows.push(heading('课堂'),tiles([['教学大纲','outline','',3],['找教室','study:classroom','',5],['调停课','changes','',2],['查空闲','free','',1],
-   ['课程清单','find','',0],['本周统计','summaryPanel','',3],['作息时间','bells','',1],['我的学期','terms','',5]],true))
+   ['课程清单','find','',0],['本周统计','summaryPanel','',3],['作息时间','bells','',1],['校历与节假日','calendarInfo','',5]],true))
   out.rows.push(heading('学业与考试'),tiles([['教学计划','study:plan','',1],['选课结果','study:result','',0],['随堂考试','study:inclass','',2],['等级成绩','study:level','',3],
    ['教学日历','study:cal','',4],['授课安排','study:teach','',1],['查课程','study:list','',5],['记考试','addExam','',0]],true))
   out.rows.push(block('inline','学校服务','','allServices','搜索全部',3))
@@ -429,7 +506,6 @@
    const pos=GKServices.findIndex(o=>o[1]===name)
    return [name,'groupServices:'+pos,'',i%6]
   }),true))
-  out.rows.push(block('inline',GKLink.brief(),'','syncPanel','同步记录'))
  }
  function profile(out){
   out.title='我的';out.sub='学期与本机设置';out.action='settings'
@@ -438,8 +514,7 @@
    const a=items.filter(x=>!x.event)
    out.rows.push({type:'stats',choices:[{title:'门课程',value:String(new Set(t.courses.map(v=>v.name)).size)},{title:'次上课',value:String(a.length)},{title:'总节次',value:String(a.reduce((n,x)=>n+x.last-x.first+1,0))}]})
   }
-  out.rows.push(heading('常用工具'),tiles([['教务同步','syncPanel','',0],['我的学期','terms','',1],['课程日程','find','',3],['调停课','changes','',2],
-   ['教学大纲','outline','',1],['课程备注','notes','',5],['显示设置','settings','',3],['上课时间','bells','',0]],true))
+  out.rows.push(heading('个人设置'),tiles([['教务同步','syncPanel','',0],['课程备注','notes','',5],['课表样式','grid:open','',3],['通知设置','alerts','',2]],true))
   const data=[]
   if(android)data.push(['桌面组件','widget','',1])
   if(!demo)data.push(['课表图片','weekImage','',3],['日历提醒','export','',2])
@@ -504,10 +579,14 @@
   if(cmd==='back'||cmd==='do'&&code==='nativeBack'){window.gkBack();schedule();return}
   if(cmd!=='do'||typeof code!=='string'||code.length>300)return
   const [key,idx,dd]=code.split(':')
-  if(key==='alerts'){
+  if(key==='free'){
+   utilityFromMenu=modal==='tableMenu';freeDay=d;freeWeek=w;freeStart=0
+   show('查空闲','','freeTime')
+  }else if(/^free(Day|Move|Slot|Open|Room|Event)$/.test(key))freeAction(key,idx)
+  else if(key==='alerts'){
    utilityFromMenu=modal==='tableMenu'
    GKPlanner.readPermission()
-   show('上课提醒','','reminders')
+   show('课程与考试提醒','','reminders')
   }else if(key==='remind'&&modal==='reminders'){GKPlanner.control(idx,dd)
   }else if(key==='calendarInfo'){
    utilityFromMenu=modal==='tableMenu'

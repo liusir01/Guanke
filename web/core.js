@@ -103,7 +103,7 @@ function cleanTerm(src){
  })
  t.events=arr(src.events||[],360).map(e=>{
   if(!inside(e.date)||[e.begin,e.end].some(x=>typeof x!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(x))||e.begin>=e.end)bad()
-  return {...base(e),date:e.date,begin:e.begin,end:e.end,kind:['考试','作业','活动','其他'].includes(e.kind)?e.kind:'其他'}
+  return {...base(e),...(e.kind==='考试'&&Number.isSafeInteger(e.addedAt)&&e.addedAt>0&&e.addedAt<4102444800000?{addedAt:e.addedAt}:{}),date:e.date,begin:e.begin,end:e.end,kind:['考试','作业','活动','其他'].includes(e.kind)?e.kind:'其他'}
  })
  return t
 }

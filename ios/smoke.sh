@@ -101,7 +101,7 @@ PY
         echo "$kind $run: $(cat "$result")"
         if [[ "$run" == relaunch ]]; then grep -q 'embedded memory' "$result"; else grep -q 'embedded shell' "$result"; fi
         mv "$result" "$tmp/$kind-$run.txt"
-        for view in weeks course agenda style alerts calendar; do
+        for view in weeks course agenda style alerts calendar free image; do
             frame="$container/Documents/gk-$view.png"
             test -s "$frame"
             if [[ "$run" == fresh ]]; then
@@ -141,7 +141,7 @@ PY
             -derivedDataPath "$tmp/rotation-build" -resultBundlePath "$xc" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
             -maximum-test-execution-time-allowance 260 > "$log" 2>&1 || rc=$?
-        grep -Ei 'iPad (portrait|rotated)| error:|Test Case|TEST (FAILED|SUCCEEDED)' "$log" | tail -26 || true
+        grep -Ei 'iPad (portrait|rotated|horizontal swipes)| error:|Test Case|TEST (FAILED|SUCCEEDED)' "$log" | tail -26 || true
         if [[ -d "$xc" ]] && xcrun xcresulttool export attachments --path "$xc" --output-path "$tmp/screens"; then
             python3 - "$tmp/screens" "$out" <<'PY'
 from pathlib import Path

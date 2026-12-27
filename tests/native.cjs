@@ -13,11 +13,11 @@ async function check(engine){
   page.on('pageerror',e=>issues.push(e.message))
   await page.route('**/*',r=>r.request().url().startsWith(home.slice(0,-10))?r.continue():r.abort())
   await page.addInitScript(ios=>{
-   window.calls=[];window.dock=[];window.requests=[];window.outlines=[]
+   window.calls=[];window.dock=[];window.requests=[];window.outlines=[];window.saves=[]
    const release=x=>window.requests.push(JSON.parse(x))
    const sync=x=>window.calls.push(JSON.parse(x)),layout=x=>window.view=JSON.parse(x)
-   if(ios)Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{outline:{postMessage:x=>window.outlines.push(x)},sync:{postMessage:sync},release:{postMessage:release},layout:{postMessage:layout},school:{postMessage(){}},dock:{postMessage:x=>window.dock.push(x)}}}})
-   else window.GuankeDevice={sync,layout,release,outline:x=>window.outlines.push(JSON.parse(x)),school(){},theme(){},preview(){}}
+   if(ios)Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{save:{postMessage:x=>window.saves.push(x)},outline:{postMessage:x=>window.outlines.push(x)},sync:{postMessage:sync},release:{postMessage:release},layout:{postMessage:layout},school:{postMessage(){}},dock:{postMessage:x=>window.dock.push(x)}}}})
+   else window.GuankeDevice={save:(name,data)=>window.saves.push({name,data}),sync,layout,release,outline:x=>window.outlines.push(JSON.parse(x)),school(){},theme(){},preview(){}}
   },ios)
   await page.goto(home)
   await page.waitForFunction(()=>window.view,null,{timeout:8000})
@@ -87,8 +87,9 @@ async function check(engine){
   assert.ok(buttons(menu.modal.rows).some(x=>x.action==='alerts'))
   assert.ok(buttons(menu.modal.rows).some(x=>x.action==='calendarInfo'))
   const alert=(await tap('alerts')).modal
-  assert.equal(alert.title,'上课提醒')
+  assert.equal(alert.title,'课程与考试提醒')
   assert.equal(alert.rows[0].on,false)
+  assert.ok(alert.rows.some(x=>x.type==='styleSwitch'&&x.title==='考试提醒'&&x.action==='remind:examEnabled:1'))
   assert.equal(buttons(alert.rows).filter(r=>r.action.startsWith('remind:lead:')).length,6)
   assert.ok(buttons(alert.rows).some(r=>r.action==='remind:lead:10'&&r.on))
   assert.equal((await close()).modal.title,'课表选项')
@@ -104,7 +105,33 @@ async function check(engine){
   const grid=(await tap('weeks')).modal.rows.find(r=>r.type==='weekPicker')
   assert.ok(grid.choices.length>=16&&grid.choices.every(x=>x.sub.includes(' – ')&&x.load.length===7))
   assert.equal(grid.choices.filter(x=>x.on).length,1)
-  await close()
+  // Both range boundaries contain a null neighbor. Exercise real picker and swipe actions.
+  const nWeeks=grid.choices.length
+  for(const choice of grid.choices){
+   const selected=await tap(choice.action)
+   assert.equal(selected.modal,null)
+   const [prev,b,next]=selected.week.boards
+   assert.equal(b.week,choice.number)
+   assert.equal(b.count,choice.count)
+   assert.equal(b.days.length,b.cols)
+   assert.equal(!prev,choice.number===1)
+   assert.equal(!next,choice.number===nWeeks)
+   if(next)assert.equal((await tap(next.action)).week.boards[1].week,choice.number+1)
+   if(prev)assert.equal((await tap(prev.action)).week.boards[1].week,choice.number-1)
+   await tap('weeks')
+  }
+  await tap('week:1')
+  await tap('view:day')
+  const begin=(await tap('day:1')).week.boards
+  assert.equal(begin[0],null)
+  assert.equal(begin[1].week,1)
+  assert.equal((await tap(begin[2].action)).week.boards[1].day,2)
+  await tap('weeks');await tap('week:'+nWeeks)
+  const end=(await tap('day:7')).week.boards
+  assert.equal(end[2],null)
+  assert.equal(end[1].day,7)
+  assert.equal((await tap(end[0].action)).week.boards[1].day,6)
+  await tap('view:week');await tap('today')
   const picked=(await tap('sideDay:1')).week
   assert.equal(picked.daily,false)
   assert.equal(picked.boards[1].day,1)
@@ -175,6 +202,18 @@ async function check(engine){
     }
    }
   }
+  const preview=(await tap('weekImage')).modal
+  const image=preview.rows.find(x=>x.type==='weekPreview')
+  assert.match(image.png,/^iVBORw0KGgo/)
+  assert.ok(image.width<=1050&&image.height<=2250&&image.png.length<=810000)
+  assert.equal(await page.evaluate(()=>window.saves.length),0)
+  await close()
+  assert.equal(await page.evaluate(()=>window.saves.length),0)
+  await tap('weekImage')
+  const original=await page.evaluate(()=>document.querySelector('#weekPrint').toDataURL('image/png').split(',')[1])
+  await tap('saveImage')
+  assert.equal(await page.evaluate(v=>window.saves.length===1&&window.saves[0].data===v,original),true)
+  await close()
   const setField=async(name,value)=>{
    const x=(await state()).modal.rows.find(el=>el.type==='field'&&el.title===name)
    assert.ok(x,'field '+name)
@@ -196,6 +235,26 @@ async function check(engine){
   assert.equal(m.modal,null)
   const event=m.week.boards[1].courses.find(c=>c.title==='交互测试课')
   assert.deepEqual([event.day,event.first,event.last,event.tone],[2,3,4,3])
+  const free=(await tap('free')).modal
+  assert.equal(free.title,'查空闲')
+  const chart=free.rows[0]
+  assert.equal(chart.type,'freeChart')
+  assert.ok(chart.choices.length===7&&chart.choices.every(x=>x.cells.length===11))
+  assert.deepEqual(chart.choices[1].cells.slice(0,5),[true,true,false,false,true])
+  assert.ok(free.rows.some(x=>x.type==='tools'&&x.choices.length===3))
+  await tap('freeDay:2')
+  const slots=(await tap('freeSlot:5')).modal.rows.find(x=>x.type==='freeRanges')
+  assert.ok(slots.choices.find(x=>x.first===5&&x.last===8&&x.on))
+  const eventDraft=(await tap('freeEvent')).modal
+  const times=eventDraft.rows.filter(x=>x.input==='time').map(x=>x.value)
+  const clock=m.week.times
+  assert.deepEqual(times,[clock[4][0],clock[7][1]])
+  await close()
+  await tap('free')
+  const moved=await tap(chart.next||chart.prev)
+  assert.notEqual(moved.modal.rows[0].title,chart.title)
+  assert.equal(moved.week.boards[1].week,m.week.boards[1].week)
+  await close()
   await tap(event.action)
   assert.ok(JSON.stringify((await state()).modal).includes('科教楼'))
   await close()

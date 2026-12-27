@@ -164,6 +164,7 @@ struct Entry {
     @objc public var currentTab: String { campus.scene["tab"] }
     @objc public var agendaSelection: String { campus.scene["filter"] }
     @objc public var agendaHasRows: Bool { campus.scene.items("rows").contains { $0["type"]=="agendaSlot" } }
+    @objc public var teachingWeeks: Int { campus.scene.group("week").int("count") }
     @objc public var weekNumber: Int {
         let wk = campus.scene.group("week")
         let b = wk.items("boards")
@@ -551,12 +552,13 @@ private struct ScreenToolbar: ToolbarContent {
                         item("添加日程","calendar.badge.plus","newEvent")
                         item("调停课","arrow.left.arrow.right","changes")
                         item("校历与节假日","calendar","calendarInfo")
-                        item("上课提醒","bell","alerts")
+                        item("课程与考试提醒","bell","alerts")
                     }
                     Section("课表管理") {
                         item("课程与学期","books.vertical","terms")
                         item("添加课程","plus.rectangle.on.rectangle","newCourse")
                         item("查询空闲","cup.and.saucer","free")
+                        item("课表图片","photo","weekImage")
                         item("本周课量","chart.bar","summaryPanel")
                         item(week.flag("overview") ? "收起概览":"下节课","clock.badge.checkmark","overview")
                         item("作息时间","clock","bells")
@@ -710,8 +712,7 @@ private struct WeekBanner: View {
     }
 }
 
-// The page control owns pan tracking, deceleration and accessibility. Each
-// board keeps its real week/day identity while we replace its two neighbors.
+// Keep sizing identical for the three pages so crossing into a week with a single-period class cannot clip it.
 private struct SwipeWeek: View {
     @EnvironmentObject var app: Campus
     @Environment(\.horizontalSizeClass) private var size
@@ -734,32 +735,211 @@ private struct SwipeWeek: View {
         return max(base,needed+CGFloat(style.int("vertical")))
     }
     var body: some View {
-        let boards = week.items("boards")
         let daily = week.flag("daily")
         let header:CGFloat = tall ? 60:52
-        let current = boards.count == 3 ? boards[1]["action"] : ""
-        let binding = Binding<String>(get:{ current },set:{ key in
-            if key != current && !key.isEmpty && app.selected=="table" { app.tap(key) }
-        })
-        GeometryReader { geo in
-            TabView(selection:binding) {
-                ForEach(boards.filter { !$0.empty }.map(BoardPage.init)) { page in
-                    Board(data:page.board,style:week.group("style"),times:week.raw["times"] as? [[String]] ?? [],
-                          split:split,daily:daily,short:week.flag("short"),wide:tall,
-                          width:geo.size.width,step:step,head:header)
-                        .frame(width:geo.size.width,height:geo.size.height,alignment:.topLeading)
-                        .tag(page.id)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode:.never))
-        }
-        .frame(height:header+(daily ? 0:11*step+4))
+        WeekPages(app:app,week:week,split:split,wide:tall,step:step,header:header)
+            .frame(maxWidth:.infinity)
+            .frame(height:header+(daily ? 0:11*step+4))
     }
 }
-private struct BoardPage: Identifiable {
-    let board: Entry
-    var id: String { board["action"] }
-    init(_ data: Entry) { board = data }
+
+// The outer SwiftUI scroll view owns vertical motion. UIKit handles horizontal
+// tracking and deceleration in one continuous scroll view. Only the visible
+// board is exposed to VoiceOver. A drag never changes the page collection.
+private final class WeekScroll: UIScrollView {
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === panGestureRecognizer {
+            let vector = panGestureRecognizer.velocity(in:self)
+            if abs(vector.y)>abs(vector.x) || contentSize.width<=bounds.width { return false }
+        }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+}
+
+private struct WeekPages: UIViewControllerRepresentable {
+    let app: Campus
+    let week: Entry
+    let split,wide: Bool
+    let step,header: CGFloat
+    var center: String {
+        let boards=week.items("boards")
+        return boards.count==3 ? boards[1]["action"]:""
+    }
+    func makeUIViewController(context:Context) -> WeekController {
+        WeekController()
+    }
+    func updateUIViewController(_ controller:WeekController,context:Context) {
+        controller.receive(self)
+    }
+    static func dismantleUIViewController(_ controller:WeekController,coordinator:()) {
+        controller.stop()
+    }
+}
+
+private final class WeekController: UIViewController, UIScrollViewDelegate {
+    private let pager=WeekScroll()
+    private typealias Host = UIHostingController<AnyView>
+    private var hosts: [String:Host]=[:]
+    private var order:[String]=[]
+    private var current:WeekPages?
+    private var deferred:WeekPages?
+    private var layoutSize=CGSize.zero
+    private var waiting:String?
+    private var tracking=false
+    private var settling=false
+    private var generation=0
+    private var selectionTask:DispatchWorkItem?
+
+    override func loadView() {
+        let frame=UIView()
+        frame.backgroundColor = .clear
+        view=frame
+        pager.delegate=self
+        pager.isPagingEnabled=true
+        pager.isDirectionalLockEnabled=true
+        pager.delaysContentTouches=false
+        pager.canCancelContentTouches=true
+        pager.showsHorizontalScrollIndicator=false
+        pager.showsVerticalScrollIndicator=false
+        pager.contentInsetAdjustmentBehavior = .never
+        pager.scrollsToTop=false
+        pager.backgroundColor = .clear
+        pager.clipsToBounds=true
+        pager.panGestureRecognizer.addTarget(self,action:#selector(panState(_:)))
+        frame.addSubview(pager)
+        NotificationCenter.default.addObserver(self,selector:#selector(returnToPage),
+                                               name:UIApplication.didBecomeActiveNotification,object:nil)
+    }
+    func stop() {
+        selectionTask?.cancel()
+        pager.delegate=nil
+        NotificationCenter.default.removeObserver(self)
+        current=nil;deferred=nil
+    }
+    func receive(_ model:WeekPages) {
+        guard !model.center.isEmpty else {return}
+        loadViewIfNeeded()
+        if tracking && model.center==current?.center && model.week.flag("daily")==current?.week.flag("daily") {
+            deferred=model
+            return
+        }
+        // Unrelated updates (the clock, a toast) may arrive before a page
+        // selection is acknowledged by the local model.
+        if waiting != nil && model.center==current?.center && model.week.flag("daily")==current?.week.flag("daily") {
+            deferred=model
+            return
+        }
+        let old=current
+        let skip=old?.center==model.center && old?.step==model.step && old?.header==model.header &&
+            old?.split==model.split && old?.wide==model.wide &&
+            (old.map { NSDictionary(dictionary:$0.week.raw).isEqual(to:model.week.raw) } ?? false)
+        if skip && !tracking && waiting==nil && layoutSize==view.bounds.size { return }
+        tracking=false;deferred=nil;current=model
+        align()
+    }
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if view.bounds.size != layoutSize { returnToPage() }
+    }
+    @objc private func returnToPage() {
+        if let updated=deferred { current=updated }
+        deferred=nil;tracking=false
+        align()
+    }
+    private func align() {
+        guard let model=current,!settling else {return}
+        let size=view.bounds.size
+        guard size.width>1,size.height>1 else {return}
+        let boards=model.week.items("boards").filter{ !$0.empty }
+        guard let center=boards.firstIndex(where:{$0["action"]==model.center}) else {return}
+        settling=true;generation+=1
+        selectionTask?.cancel();selectionTask=nil;waiting=nil
+        layoutSize=size
+        let keys=boards.map{$0["action"]}
+        UIView.performWithoutAnimation {
+            if pager.isDragging || pager.isDecelerating {
+                pager.isScrollEnabled=false
+            }
+            pager.frame=CGRect(origin:.zero,size:size)
+            for key in Array(hosts.keys) where !keys.contains(key) {
+                if let old=hosts.removeValue(forKey:key) {
+                    old.willMove(toParent:nil)
+                    old.view.removeFromSuperview()
+                    old.removeFromParent()
+                }
+            }
+            order=keys
+            pager.contentSize=CGSize(width:size.width*CGFloat(keys.count),height:size.height)
+            let times=model.week.raw["times"] as? [[String]] ?? []
+            for (index,board) in boards.enumerated() {
+                let id=keys[index]
+                let body=AnyView(Board(data:board,style:model.week.group("style"),times:times,split:model.split,
+                    daily:model.week.flag("daily"),short:model.week.flag("short"),wide:model.wide,
+                    width:size.width,step:model.step,head:model.header)
+                    .frame(width:size.width,height:size.height,alignment:.topLeading)
+                    .environmentObject(model.app).ignoresSafeArea())
+                let host:Host
+                if let existing=hosts[id] {
+                    host=existing
+                    host.rootView=body
+                } else {
+                    host=Host(rootView:body)
+                    if #available(iOS 16.4, *) { host.safeAreaRegions=[] }
+                    hosts[id]=host
+                    addChild(host)
+                    host.view.backgroundColor = .clear
+                    pager.addSubview(host.view)
+                    host.didMove(toParent:self)
+                }
+                host.view.frame=CGRect(x:CGFloat(index)*size.width,y:0,width:size.width,height:size.height)
+                host.view.accessibilityElementsHidden = index != center
+            }
+            pager.setContentOffset(CGPoint(x:CGFloat(center)*size.width,y:0),animated:false)
+            pager.isScrollEnabled=keys.count>1
+            if let active=hosts[model.center] {active.view.layoutIfNeeded()}
+        }
+        settling=false
+    }
+    func scrollViewWillBeginDragging(_ scrollView:UIScrollView) {
+        guard !settling else {return}
+        tracking=true;generation+=1
+    }
+    @objc private func panState(_ recognizer:UIPanGestureRecognizer) {
+        if recognizer.state == .cancelled || recognizer.state == .failed {
+            let token=generation
+            DispatchQueue.main.async { [weak self] in
+                guard let self,token==self.generation,self.tracking else {return}
+                self.returnToPage()
+            }
+        }
+    }
+    func scrollViewDidEndDragging(_ scrollView:UIScrollView,willDecelerate decelerate:Bool) {
+        if !decelerate { finish() }
+    }
+    func scrollViewDidEndDecelerating(_ scrollView:UIScrollView) {finish()}
+    func scrollViewDidEndScrollingAnimation(_ scrollView:UIScrollView) {finish()}
+    private func finish() {
+        guard !settling,waiting==nil,!order.isEmpty,layoutSize.width>1,let current else {return}
+        tracking=false
+        let index=max(0,min(order.count-1,Int((pager.contentOffset.x/layoutSize.width).rounded())))
+        let key=order[index]
+        pager.setContentOffset(CGPoint(x:CGFloat(index)*layoutSize.width,y:0),animated:false)
+        guard key != current.center,current.app.selected=="table",current.app.scene.group("modal").empty else {
+            if deferred != nil || key != current.center {returnToPage()}
+            return
+        }
+        waiting=key
+        // Keep the already visible whole page in place until the new neighbors
+        // arrive. An interrupted bridge request always unlocks the scroller.
+        pager.isScrollEnabled=false
+        let task=DispatchWorkItem { [weak self] in
+            guard let self,self.waiting==key else {return}
+            self.returnToPage()
+        }
+        selectionTask=task
+        DispatchQueue.main.asyncAfter(deadline:.now()+1.0,execute:task)
+        current.app.tap(key)
+    }
 }
 
 private struct CourseSurface: ViewModifier {
@@ -868,6 +1048,7 @@ private struct Board: View {
             .background(fill,in:RoundedRectangle(cornerRadius:14,style:.continuous))
             .frame(width:cell,height:head)
         }
+        .accessibilityIdentifier("gk-day-"+String(index))
         .accessibilityLabel((today ? "今天，":"")+day["title"]+"，"+day["date"]+"日 "+day["caption"])
         .accessibilityAddTraits(selected || (today && !daily && !split) ? .isSelected : [])
     }
@@ -1309,11 +1490,13 @@ private struct Marks: View {
                 Text(item["value"]).font(.system(size:27,weight:.bold,design:.rounded))
                     .foregroundStyle(item.signal ?? .primary).lineLimit(1).minimumScaleFactor(0.6)
                     .frame(maxWidth:.infinity,alignment:.leading)
-                Button { app.input(item,selected ? "0":"1") } label: {
-                    Image(systemName:selected ? "checkmark.circle.fill":"circle").font(.body.weight(.medium))
-                }.actionMaterial().gradeToggleShape()
-                    .accessibilityLabel("绩点试算计入"+item["title"])
-                    .accessibilityValue(selected ? "是":"否")
+                if item.flag("selectable") && item.raw["id"] != nil {
+                    Button { app.input(item,selected ? "0":"1") } label: {
+                        Image(systemName:selected ? "checkmark.circle.fill":"circle").font(.body.weight(.medium))
+                    }.actionMaterial().gradeToggleShape()
+                        .accessibilityLabel("绩点试算计入"+item["title"])
+                        .accessibilityValue(selected ? "是":"否")
+                }
             }
             Button { app.tap(item["action"]) } label: {
                 VStack(alignment:.leading,spacing:5) {
@@ -1345,6 +1528,196 @@ private struct SettingSwitch: View {
     }
 }
 
+private struct Availability: View {
+    @EnvironmentObject var app: Campus
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    let data: Entry
+    private func move(_ next: Bool) -> some View {
+        let action = data[next ? "next":"prev"]
+        return Button { if !action.isEmpty { app.tap(action) } } label: {
+            Image(systemName:next ? "chevron.right":"chevron.left")
+                .font(.callout.weight(.semibold)).frame(minWidth:28,minHeight:30)
+        }
+        .actionMaterial()
+        .disabled(action.isEmpty)
+        .accessibilityLabel(next ? "下一周":"上一周")
+    }
+    private func periods(_ cells: [Bool], active: Bool) -> some View {
+        HStack(spacing:3) {
+            ForEach(0..<11,id:\.self) { index in
+                let free = cells.indices.contains(index) && cells[index]
+                let shade:Color = free ? (active ? .teal:Color.teal.opacity(0.70)) : Color(uiColor:.tertiarySystemFill)
+                RoundedRectangle(cornerRadius:4,style:.continuous)
+                    .fill(shade).frame(maxWidth:.infinity).frame(height:free ? 19:11)
+                    .padding(.leading,index==4 || index==8 ? 4:0)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+    var body: some View {
+        let days = data.items("choices")
+        VStack(spacing:8) {
+            HStack {
+                move(false)
+                Spacer()
+                VStack(spacing:3) {
+                    Text(data["title"]).font(.headline)
+                    Text(data["sub"]).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                Spacer()
+                move(true)
+            }.padding(.bottom,6)
+            HStack(spacing:8) {
+                Text("节次").frame(width:43)
+                HStack(spacing:3) {
+                    ForEach(1...11,id:\.self) { index in
+                        Text(String(index)).minimumScaleFactor(0.6).lineLimit(1)
+                            .frame(maxWidth:.infinity).padding(.leading,index==5 || index==9 ? 4:0)
+                    }
+                }
+                Text("空").frame(width:23)
+            }.font(.caption2.monospacedDigit()).foregroundStyle(.secondary).padding(.horizontal,6)
+            VStack(spacing:2) {
+                ForEach(days.indices,id:\.self) { i in
+                    let day = days[i]
+                    let cells = day.raw["cells"] as? [Bool] ?? []
+                    let active = day.flag("on")
+                    Button { app.tap(day["action"]) } label: {
+                        HStack(spacing:8) {
+                            VStack(spacing:1) {
+                                Text(day["title"]).font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(day.flag("today") ? Color.accentColor:Color.primary)
+                                Text(day["sub"]).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                            }.lineLimit(1).minimumScaleFactor(0.72).frame(width:43)
+                            periods(cells,active:active)
+                            Text(day["count"]).font(.subheadline.monospacedDigit().bold())
+                                .foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.65).frame(width:23)
+                        }
+                        .frame(minHeight:44).padding(.horizontal,6).contentShape(Rectangle())
+                        .background(Color.accentColor.opacity(active ? 0.11:0),in:RoundedRectangle(cornerRadius:13))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(day["title"]+" "+day["sub"]+"，空闲 "+day["count"]+" 节")
+                    .accessibilityAddTraits(active ? .isSelected:[])
+                    .animation(reduced ? nil:.easeOut(duration:0.19),value:active)
+                }
+            }
+            HStack(spacing:6) {
+                RoundedRectangle(cornerRadius:3).fill(.teal).frame(width:12,height:14)
+                Text("空闲")
+                RoundedRectangle(cornerRadius:3).fill(Color(uiColor:.tertiarySystemFill)).frame(width:12,height:8)
+                Text("已占用")
+                Spacer()
+                Text("含课程和日程")
+            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,8)
+        }
+        .padding(12).surface(22)
+        .animation(reduced ? nil:.easeInOut(duration:0.20),value:data["title"])
+    }
+}
+
+private struct AvailableTimes: View {
+    @EnvironmentObject var app: Campus
+    @Environment(\.accessibilityReduceMotion) var reduced
+    let data: Entry
+    var body: some View {
+        let choices = data.items("choices")
+        LazyVGrid(columns:[GridItem(.adaptive(minimum:100,maximum:170),spacing:8)],alignment:.leading,spacing:8) {
+            ForEach(choices.indices,id:\.self) { i in
+                let slot = choices[i]
+                Button { app.tap(slot["action"]) } label: {
+                    VStack(spacing:4) {
+                        Label(slot["title"],systemImage:"clock").font(.subheadline.weight(.semibold))
+                        Text(slot["sub"]).font(.caption.monospacedDigit())
+                    }.lineLimit(1).minimumScaleFactor(0.72).padding(.vertical,4).frame(maxWidth:.infinity)
+                }
+                .actionMaterial(prominent:slot.flag("on"))
+                .accessibilityAddTraits(slot.flag("on") ? .isSelected:[])
+                .animation(reduced ? nil:.easeOut(duration:0.2),value:slot.flag("on"))
+            }
+        }
+    }
+}
+
+private struct PreviewScroll: UIViewRepresentable {
+    let image: UIImage
+    final class ZoomView: UIScrollView, UIScrollViewDelegate {
+        let picture = UIImageView()
+        var measured = CGSize.zero
+        init(_ image: UIImage) {
+            super.init(frame:.zero)
+            delegate = self
+            showsHorizontalScrollIndicator=false
+            showsVerticalScrollIndicator=false
+            contentInsetAdjustmentBehavior = .never
+            minimumZoomScale=1
+            maximumZoomScale=5
+            picture.image=image
+            picture.contentMode = .scaleAspectFit
+            addSubview(picture)
+            let gesture=UITapGestureRecognizer(target:self,action:#selector(toggle(_:)))
+            gesture.numberOfTapsRequired=2
+            addGestureRecognizer(gesture)
+        }
+        required init?(coder:NSCoder) { nil }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard bounds.width>0, bounds.height>0, let image=picture.image else { return }
+            if measured != bounds.size {
+                measured=bounds.size
+                setZoomScale(1,animated:false)
+                let scale=min(measured.width/image.size.width,measured.height/image.size.height)
+                picture.frame=CGRect(origin:.zero,size:CGSize(width:image.size.width*scale,height:image.size.height*scale))
+                contentSize=picture.bounds.size
+            }
+            picture.center=CGPoint(x:max(contentSize.width,measured.width)/2,y:max(contentSize.height,measured.height)/2)
+        }
+        func viewForZooming(in scrollView:UIScrollView) -> UIView? { picture }
+        @objc private func toggle(_ sender:UITapGestureRecognizer) {
+            if zoomScale>1.05 { setZoomScale(1,animated:true);return }
+            let point=sender.location(in:picture)
+            let w=bounds.width/2.7,h=bounds.height/2.7
+            zoom(to:CGRect(x:point.x-w/2,y:point.y-h/2,width:w,height:h),animated:true)
+        }
+    }
+    func makeUIView(context:Context) -> ZoomView { ZoomView(image) }
+    func updateUIView(_ view:ZoomView,context:Context) {}
+}
+
+private struct WeekImagePreview: View {
+    let row: Entry
+    @State private var image: UIImage?
+    @State private var open=false
+    var body: some View {
+        Group {
+            if let image {
+                Button { open=true } label: {
+                    Image(uiImage:image).resizable().scaledToFit()
+                        .frame(maxWidth:.infinity,maxHeight:440)
+                        .clipShape(RoundedRectangle(cornerRadius:15,style:.continuous))
+                        .overlay(alignment:.bottomTrailing) {
+                            Image(systemName:"arrow.up.left.and.arrow.down.right").padding(11)
+                                .background(.regularMaterial,in:Circle()).padding(10)
+                        }
+                }.buttonStyle(.plain).accessibilityLabel("放大"+row["title"])
+                .fullScreenCover(isPresented:$open) {
+                    NavigationStack {
+                        PreviewScroll(image:image)
+                            .navigationTitle(row["title"]).navigationBarTitleDisplayMode(.inline)
+                            .toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成") { open=false } } }
+                    }
+                }
+            } else {
+                ProgressView("生成课表预览").frame(maxWidth:.infinity,minHeight:180)
+            }
+        }
+        .onAppear {
+            guard image==nil,row["png"].utf8.count<=810000,let bytes=Data(base64Encoded:row["png"]) else { return }
+            image=UIImage(data:bytes)
+        }
+    }
+}
+
 private struct ListRows: View {
     let rows: [Entry]
     private var cells:[Entry] {
@@ -1371,6 +1744,9 @@ private struct ListRows: View {
                 case "preview":StylePreview(data:row)
                 case "figure":
                     StudyFigure(data:row)
+                case "weekPreview":WeekImagePreview(row:row)
+                case "freeChart":Availability(data:row)
+                case "freeRanges":AvailableTimes(data:row)
                 case "weekPicker":
                     TermCalendar(data:row)
                 case "classHero":
