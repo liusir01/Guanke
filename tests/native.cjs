@@ -259,15 +259,15 @@ async function check(engine){
   const checks=await page.evaluate(()=>{
    const samples=[],dates=['2026-08-31','2026-09-01','2026-09-02','2026-09-03','2026-09-04','2026-09-05','2026-09-06']
    const canvas=document.createElement('canvas')
-   const ctx=canvas.getContext('2d',{willReadFrequently:true})
    for(const theme of ['light','dark'])for(const days of [5,7])for(const frame of [0,1]){
     window.drawWeek(canvas,{theme,frame,days,dates,week:1,courses:[],events:[]})
+    const ctx=canvas.getContext('2d')
     const sample=ctx.getImageData(52,320,264,677)
     const pixel=(x,y)=>{const i=((y-320)*sample.width+x-52)*4;return sample.data.slice(i,i+4).join(',')}
     const bg=pixel(52,320),y=324+4*168
     samples.push({top:pixel(315,324)===bg,axis:pixel(52,y)===bg,rule:pixel(315,y)!==bg,enabled:!!frame})
    }
-   canvas.width=canvas.height=1
+   canvas.width=canvas.height=0
    return samples
   })
   for(const check of checks){
@@ -279,7 +279,10 @@ async function check(engine){
   assert.match(image.png,/^iVBORw0KGgo/)
   assert.ok(image.width<=1050&&image.height<=2250&&image.png.length<=810000)
   assert.equal(await page.evaluate(()=>window.saves.length),0)
+  const print=await page.locator('#weekPrint').elementHandle()
   await close()
+  assert.equal(await print.evaluate(c=>c.width*c.height),0)
+  await print.dispose()
   assert.equal(await page.evaluate(()=>window.saves.length),0)
   await tap('weekImage')
   const original=await page.evaluate(()=>document.querySelector('#weekPrint').toDataURL('image/png').split(',')[1])

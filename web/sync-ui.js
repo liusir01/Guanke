@@ -184,7 +184,8 @@ function end(job){
 }
 function onTermSelection(){
  // Switching away then back to the same id must still invalidate old replies.
- if(current&&!current.study&&!current.installing)end(current)
+ if(current&&!current.installing)end(current)
+ if(modal==='study')close()
 }
 function ownsSheet(job){
  const sheet=db.campus?.sheets?.[job.code]
@@ -384,12 +385,24 @@ function report(ticket,reply){
    return error(job,'login')
   }
   if(!job.waiting&&age<1250)return pulse(job,450)
-  if(!job.waiting){job.waiting=true;job.since=Date.now();post('reveal');GKStudyUI.forget(!!job.part);if(!job.study)redraw()}
+  if(!job.waiting){
+   job.waiting=true;job.since=Date.now()
+   // Never append a newly authenticated page to the old session's prefix.
+   if(job.study&&(job.part||job.pages.length)){
+    job.restartStudy=true;job.pages=[];job.seen=0;job.keys.clear()
+   }
+   post('reveal');GKStudyUI.forget(!!job.study);if(!job.study)redraw()
+  }
   return pulse(job,1000)
  }
  if(['course','portal','trusted','study'].includes(type))job.authSince=0
  if(job.waiting&&['course','portal','trusted','study'].includes(type)){
   job.waiting=false;job.since=Date.now();post('hide');if(!job.study)redraw()
+  if(job.restartStudy){
+   if(job.part)return error(job,'mismatch')
+   end(job);queryStudy(job.phase,job.week,0,job.keyword,job.choices)
+   return
+  }
  }
  if(job.study){
   if(type==='gradeParts'){

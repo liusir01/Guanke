@@ -10,6 +10,8 @@
  const clean=e=>Array.from(e?.childNodes||[]).filter(c=>c.nodeType===3).map(txt).filter(Boolean).join(' ')
  const fields=[]
  let nextFrame=false,toastText='',historyTab='',maxAgenda=36
+ // Keep one visible query only. Repeated observer callbacks must not rebuild a native list.
+ let lastQueryLayout=''
  const welcomeKey='guanke-login-welcome-v1'
  let welcomeOpen
  function firstVisit(){
@@ -364,10 +366,10 @@
  function imagePreview(canvas){
   if(previewCache.has(canvas))return previewCache.get(canvas)
   if(!canvas.width||!canvas.height)return null
+  const small=document.createElement('canvas')
   try{
    // Keep one bounded preview per actual export canvas. Never render from different data on save.
    let scale=Math.min(1,1050/canvas.width,2250/canvas.height)
-   const small=document.createElement('canvas')
    for(let i=0;i<3;i++){
     small.width=Math.round(canvas.width*scale);small.height=Math.round(canvas.height*scale)
     const ctx=small.getContext('2d')
@@ -377,12 +379,11 @@
     if(png&&png.length<=810000){
      const row={type:'weekPreview',title:'第 '+w+' 周课表预览',png,width:small.width,height:small.height}
      previewCache.set(canvas,row)
-     small.width=small.height=1
      return row
     }
     scale*=.72
    }
-  }catch(_){}
+  }catch(_){}finally{small.width=small.height=0}
   return null
  }
  function freeData(){
@@ -690,12 +691,17 @@
    GKPlanner.reconcile(items,demo,broken)
    const raw=JSON.stringify(GKSymbols.screen(out))
    if(raw.length>1700000)throw Error('length')
+   if(out.modal?.query&&!out.toast&&raw.length<=196608){
+    if(lastQueryLayout===raw)return
+    lastQueryLayout=raw
+   }else lastQueryLayout=''
    if(android)window.GuankeDevice.layout(raw)
    else apple.postMessage(raw)
    if(out.week?.welcome&&!out.modal&&!out.fault){
     try{if(localStorage.getItem(welcomeKey)!=='1')rememberWelcome()}catch(_){}
    }
   }catch(e){
+   lastQueryLayout=''
    const raw=JSON.stringify({version:3,tab:'me',title:'莞课',sub:'恢复本机界面',rows:[info('此页暂时无法显示，请返回课表或重试。'),{...button('返回课表','tab:table'),glyph:'calendar-days',symbol:'calendar'}],fault:true})
    if(android)window.GuankeDevice.layout(raw);else apple.postMessage(raw)
   }
@@ -710,6 +716,7 @@
   $('#allNativeServices').oninput=e=>refill(e.target.value);refill('')
  }
  function dispatch(event){
+  lastQueryLayout=''
   const [cmd,code,value]=typeof event==='string'?JSON.parse(event):event
   if(cmd==='restore'&&modal&&SHEET.querySelector('[data-a="pick"]')){
    try{

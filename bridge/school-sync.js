@@ -205,6 +205,38 @@ const fieldsByKind={
  exam:{name:'课程名称',code:'课程编号',when:'考试时间',campus:'考试校区',room:'考场',seat:'座位号',session:'考试场次',remark:'备注'},
  attendance:{term:'学年学期',code:'课程编号',name:'课程名称',week:'周次',day:'星期',periods:'节次',status:'考勤结果',units:'学时/次数',time:'考勤时间'}
 }
+// A confirmation poll still checks the live route, visibility, inputs and pager.
+// Reuse only the parsed cells of unchanged, approved tables for this ticket.
+// takeRecords() catches edits even between two calls in the same JS turn.
+// Old WebViews without observers simply do both reads. Never retain a watch
+// after a result, a ticket change, or an abandoned observation window.
+const watched=[]
+function release(mem){
+ if(mem?.scans)for(const item of mem.scans.values())item.stop()
+}
+function snapshot(mem,key,roots,parse,nodes=roots,tag=''){
+ const old=mem.scans?.get(key)
+ const same=(a,b)=>a.length===b.length&&a.every((n,i)=>n===b[i])
+ if(old){
+  if(old.tag===tag&&same(old.roots,roots)&&same(old.nodes,nodes)&&!old.observer.takeRecords().length)return old.value
+  old.stop()
+ }
+ const value=parse()
+ if(!value||value.type||typeof MutationObserver!=='function')return value
+ if(!mem.scans)mem.scans=new Map()
+ const stop=()=>{
+  observer.disconnect()
+  clearTimeout(timeout)
+  if(mem.scans.get(key)?.observer===observer)mem.scans.delete(key)
+ }
+ const observer=new MutationObserver(stop)
+ const timeout=setTimeout(stop,1800)
+ try{
+  for(const root of roots)observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true})
+  mem.scans.set(key,{roots,nodes,tag,value,observer,stop})
+ }catch(_){stop()}
+ return value
+}
 function settle(mem,sig,delay=210){
  if(mem.sig!==sig){mem.sig=sig;mem.since=Date.now()}
  const remaining=delay-(Date.now()-mem.since)
@@ -333,6 +365,13 @@ const ranges={grade:'全部学期',level:'等级考试',plan:'教学执行计划
 function studyTable(doc,mem,kind){
  const expected=fieldsByKind[kind]
  const needs=mandatory[kind]
+ const page=Number(options.page||0),seen=Number(options.seen||0)
+ const current=Number(label(doc.querySelector('.layui-laypage-curr')).match(/\d+/)?.[0]||0)
+ if(current&&current!==page+1)return wait
+ if(kind==='list'){
+  const elapsed=Date.now()-mem.queried
+  if(elapsed<600)return {type:'wait',after:605-elapsed}
+ }
  const head=find(doc,'.layui-table-header table').find(t=>t.querySelectorAll('th').length>=needs.length)
  if(!head)return wait
  const grid=head.closest('.layui-table-view,.layui-table-box,.qz-table-content')||doc
@@ -341,10 +380,25 @@ function studyTable(doc,mem,kind){
  const cols=Array.from(head.querySelectorAll('th')).map(c=>({key:c.getAttribute('data-field')||'',name:label(c).replace(/[\uE000-\uF8FF]/g,'')}))
  const columns=Object.entries(expected).map(([key,title])=>[key,cols.findIndex(c=>Array.isArray(title)?c.name===title[0]&&c.key===title[1]:c.name===title)]).filter(x=>x[1]>=0)
  if(!needs.every(key=>columns.some(([k])=>k===key)))return {type:'invalid'}
- const page=Number(options.page||0),seen=Number(options.seen||0)
  const term=kind==='grade'?ranges.grade:getTerm(doc,readable(doc))||ranges[kind]
  if(!term)return wait
- const tr=find(body,'tbody tr').filter(r=>r.querySelectorAll('td').length>=needs.length)
+ const visibleRows=find(body,'tbody tr')
+ const {tr,rows}=snapshot(mem,'rows',[body],()=>{
+  const tr=[],rows=[]
+  for(const r of visibleRows){
+   const cells=r.querySelectorAll('td')
+   if(cells.length<needs.length)continue
+   const map=new Map()
+   for(const c of cells)map.set(c.getAttribute('data-field'),c)
+   const item={}
+   for(const [key,i] of columns){
+    const node=cols[i].key?map.get(cols[i].key):cells[i]
+    if(node)item[key]=textOf(node,key==='remark'?160:100)
+   }
+   tr.push(r);rows.push(item)
+  }
+  return {tr,rows}
+ },visibleRows,JSON.stringify(cols))
  // Grades initially show an empty placeholder. Trigger only the visible
  // read-only "查询" button once, and require a second stable observation.
  if(!tr.length&&!page&&!mem.queried&&kind==='level')mem.queried=Date.now()
@@ -356,27 +410,14 @@ function studyTable(doc,mem,kind){
  if(!tr.length&&mem.queried&&Date.now()-mem.queried<850)return wait
  const totalText=doc.querySelector('.layui-laypage-count')?.textContent||''
  const total=totalText.match(/共\s*(\d+)\s*条/)?.[1]
- const current=Number(label(doc.querySelector('.layui-laypage-curr')).match(/\d+/)?.[0]||0)
- if(current&&current!==page+1)return wait
  if(!tr.length){
   const empty=find(body,'.qz-table-empty,.layui-none,.layui-table-none').some(x=>/未查询到相关数据|暂无数据|无相关记录|没有数据/.test(label(x)))
   if(page||seen||Number(total)>0)return settle(mem,'transition:'+page,1300)?{type:'incomplete'}:wait
   if(!empty||!mem.queried||!settle(mem,'empty:'+term,1150))return wait
   return sendStudy(term,[],false,{empty:true})
  }
- const rows=tr.map(r=>{
-  const cells=Array.from(r.querySelectorAll('td'))
-  const map=new Map(cells.map(c=>[c.getAttribute('data-field'),c]))
-  const item={}
-  for(const [key,i] of columns){
-   const node=cols[i].key?map.get(cols[i].key):cells[i]
-   if(node)item[key]=textOf(node,key==='remark'?160:100)
-  }
-  return item
- })
  if(rows.some(r=>!r.name||kind==='attendance'&&!r.status))return {type:'invalid'}
  if(kind==='list'){
-  if(Date.now()-mem.queried<600)return wait
   const norm=s=>String(s||'').toLowerCase().replace(/\s/g,'')
   const needle=norm(options.keyword)
   if(rows.some(r=>!norm(r.name).includes(needle)&&!norm(r.code).includes(needle)))return wait
@@ -401,12 +442,18 @@ function studyTable(doc,mem,kind){
 function studyProgress(doc,mem){
  const cards=find(doc,'.mod-curriculum-system .mod-item-detail')
  if(!cards.length||cards.length>90)return wait
+ const rows=snapshot(mem,'progress',cards,()=>progressRows(cards))
+ if(!Array.isArray(rows))return rows
+ if(!rows.length||!settle(mem,JSON.stringify(rows),450))return wait
+ return sendStudy('培养方案',rows)
+}
+function progressRows(cards){
+ const plain=(el,size=200)=>textOf(el,size).replace(iconsRE,'').trim()
  const number=s=>(s||'').match(/\d+(?:\.\d+)?/)?.[0]||''
  const rows=[]
  for(const c of cards){
   // School icon fonts use private-use characters. They would render as
   // empty squares in a native label and break the course-state matcher.
-  const plain=(el,size=200)=>textOf(el,size).replace(iconsRE,'').trim()
   const title=plain(c.querySelector('.header-content-title,.header-title-text')).replace(/^课程体系\s*[:：]\s*/,'')
   const header=c.querySelector('.header-content')
   if(!header||!title)continue
@@ -419,17 +466,17 @@ function studyProgress(doc,mem){
   const titles=Array.from(c.querySelector('.sub-table-header-tr')?.children||[]).map(x=>plain(x).replace(/\s+/g,''))
   const courses=[]
   if(titles.includes('课程名称')&&titles.includes('修读情况')){
+   const [nameAt,term,credit,statusAt,attr,degree]=['课程名称','修读学期','学分','修读情况','课程属性','是否学位课'].map(k=>titles.indexOf(k))
    for(const line of c.querySelectorAll('.sub-table .list-tr')){
-    const cells=Array.from(line.children)
-    const val=k=>plain(cells[titles.indexOf(k)],85)
-    if(val('课程名称'))courses.push({name:val('课程名称'),term:val('修读学期'),credit:val('学分'),status:val('修读情况'),attr:val('课程属性'),degree:val('是否学位课')})
+    const cells=line.children,name=plain(cells[nameAt],85)
+    if(!name)continue
+    if(courses.length===350)return incomplete
+    courses.push({name,term:plain(cells[term],85),credit:plain(cells[credit],85),status:plain(cells[statusAt],85),attr:plain(cells[attr],85),degree:plain(cells[degree],85)})
    }
   }
-  if(courses.length>350)return {type:'incomplete'}
   if(need||got||taking||left||courses.length||status)rows.push({name:title,need,got,taking,left,status,courses})
  }
- if(!rows.length||!settle(mem,JSON.stringify(rows),450))return wait
- return sendStudy('培养方案',rows)
+ return rows
 }
 function classroom(doc,mem){
  const term=getTerm(doc,readable(doc))
@@ -448,27 +495,38 @@ function classroom(doc,mem){
   if(check().length>1&&before.classList.contains('layui-form-checked'))click(before)
   const now=check()
   if(now.length!==1||now[0]!==dest||!query(doc))return {type:'invalid'}
-  mem.pick=Date.now();return wait
+  mem.pick=Date.now();return {type:'wait',after:750}
  }
- if(mem.pick&&Date.now()-mem.pick<1300)return wait
+ // Overlap the 360 ms stable read with the 1300 ms week-change guard
+ // only after seeing a new grid. Never inspect the previous week's rows.
+ const remaining=mem.pick?1300-(Date.now()-mem.pick):0
+ const beforeScan=remaining-(mem.oldGrid?360:0)
+ if(beforeScan>0)return {type:'wait',after:beforeScan+5}
  const title=doc.querySelector('.search-content-tableHeader')
  const left=doc.querySelector('.search-content-tableLeft table')
  const body=doc.querySelector('.search-content-tableBody table')
  if(!title||!left||!body)return wait
- const rows=Array.from(left.querySelectorAll('tbody tr'))
- const grid=Array.from(body.querySelectorAll('tbody tr'))
- if(!rows.length||rows.length!==grid.length||rows.length>1100)return wait
+ if(mem.pick&&mem.oldGrid&&body.contains(mem.oldGrid))return wait
  const header=Array.from(title.querySelectorAll('tr'))
  const days=Array.from(header[0]?.querySelectorAll('th')||[]).map(x=>textOf(x).replace(/星期|周|\s/g,''))
  const slots=Array.from(header[1]?.querySelectorAll('th')||[]).map(x=>(textOf(x).match(/\d\d/g)||[]).map(Number))
  if(days.join('')!=='一二三四五六日'||slots.length%7||slots.length<7)return {type:'invalid'}
  const groups=slots.slice(0,slots.length/7)
  if(groups.flat().join(',')!=='1,2,3,4,5,6,7,8,9,10,11'||slots.some((v,i)=>v.join()!==groups[i%groups.length].join()))return {type:'invalid'}
- if(mem.pick&&mem.oldGrid&&mem.oldGrid===body.querySelector('td'))return wait
+ const data=snapshot(mem,'rooms',[left,body,title],()=>roomRows(left,body,slots.length))
+ if(!Array.isArray(data))return data
+ if(!settle(mem,JSON.stringify(data),360)||remaining>0)return wait
+ return sendStudy(term,data,false,{week,groups})
+}
+function roomRows(left,body,count){
+ const rows=Array.from(left.querySelectorAll('tbody tr'))
+ const grid=Array.from(body.querySelectorAll('tbody tr'))
+ if(!rows.length||rows.length!==grid.length||rows.length>1100)return wait
  const data=[]
  for(let i=0;i<grid.length;i++){
   const labels=rows[i].querySelectorAll('td'),cells=grid[i].querySelectorAll('td')
-  if(labels.length!==3||cells.length!==slots.length||!textOf(labels[0]))return {type:'incomplete'}
+  const name=textOf(labels[0],72)
+  if(labels.length!==3||cells.length!==count||!name)return incomplete
   // Only an unmarked, structurally empty cell counts as "未标占用".
   // A lock, an icon with no text, or an unknown marker must never count as free.
   let marks=''
@@ -476,10 +534,9 @@ function classroom(doc,mem){
    const div=cell.firstElementChild
    marks+=!div||cell.children.length!==1||div.tagName!=='DIV'||div.childElementCount||cell.className||div.className||textOf(cell)||cell.getAttribute('style')||div.getAttribute('style')?'1':'0'
   }
-  data.push({name:textOf(labels[0],72),roomType:textOf(labels[1],30),capacity:textOf(labels[2],30),marks})
+  data.push({name,roomType:textOf(labels[1],30),capacity:textOf(labels[2],30),marks})
  }
- if(!settle(mem,JSON.stringify(data),360))return wait
- return sendStudy(term,data,false,{week,groups})
+ return data
 }
 
 // Only read the requested module. Personal forms never go through query(),
@@ -693,11 +750,14 @@ function revealComparisonMajor(doc,mem){
  const toggles=find(form,'button[type=button]').filter(n=>label(n).replace(iconsRE,'')==='展开')
  if(!toggles.length)return
  if(toggles.length!==1||toggles[0].querySelector('form,input,a[href],button'))return invalid
- if(click(toggles[0]))mem.expanded=true
+ if(click(toggles[0])){
+  mem.expanded=true
+  if(find(form,'.layui-form-item label').some(n=>titleOf(n)===choiceNames[2]))return
+ }
  return wait
 }
 const safeOption=s=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=90&&!/[\u0000-\u001f\u007f-\u009f<>]/.test(s)
-function comparisonControl(doc,step){
+function comparisonControl(doc,mem,step){
  const labels=find(doc,'.layui-form-item label').filter(n=>titleOf(n)===choiceNames[step])
  if(!labels.length)return null
  if(labels.length!==1)return invalid
@@ -710,6 +770,11 @@ function comparisonControl(doc,step){
  if(!inputs.length)return null
  if(inputs.length!==1||inputs[0].type!=='text')return invalid
  const input=inputs[0],box=input.closest('.layui-form-select')
+ const items=snapshot(mem,'pick'+step,[box],()=>comparisonOptions(box))
+ if(items.type)return items
+ return {items,input,disabled:input.disabled||!!input.closest('.layui-disabled,.layui-select-disabled,[aria-disabled=true]')}
+}
+function comparisonOptions(box){
  const items=new Map()
  // Layui collapses the list between polls. Read only this control's options,
  // and expand it only to replay an explicitly requested value.
@@ -721,21 +786,28 @@ function comparisonControl(doc,step){
   items.set(name,dd)
  }
  if(items.size>1100)return incomplete
- return {items,input,disabled:input.disabled||!!input.closest('.layui-disabled,.layui-select-disabled,[aria-disabled=true]')}
+ return items
 }
-function waitingForChoices(mem,index,field){
+function waitingForChoices(mem,index,field,showing){
  const previous=mem.pending
  if(!previous||previous.index!==index)return false
  // The selected parent's text can be updated well before Layui replaces
  // the dependent dd elements. Never accept that first, stale list.
  const elapsed=Date.now()-previous.at,old=previous.field
- if(field.disabled&&!field.input.value.trim()&&elapsed<5000)return true
- const same=old&&old.input===field.input&&old.items.size===field.items.size&&
-  Array.from(old.items).every(([key,node])=>field.items.get(key)===node)
+ // Repainting the old values into new nodes is not a fresh list either.
+ const same=old&&(old.items===field.items||old.items.size===field.items.size&&
+  Array.from(old.items.keys()).every(key=>field.items.has(key)))
  // Some cohorts share a static year list. Give a list which has not
  // changed time to refresh, then require the usual stable observation.
- if(same&&elapsed<2400)return true
- if(!field.items.size&&elapsed<2400)return true
+ if(field.disabled&&!field.input.value.trim()&&elapsed<5000||(same||!field.items.size)&&elapsed<2400){
+  previous.sig=null
+  if(showing)mem.sig=null
+  if(elapsed>=600&&elapsed<2400)wait.after=Math.min(600,2405-elapsed)
+  return true
+ }
+ // Returning a list already requires a longer stable observation (450 ms,
+ // 1100 ms for empty). Keep the stale-list guard active during that window.
+ if(showing)return false
  if(!settle(previous,JSON.stringify(Array.from(field.items.keys())),250))return true
  delete mem.pending
  return false
@@ -781,11 +853,18 @@ function comparisonDetails(doc,mem,summary){
   const empty=find(doc,'.layui-none,.qz-table-empty,.layui-table-none,.no-data,.empty').some(n=>/未查询到|暂无数据|无相关记录|没有数据/.test(label(n)))
   return empty?observed(mem,[],{...summary,notice:emptyNotices.comparison},1000):wait
  }
- const totals=comparisonRows(tables[0],creditFields)
+ const parts=Array.from(doc.querySelectorAll('.mod-curriculum-system > .mod-item-detail > .sub-table'))
+ const rows=snapshot(mem,'report',[tables[0],...parts.map(t=>t.parentElement)],()=>comparisonReport(tables[0],parts),parts)
+ if(!Array.isArray(rows))return rows
+ if(!rows.length)return observed(mem,[],{...summary,notice:emptyNotices.comparison},1000)
+ return observed(mem,rows,summary,620)
+}
+function comparisonReport(table,parts){
+ const totals=comparisonRows(table,creditFields)
  if(!Array.isArray(totals))return totals
  const rows=totals.map(row=>({...row,status:'',courses:[]}))
  const details=[]
- for(const table of doc.querySelectorAll('.mod-curriculum-system > .mod-item-detail > .sub-table')){
+ for(const table of parts){
   const headings=table.closest('.mod-item-detail').querySelectorAll('.header-content-title')
   const title=headings.length===1?compactTitle(headings[0].textContent.trim()):''
   if(title.length>190)return invalid
@@ -805,8 +884,7 @@ function comparisonDetails(doc,mem,summary){
   }
  }
  if(rows.length>1100)return incomplete
- if(!rows.length)return observed(mem,[],{...summary,notice:emptyNotices.comparison},1000)
- return observed(mem,rows,summary,620)
+ return rows
 }
 function comparison(doc,mem){
  const choices=options.choices,step=choices?.length
@@ -821,9 +899,9 @@ function comparison(doc,mem){
   if(opening)return opening
  }
  for(let i=0;i<=step&&i<choiceNames.length;i++){
-  const field=comparisonControl(doc,i)
+  const field=comparisonControl(doc,mem,i)
   if(!field||field.type)return field||wait
-  if(waitingForChoices(mem,i,field))return wait
+  if(waitingForChoices(mem,i,field,i===step))return wait
   const {input,items}=field
   if(i===step){
    const rows=Array.from(items.keys(),name=>({name}))
@@ -843,13 +921,18 @@ function comparison(doc,mem){
    if(mem.opened===input)return wait
    if(!click(input))return invalid
    mem.opened=input
-   return wait
+   // A synchronous open needs no extra round trip. If the school has
+   // rebuilt the picker, let the next poll validate the replacement.
+   if(!visible(item)||busy(doc))return wait
+   const opened=comparisonControl(doc,mem,i)
+   if(!opened||opened.type)return opened||wait
+   if(opened.input!==input||opened.disabled||opened.items.get(requested)!==item)return wait
   }
-  const dependent=i<2?comparisonControl(doc,i+1):null
+  const dependent=i<2?comparisonControl(doc,mem,i+1):null
   if(!click(item))return invalid
   mem.selected=i;mem.changed=Date.now()
   if(i<2)mem.pending={index:i+1,field:dependent&&!dependent.type?dependent:null,at:mem.changed}
-  return wait
+  return {type:'wait',after:175}
  }
  const frames=doc.querySelectorAll('iframe#tabIframe')
  if(frames.length>1)return invalid
@@ -954,10 +1037,17 @@ function inspect(win,depth){
   const root=path===home
   const courseTab=options.phase==='list'&&path.toLowerCase()==='/kbcx/kbxx_kc'
   if(!root&&!detail&&!courseTab&&path.toLowerCase()!==wanted)return null
-  if(find(doc,'input[type=password]').length)return {type:'login'}
   const stateKey='__gkReadOnlySync',key=options.ticket+'-'+options.phase
-  if(!win[stateKey]||win[stateKey].ticket!==key)win[stateKey]={ticket:key}
+  if(find(doc,'input[type=password]').length){
+   release(win[stateKey])
+   return {type:'login'}
+  }
+  if(!win[stateKey]||win[stateKey].ticket!==key){
+   release(win[stateKey])
+   win[stateKey]={ticket:key}
+  }
   const mem=win[stateKey]
+  if(choice)watched.push(mem)
   // A successful SSO return can finish with an empty 200 response at the
   // student home. Never refresh form pages, redirects, or a loaded report.
   if(root&&depth===0&&win.location.href===origin+home&&doc.readyState==='complete'&&
@@ -1003,6 +1093,7 @@ function inspect(win,depth){
  return null
 }
 const reply=inspect(window,0)||wait
+if(reply.type!=='wait')watched.forEach(release)
 if(reply.type==='course'&&location.pathname===home){
  window.__gkCourseTicket=options.ticket
  reply.source.bound=true

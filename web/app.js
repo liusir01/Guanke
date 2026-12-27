@@ -125,7 +125,13 @@ function paint(){
 if(bright.addEventListener)bright.addEventListener('change',()=>{paint();window.GKNative?.schedule()})
 function toast(s){window.GKNative?.toast(s);clearTimeout(noticeTimer);$('#toast').textContent=s;noticeTimer=setTimeout(()=>$('#toast').textContent='',3300)}
 function fail(s){if($('#sheet .error'))$('#sheet .error').textContent=s;else toast(s)}
+function releaseWeekCanvas(){
+ if(modal!=='weekImage')return
+ const canvas=SHEET.querySelector('#weekPrint')
+ if(canvas)canvas.width=canvas.height=0
+}
 function show(title,content,kind=''){
+ releaseWeekCanvas()
  if(modal==='syncIdentity'&&kind!==modal)GKLink.cancelIdentity()
  if(SHADE.hidden)returnEl=document.activeElement
  modal=kind||title
@@ -135,6 +141,7 @@ function show(title,content,kind=''){
 }
 function close(){
  if(SHADE.hidden)return
+ releaseWeekCanvas()
  if(modal==='syncIdentity')GKLink.cancelIdentity()
  if(modal==='study')window.GKStudyUI?.dismiss()
  window.GKGlass?.showSheet(false);SHADE.hidden=true;$('#shell').inert=false;document.body.style.overflow='';SHEET.innerHTML='';modal='';pending=null

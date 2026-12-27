@@ -201,10 +201,9 @@ public final class MainActivity extends BaseScreen {
         web.setFocusable(false);web.setClickable(false);
         ui=new NativeUI(this);frame.addView(ui,new FrameLayout.LayoutParams(-1,-1));
         attach(frame);configure(web,true);
-        sync=new CampusSync(this,frame,(ticket,reply)->{
+        sync=new CampusSync(this,frame,(ticket,quotedReply)->{
             if(!trusted()||!ready)return;
-            String data=JSONObject.quote(reply.toString()).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
-            web.evaluateJavascript("window.gkSyncReport&&window.gkSyncReport("+JSONObject.quote(ticket)+","+data+")",null);
+            web.evaluateJavascript("window.gkSyncReport&&window.gkSyncReport("+JSONObject.quote(ticket)+","+quotedReply+")",null);
         });
         releases=new ReleaseUpdate(this);
         web.addJavascriptInterface(new Device(),"GuankeDevice");

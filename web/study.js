@@ -141,11 +141,17 @@ function roomSlots(d,day,first,last){
  if(!times.length)return []
  return d.rows.filter(r=>times.every(n=>r.marks[n]==='0'))
 }
-function search(rows,q){
+// An optional weak index belongs to an immutable query snapshot. Ordinary
+// callers can still search mutable arrays without any retained text.
+function search(rows,q,index){
  const keys=(q||'').trim().toLowerCase().split(/\s+/).filter(Boolean)
  if(!keys.length)return rows
  return rows.filter(r=>{
-  const combined=Object.entries(r).filter(([k])=>k!=='marks').map(([,v])=>Array.isArray(v)?v.map(c=>[c.name,c.code,c.attr,c.status,c.term].join(' ')).join(' '):v).join(' ').toLowerCase()
+  let combined=index?.get(r)
+  if(combined==null){
+   combined=Object.entries(r).filter(([k])=>k!=='marks').map(([,v])=>Array.isArray(v)?v.map(c=>[c.name,c.code,c.attr,c.status,c.term].join(' ')).join(' '):v).join(' ').toLowerCase()
+   index?.set(r,combined)
+  }
   return keys.every(x=>combined.includes(x))
  })
 }

@@ -341,6 +341,9 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
 
 @interface GKHome : UIViewController <WKNavigationDelegate,WKUIDelegate,WKDownloadDelegate,UIGestureRecognizerDelegate>
 @property(nonatomic,strong) WKWebView *local,*site;
+@property(nonatomic,strong) WKContentWorld *readerWorld;
+@property(nonatomic,strong) dispatch_queue_t reportQueue;
+@property BOOL readPending,readerInstalled;
 @property(nonatomic,strong) GKNative *nativeUI;
 @property(nonatomic,strong) GKOutlineReader *outlines;
 @property(nonatomic,strong) GKPlannerService *planner;
@@ -636,6 +639,10 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     [self removeSite];
     self.returnsToHTTPS=0;self.retriedNetwork=NO;
     self.inSync=forSync;
+    if(forSync){
+        self.readerWorld=[WKContentWorld worldWithName:@"app.guanke.campus.readonly"];
+        if(!self.reportQueue)self.reportQueue=dispatch_queue_create("app.guanke.campus.reports",DISPATCH_QUEUE_SERIAL);
+    }
     self.panel=[[UIView alloc]initWithFrame:self.view.bounds];
     self.panel.backgroundColor=[UIColor systemBackgroundColor];
     [self.view insertSubview:self.panel belowSubview:self.local];
@@ -694,6 +701,7 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
 }
 - (void)removeSite{
     self.epoch++;self.siteReady=NO;self.deferredSchoolURL=nil;
+    self.readPending=NO;self.readerInstalled=NO;self.readerWorld=nil;
     if(self.site){
         self.site.navigationDelegate=nil;self.site.UIDelegate=nil;
         [self.site stopLoading];[self reveal:NO];[self.panel removeFromSuperview];
@@ -718,14 +726,26 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     }else if(self.menu.length)[self navigate:Home];
     else [self.site reload];
 }
+- (void)beginSchoolNavigation{
+    // Release an interrupted poll before pageReady. A canceled evaluation
+    // may never call its completion block, leaving the watchdog to wait 5 s.
+    BOOL interrupted=self.readPending&&self.inSync;
+    self.epoch++;self.siteReady=NO;self.readPending=NO;self.readerInstalled=NO;
+    if(interrupted)[self emit:@"wait"];
+}
 - (void)navigate:(NSString *)url{
-    self.epoch++;self.siteReady=NO;
+    [self beginSchoolNavigation];
     if(self.clearingSession){self.deferredSchoolURL=url;return;}
     [self.site loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:url] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:45]];
 }
 - (void)emit:(NSString *)type{
     if(!self.inSync||!self.ticket||!self.phase)return;
     [self send:@"gkSyncReport" args:@[self.ticket,@{@"type":type,@"phase":self.phase}]];
+}
+- (BOOL)readingSite:(WKWebView *)target epoch:(NSInteger)epoch ticket:(NSString *)ticket phase:(NSString *)phase{
+    return self.readPending&&self.siteReady&&self.inSync&&!self.clearingSession&&target&&target==self.site&&
+        epoch==self.epoch&&[ticket isEqualToString:self.ticket]&&[phase isEqualToString:self.phase]&&
+        isSchool(target.URL)&&!loginRoute(target.URL);
 }
 - (void)command:(NSDictionary *)c{
     NSString *cmd=str(c[@"cmd"]),*token=str(c[@"ticket"]);
@@ -764,12 +784,13 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     if([cmd isEqualToString:@"hide"]){[self reveal:NO];return;}
     if([cmd isEqualToString:@"course"]&&[self.phase isEqualToString:@"course"]){[self navigate:Course];return;}
     if([cmd isEqualToString:@"home"]&&[self.phase isEqualToString:@"course"]){
-        self.phase=@"changes";[self reveal:NO];self.epoch++;
+        self.phase=@"changes";[self reveal:NO];self.epoch++;self.readPending=NO;
         if(!isSchool(self.site.URL)||![self.site.URL.path isEqualToString:@"/framework/xsMainV.htmlx"])[self navigate:Home];
         return;
     }
     if(![cmd isEqualToString:@"poll"]||![self.phase isEqualToString:str(c[@"phase"])])return;
     if(!self.siteReady){[self emit:@"wait"];return;}
+    if(self.readPending)return;
     if(loginPage(self.site.URL)){[self emit:@"login"];return;}
     if(!isSchool(self.site.URL)){[self emit:@"blocked"];return;}
     if(!self.inspector)self.inspector=resource(@"bridge/school-sync.js");
@@ -785,14 +806,43 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
         selection[@"choices"]=choices;
         config=selection;
     }
-    NSString *script=[NSString stringWithFormat:@"%@(%@)",self.inspector,json(config)];
+    // Install the bundled reader only after the native URL and login checks.
+    // Its globals (including the course/change binding) live in a private
+    // WebKit world. The page cannot supply or replace this function.
+    NSString *query=json(config);
+    NSString *script=self.readerInstalled?
+        [NSString stringWithFormat:@"typeof globalThis.gkRead==='function'?globalThis.gkRead(%@):null",query]:
+        [NSString stringWithFormat:@"(globalThis.gkRead=%@)(%@)",self.inspector,query];
     NSInteger generation=self.epoch;
-    [self.site evaluateJavaScript:script completionHandler:^(id result,NSError *error){
-        if(generation!=self.epoch||!self.inSync||![token isEqualToString:self.ticket]||![config[@"phase"] isEqualToString:self.phase]||!isSchool(self.site.URL))return;
-        if(error||![result isKindOfClass:[NSDictionary class]]||json(result).length>550000){[self emit:@"wait"];return;}
-        NSMutableDictionary *reply=[result mutableCopy];
-        reply[@"phase"]=config[@"phase"];
-        [self send:@"gkSyncReport" args:@[token,reply]];
+    NSString *stage=self.phase;
+    __weak WKWebView *target=self.site;
+    __weak GKHome *owner=self;
+    self.readPending=YES;
+    [self.site evaluateJavaScript:script inFrame:nil inContentWorld:self.readerWorld completionHandler:^(id result,NSError *error){
+        GKHome *home=owner;
+        if(![home readingSite:target epoch:generation ticket:token phase:stage])return;
+        if(error||![result isKindOfClass:[NSDictionary class]]){
+            home.readerInstalled=NO;home.readPending=NO;[home emit:@"wait"];return;
+        }
+        home.readerInstalled=YES;
+        // Encode only once. All WebKit work and both document checks stay
+        // on the main thread, including the final check after a logout.
+        dispatch_async(home.reportQueue,^{
+            @autoreleasepool {
+                NSMutableDictionary *reply=[result mutableCopy];
+                reply[@"phase"]=stage;
+                NSString *packet=json(@[token,reply]);
+                NSString *code=packet.length&&packet.length<=550000&&![packet isEqualToString:@"null"]?
+                    [NSString stringWithFormat:@"window.gkSyncReport&&window.gkSyncReport.apply(window,%@)",packet]:nil;
+                dispatch_async(dispatch_get_main_queue(),^{
+                    GKHome *receiver=owner;
+                    if(![receiver readingSite:target epoch:generation ticket:token phase:stage])return;
+                    receiver.readPending=NO;
+                    if(!code){[receiver emit:@"wait"];return;}
+                    if([receiver ourDocument:receiver.local.URL])[receiver.local evaluateJavaScript:code completionHandler:nil];
+                });
+            }
+        });
     }];
 }
 - (void)delayedReject{
@@ -832,7 +882,7 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     }
     if(!a.targetFrame){decide(WKNavigationActionPolicyCancel);[self.site loadRequest:a.request];return;}
     if(a.targetFrame.isMainFrame){
-        self.siteReady=NO;self.epoch++;
+        [self beginSchoolNavigation];
         BOOL auth=loginPage(url);
         self.domain.text=[NSString stringWithFormat:@"%@\n%@",auth?@"学校统一身份认证":(self.inSync?@"教务系统":@"教务系统 · 电脑版"),url.host];
         if(self.inSync&&self.interactive&&auth)[self emit:@"login"];

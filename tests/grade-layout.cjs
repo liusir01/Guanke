@@ -71,6 +71,14 @@ async function test(engine){
   }
   await tap('studyMore')
   assert.equal(cards(await current()).length,31)
+  await page.evaluate(async()=>{
+   framesSeen=[]
+   for(let i=0;i<8;i++){
+    GKNative.schedule()
+    await new Promise(resolve=>queueMicrotask(resolve))
+   }
+  })
+  assert.equal((await seen()).length,0,'unchanged grade lists must not be delivered to native views again')
   await tap('close')
   await page.setViewportSize({width:1180,height:820})
   await page.evaluate(()=>{framesSeen=[]})

@@ -10,13 +10,20 @@ import android.webkit.*;
 import android.widget.*;
 import org.json.*;
 import java.util.Locale;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /** Dedicated browser for school pages. It never has a JavascriptInterface.
  * The local coordinator can only open the two public entry points and inspect the
  * expected, already rendered, school views. Authentication belongs to the school.
  */
 final class CampusSync {
-    interface Listener {void report(String ticket, JSONObject reply);}
+    interface Listener {void report(String ticket, String quotedReply);}
+    // Only sizable packets leave the UI thread. One worker, no polling, no
+    // WebView access from the worker and no thread retained between sessions.
+    private static final ThreadPoolExecutor REPORTS=new ThreadPoolExecutor(
+        0,1,10,TimeUnit.SECONDS,new LinkedBlockingQueue<>());
     private final MainActivity host;
     private final Listener listener;
     private final FrameLayout root;
@@ -26,7 +33,7 @@ final class CampusSync {
     private ProgressBar progress;
     private String ticket="", phase="", javascript;
     private boolean ready, visible, interactive, leaving;
-    private int generation,returnsToHTTPS;
+    private int generation,returnsToHTTPS,reading=-1;
     private boolean authRetried,recoverPending,loginTouched,clearing;
     boolean clearingSession(){return clearing;}
     CampusSync(MainActivity h,FrameLayout root,Listener listener){
@@ -41,7 +48,7 @@ final class CampusSync {
     private boolean valid(){return page!=null&&!host.isFinishing()&&!host.isDestroyed();}
     private void emit(String type){
         if(!valid())return;
-        try{listener.report(ticket,new JSONObject().put("type",type).put("phase",phase));}catch(JSONException ignored){}
+        try{listener.report(ticket,quoteReport(new JSONObject().put("type",type).put("phase",phase)));}catch(JSONException ignored){}
     }
     private static Uri uri(WebView w){return Uri.parse(w.getUrl()==null?"":w.getUrl());}
     private static boolean school(Uri u){return BaseScreen.campus(u)&&"jwx.dgut.edu.cn".equalsIgnoreCase(u.getHost());}
@@ -57,9 +64,17 @@ final class CampusSync {
         if(target!=page||!valid()||!interactive||!visible||loginTouched||"changes".equals(phase))return;
         loginTouched=true;emit("authInteraction");
     }
+    private int navigating(){
+        // A provisional navigation cancels the old JS callback. Release the
+        // coordinator's pending read before pageReady, not on its 5 s watchdog.
+        boolean interrupted=reading==generation;
+        generation++;reading=-1;ready=false;
+        if(interrupted)emit("wait");
+        return generation;
+    }
     private void open(String url){
         if(!valid())return;
-        generation++;ready=false;page.stopLoading();page.loadUrl(url);
+        navigating();page.stopLoading();page.loadUrl(url);
     }
     // Redirect callbacks can be delivered in several orders. Coalesce them
     // and ignore a late cancellation once the trusted page has taken over.
@@ -68,8 +83,8 @@ final class CampusSync {
         if(safe==null)return false;
         if(recoverPending)return true;
         if(returnsToHTTPS>=3){emit("network");return true;}
-        returnsToHTTPS++;ready=false;recoverPending=true;
-        final int jump=++generation;
+        returnsToHTTPS++;recoverPending=true;
+        final int jump=navigating();
         v.post(()->{if(v!=page)return;recoverPending=false;if(jump==generation)open(safe);});
         return true;
     }
@@ -149,7 +164,7 @@ final class CampusSync {
                     if("about".equalsIgnoreCase(u.getScheme()))return;
                     w.stopLoading();if(!promote(w,u,"GET"))rejected(w);return;
                 }
-                generation++;ready=false;recoverPending=false;
+                navigating();recoverPending=false;
                 domain.setText("学校统一身份认证\n"+u.getHost());
                 if(auth(u)&&interactive)emit("login");
             }
@@ -177,7 +192,7 @@ final class CampusSync {
                     }
                     if(!authRetried&&!visible&&"GET".equals(r.getMethod())&&school(r.getUrl())&&
                        (e.getErrorCode()==ERROR_CONNECT||e.getErrorCode()==ERROR_TIMEOUT||e.getErrorCode()==ERROR_HOST_LOOKUP)){
-                        authRetried=true;int saved=++generation;ready=false;
+                        authRetried=true;int saved=navigating();
                         w.postDelayed(()->{if(w==page&&generation==saved)open(BaseScreen.PORTAL);},1000);
                         return;
                     }
@@ -204,8 +219,30 @@ final class CampusSync {
             host.front();
         }
     }
+    private boolean current(WebView target,int epoch,String token,String stage){
+        if(page!=target||!valid()||!ready||clearing||leaving||reading!=epoch||
+                epoch!=generation||!token.equals(ticket)||!stage.equals(phase))return false;
+        Uri u=uri(target);
+        return school(u)&&!loginRoute(u);
+    }
+    // Marshal once, on the same worker that validates large responses. The
+    // local WebView receives escaped JSON text and never executes page data.
+    private static String quoteReport(JSONObject json){
+        return JSONObject.quote(json.toString()).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+    }
+    private static String encoded(String raw,String stage){
+        try{return quoteReport(new JSONObject(raw).put("phase",stage));}
+        catch(JSONException|RuntimeException malformed){return null;}
+    }
+    private void deliver(WebView target,int epoch,String token,String stage,String result){
+        if(!current(target,epoch,token,stage))return;
+        reading=-1;
+        if(result==null)emit("invalid");
+        else listener.report(token,result);
+    }
     private void poll(JSONObject msg)throws JSONException{
         if(!valid()||!ready){emit("wait");return;}
+        if(reading==generation)return;
         Uri u=uri(page);
         if(auth(u)){emit("login");return;}
         if(!school(u)){if("about".equalsIgnoreCase(u.getScheme())||recoverPending||BaseScreen.protectedReturn(u,"GET")!=null)emit("wait");else rejected(page);return;}
@@ -228,14 +265,19 @@ final class CampusSync {
             cfg.put("choices",choices);
         }
         if(javascript.isEmpty()){emit("invalid");return;}
+        reading=epoch;
+        // Android's page world is shared. Never call a reader function from
+        // the school's JS namespace, even if a previous poll installed one.
         target.evaluateJavascript(javascript+"("+cfg.toString()+")",raw->{
-            if(page!=target||!valid()||epoch!=generation||!token.equals(ticket)||!stage.equals(phase)||!school(uri(target)))return;
-            if(raw==null||raw.length()>550000||!raw.startsWith("{")){emit("wait");return;}
-            try{
-                JSONObject obj=new JSONObject(raw);
-                obj.put("phase",phase);
-                listener.report(ticket,obj);
-            }catch(JSONException e){emit("invalid");}
+            if(!current(target,epoch,token,stage))return;
+            if(raw==null||raw.length()>550000||!raw.startsWith("{")){
+                reading=-1;emit("wait");return;
+            }
+            if(raw.length()<8192){deliver(target,epoch,token,stage,encoded(raw,stage));return;}
+            REPORTS.execute(()->{
+                final String reply=encoded(raw,stage);
+                host.runOnUiThread(()->deliver(target,epoch,token,stage,reply));
+            });
         });
     }
     void command(String raw){
@@ -268,7 +310,7 @@ final class CampusSync {
                 case "course":if("course".equals(phase))open(BaseScreen.COURSE);return;
                 case "home":
                     if(!"course".equals(phase))return;
-                    phase="changes";show(false);generation++;
+                    phase="changes";show(false);generation++;reading=-1;
                     if(!school(uri(page))||!"/framework/xsMainV.htmlx".equals(uri(page).getPath()))open(BaseScreen.PORTAL);
                     return;
                 case "poll":if(phase.equals(msg.optString("phase")))poll(msg);return;
@@ -282,7 +324,7 @@ final class CampusSync {
     }
     void dispose(){
         if(page==null)return;
-        host.flushSchoolSession();leaving=true;generation++;show(false);
+        host.flushSchoolSession();leaving=true;generation++;reading=-1;show(false);
         WebView v=page;page=null;
         v.stopLoading();v.setWebViewClient(new WebViewClient());v.setWebChromeClient(null);
         layer.removeView(v);root.removeView(layer);v.destroy();
