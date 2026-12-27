@@ -4,84 +4,65 @@
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     [result writeToURL:[dir URLByAppendingPathComponent:@"gk-launch.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
-- (BOOL)gkSmokeLandscape {
-    return [[NSProcessInfo processInfo].environment[@"GUANKE_WIDE"] isEqualToString:@"1"] &&
-        UIDevice.currentDevice.userInterfaceIdiom==UIUserInterfaceIdiomPad;
+// Device orientation is exercised outside the app by RotationTests.
+- (UITabBarController *)gkTabs:(UIViewController *)owner {
+    if ([owner isKindOfClass:UITabBarController.class]) return (UITabBarController *)owner;
+    for (UIViewController *child in owner.childViewControllers) {
+        UITabBarController *found=[self gkTabs:child];
+        if (found) return found;
+    }
+    return nil;
 }
-- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    if([self gkSmokeLandscape])return UIInterfaceOrientationMaskLandscapeRight;
-    return [super supportedInterfaceOrientations];
+- (BOOL)gkNativeTabsAvailable {
+    UITabBarController *tabs=[self gkTabs:self.nativeUI.controller];
+    if (!tabs) return NO;
+    NSUInteger count=tabs.viewControllers.count;
+    if (@available(iOS 18.0,*)) count=MAX(count,tabs.tabs.count);
+    return count==4 || tabs.tabBar.items.count==4;
 }
-- (void)gkSmokeOrientation {
-    if(![self gkSmokeLandscape])return;
-    [self setNeedsUpdateOfSupportedInterfaceOrientations];
-    UIWindowSceneGeometryPreferencesIOS *pref=[[UIWindowSceneGeometryPreferencesIOS alloc]
-        initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscapeRight];
-    [self.view.window.windowScene requestGeometryUpdateWithPreferences:pref errorHandler:^(NSError *error){
-        NSLog(@"No scene rotation on this iPad simulator (%ld)",(long)error.code);
-    }];
-    [self performSelector:@selector(gkSmokeViewport) withObject:nil afterDelay:1.05];
-}
-// Some iPadOS windowing modes keep the simulator's scene in portrait. Exercise
-// the unmodified app controller at the actual display's transposed dimensions
-// inside a test-only UIKit parent. Report a viewport separately from rotation.
-- (void)gkSmokeViewport {
-    UIWindow *window=self.view.window;
-    CGSize size=window.bounds.size;
-    if(![self gkSmokeLandscape] || size.width>size.height || !size.width ||
-       self.parentViewController || window.rootViewController!=self)return;
-    UIViewController *fixture=[UIViewController new];
-    window.rootViewController=fixture;
-    [fixture addChildViewController:self];
-    self.view.autoresizingMask=UIViewAutoresizingNone;
-    self.view.bounds=CGRectMake(0,0,size.height,size.width);
-    self.view.center=CGPointMake(size.width*.5,size.height*.5);
-    self.view.transform=CGAffineTransformMakeRotation(M_PI_2);
-    [fixture.view addSubview:self.view];
-    [self didMoveToParentViewController:fixture];
-    [self.view setNeedsLayout];
-    [self.view layoutIfNeeded];
+- (BOOL)gkSmokeHasSheet {
+    return self.nativeUI.panelTitle.length>0 && self.view.window.rootViewController.presentedViewController!=nil;
 }
 - (void)gkSmokeCheck {
-    if(!self.started || !self.dock || self.dock.hidden || self.buttons.count!=4 || CGRectIsEmpty(self.dock.bounds)) {
+    if(!self.started || !self.nativeUI.ready || !self.nativeUI.weekNumber) {
         [self performSelector:@selector(gkSmokeCheck) withObject:nil afterDelay:0.5];
         return;
     }
-    if(![self.dock.effect isKindOfClass:NSClassFromString(@"UIGlassEffect")]) {
-        [self gkSmokeWrite:@"failed system Liquid Glass material"];return;
+    if(![self gkNativeTabsAvailable] || !NSClassFromString(@"UIGlassEffect")) {
+        [self gkSmokeWrite:@"failed native tab controller or Liquid Glass availability"];return;
     }
     UIView *view=self.nativeUI.controller.view;
     BOOL shown=self.nativeUI.ready && self.nativeUI.weekNumber>0 && view.window && !view.hidden &&
         view.bounds.size.width>240 && self.local.bounds.size.width<2 && self.local.accessibilityElementsHidden;
     if(!shown) { [self gkSmokeWrite:@"failed initial native timetable"];return; }
-    [self.local evaluateJavaScript:@"Boolean(window.gkReady && window.GKNative && window.gkNativeTab && !document.querySelector('#board'))" completionHandler:^(id ok,NSError *error) {
+    [self.local evaluateJavaScript:@"Boolean(window.gkReady && window.GKNative && !document.querySelector('#board'))" completionHandler:^(id ok,NSError *error) {
         if(error || ![ok boolValue]) { [self gkSmokeWrite:@"failed local data bridge"]; return; }
-        [self.buttons[2] sendActionsForControlEvents:UIControlEventTouchUpInside];
+        [self.nativeUI smoke:@"tab:school"];
         [self performSelector:@selector(gkSmokeAfterTap) withObject:nil afterDelay:0.95];
     }];
 }
 - (void)gkSmokeAfterTap {
-    if(self.choice!=2 || ![self.nativeUI.currentTab isEqualToString:@"school"] || !self.nativeUI.toolsAvailable) {
+    if(![self.nativeUI.currentTab isEqualToString:@"school"] || !self.nativeUI.toolsAvailable) {
         [self gkSmokeWrite:@"failed native school navigation"]; return;
     }
     [self.nativeUI smoke:@"bells"];
     [self performSelector:@selector(gkSmokeTimes) withObject:nil afterDelay:0.9];
 }
 - (void)gkSmokeTimes {
-    if(![self.nativeUI.panelTitle isEqualToString:@"上课时间"] || !self.hideDock) {
+    if(![self.nativeUI.panelTitle isEqualToString:@"上课时间"] || ![self gkSmokeHasSheet]) {
         [self gkSmokeWrite:@"failed time panel"]; return;
     }
     [self.nativeUI smoke:@"close"];
     [self performSelector:@selector(gkSmokeHome) withObject:nil afterDelay:0.75];
 }
 - (void)gkSmokeHome {
-    if(self.hideDock||self.dock.hidden){[self gkSmokeWrite:@"failed dock restore"];return;}
-    [self.buttons[0] sendActionsForControlEvents:UIControlEventTouchUpInside];
+    if(self.nativeUI.panelTitle.length || ![self gkNativeTabsAvailable]){[self gkSmokeWrite:@"failed dismiss system sheet"];return;}
+    [self.nativeUI smoke:@"tab:table"];
     [self performSelector:@selector(gkSmokeReturn) withObject:nil afterDelay:0.9];
 }
 - (void)gkSmokeReturn {
     BOOL good=self.nativeUI.weekNumber>0 && [self.nativeUI.currentTab isEqualToString:@"table"] &&
-        self.choice==0 && !self.dock.hidden && self.bootLabel.hidden && !self.inSync && !self.site;
+        [self gkNativeTabsAvailable] && self.bootLabel.hidden && !self.inSync && !self.site;
     if(!good){[self gkSmokeWrite:@"failed return to native timetable"];return;}
     [self.nativeUI smoke:@"sideDay:3"];
     [self performSelector:@selector(gkSmokeDay) withObject:nil afterDelay:0.85];
@@ -95,14 +76,15 @@
     if(self.site||self.inSync||![self.nativeUI.currentTab isEqualToString:@"table"])return;
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     UIGraphicsImageRendererFormat *format=[UIGraphicsImageRendererFormat defaultFormat];format.scale=1;
-    UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithSize:self.view.bounds.size format:format];
+    UIView *target=[self gkSmokeHasSheet]?self.view.window:self.view;
+    UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithSize:target.bounds.size format:format];
     UIImage *image=[renderer imageWithActions:^(UIGraphicsImageRendererContext *context){
-        [self.view drawViewHierarchyInRect:self.view.bounds afterScreenUpdates:YES];
+        [target drawViewHierarchyInRect:target.bounds afterScreenUpdates:YES];
     }];
     [UIImagePNGRepresentation(image) writeToURL:[dir URLByAppendingPathComponent:slug] atomically:YES];
 }
 - (void)gkSmokePicker {
-    if(![self.nativeUI.panelKind isEqualToString:@"weekPicker"] || !self.hideDock){
+    if(![self.nativeUI.panelKind isEqualToString:@"weekPicker"] || ![self gkSmokeHasSheet]){
         [self gkSmokeWrite:@"failed native week chooser"];return;
     }
     [self gkSmokeCapture:@"gk-weeks.png"];
@@ -114,7 +96,7 @@
     [self performSelector:@selector(gkSmokeDetails) withObject:nil afterDelay:1.0];
 }
 - (void)gkSmokeDetails {
-    if(![self.nativeUI.panelKind isEqualToString:@"classHero"]){
+    if(![self.nativeUI.panelKind isEqualToString:@"classHero"] || ![self gkSmokeHasSheet]){
         [self gkSmokeWrite:@"failed course details"];return;
     }
     [self gkSmokeCapture:@"gk-course.png"];
@@ -124,13 +106,9 @@
 - (void)gkSmokeDone {
     CGSize size=self.view.bounds.size;
     BOOL wide=size.width>size.height && size.width>=975;
-    if([self gkSmokeLandscape] && (!wide || CGRectGetMidY(self.dock.frame)>size.height*.25)){
-        [self gkSmokeWrite:@"failed tablet landscape check"];return;
-    }
-    if(self.inSync||self.site||self.hideDock){[self gkSmokeWrite:@"failed manual-only sync"];return;}
-    if(wide)[self gkSmokeCapture:@"gk-wide.png"];
-    NSString *mode=wide?(self.parentViewController?@"landscape viewport, scene stayed portrait":@"landscape scene"):@"portrait";
-    [self gkSmokeWrite:[NSString stringWithFormat:@"passed SwiftUI, native timetable, 11 time pairs, Liquid Glass, academic tools, panel, week chooser, course details, manual-only sync and %@ layout %.0fx%.0f",mode,size.width,size.height]];
+    if(self.inSync||self.site||self.nativeUI.panelTitle.length){[self gkSmokeWrite:@"failed manual-only sync"];return;}
+    NSString *mode=wide?@"landscape scene":@"portrait";
+    [self gkSmokeWrite:[NSString stringWithFormat:@"passed SwiftUI, native timetable, 11 time pairs, system TabView, Liquid Glass available, academic tools, panel, week chooser, course details, manual-only sync and %@ layout %.0fx%.0f",mode,size.width,size.height]];
     if([[[NSProcessInfo processInfo] environment][@"GUANKE_NETWORK"] isEqualToString:@"1"])
         [self performSelector:@selector(gkSmokeProbe) withObject:nil afterDelay:5.0];
 }

@@ -13,15 +13,17 @@ async function check(engine){
   page.on('pageerror',e=>issues.push(e.message))
   await page.route('**/*',r=>r.request().url().startsWith(home.slice(0,-10))?r.continue():r.abort())
   await page.addInitScript(ios=>{
-   window.calls=[];window.dock=[];window.requests=[]
+   window.calls=[];window.dock=[];window.requests=[];window.outlines=[]
    const release=x=>window.requests.push(JSON.parse(x))
    const sync=x=>window.calls.push(JSON.parse(x)),layout=x=>window.view=JSON.parse(x)
-   if(ios)Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{sync:{postMessage:sync},release:{postMessage:release},layout:{postMessage:layout},school:{postMessage(){}},dock:{postMessage:x=>window.dock.push(x)}}}})
-   else window.GuankeDevice={sync,layout,release,school(){},theme(){},preview(){}}
+   if(ios)Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{outline:{postMessage:x=>window.outlines.push(x)},sync:{postMessage:sync},release:{postMessage:release},layout:{postMessage:layout},school:{postMessage(){}},dock:{postMessage:x=>window.dock.push(x)}}}})
+   else window.GuankeDevice={sync,layout,release,outline:x=>window.outlines.push(JSON.parse(x)),school(){},theme(){},preview(){}}
   },ios)
   await page.goto(home)
   await page.waitForFunction(()=>window.view,null,{timeout:8000})
-  const state=async()=>{const v=await page.evaluate(()=>window.view);assert.equal(!!v.fault,false,issues.join(' '));return v}
+  const all=rows=>(rows||[]).flatMap(r=>[r,...all(r.choices)])
+  const buttons=rows=>all(rows).filter(r=>r.action)
+  const state=async()=>{const v=await page.evaluate(()=>window.view);assert.equal(!!v.fault,false,issues.join(' '));for(const item of buttons([...v.rows,...(v.modal?.rows||[])]))assert.ok(item.glyph&&item.symbol,'missing icons for '+item.action);return v}
   const emit=async(cmd,code='',v='')=>{
    await page.evaluate(([ios,arg])=>window.gkNativeEvent(ios?JSON.stringify(arg):arg),[ios,[cmd,code,v]])
    await page.waitForTimeout(22);const m=await state()
@@ -42,6 +44,28 @@ async function check(engine){
   await page.evaluate(()=>window.gkSystemNight(true));assert.equal((await state()).dark,false)
   await tap('theme:auto');assert.equal((await state()).dark,true);await close()
   await page.evaluate(()=>window.gkSystemNight(false))
+  await tap('settings')
+  const prefs=(await tap('grid:open')).modal
+  assert.equal(prefs.title,'课表样式')
+  assert.ok(prefs.rows.some(x=>x.type==='preview')&&!prefs.rows.some(x=>x.type==='filters'))
+  let chosen=await tap('grid:preset:coast')
+  assert.equal(chosen.week.style.palette,'coast')
+  assert.equal(first.week.style.lines,0);assert.equal('edge' in first.week.style,false)
+  const tweaked=await tap('grid:expand')
+  assert.equal(tweaked.modal.rows.filter(r=>r.type==='slider').length,3)
+  assert.equal((await tap('grid:section:text')).modal.rows.filter(r=>r.type==='filters').length,2)
+  assert.equal((await tap('grid:section:paint')).modal.rows.filter(r=>r.type==='slider').length,1)
+  await tap('grid:section:layout')
+  for(const [k,v] of Object.entries({gap:7,vertical:11,align:1,anchor:2,inset:7,bold:0,time:1,radius:0,room:0,font:1,teacher:1,palette:'coast',lines:1,depth:2})){
+   const v1=await tap('grid:'+k+':'+v)
+   assert.equal(v1.week.style[k],v)
+   assert.equal(v1.modal.rows[0].style[k],v)
+  }
+  assert.equal((await tap('grid:gap:999')).week.style.gap,7)
+  assert.equal((await tap('grid:preset:bad')).week.style.gap,7)
+  assert.equal((await tap('grid:reset')).week.style.gap,first.week.style.gap)
+  assert.equal((await close()).modal.title,'外观与布局')
+  await close()
   const grid=(await tap('weeks')).modal.rows.find(r=>r.type==='weekPicker')
   assert.ok(grid.choices.length>=16&&grid.choices.every(x=>x.sub.includes(' – ')&&x.load.length===7))
   assert.equal(grid.choices.filter(x=>x.on).length,1)
@@ -60,8 +84,31 @@ async function check(engine){
    const detail=(await tap(model.courses[0].action)).modal
    assert.ok(detail.rows.some(x=>x.type==='classHero'&&x.place&&x.title.includes(' – ')))
    assert.ok(detail.rows.some(x=>x.type==='facts'&&x.choices.some(p=>p.title==='任课教师')))
+   const hit=detail.rows.find(r=>r.type==='outlineLink')
+   assert.ok(hit?.action.startsWith('syllabus:'))
+   const auto=(await tap(hit.action)).modal
+   assert.equal(auto.title,'教学大纲');assert.ok(auto.rows[0].value)
+   assert.equal((await close()).modal.title,detail.title)
    await close()
   }
+  const directory=(await tap('outline')).modal
+  assert.ok(directory.rows.some(r=>r.input==='search'))
+  await emit('field','0','机械原理')
+  const results=(await tap('outlineResults')).modal
+  const row=results.rows.find(x=>x.action?.startsWith('outlinePick:'))
+  assert.equal(row.title,'机械原理')
+  const file=(await tap(row.action)).modal
+  const read=buttons(file.rows).find(r=>r.action.startsWith('outlineFile:'))
+  const article=buttons(file.rows).find(r=>r.action.startsWith('outlinePage:'))
+  await tap('outlineFile:999999');await tap('outlinePage:-1')
+  assert.deepEqual(await page.evaluate(()=>window.outlines),[])
+  await tap(read.action);await tap(article.action)
+  assert.deepEqual(await page.evaluate(()=>window.outlines),[read,article].map((b,i)=>({cmd:i?'page':'read',id:+b.action.split(':')[1]})))
+  await close()
+  const depts=buttons((await tap('outlineAll')).modal.rows).filter(x=>x.action.startsWith('outlineSchool:'))
+  assert.ok(depts.length>=17)
+  await tap(depts[0].action);await close();await close();await close()
+  assert.equal((await state()).modal,null)
   for(const code of ['weeks','tableMenu','settings','bells','add','find','changes','terms','syncPanel','summaryPanel','newCourse','newEvent','free','import','about','version','allServices']){
    const m=await tap(code)
    assert.ok(m.modal?.title&&m.modal.rows.length,code+': modal missing')
@@ -126,9 +173,10 @@ async function check(engine){
   await tap('allServices')
   const services=(await state()).modal
   const query=services.rows.find(x=>x.input==='search')
-  assert.ok(query&&services.rows.filter(r=>r.action?.startsWith('service:')).length===41)
+  assert.ok(query&&buttons(services.rows).filter(r=>r.action.startsWith('service:')).length===41)
   const result=await emit('field',String(query.id),'考试')
-  assert.ok(result.modal.rows.length<41&&result.modal.rows.length>1)
+  const filtered=buttons(result.modal.rows).filter(r=>r.action.startsWith('service:'))
+  assert.ok(filtered.length<41&&filtered.length>0)
   await close()
   await page.evaluate(()=>{window.gkSyncResume();window.dispatchEvent(new Event('online'))})
   assert.equal(await page.evaluate(()=>window.calls.some(c=>c.cmd==='start')),false)
@@ -141,7 +189,7 @@ async function check(engine){
   await page.waitForFunction(()=>window.view.modal?.rows.some(r=>r.title==='已是最新版'),null,{timeout:5100})
   assert.ok((await state()).modal.rows.some(r=>r.action==='versionCheck'))
   await close()
-  assert.ok((await state()).rows.some(r=>r.action==='version'&&r.sub.includes('已是最新版')))
+  assert.ok(buttons((await state()).rows).some(r=>r.action==='version'&&r.sub.includes('已是最新版')))
   await tap('version')
   await tap('versionCheck')
   await page.evaluate(()=>gkRelease(JSON.stringify({id:window.requests.at(-1).id,type:'timeout'})))

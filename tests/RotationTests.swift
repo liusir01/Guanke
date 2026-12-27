@@ -1,0 +1,79 @@
+import XCTest
+
+/// Exercise UIKit orientation with a real simulated iPad and an empty container.
+/// No school login, grades, account data or update downloads are required.
+final class RotationTests: XCTestCase {
+    private let app = XCUIApplication()
+    private var device: XCUIDevice { .shared }
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        device.orientation = .portrait
+        app.launchEnvironment = ["GUANKE_SMOKE":"0", "GUANKE_NETWORK":"0"]
+        app.launch()
+    }
+
+    override func tearDownWithError() throws {
+        device.orientation = .portrait
+        app.terminate()
+    }
+
+    private func labeled(_ prefix: String) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+    }
+
+    private func frameIsWide(_ wide: Bool) -> Bool {
+        let expected = NSPredicate { [weak self] _,_ in
+            guard let frame = self?.app.frame, !frame.isEmpty else { return false }
+            return wide ? frame.width > frame.height : frame.width < frame.height
+        }
+        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: expected, object: app)],
+                              timeout: 16) == .completed
+    }
+
+    private func save(_ label: String) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = label
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    func testRotateAndInspectSchedule() {
+        let sync = labeled("手动同步课表和调停课")
+        XCTAssertTrue(sync.waitForExistence(timeout: 25), "Native timetable missing on iPad")
+        XCTAssertTrue(frameIsWide(false), "Expected an upright launch")
+        XCTAssertFalse(labeled("空闲节次").exists)
+        let portrait = app.frame
+        print("iPad portrait \(portrait.width)x\(portrait.height)")
+
+        device.orientation = .landscapeLeft
+        XCTAssertTrue(frameIsWide(true), "iPad simulator did not rotate")
+        let landscape = app.frame
+        print("iPad rotated \(landscape.width)x\(landscape.height)")
+        let free = app.staticTexts["空闲节次"]
+        XCTAssertTrue(free.waitForExistence(timeout: 12), "The daily inspector is missing")
+        XCTAssertTrue(app.staticTexts["本周课量"].waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(free.frame.midX, landscape.midX)
+        let midweek = app.buttons["星期三"]
+        XCTAssertTrue(midweek.waitForExistence(timeout: 6))
+        midweek.tap()
+        XCTAssertTrue(labeled("当日安排").waitForExistence(timeout: 6))
+        save("Guanke-iPad-rotated")
+        let weeks = labeled("选择教学周，当前")
+        XCTAssertTrue(weeks.waitForExistence(timeout: 5))
+        weeks.tap()
+        let close = labeled("关闭")
+        XCTAssertTrue(close.waitForExistence(timeout: 6))
+        XCTAssertTrue(labeled("切换学期，").waitForExistence(timeout: 5))
+        save("Guanke-iPad-rotated-weeks")
+        close.tap()
+        XCTAssertTrue(sync.waitForExistence(timeout: 6))
+        device.orientation = .portrait
+        XCTAssertTrue(frameIsWide(false), "Unable to return to portrait")
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format:"exists == false"), object: free)
+        XCTAssertEqual(XCTWaiter.wait(for:[gone],timeout:10),.completed)
+        XCTAssertTrue(sync.exists)
+        save("Guanke-iPad-upright")
+    }
+}

@@ -1,0 +1,89 @@
+'use strict'
+// Android names refer to local vector resources. Apple renders SF Symbols with
+// its own controls, using a supported fallback on earlier system versions.
+window.GKSymbols=(()=>{
+ const icons={
+  grid:'settings-2 slider.horizontal.3',weeks:'calendar-days calendar',week:'calendar-check calendar.badge.checkmark',today:'calendar-clock calendar.badge.clock',
+  tableMenu:'layout-grid ellipsis',view:'columns-3 calendar',day:'list list.bullet',overview:'panel-top-close rectangle.compress.vertical',
+  focus:'goal scope',slot:'calendar-search calendar',filter:'list-filter line.3.horizontal.decrease.circle',size:'rows-3 textformat.size',
+  add:'circle-plus plus.circle',newCourse:'book-open book',newEvent:'calendar-plus calendar.badge.plus',addExam:'pencil-line pencil.and.list.clipboard',
+  myEvents:'list-todo checklist',find:'search magnifyingglass',changes:'shuffle arrow.left.arrow.right',change:'calendar-clock calendar.badge.clock',
+  bells:'clock clock',free:'coffee cup.and.saucer',summaryPanel:'chart-column chart.bar.fill',overlaps:'split rectangle.split.2x1',
+  terms:'calendar-range calendar',newTerm:'calendar-plus calendar.badge.plus',editTerm:'square-pen pencil',use:'circle-check checkmark.circle',
+  notes:'notebook-text note.text',rule:'book-text text.book.closed',detail:'book-open book',edit:'square-pen pencil',editEvent:'pencil pencil',
+  skip:'calendar-x-2 calendar.badge.minus',undo:'undo-2 arrow.uturn.backward',toggleWeek:'calendar-check calendar',
+  preset:'list-checks checklist',color:'palette paintpalette',days:'calendar-days calendar',launch:'panels-top-left rectangle.on.rectangle',
+  remove:'x trash',delTerm:'calendar-x-2 trash',delCourse:'x trash',delEvent:'calendar-minus-2 trash',
+  close:'x xmark',pick:'folder-open folder',import:'file-up square.and.arrow.down',export:'calendar-clock calendar.badge.plus',
+  backup:'file-down externaldrive',paste:'clipboard-list doc.on.clipboard',copy:'copy doc.on.doc',widget:'layout-grid square.grid.2x2',
+  weekImage:'share-2 photo',saveImage:'download square.and.arrow.down',theme:'sun-medium circle.lefthalf.filled',settings:'settings-2 slider.horizontal.3',
+  about:'info info.circle',license:'shield-check checkmark.shield',nativeSubmit:'check checkmark',nativeExpand:'info info.circle',
+  version:'cloud-download arrow.down.circle',versionCheck:'refresh-cw arrow.clockwise',versionDownload:'download arrow.down.circle',versionAuto:'cog gearshape',versions:'list list.bullet',
+  syncMain:'refresh-cw arrow.triangle.2.circlepath',syncNow:'refresh-cw arrow.triangle.2.circlepath',syncPanel:'clock-3 clock.arrow.circlepath',
+  syncJump:'calendar-check calendar',syncTimes:'clock clock',syncStop:'x xmark.circle',syncOfficial:'school safari',
+  syncOff:'lock-keyhole lock',syncDisconnect:'lock-keyhole rectangle.portrait.and.arrow.right',
+  service:'school building.columns',live:'university safari',official:'external-link safari',
+  allServices:'search magnifyingglass',groupServices:'layout-grid square.grid.2x2',agendaMore:'list list.bullet',
+  studyLookup:'search magnifyingglass',studyMore:'list list.bullet',studyCancel:'x xmark.circle',studyClear:'rotate-ccw trash',
+  studyRefresh:'refresh-cw arrow.clockwise',studySource:'external-link safari',studyReset:'check-check checkmark.circle',
+  parts:'chart-column chart.bar',partsBack:'chevron-left chevron.left',partRefresh:'refresh-cw arrow.clockwise',
+  syllabus:'book-open-check book.pages',outline:'library books.vertical',outlineSchool:'university building.columns',
+  outlineCourse:'book-open book',outlinePick:'file-text doc.text',outlineFile:'file-text doc.text',outlinePage:'external-link safari',outlineMore:'list list.bullet',
+  outlineBack:'chevron-left chevron.left',outlineAll:'library-big books.vertical',outlineResults:'search magnifyingglass',
+  grade:'chart-column chart.bar.fill',exam:'alarm-clock alarm',attendance:'calendar-check checkmark.circle',
+  completion:'chart-pie chart.pie.fill',classroom:'school building.2',cal:'calendar-days calendar',plan:'book-open-check book.closed',
+  result:'clipboard-check checkmark.rectangle',inclass:'clipboard-pen-line pencil.and.list.clipboard',level:'medal medal',
+  teach:'presentation rectangle.on.rectangle',list:'calendar-search magnifyingglass',
+  'theme:light':'sun sun.max','theme:dark':'moon moon','theme:auto':'monitor circle.lefthalf.filled',
+  'filter:next':'clock clock','filter:exams':'award doc.text','filter:other':'pencil pencil','filter:all':'calendar-range calendar',
+  'view:day':'list list.bullet','view:week':'calendar-days calendar',
+  field:'pencil pencil',search:'search magnifyingglass',select:'list-filter line.3.horizontal.decrease.circle',checkbox:'square-check-big checkmark.square',
+  date:'calendar-days calendar',time:'clock clock',number:'calculator number',reset:'rotate-ccw arrow.counterclockwise',
+  gradeGraph:'chart-column chart.bar',gradeCalc:'calculator function',gradeTools:'settings-2 slider.horizontal.3'
+ }
+ const lookup=[
+  [/学期|日期|开始日|教学周|星期|上课周次/,'calendar-days calendar'],[/排序|名次/,'rows-3 arrow.up.arrow.down'],[/属性|性质|类型|分类/,'shapes square.grid.2x2'],
+  [/学分|成绩|分数|绩点/,'chart-column chart.bar'],[/教室|地点|校区/,'map-pin mappin.and.ellipse'],[/授课|教师|老师/,'user-round person'],
+  [/课程|课名/,'book-open book'],[/备注|笔记/,'notebook-text note.text'],[/节次|时间|开始|结束/,'clock clock'],
+  [/刷新|重试|同步/,'refresh-cw arrow.clockwise'],[/更多|全部|展开/,'list list.bullet'],[/添加|新建/,'plus plus'],
+  [/退出|清除|删除/,'x trash'],[/成绩|考试/,'clipboard-check doc.text'],[/登录/,'lock-keyhole lock.open'],
+  [/源|官网|学校|查看/,'external-link safari'],[/分享/,'share-2 square.and.arrow.up'],[/复制/,'copy doc.on.doc'],
+  [/课程表|课表/,'calendar-days calendar'],[/调停|调课/,'shuffle arrow.left.arrow.right'],[/颜色/,'palette paintpalette'],
+  [/搜索|查找/,'search magnifyingglass'],[/提醒/,'bell bell'],[/完成|确认|保存|使用/,'check checkmark']
+ ]
+ const serviceSymbols={home:'house',profile:'person.crop.circle',password:'lock',docs:'folder',enroll:'book',schedule:'calendar',reschedule:'arrow.left.arrow.right',
+  status:'person.text.rectangle',eval:'text.bubble',survey:'bubble.left.and.bubble.right',project:'briefcase',members:'person.2',contract:'doc.text',graduation:'graduationcap',progress:'graduationcap',repeat:'arrow.counterclockwise'}
+ const groupIcons=['contact person.text.rectangle','book-open book','award rosette','clipboard-check checkmark.rectangle','graduation-cap graduationcap','messages-square bubble.left.and.bubble.right','briefcase-business briefcase','library books.vertical']
+ function decorate(r,parent){
+  if(!r||typeof r!=='object')return
+  const key=String(r.action||''),[a,b]=key.split(':')
+  if((!r.glyph||!r.symbol)&&(key||r.input||['field','facts','part','metric'].includes(parent)||['part','stats','heading','loading','warning'].includes(r.type))){
+   let pair=icons[key]||icons[a==='study'?b:a]
+   if(a==='service'||a==='live'){
+    const service=GKServices.find(x=>x[0]===b)
+    if(service)pair=icons[b]||service[4]+' '+(serviceSymbols[b]||'doc.text')
+   }
+   if(a==='groupServices'){
+    const groups=[...new Set(GKServices.map(x=>x[1]))]
+    pair=groupIcons[groups.indexOf(GKServices[Number(b)]?.[1])]||pair
+   }
+   if(a==='official'&&window.GKLinks?.[b])pair=GKLinks[b][2]+' safari'
+   if(!pair&&r.input==='search')pair=icons.search
+   if(!pair)pair=lookup.find(([rule])=>rule.test(r.title||''))?.[1]
+   if(!pair&&parent==='field')pair=r.on?'circle-check checkmark.circle':'list list.bullet'
+   const [glyph,symbol]=(pair||icons[r.input]||'grid-2x2 square.grid.2x2').split(' ')
+   r.glyph=window.GKIcons[glyph]?glyph:'grid-2x2';r.symbol=symbol
+  }
+  for(const c of r.choices||[])decorate(c,r.type)
+ }
+ function screen(model){
+  decorate(model)
+  for(const list of [model.rows,model.modal?.rows])for(const r of list||[])decorate(r)
+  for(const b of model.week?.boards||[]){
+   for(const row of b.events||[])decorate(row)
+   for(const row of b.courses||[])decorate(row)
+  }
+  return model
+ }
+ return {screen}
+})()

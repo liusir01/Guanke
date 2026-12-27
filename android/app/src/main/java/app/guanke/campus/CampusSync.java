@@ -33,6 +33,10 @@ final class CampusSync {
         javascript=h.asset("school-sync.js");
     }
     private int dp(int n){return Math.round(host.getResources().getDisplayMetrics().density*n);}
+    boolean onScreen(){return visible;}
+    void systemSpace(){
+        if(layer!=null)layer.setPadding(host.safe.left,host.safe.top,host.safe.right,Math.max(host.safe.bottom,host.keyboardHeight));
+    }
     private boolean valid(){return page!=null&&!host.isFinishing()&&!host.isDestroyed();}
     private void emit(String type){
         if(!valid())return;
@@ -73,7 +77,7 @@ final class CampusSync {
     @SuppressLint("SetJavaScriptEnabled")
     private void create(){
         returnsToHTTPS=0;authRetried=false;recoverPending=false;
-        layer=new LinearLayout(host);
+        layer=new LinearLayout(host);systemSpace();
         layer.setOrientation(LinearLayout.VERTICAL);
         layer.setBackgroundColor(0xfff3f6fd);
         LinearLayout bar=new LinearLayout(host);
@@ -167,7 +171,7 @@ final class CampusSync {
     }
     private void show(boolean yes){
         if(!valid()||yes==visible||yes&&!interactive)return;
-        visible=yes;
+        visible=yes;host.schoolInk(yes);
         if(yes){
             layer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
             layer.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
@@ -244,6 +248,6 @@ final class CampusSync {
         WebView v=page;page=null;
         v.stopLoading();v.setWebViewClient(new WebViewClient());v.setWebChromeClient(null);
         layer.removeView(v);root.removeView(layer);v.destroy();
-        layer=null;domain=null;progress=null;ticket="";visible=false;ready=false;leaving=false;
+        layer=null;host.schoolInk(false);domain=null;progress=null;ticket="";visible=false;ready=false;leaving=false;
     }
 }

@@ -26,6 +26,7 @@ public final class MainActivity extends BaseScreen {
     private FrameLayout frame;
     private CampusSync sync;
     private ReleaseUpdate releases;
+    private OutlineReader outlines;
     void releaseResult(JSONObject data){
         if(ready&&trusted())web.evaluateJavascript("window.gkRelease&&window.gkRelease("+JSONObject.quote(data.toString())+")",null);
     }
@@ -106,6 +107,14 @@ public final class MainActivity extends BaseScreen {
                 try{startActivityForResult(i,SAVE);}catch(Exception err){saving=null;note("找不到系统文件选择器。");}
             });
         }
+        @JavascriptInterface public void outline(String request){
+            if(request==null || request.length()>128)return;
+            runOnUiThread(()->{
+                if(!trusted() || isFinishing() || isDestroyed())return;
+                if(outlines==null)outlines=new OutlineReader(MainActivity.this);
+                outlines.open(request);
+            });
+        }
         @JavascriptInterface public void school(String id){
             if(id==null||!id.matches("[A-Za-z]+"))return;
             runOnUiThread(()->{
@@ -116,18 +125,16 @@ public final class MainActivity extends BaseScreen {
         @JavascriptInterface public void theme(boolean dark){
             runOnUiThread(()->{
                 if(!trusted())return;
-                frame.setBackgroundColor(dark?0xff101827:0xfff4f7fc);
-                if(Build.VERSION.SDK_INT>=30){
-                    WindowInsetsController ic=getWindow().getInsetsController();
-                    if(ic!=null)ic.setSystemBarsAppearance(dark?0:24,24);
-                }else{
-                    getWindow().setStatusBarColor(dark?0xff101827:0xfff4f7fc);
-                    getWindow().setNavigationBarColor(dark?0xff101827:0xfff4f7fc);
-                    getWindow().getDecorView().setSystemUiVisibility(dark?0:(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
-                }
+                systemInk(dark && (sync==null||!sync.onScreen()));
             });
         }
     }
+    @Override void layoutSystemSpace(View root,int left,int top,int right,int bottom,int keyboard){
+        safe.set(left,top,right,bottom);keyboardHeight=keyboard;
+        if(ui!=null)ui.systemSpace(left,top,right,bottom,keyboard);
+        if(sync!=null)sync.systemSpace();
+    }
+    void schoolInk(boolean shown){systemInk(!shown && ui!=null && ui.night());}
     private void systemAppearance(){
         if(!trusted())return;
         boolean night=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
@@ -270,6 +277,7 @@ public final class MainActivity extends BaseScreen {
         super.onPause();
     }
     @Override protected void onDestroy(){
+        if(outlines!=null)outlines.dispose();
         if(releases!=null){releases.dispose();releases=null;}
         if(sync!=null){sync.dispose();sync=null;}
         if(chooser!=null)chooser.onReceiveValue(null);

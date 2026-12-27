@@ -1,15 +1,11 @@
 // 莞课 · universal iPhone and iPad container. Web content is split across two unrelated
 // WKWebView configurations. Only the local app is a script-message sender.
-#if GK_PORTABLE
-#import "AppleABI.h"
-#else
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <TargetConditionals.h>
 #import "Guanke-Swift.h"
-#endif
 
 static NSString *const Home = @"https://jwx.dgut.edu.cn/framework/xsMainV.htmlx";
 static NSString *const Course = @"https://jwx.dgut.edu.cn/xskb/xskb_list.do";
@@ -33,6 +29,7 @@ static NSString *asset(NSString *file){
 static NSString *resource(NSString *file){
     return [NSString stringWithContentsOfFile:asset(file) encoding:NSUTF8StringEncoding error:0]?:@"";
 }
+#import "OutlineReader.h"
 static BOOL allowedHost(NSString *host){
     NSString *h=host.lowercaseString;
     return [h isEqualToString:@"dgut.edu.cn"]||[h hasSuffix:@".dgut.edu.cn"];
@@ -62,34 +59,6 @@ static BOOL loginPage(NSURL *u){
 }
 static BOOL localPage(NSURL *u){return u.isFileURL&&[[u URLByResolvingSymlinksInPath].path isEqualToString:[[NSURL fileURLWithPath:asset(@"web/index.html")] URLByResolvingSymlinksInPath].path];}
 
-// Dynamic dispatch keeps UIKit's Liquid Glass optional on iOS 16–18.
-// UIKit creates and animates both materials. No rasterized glass is shipped.
-@protocol GKGlassFactory
-+ (id)effectWithStyle:(NSInteger)style;
-- (void)setInteractive:(BOOL)flag;
-@end
-static UIVisualEffectView *material(BOOL interactive){
-    UIVisualEffect *effect=nil;
-    @try {
-#if !GK_PORTABLE && defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
-    if(@available(iOS 26.0,*)){
-        UIGlassEffect *glass=[UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
-        glass.interactive=interactive;effect=glass;
-    }
-#else
-    Class<GKGlassFactory> cls=(Class<GKGlassFactory>)NSClassFromString(@"UIGlassEffect");
-    if(cls&&[(id)cls respondsToSelector:@selector(effectWithStyle:)]){
-        id<GKGlassFactory> glass=[cls effectWithStyle:0];
-        if([(id)glass respondsToSelector:@selector(setInteractive:)])[glass setInteractive:interactive];
-        effect=(UIVisualEffect *)glass;
-    }
-#endif
-    } @catch(id exception){ effect=nil; }
-    if(!effect)effect=[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
-    UIVisualEffectView *v=[[UIVisualEffectView alloc]initWithEffect:effect];
-    v.clipsToBounds=YES;
-    return v;
-}
 static UIButton *button(id target,SEL action,NSString *title){
     UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];
     [b setTitle:title forState:UIControlStateNormal];
@@ -105,23 +74,20 @@ static UIButton *button(id target,SEL action,NSString *title){
 
 @interface GKHome : UIViewController <WKNavigationDelegate,WKUIDelegate,WKDownloadDelegate>
 @property(nonatomic,strong) WKWebView *local,*site;
-#if !GK_PORTABLE
 @property(nonatomic,strong) GKNative *nativeUI;
-#endif
+@property(nonatomic,strong) GKOutlineReader *outlines;
 @property(nonatomic,strong) WKUserContentController *content;
-@property(nonatomic,strong) UIView *panel,*selection;
-@property(nonatomic,strong) UIVisualEffectView *dock,*bar;
-@property(nonatomic,strong) UIButton *backButton,*closeButton,*action;
+@property(nonatomic,strong) UIView *panel;
+@property(nonatomic,strong) UINavigationController *schoolNavigation;
+@property(nonatomic,strong) UIBarButtonItem *action;
 @property(nonatomic,strong) UILabel *domain,*bootLabel;
 @property(nonatomic,strong) UIButton *retryLocal;
 @property BOOL useSystemAppearance,bootScheduled,compatibility,glassDisabled,releaseBusy,retriedNetwork;
 @property NSInteger returnsToHTTPS,terminations;
-@property(nonatomic,strong) NSArray<UIButton *> *buttons;
-@property(nonatomic,strong) NSArray<NSString *> *tabs;
 @property(nonatomic,copy) NSString *ticket,*phase,*inspector,*menu,*group,*sub;
 @property(nonatomic,strong) NSURL *file;
-@property NSInteger choice,epoch;
-@property BOOL inSync,interactive,siteReady,revealed,hideDock,usingDark,started;
+@property NSInteger epoch;
+@property BOOL inSync,interactive,siteReady,revealed,started;
 - (void)handle:(WKScriptMessage *)m;
 - (void)resume;
 - (void)pause;
@@ -133,7 +99,7 @@ static UIButton *button(id target,SEL action,NSString *title){
 @end
 
 @implementation GKHome
-#if !GK_PORTABLE && TARGET_OS_SIMULATOR
+#if TARGET_OS_SIMULATOR
 #include "SimulatorSmoke.h"
 #endif
 - (void)viewDidLoad{
@@ -157,16 +123,15 @@ static UIButton *button(id target,SEL action,NSString *title){
     self.glassDisabled=self.compatibility;
     [settings setBool:YES forKey:@"GKIncompleteLaunchV8"];
     [self performSelector:@selector(startLocal) withObject:nil afterDelay:0.01];
-#if !GK_PORTABLE && TARGET_OS_SIMULATOR
+#if TARGET_OS_SIMULATOR
     if([[[NSProcessInfo processInfo] environment][@"GUANKE_SMOKE"] isEqualToString:@"1"]){
-        [self performSelector:@selector(gkSmokeOrientation) withObject:nil afterDelay:0.12];
         [self performSelector:@selector(gkSmokeCheck) withObject:nil afterDelay:2.0];
     }
 #endif
 }
 - (void)bootProblem:(NSString *)text{
     self.bootLabel.text=text;self.bootLabel.hidden=NO;self.retryLocal.hidden=NO;
-    self.dock.hidden=YES;
+    self.nativeUI.controller.view.hidden=YES;
     [self.view bringSubviewToFront:self.bootLabel];
     [self.view bringSubviewToFront:self.retryLocal];
 }
@@ -176,14 +141,11 @@ static UIButton *button(id target,SEL action,NSString *title){
     [self removeSite];
     self.local.navigationDelegate=nil;self.local.UIDelegate=nil;
     [self.local stopLoading];[self.local removeFromSuperview];
-#if !GK_PORTABLE
     [self.nativeUI.controller willMoveToParentViewController:nil];
     [self.nativeUI.controller.view removeFromSuperview];
     [self.nativeUI.controller removeFromParentViewController];
     self.nativeUI=nil;
-#endif
     self.local=nil;self.content=nil;self.started=NO;self.terminations=0;
-    [self.dock removeFromSuperview];self.dock=nil;self.buttons=nil;
     [self startLocal];
 }
 - (void)startLocal{
@@ -192,17 +154,12 @@ static UIButton *button(id target,SEL action,NSString *title){
     WKWebViewConfiguration *config=[WKWebViewConfiguration new];
     GKChannel *channel=[GKChannel new];channel.owner=self;
     self.content=config.userContentController;
-#if GK_PORTABLE
-    NSArray *names=@[@"school",@"sync",@"save",@"license",@"dock",@"cache",@"release"];
-#else
-    NSArray *names=@[@"school",@"sync",@"save",@"license",@"dock",@"cache",@"release",@"layout"];
-#endif
+    NSArray *names=@[@"school",@"sync",@"save",@"license",@"cache",@"release",@"layout",@"outline"];
     for(NSUInteger i=0;i<names.count;i++)[config.userContentController addScriptMessageHandler:channel name:names[i]];
     self.local=[[WKWebView alloc]initWithFrame:self.view.bounds configuration:config];
     self.local.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
     self.local.navigationDelegate=self;self.local.UIDelegate=self;
     [self.view insertSubview:self.local belowSubview:self.bootLabel];
-#if !GK_PORTABLE
     self.local.userInteractionEnabled=NO;
     self.local.accessibilityElementsHidden=YES;
     self.local.frame=CGRectMake(0,0,1,1);
@@ -215,7 +172,6 @@ static UIButton *button(id target,SEL action,NSString *title){
     home.view.frame=self.view.bounds;
     [self.view insertSubview:home.view belowSubview:self.bootLabel];
     [home didMoveToParentViewController:self];
-#endif
     [self openLocal];
     [self performSelector:@selector(checkBoot) withObject:nil afterDelay:10.0];
     } @catch(id exception){[self bootProblem:@"课表组件启动失败（A1）\n请点下方按钮重试"];}
@@ -225,9 +181,7 @@ static UIButton *button(id target,SEL action,NSString *title){
     if(!self.started)[self bootProblem:@"课表资源未能加载（A2）\n请重试或检查安装包"];
 }
 - (void)finishBoot{
-#if !GK_PORTABLE
-    if(!self.nativeUI.ready||!self.dock)return;
-#endif
+    if(!self.nativeUI.ready)return;
     self.started=YES;self.bootLabel.hidden=YES;self.retryLocal.hidden=YES;
     [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"GKIncompleteLaunchV8"];
 }
@@ -240,11 +194,6 @@ static UIButton *button(id target,SEL action,NSString *title){
 - (void)openLocal{
     [self.content removeAllUserScripts];
 
-#if GK_PORTABLE
-    if(self.glassDisabled){
-        [self.content addUserScript:[[WKUserScript alloc]initWithSource:@"window.gkCompatDock=true" injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
-    }
-#endif
     NSURL *u=[self dataFile];
     NSString *previous=u?[NSString stringWithContentsOfFile:u.path encoding:NSUTF8StringEncoding error:0]:nil;
     if(previous.length&&previous.length<=5000000){
@@ -253,161 +202,15 @@ static UIButton *button(id target,SEL action,NSString *title){
     }
     [self.local loadFileURL:[NSURL fileURLWithPath:asset(@"web/index.html")] allowingReadAccessToURL:[NSURL fileURLWithPath:asset(@"web")]];
 }
-- (void)createDock{
-    self.tabs=@[@"table",@"agenda",@"school",@"me"];
-    self.dock=self.glassDisabled?[[UIVisualEffectView alloc]initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]]:material(YES);self.dock.clipsToBounds=YES;self.dock.layer.cornerRadius=33;
-    self.dock.hidden=YES;[self.view addSubview:self.dock];
-    self.selection=[[UIView alloc]initWithFrame:CGRectZero];self.selection.layer.cornerRadius=27;
-    self.selection.backgroundColor=[[UIColor systemBlueColor] colorWithAlphaComponent:.135];
-    self.selection.userInteractionEnabled=NO;
-    [self.dock.contentView addSubview:self.selection];
-    NSArray *titles=@[@"课表",@"日程",@"教务",@"我的"];
-    NSArray *icons=@[@"calendar",@"list.bullet.rectangle",@"graduationcap",@"person.crop.circle"];
-    UIButton *list[4];
-    for(NSInteger i=0;i<4;i++){
-        UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];
-        b.accessibilityLabel=titles[i];b.tag=i;
-        UIImageSymbolConfiguration *symbol=[UIImageSymbolConfiguration configurationWithPointSize:19 weight:5];
-        [b setImage:[UIImage systemImageNamed:icons[i] withConfiguration:symbol] forState:UIControlStateNormal];
-        UILabel *title=[[UILabel alloc]initWithFrame:CGRectZero];title.tag=701;title.text=titles[i];
-        title.font=[UIFont boldSystemFontOfSize:11];title.textAlignment=NSTextAlignmentCenter;
-        title.userInteractionEnabled=NO;
-        [b addSubview:title];
-        [b addTarget:self action:@selector(tapTab:) forControlEvents:UIControlEventTouchUpInside];
-        [self.dock.contentView addSubview:b];list[i]=b;
-    }
-    self.buttons=@[list[0],list[1],list[2],list[3]];
-#if !GK_PORTABLE
-    UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(scrub:)];
-    [self.dock.contentView addGestureRecognizer:pan];
-#endif
-}
-#if !GK_PORTABLE
-- (void)scrub:(UIPanGestureRecognizer *)pan{
-    if(self.revealed||self.hideDock||self.buttons.count!=4)return;
-    CGFloat unit=(self.dock.bounds.size.width-12)/4;
-    if(unit<1)return;
-    CGFloat x=[pan locationInView:self.dock.contentView].x;
-    CGFloat position=MIN(3,MAX(0,(x-6)/unit-.5));
-    if(pan.state==UIGestureRecognizerStateBegan||pan.state==UIGestureRecognizerStateChanged){
-        CGFloat h=self.dock.bounds.size.height-12;
-        self.selection.frame=CGRectMake(5+unit*position,4,unit+2,h+4);
-        self.selection.layer.cornerRadius=(h+4)/2;
-    }else if(pan.state==UIGestureRecognizerStateEnded){
-        [self tapTab:self.buttons[(NSInteger)(position+.5)]];
-    }else{
-        [UIView animateWithDuration:.25 animations:^{[self layoutDock];}];
-    }
-}
-#endif
-- (void)layoutDock{
-    if(!self.dock)return;
-    CGRect frame=self.dock.bounds;
-    if(frame.size.width<60||frame.size.height<28||self.buttons.count!=4)return;
-    BOOL compact=frame.size.height<60;
-    CGFloat unit=(frame.size.width-12)/4;
-    CGFloat h=frame.size.height-12;
-    for(NSInteger i=0;i<4;i++){
-        UIButton *b=self.buttons[i];
-        b.frame=CGRectMake(6+unit*i,6,unit,h);
-        b.imageEdgeInsets=compact?(UIEdgeInsets){0,0,0,0}:(UIEdgeInsets){-14,0,0,0};
-        b.tintColor=i==self.choice?[UIColor systemBlueColor]:[UIColor labelColor];
-        NSArray *views=b.subviews;
-        for(NSUInteger j=0;j<views.count;j++){
-            UIView *v=views[j];if(v.tag!=701)continue;
-            UILabel *l=(UILabel *)v;l.hidden=compact;l.textColor=b.tintColor;
-            l.frame=CGRectMake(0,h-20,unit,16);
-        }
-    }
-    self.selection.frame=CGRectMake(6+unit*self.choice,6,unit,h);
-    self.selection.layer.cornerRadius=h/2;
-}
-- (void)tapTab:(UIButton *)b{
-    if(self.revealed||self.hideDock)return;
-    self.choice=b.tag;
-    [UIView animateWithDuration:.39 delay:0 usingSpringWithDamping:.76 initialSpringVelocity:.5 options:4 animations:^{[self layoutDock];} completion:nil];
-    [self send:@"gkNativeTab" args:@[self.tabs[self.choice]]];
-}
-- (void)receiveDock:(NSString *)msg{
-    if(!self.dock){
-        @try{[self createDock];[self.view setNeedsLayout];}
-        @catch(id ex){
-            [self.dock removeFromSuperview];self.dock=nil;self.glassDisabled=YES;
-#if GK_PORTABLE
-            [self.local evaluateJavaScript:@"window.gkUseSystemDockFallback&&window.gkUseSystemDockFallback()" completionHandler:nil];
-#else
-            @try{[self createDock];[self.view setNeedsLayout];}
-            @catch(id fallbackError){[self bootProblem:@"导航暂时不可用，点按重试"];return;}
-#endif
-        }
-    }
-    [self finishBoot];
-    NSArray<NSString *> *parts=[msg componentsSeparatedByString:@"|"];
-    if(parts.count!=3||![self.tabs containsObject:parts[0]])return;
-    BOOL prior=self.hideDock;
-    self.hideDock=parts[1].boolValue;self.usingDark=parts[2].boolValue;
-#if !GK_PORTABLE
-    self.view.overrideUserInterfaceStyle=self.useSystemAppearance?UIUserInterfaceStyleUnspecified:(self.usingDark?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight);
-#else
-    self.view.overrideUserInterfaceStyle=self.usingDark?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight;
-#endif
-#if !GK_PORTABLE
-    if(prior!=self.hideDock&&!self.revealed&&!UIAccessibilityIsReduceMotionEnabled()){
-        self.dock.hidden=NO;self.dock.userInteractionEnabled=!self.hideDock;
-        [UIView animateWithDuration:.28 delay:0 usingSpringWithDamping:.84 initialSpringVelocity:.45 options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:^{
-            self.dock.alpha=self.hideDock?0:1;
-            self.dock.transform=self.hideDock?CGAffineTransformMakeTranslation(0,26):CGAffineTransformIdentity;
-        } completion:^(BOOL done){if(done)self.dock.hidden=self.revealed||self.hideDock;}];
-    }else if(prior==self.hideDock&&!self.revealed&&self.hideDock) {
-        self.dock.hidden=YES;
-    }else{
-        self.dock.userInteractionEnabled=!self.hideDock;self.dock.alpha=self.hideDock?0:1;
-        self.dock.transform=CGAffineTransformIdentity;
-        self.dock.hidden=self.revealed||self.hideDock;
-    }
-#else
-    self.dock.hidden=self.revealed||self.hideDock;
-#endif
-    NSInteger next=[self.tabs indexOfObject:parts[0]];
-    if(next!=self.choice){self.choice=next;[UIView animateWithDuration:.25 animations:^{[self layoutDock];}];}
-    else [self layoutDock];
-}
 - (void)viewDidLayoutSubviews{
     [super viewDidLayoutSubviews];
     CGRect bounds=self.view.bounds;
-    UIEdgeInsets insets=self.view.safeAreaInsets;
-    CGFloat w=bounds.size.width,h=bounds.size.height;
-    if(!(w>0&&h>0))return;
+    if(CGRectIsEmpty(bounds))return;
     self.bootLabel.frame=bounds;
-    self.retryLocal.frame=CGRectMake(w/2-86,h/2+48,172,48);
-#if !GK_PORTABLE
+    self.retryLocal.frame=CGRectMake(CGRectGetMidX(bounds)-92,CGRectGetMidY(bounds)+48,184,48);
     self.nativeUI.controller.view.frame=bounds;
     self.local.frame=CGRectMake(0,0,1,1);
-#else
-    self.local.frame=bounds;
-#endif
     self.panel.frame=bounds;
-    if(w-insets.left-insets.right<185||h-insets.top-insets.bottom<75)return;
-    CGFloat width=w-insets.left-insets.right-32;if(width>475)width=475;
-    CGFloat height=h<490?54:66;
-    CGFloat margin=insets.bottom>12?insets.bottom:12;
-    CGFloat contentWidth=w-insets.left-insets.right,contentHeight=h-insets.top-insets.bottom;
-    BOOL tabletTop=contentWidth>=975 && contentHeight>=515 && contentWidth>contentHeight && self.traitCollection.horizontalSizeClass==UIUserInterfaceSizeClassRegular;
-#if GK_PORTABLE
-    tabletTop=NO;
-#endif
-    if(tabletTop)width=MIN(400,contentWidth*.36);
-    self.dock.frame=CGRectMake(insets.left+(contentWidth-width)/2,tabletTop?insets.top+9:h-margin-height,width,height);
-    self.dock.layer.cornerRadius=height/2;[self layoutDock];
-    CGFloat safeWidth=w-insets.left-insets.right;
-    self.bar.frame=CGRectMake(insets.left+9,insets.top+4,safeWidth-18,55);
-    CGFloat barWidth=safeWidth-18;
-    self.closeButton.frame=CGRectMake(3,4,52,47);
-    self.backButton.frame=CGRectMake(52,4,39,47);
-    self.domain.frame=CGRectMake(91,1,barWidth-164,53);
-    self.action.frame=CGRectMake(barWidth-72,4,69,47);
-    CGFloat y=insets.top+64;
-    self.site.frame=CGRectMake(insets.left,y,safeWidth,h-y-insets.bottom);
 }
 - (void)send:(NSString *)method args:(NSArray *)args{
     if(!localPage(self.local.URL))return;
@@ -416,33 +219,35 @@ static UIButton *button(id target,SEL action,NSString *title){
 }
 - (void)notice:(NSString *)s{[self send:@"gkMessage" args:@[s]];}
 - (void)systemAppearance{
-#if !GK_PORTABLE
     if(!self.isViewLoaded||!localPage(self.local.URL))return;
     UIUserInterfaceStyle style=self.view.window.windowScene.traitCollection.userInterfaceStyle;
     if(style==UIUserInterfaceStyleUnspecified)style=self.traitCollection.userInterfaceStyle;
     [self send:@"gkSystemNight" args:@[@(style==UIUserInterfaceStyleDark)]];
-#endif
 }
-#if !GK_PORTABLE
 - (void)traitCollectionDidChange:(UITraitCollection *)previous{
     [super traitCollectionDidChange:previous];
     if([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previous])[self systemAppearance];
 }
-#endif
 - (void)resume{[self systemAppearance];[self send:@"gkSyncResume" args:[NSArray array]];}
 - (void)pause{[self send:@"gkSyncPause" args:[NSArray array]];}
 - (void)handle:(WKScriptMessage *)m{
     if(m.webView!=self.local||!m.frameInfo.isMainFrame||!localPage(self.local.URL))return;
     NSString *name=m.name;id body=m.body;
-#if !GK_PORTABLE
     if([name isEqualToString:@"layout"]){
         [self.nativeUI apply:str(body)];
         self.useSystemAppearance=self.nativeUI.followsSystem;
-        self.view.overrideUserInterfaceStyle=self.useSystemAppearance?UIUserInterfaceStyleUnspecified:(self.nativeUI.prefersNight?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight);
-        if(!self.started)[self finishBoot];
+        self.overrideUserInterfaceStyle=self.useSystemAppearance?UIUserInterfaceStyleUnspecified:(self.nativeUI.prefersNight?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight);
+        if(!self.started){ self.nativeUI.controller.view.hidden=NO; [self finishBoot]; }
         return;
     }
-#endif
+    if([name isEqualToString:@"outline"]){
+        if(![body isKindOfClass:[NSDictionary class]])return;
+        if(self.outlines.progress||self.outlines.file)return;
+        self.outlines=[GKOutlineReader new];
+        __weak GKHome *weakSelf=self;
+        [self.outlines open:body owner:self notice:^(NSString *s){[weakSelf notice:s];}];
+        return;
+    }
     if([name isEqualToString:@"release"]){[self releaseCommand:object(str(body))];return;}
     if([name isEqualToString:@"cache"]){
         NSString *s=str(body);
@@ -452,7 +257,6 @@ static UIButton *button(id target,SEL action,NSString *title){
         }
         return;
     }
-    if([name isEqualToString:@"dock"]){[self receiveDock:str(body)];return;}
     if([name isEqualToString:@"sync"]){[self command:object(str(body))];return;}
     if([name isEqualToString:@"school"]){
         if(self.inSync){[self emit:@"cancel"];[self removeSite];}
@@ -482,42 +286,50 @@ static UIButton *button(id target,SEL action,NSString *title){
     self.site=[[WKWebView alloc]initWithFrame:CGRectZero configuration:configuration];
     self.site.navigationDelegate=self;self.site.UIDelegate=self;
     self.site.allowsBackForwardNavigationGestures=!forSync;
-    self.site.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
-    [self.panel addSubview:self.site];
-    self.bar=self.glassDisabled?[[UIVisualEffectView alloc]initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]]:material(YES);self.bar.layer.cornerRadius=27.5;
-    self.domain=[[UILabel alloc]initWithFrame:CGRectZero];self.domain.numberOfLines=2;
-    self.domain.textAlignment=NSTextAlignmentCenter;self.domain.font=[UIFont systemFontOfSize:12];
+    self.site.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentAutomatic;
+    UIViewController *page=[UIViewController new];page.view=self.site;
+    self.domain=[[UILabel alloc] initWithFrame:CGRectMake(0,0,178,44)];
+    self.domain.numberOfLines=2;self.domain.textAlignment=NSTextAlignmentCenter;
+    self.domain.font=[UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+    self.domain.adjustsFontForContentSizeCategory=YES;
+    self.domain.adjustsFontSizeToFitWidth=YES;
     self.domain.text=@"东莞理工学院\n正在连接";
-    self.closeButton=button(self,@selector(closeSite),forSync?@"取消":@"完成");
-    self.backButton=button(self,@selector(goBack),@"");
-    [self.backButton setImage:[UIImage systemImageNamed:@"chevron.backward"] forState:UIControlStateNormal];
-    self.backButton.accessibilityLabel=@"返回上一页";
-    self.action=button(self,@selector(siteAction),forSync?@"重试":(self.menu.length?@"定位":@"刷新"));
-    [self.bar.contentView addSubview:self.closeButton];[self.bar.contentView addSubview:self.backButton];
-    [self.bar.contentView addSubview:self.domain];[self.bar.contentView addSubview:self.action];
-    [self.panel addSubview:self.bar];[self reveal:!forSync];[self.view setNeedsLayout];
+    page.navigationItem.titleView=self.domain;
+    UIBarButtonItem *close=[[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"xmark"] style:UIBarButtonItemStylePlain target:self action:@selector(closeSite)];
+    close.accessibilityLabel=forSync?@"取消查询":@"完成";
+    UIBarButtonItem *back=[[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"chevron.backward"] style:UIBarButtonItemStylePlain target:self action:@selector(goBack)];
+    back.accessibilityLabel=@"返回上一页";
+    page.navigationItem.leftBarButtonItems=@[close,back];
+    self.action=[[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:(!forSync&&self.menu.length)?@"scope":@"arrow.clockwise"] style:UIBarButtonItemStylePlain target:self action:@selector(siteAction)];
+    self.action.accessibilityLabel=forSync?@"重试":(self.menu.length?@"定位":@"刷新");
+    page.navigationItem.rightBarButtonItem=self.action;
+    UINavigationController *nav=[[UINavigationController alloc]initWithRootViewController:page];
+    self.schoolNavigation=nav;
+    [self addChildViewController:nav];
+    nav.view.frame=self.panel.bounds;
+    nav.view.autoresizingMask=UIViewAutoresizingFlexibleHeight|UIViewAutoresizingFlexibleWidth;
+    [self.panel addSubview:nav.view];[nav didMoveToParentViewController:self];
+    [self reveal:!forSync];[self.view setNeedsLayout];
 }
 - (void)reveal:(BOOL)b{
     if(!self.panel)return;
     self.revealed=b;self.panel.accessibilityElementsHidden=!b;
     self.panel.userInteractionEnabled=b;
-#if !GK_PORTABLE
     self.nativeUI.controller.view.accessibilityElementsHidden=b;
     if(b)[self.nativeUI.controller.view endEditing:YES];
-#else
-    self.local.accessibilityElementsHidden=b;
-#endif
     if(b)[self.view bringSubviewToFront:self.panel];
     else{[self.panel endEditing:YES];[self.view sendSubviewToBack:self.panel];}
-    self.dock.hidden=b||self.hideDock;
+    self.nativeUI.showingSchool=b;
 }
 - (void)removeSite{
     self.epoch++;self.siteReady=NO;
     if(self.site){
         self.site.navigationDelegate=nil;self.site.UIDelegate=nil;
         [self.site stopLoading];[self reveal:NO];[self.panel removeFromSuperview];
-        self.panel=nil;self.site=nil;self.bar=nil;
-        self.action=nil;self.backButton=nil;self.closeButton=nil;self.domain=nil;
+        [self.schoolNavigation willMoveToParentViewController:nil];
+        [self.schoolNavigation.view removeFromSuperview];[self.schoolNavigation removeFromParentViewController];
+        self.panel=nil;self.site=nil;self.schoolNavigation=nil;
+        self.action=nil;self.domain=nil;
     }
     self.revealed=NO;self.inSync=NO;self.ticket=nil;self.phase=nil;
 }
@@ -591,15 +403,11 @@ static UIButton *button(id target,SEL action,NSString *title){
     }];
 }
 - (void)delayedReject{
-#if !GK_PORTABLE
     NSInteger generation=self.epoch;
     NSString *token=self.ticket;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
         if(self.inSync&&self.epoch==generation&&[token isEqualToString:self.ticket])[self emit:@"blocked"];
     });
-#else
-    [self emit:@"blocked"];
-#endif
 }
 - (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)a decisionHandler:(void (^)(WKNavigationActionPolicy))decide{
     NSURL *url=a.request.URL;
@@ -677,7 +485,7 @@ static UIButton *button(id target,SEL action,NSString *title){
     }
     if(self.inSync){[self emit:(e.code<=-1200&&e.code>=-1206)?@"tls":@"network"];return;}
     self.domain.text=@"连接失败\n请检查网络后重试";
-    self.menu=@"";[self.action setTitle:@"刷新" forState:UIControlStateNormal];
+    self.menu=@"";self.action.image=[UIImage systemImageNamed:@"arrow.clockwise"];self.action.accessibilityLabel=@"刷新";
 }
 - (void)webView:(WKWebView *)w didFailNavigation:(WKNavigation *)n withError:(NSError *)e{[self failure:e page:w];}
 - (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e{[self failure:e page:w];}
@@ -710,14 +518,17 @@ static UIButton *button(id target,SEL action,NSString *title){
     return [root URLByAppendingPathComponent:name];
 }
 - (void)share:(NSURL *)u{
-    if(!u||self.presentedViewController)return;
+    if(!u)return;
+    UIViewController *owner=self;
+    while(owner.presentedViewController)owner=owner.presentedViewController;
+    if(!owner.view.window||owner.isBeingDismissed||[owner isKindOfClass:[UIActivityViewController class]])return;
     UIActivityViewController *vc=[[UIActivityViewController alloc]initWithActivityItems:@[u] applicationActivities:nil];
-    vc.popoverPresentationController.sourceView=self.view;
-    vc.popoverPresentationController.sourceRect=CGRectMake(self.view.bounds.size.width/2,self.view.bounds.size.height/2,1,1);
+    vc.popoverPresentationController.sourceView=owner.view;
+    vc.popoverPresentationController.sourceRect=CGRectMake(CGRectGetMidX(owner.view.bounds),CGRectGetMidY(owner.view.bounds),1,1);
     vc.completionWithItemsHandler=^(NSString *activity,BOOL done,NSArray *returned,NSError *err){
         [[NSFileManager defaultManager] removeItemAtURL:u error:0];
     };
-    [self presentViewController:vc animated:YES completion:nil];
+    [owner presentViewController:vc animated:YES completion:nil];
 }
 // Public release lookups use a separate ephemeral URL session. This never
 // uses the WebKit cookie store, and accepts no user-controlled download URL.

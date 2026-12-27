@@ -32,6 +32,42 @@ $Menu=Get-Content -LiteralPath "$WebPath/services.js" -Raw -Encoding utf8
 $Menu=($Menu -split 'window.GKServices=')[-1].Trim().TrimEnd(';')
 [void]($Menu | ConvertFrom-Json)
 [IO.File]::WriteAllText("$Dir/assets/menus.json",$Menu,[Text.UTF8Encoding]::new($false))
+# Turn the bundled, licensed Lucide paths into ordinary Android VectorDrawable
+# resources. No runtime SVG renderer or network icon service is necessary.
+function ConvertTo-GuankeVectorPath([System.Xml.XmlElement]$Node) {
+ switch($Node.LocalName) {
+   'path' {return $Node.GetAttribute('d')}
+   'line' {return "M$($Node.x1),$($Node.y1) L$($Node.x2),$($Node.y2)"}
+   'circle' {
+     $r=[double]$Node.r
+     return "M$([double]$Node.cx-$r),$($Node.cy) a$r,$r 0 1,0 $(2*$r),0 a$r,$r 0 1,0 $(-2*$r),0 Z"
+   }
+   'rect' {
+     $x=[double]$Node.x; $y=[double]$Node.y
+     $w=[double]$Node.width; $h=[double]$Node.height; $r=[double]$Node.rx
+     if($r -le 0){return "M$x,$y h$w v$h h$(-$w) Z"}
+     return "M$($x+$r),$y h$($w-2*$r) a$r,$r 0 0,1 $r,$r v$($h-2*$r) a$r,$r 0 0,1 $(-$r),$r h$(-$w+2*$r) a$r,$r 0 0,1 $(-$r),$(-$r) v$(-$h+2*$r) a$r,$r 0 0,1 $r,$(-$r) Z"
+   }
+   default {throw "Unsupported icon element $($Node.LocalName)"}
+ }
+}
+function Write-GuankeVectors([string]$Source,[string]$Folder){
+ [void][IO.Directory]::CreateDirectory($Folder)
+ $Icons=(((Get-Content -Raw -LiteralPath $Source -Encoding utf8) -split 'window\.GKIcons=')[-1].Trim().TrimEnd(';') | ConvertFrom-Json -AsHashtable)
+ foreach($Item in $Icons.GetEnumerator()){
+   if($Item.Key -notmatch '^[a-z][a-z0-9-]*$' -or $Item.Value -match '<[!?]'){throw 'Unexpected icon'}
+   $Svg=[xml]('<svg>'+$Item.Value+'</svg>')
+   $Segments=foreach($Node in $Svg.svg.ChildNodes){
+     $Path=ConvertTo-GuankeVectorPath $Node
+     if($Path -notmatch '^[Mm][MmLlAaCcVvHhTtQqSsZz0-9., +-]+$'){throw "Bad path in $($Item.Key)"}
+     '<path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.9" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="'+$Path+'"/>'
+   }
+   $Vector='<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">'+($Segments -join '')+'</vector>'
+   $Filename='gk_'+$Item.Key.Replace('-','_')+'.xml'
+   [IO.File]::WriteAllText((Join-Path $Folder $Filename),$Vector,[Text.UTF8Encoding]::new($false))
+ }
+}
+Write-GuankeVectors "$WebPath/icons.js" "$Dir/res/drawable"
 & "$Tools/aapt2.exe" compile --dir "$Dir/res" -o "$Dir/res.zip"
 & "$Tools/aapt2.exe" link -o "$Dir/initial.apk" -I $AndroidJar --manifest "$Src/AndroidManifest.xml" -A "$Dir/assets" -R "$Dir/res.zip" --auto-add-overlay --java "$Dir/gen" --no-auto-version
 $Sources=@(Get-ChildItem "$Src/java","$Dir/gen" -Filter '*.java' -Recurse | ForEach-Object {$_.FullName})

@@ -11,7 +11,11 @@ import org.json.*;
 /** Keeps adjacent native week views measured. Only translation changes during a drag. */
 final class WeekPager extends FrameLayout {
     final NativeUI ui;
-    final JSONObject model;
+    final JSONObject model,style;
+    float gapSize(boolean wide,int cols){
+        float base=style.optInt("gap",5);
+        return cols==7&&!wide?Math.min(8f,base):base;
+    }
     final JSONArray boards;
     final View[] panes=new View[3];
     final int slop,minSpeed,header,line,side;
@@ -21,17 +25,27 @@ final class WeekPager extends FrameLayout {
     VelocityTracker velocity;
     ValueAnimator animation;
     WeekPager(NativeUI app,JSONObject wk){
-        super(app.getContext());ui=app;model=wk;boards=wk.optJSONArray("boards");daily=wk.optBoolean("daily");
+        super(app.getContext());ui=app;model=wk;style=wk.optJSONObject("style")!=null?wk.optJSONObject("style"):new JSONObject();boards=wk.optJSONArray("boards");daily=wk.optBoolean("daily");
         ViewConfiguration config=ViewConfiguration.get(getContext());
         slop=config.getScaledTouchSlop();minSpeed=Math.max(ui.dp(420),config.getScaledMinimumFlingVelocity());
         boolean tablet=ui.getWidth()>=ui.dp(650);
         header=ui.dp(tablet?63:52);side=ui.dp(tablet?52:38);
         boolean landscape=ui.landscapeTablet();
-        int spare=ui.getHeight()-ui.dp(landscape?107:tablet?176:151)-header;
+        int spare=ui.safeHeight()-ui.dp(landscape?107:tablet?176:151)-header;
         if(wk.optBoolean("demo")&&!landscape)spare-=ui.dp(41);
         int minimum=ui.dp(tablet?53:48),maximum=ui.dp(tablet?91:63);
-        line=wk.optBoolean("short")?ui.dp(tablet?50:46):
-            Math.min(maximum,Math.max(minimum,spare/11));
+        int preferred=wk.optBoolean("short")?ui.dp(tablet?50:46):Math.min(maximum,Math.max(minimum,spare/11));
+        boolean single=false;
+        for(int i=0;i<boards.length();i++){
+            JSONObject b=boards.optJSONObject(i);if(b==null)continue;
+            JSONArray courses=b.optJSONArray("courses");if(courses==null)continue;
+            for(int j=0;j<courses.length();j++){
+                JSONObject c=courses.optJSONObject(j);
+                if(c.optInt("first")==c.optInt("last")){single=true;break;}
+            }
+        }
+        int minCard=(style.optInt("teacher")==1?14:0)+(style.optInt("time")==1?14:0)+(style.optInt("room",1)==1?14:0);
+        line=Math.max(preferred,ui.dp((single?25+minCard:(44+minCard)/2)+style.optInt("vertical",5)));
         setClipChildren(true);setClickable(true);setFocusable(true);
         setContentDescription(daily?"左右滑动选择日期":"左右滑动切换周次");
         for(int i=0;i<3;i++){
@@ -160,54 +174,13 @@ final class WeekPager extends FrameLayout {
         void course(JSONObject c){
             int first=c.optInt("first"),last=c.optInt("last"),day=c.optInt("day");
             if(first<1||last<first||last>11||day<1||day>cols)return;
-            int span=last-first+1,tone=c.optInt("tone");
-            boolean small=model.optBoolean("short"),single=span==1,thin=!wide&&cols==7;
-            int ink=ui.front(tone),pad=ui.dp(wide?10:thin?3:5);
-            String title=c.optString("title"),sub=c.optString("sub"),teacher=c.optString("teacher"),flag=c.optString("flag");
-            LinearLayout card=ui.column();
-            int base=ui.pale(tone),accent=ui.tint(tone);
-            GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{NativeUI.mix(base,accent,ui.night()?.13f:.084f),NativeUI.mix(base,Color.WHITE,ui.night()?.01f:.13f)});
-            bg.setCornerRadius(ui.dp(wide?15:thin?10:12));
-            bg.setStroke(c.optBoolean("live")?ui.dp(2):Math.max(1,ui.dp(.6f)),c.optBoolean("live")?accent:NativeUI.alpha(accent,25));
-            card.setBackground(bg);
-            card.setPadding(pad,ui.dp(single?2:wide?10:7),pad,ui.dp(single?2:wide?9:7));
-            if(!flag.isEmpty()&&!single){
-                TextView f=ui.bounded(flag,wide?12:10,ink,true,1);card.addView(f,ui.lp(-1,ui.dp(wide?23:16)));
-            }
-            int max=single?(small&&!sub.isEmpty()?1:2):span==2?(small?3:4):6;
-            int titleColor=NativeUI.mix(ink,ui.ink,ui.night()?.46f:.42f);
-            float font=wide?15:thin?11.6f:12.65f;
-            TextView name=ui.bounded(title,font,titleColor,true,max);
-            name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,font);
-            name.setGravity(Gravity.START|Gravity.TOP);name.setLineSpacing(ui.dp(1),1f);
-            name.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
-            name.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
-            if(!wide){
-                JSONArray lines=c.optJSONArray("balanced");
-                float approx=((ui.getWidth()-ui.dp(20)-side)/(float)cols-2*pad-ui.dp(thin?3:5));
-                int limit=(int)(approx/name.getPaint().measureText("课"));
-                if(lines!=null&&limit>=2&&limit<=5)name.setText(lines.optString(limit-2,title));
-            }
-            name.setMaxLines(single&& !sub.isEmpty()&&line<ui.dp(58)?1:max);
-            card.addView(name,new LinearLayout.LayoutParams(-1,0,1));
-            if(wide&&span>=2&&!teacher.isEmpty()&&!small){
-                TextView who=ui.bounded(teacher,12,NativeUI.mix(ink,ui.muted,.40f),false,1);
-                LinearLayout.LayoutParams p=ui.lp(-1,-2);p.bottomMargin=ui.dp(5);card.addView(who,p);
-            }
-            if(!sub.isEmpty()){
-                TextView room=ui.bounded(sub,wide?13:thin?10.25f:11.1f,ink,wide,single||small||wide?1:2);
-                room.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,wide?13:thin?10.25f:11.1f);
-                room.setFontFeatureSettings("tnum");
-                if(wide&&!single){
-                    LinearLayout place=ui.row();place.setGravity(Gravity.CENTER_VERTICAL);
-                    place.addView(new IconView(getContext(),"roomPin",ink),ui.lp(ui.dp(20),ui.dp(21)));
-                    place.addView(room,ui.flex(-2));card.addView(place,ui.lp(-1,-2));
-                }else card.addView(room,ui.lp(-1,-2));
-            }
-            if(!teacher.isEmpty()&&span>=3&&!wide)ui.place(card,ui.bounded(teacher,10,ink,false,1),3);
-            card.setContentDescription(title+" "+flag+" "+c.optString("time")+" "+sub+" "+teacher);
-            ui.tap(card,c.optString("action"));cell(card,day,first,span);
+            int span=last-first+1;
+            boolean thin=!wide&&cols==7;
+            int width=(ui.safeWidth()-ui.dp(wide?40:20)-side)/cols-ui.dp(gapSize(wide,cols));
+            if(split)width-=Math.min(ui.dp(380),Math.max(ui.dp(296),Math.round(.26f*ui.safeWidth())))/cols;
+            int height=span*line-ui.dp(style.optInt("vertical",5));
+            LinearLayout card=ui.components.course(c,style,wide,thin,model.optBoolean("short"),width,height,span);
+            cell(card,day,first,span);
         }
         void cell(View view,int column,int period,int length){
             view.setTag(new int[]{column,period,length});addView(view,new LayoutParams(1,1));
@@ -215,14 +188,14 @@ final class WeekPager extends FrameLayout {
         @Override protected void onMeasure(int ws,int hs){
             int width=MeasureSpec.getSize(ws),height=MeasureSpec.getSize(hs);
             float dx=(width-side-ui.dp(3))/(float)cols;
-            int gap=ui.dp(wide?4:cols==7?1.65f:2.55f);
+            int gap=ui.dp(gapSize(wide,cols)*.5f),gapY=ui.dp(style.optInt("vertical",5));
             for(int i=0;i<getChildCount();i++){
                 View v=getChildAt(i);int[] info=(int[])v.getTag();int col=info[0],period=info[1];
                 LayoutParams p=(LayoutParams)v.getLayoutParams();
                 int left=col==0?0:side+Math.round((col-1)*dx),right=col==0?side:side+Math.round(col*dx);
                 p.leftMargin=left+(col==0?0:gap);
-                p.topMargin=period==0?ui.dp(4):header+(period-1)*line+ui.dp(2.5f);
-                p.width=Math.max(1,right-p.leftMargin-(col==0?0:gap));p.height=period==0?header-ui.dp(9):line*info[2]-ui.dp(5);
+                p.topMargin=period==0?ui.dp(4):header+(period-1)*line+gapY/2;
+                p.width=Math.max(1,right-p.leftMargin-(col==0?0:gap));p.height=period==0?header-ui.dp(9):line*info[2]-gapY;
                 v.measure(MeasureSpec.makeMeasureSpec(p.width,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(p.height,MeasureSpec.EXACTLY));
             }
             setMeasuredDimension(width,height);
@@ -237,6 +210,8 @@ final class WeekPager extends FrameLayout {
                 float pad=ui.dp(1.5f);
                 c.drawRoundRect(side+i*dx+pad,header,side+(i+1)*dx-pad,getHeight()-ui.dp(5),ui.dp(13),ui.dp(13),grid);
             }
+            int lines=style.optInt("lines",1);
+            if(lines==0)return;
             for(int i=0;i<11;i++){
                 boolean cut=i==4||i==8;grid.setColor(NativeUI.alpha(ui.muted,cut?48:21));
                 grid.setStrokeWidth(Math.max(1,ui.density*(cut?.85f:.55f)));

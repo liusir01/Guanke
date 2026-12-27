@@ -22,6 +22,7 @@ struct Entry {
         return colors[max(0, int("tone")) % colors.count]
     }
     var icon: String {
+        if !self["symbol"].isEmpty, UIImage(systemName:self["symbol"]) != nil { return self["symbol"] }
         switch self["action"] {
         case "study:grade": return "chart.bar.fill"
         case "study:exam": return "doc.text"
@@ -40,13 +41,40 @@ struct Entry {
         case "study:teach": return "rectangle.on.rectangle"
         case "terms": return "calendar"
         case "addExam": return "calendar.badge.plus"
-        default: return "bell"
+        default: return "square.grid.2x2"
         }
     }
 }
 
 @MainActor final class Campus: ObservableObject {
     @Published var scene = Entry()
+    @Published var selected = "table"
+    @Published var external = false
+    private var pages: [String:Entry] = [:]
+    private var target: String?
+    private let keys = ["table","agenda","school","me"]
+    func choose(_ key:String) {
+        guard keys.contains(key), key != selected, !external else { return }
+        target = key
+        selected = key
+        dispatch("do","tab:"+key)
+    }
+    func accept(_ next:Entry) {
+        let tab = next["tab"]
+        guard keys.contains(tab) else { return }
+        if let requested = target, tab != requested, !next.flag("fault") { return }
+        target = nil
+        var plain = next.raw
+        plain.removeValue(forKey:"modal")
+        plain.removeValue(forKey:"toast")
+        if next.group("week").flag("demo") && !(pages["table"]?.group("week").flag("demo") ?? true) {
+            pages.removeAll()
+        }
+        pages[tab] = Entry(plain)
+        if selected != tab { selected = tab }
+        scene = next
+    }
+    func page(_ key:String) -> Entry { pages[key] ?? Entry() }
     @Published var toast = ""
     @Published var picking = false
     var handler: (String) -> Void
@@ -104,8 +132,12 @@ struct Entry {
               let data = try? JSONSerialization.jsonObject(with:bytes) else { return }
         let next = Entry(data)
         guard next.int("version") == 3 else { return }
-        campus.scene = next
+        campus.accept(next)
         campus.show(next["toast"])
+    }
+    @objc public var showingSchool: Bool {
+        get { campus.external }
+        set { campus.external = newValue }
     }
     @objc public var followsSystem: Bool { campus.scene["theme"] == "auto" }
     @objc public var prefersNight: Bool { campus.scene.flag("dark") }
@@ -133,93 +165,118 @@ struct Entry {
     }
     @objc public var panelKind: String { campus.scene.group("modal").items("rows").first?["type"] ?? "" }
     @objc public var panelTitle: String { campus.scene.group("modal")["title"] }
-    @objc public func smoke(_ key: String) { campus.tap(key) }
+    @objc public func smoke(_ key: String) {
+        if key.hasPrefix("tab:") { campus.choose(String(key.dropFirst(4))) }
+        else { campus.tap(key) }
+    }
     #endif
 }
 
-private struct Press: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) var quiet
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .contentShape(Rectangle())
-            .scaleEffect(configuration.isPressed && !quiet ? 0.964 : 1)
-            .opacity(configuration.isPressed ? 0.84 : 1)
-            .animation(quiet ? nil : .spring(response:0.28,dampingFraction:0.72),value:configuration.isPressed)
-    }
-}
 private extension View {
-    @ViewBuilder func bubble() -> some View {
+    @ViewBuilder func actionMaterial(prominent: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.interactive(),in:.capsule)
+            if prominent { self.buttonStyle(.glassProminent) }
+            else { self.buttonStyle(.glass) }
         } else {
-            self.background(.regularMaterial,in:Capsule())
+            if prominent { self.buttonStyle(.borderedProminent) }
+            else { self.buttonStyle(.bordered) }
         }
     }
-    @ViewBuilder func panelGlass() -> some View {
+    @ViewBuilder func glassCard(_ radius:CGFloat = 18) -> some View {
+        let shape = RoundedRectangle(cornerRadius:radius,style:.continuous)
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular,in:.rect(cornerRadius:30))
-        } else {
-            self.background(.regularMaterial,in:RoundedRectangle(cornerRadius:30,style:.continuous))
-        }
+            self.glassEffect(.regular.interactive(),in:shape)
+        } else { self.background(.regularMaterial,in:shape) }
+    }
+    @ViewBuilder func bubble() -> some View {
+        if #available(iOS 26.0, *) { self.glassEffect(.regular.interactive(),in:.capsule) }
+        else { self.background(.regularMaterial,in:Capsule()) }
     }
     func surface(_ radius: CGFloat = 19) -> some View {
-        self.background(Color(uiColor:.secondarySystemGroupedBackground).opacity(0.82),
+        self.background(Color(uiColor:.secondarySystemGroupedBackground),
                         in:RoundedRectangle(cornerRadius:radius,style:.continuous))
-            .overlay(RoundedRectangle(cornerRadius:radius,style:.continuous)
-                .strokeBorder(.white.opacity(0.23),lineWidth:0.65))
+    }
+    @ViewBuilder func adaptTabs() -> some View {
+        if #available(iOS 18.0, *) { self.tabViewStyle(.sidebarAdaptable) }
+        else { self }
+    }
+}
+
+private struct LocalImport: ViewModifier {
+    @EnvironmentObject var app: Campus
+    let sheet: Bool
+    func body(content: Content) -> some View {
+        let presented = Binding<Bool>(get:{
+            app.picking && sheet == !app.scene.group("modal").empty
+        },set:{ if !$0 { app.picking = false } })
+        content.fileImporter(isPresented:presented, allowedContentTypes:[
+            UTType.json,UTType.spreadsheet,UTType(filenameExtension:"xls") ?? .data,
+            UTType(filenameExtension:"xlsx") ?? .data]) { result in
+                if case let .success(url) = result { app.restore(url) }
+        }
+    }
+}
+
+private struct Announcement: View {
+    @EnvironmentObject var app: Campus
+    var body: some View {
+        if !app.toast.isEmpty {
+            Text(app.toast).font(.subheadline.weight(.medium))
+                .multilineTextAlignment(.center)
+                .padding(.vertical,12).padding(.horizontal,18)
+                .background(.regularMaterial,in:RoundedRectangle(cornerRadius:22))
+                .frame(maxWidth:500).padding(.horizontal,18).padding(.top,8)
+                .allowsHitTesting(false).transition(.opacity.combined(with:.move(edge:.top)))
+        }
     }
 }
 
 private struct Home: View {
     @EnvironmentObject var app: Campus
-    @Environment(\.accessibilityReduceMotion) var quiet
-    @Environment(\.colorScheme) var scheme
+    private var presenting: Binding<Bool> {
+        Binding(get:{ !app.scene.group("modal").empty && !app.external },
+                set:{ visible in
+                    if !visible && !app.external && !app.scene.group("modal").empty {
+                        app.tap("close")
+                    }
+                })
+    }
     var body: some View {
-        let data = app.scene
-        let panel = data.group("modal")
-        let dark = scheme == .dark
-        let tint: [Color] = dark ?
-          [Color(red:0.055,green:0.12,blue:0.21),Color(red:0.10,green:0.09,blue:0.19),Color(red:0.045,green:0.15,blue:0.20)] :
-          [Color(red:0.934,green:0.961,blue:1),Color(red:0.970,green:0.978,blue:0.998),Color(red:0.942,green:0.971,blue:0.989)]
-        ZStack {
-            LinearGradient(colors:tint,startPoint:.topLeading,endPoint:.bottomTrailing).ignoresSafeArea()
-            if !data.empty {
-                Landing(screen:data)
-                    .frame(maxWidth:1460)
-                    .id(data["tab"])
-                    .transition(.opacity.combined(with:.scale(scale:0.979)))
-                    .allowsHitTesting(panel.empty)
-                    .accessibilityHidden(!panel.empty)
-            }
-            if !panel.empty {
-                Color.black.opacity(dark ? 0.40 : 0.22).ignoresSafeArea()
-                    .onTapGesture { if !panel.flag("form") { app.back() } }
-                    .transition(.opacity).zIndex(2)
-                FormPanel(data:panel)
-                    .id(panel["key"])
-                    .transition(.asymmetric(
-                        insertion:.move(edge:.bottom).combined(with:.opacity),
-                        removal:.scale(scale:0.97,anchor:.bottom).combined(with:.opacity)))
-                    .zIndex(3)
-            }
-            if !app.toast.isEmpty {
-                Text(app.toast)
-                    .font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
-                    .foregroundStyle(.white).padding(.vertical,13).padding(.horizontal,20)
-                    .background(.black.opacity(0.84),in:Capsule()).padding(.horizontal,20)
-                    .frame(maxWidth:500,maxHeight:.infinity,alignment:.bottom).padding(.bottom,94)
-                    .transition(.move(edge:.bottom).combined(with:.opacity)).zIndex(4)
-                    .allowsHitTesting(false)
-            }
+        let selected = Binding<String>(get:{ app.selected },set:{ app.choose($0) })
+        TabView(selection:selected) {
+            TabScreen(key:"table")
+                .tabItem { Label("课表",systemImage:"calendar") }.tag("table")
+            TabScreen(key:"agenda")
+                .tabItem { Label("日程",systemImage:"checklist") }.tag("agenda")
+            TabScreen(key:"school")
+                .tabItem { Label("教务",systemImage:"graduationcap.fill") }.tag("school")
+            TabScreen(key:"me")
+                .tabItem { Label("我的",systemImage:"person.crop.circle") }.tag("me")
         }
-        .fileImporter(isPresented:$app.picking,allowedContentTypes:[UTType.json,UTType.spreadsheet,
-            UTType(filenameExtension:"xls") ?? .data,UTType(filenameExtension:"xlsx") ?? .data]) { result in
-            if case let .success(url) = result { app.restore(url) }
+        .adaptTabs()
+        .modifier(LocalImport(sheet:false))
+        .overlay(alignment:.top) { Announcement() }
+        .sheet(isPresented:presenting) {
+            FormPanel()
+                .environmentObject(app)
+                .modifier(LocalImport(sheet:true))
+                .presentationDragIndicator(.visible)
+                .interactiveDismissDisabled(app.scene.group("modal").flag("form"))
         }
-        .buttonStyle(Press())
-        .animation(quiet ? nil : .spring(response:0.35,dampingFraction:0.86),value:data["tab"])
-        .animation(quiet ? nil : .spring(response:0.40,dampingFraction:0.88),value:panel["key"])
-        .animation(quiet ? nil : .easeOut(duration:0.25),value:app.toast)
+        .environment(\.locale,Locale(identifier:"zh-Hans"))
+        .preferredColorScheme(app.scene["theme"]=="dark" ? .dark : app.scene["theme"]=="light" ? .light:nil)
+    }
+}
+
+private struct TabScreen: View {
+    @EnvironmentObject var app: Campus
+    let key: String
+    var body: some View {
+        let data = app.page(key)
+        NavigationStack {
+            if data.empty { ProgressView().controlSize(.large) }
+            else { Landing(screen:data) }
+        }
     }
 }
 
@@ -229,39 +286,115 @@ private struct Landing: View {
     let screen: Entry
     var week: Entry { screen.group("week") }
     var body: some View {
-        let wk = week
-        let boards = wk.items("boards")
+        let boards = week.items("boards")
         GeometryReader { geo in
-            let large = size == .regular && geo.size.width >= 690
-            let landscape = large && geo.size.width >= 975 && geo.size.height >= 515 && geo.size.width>geo.size.height
-            let split = landscape && boards.count==3 && !wk.flag("daily")
-            let margin: CGFloat = large ? 20 : 8
-            let paneWidth = min(max(280,geo.size.width*0.255),375)
-            VStack(spacing:landscape ? 12:large ? 10:4) {
-                TopBar(data:screen,landscape:landscape)
-                    .padding(.horizontal,large ? 26:15).padding(.top,landscape ? 9:large ? 12:2)
-                HStack(alignment:.top,spacing:17) {
-                    ScrollView(showsIndicators:false) {
-                        VStack(spacing:large ? 11:7) {
-                            if !wk.empty {
-                                WeekBanner(week:wk,split:split)
-                                SwipeWeek(week:wk,split:split,availableHeight:geo.size.height)
-                            }
-                            ListRows(rows:screen.items("rows"))
-                        }.padding(.top,3).padding(.bottom,landscape ? 22:wk.empty ? 104:18)
+            let regular = size == .regular && geo.size.width >= 690
+            let split = regular && geo.size.width >= 965 && geo.size.height >= 455 &&
+                        geo.size.width>geo.size.height && boards.count==3 && !week.flag("daily")
+            let margin:CGFloat = regular ? 19:7
+            HStack(alignment:.top,spacing:18) {
+                ScrollView {
+                    VStack(alignment:.leading,spacing:regular ? 12:8) {
+                        if !week.empty {
+                            WeekBanner(week:week,split:split)
+                            SwipeWeek(week:week,split:split,availableHeight:geo.size.height)
+                        } else if !screen["sub"].isEmpty {
+                            Text(screen["sub"]).font(.subheadline).foregroundStyle(.secondary)
+                                .padding(.horizontal,5).padding(.bottom,4)
+                        }
+                        ListRows(rows:screen.items("rows"))
                     }
-                    .frame(maxWidth:wk.empty && large ? 830:.infinity)
-                    .padding(.bottom,landscape || wk.empty ? 0:77)
-                    if split {
-                        DayInspector(board:boards[1],term:wk["term"],demo:wk.flag("demo"))
-                            .frame(width:paneWidth).padding(.top,3)
-                            .transition(.move(edge:.trailing).combined(with:.opacity))
+                    .padding(.top,week.empty ? 12:4).padding(.bottom,18)
+                    .frame(maxWidth:week.empty ? 910:.infinity)
+                    .frame(maxWidth:.infinity)
+                }.scrollIndicators(.hidden)
+                if split {
+                    DayInspector(board:boards[1],term:week["term"],demo:week.flag("demo"))
+                        .frame(width:min(max(286,geo.size.width*0.263),382))
+                        .padding(.top,4)
+                }
+            }
+            .padding(.horizontal,week.empty ? max(16,margin):margin)
+            .frame(maxWidth:.infinity,maxHeight:.infinity)
+            .toolbar { ScreenToolbar(screen:screen,compact:geo.size.width<384) }
+        }
+        .background(Color(uiColor:.systemGroupedBackground))
+        .navigationTitle(week.empty ? screen["title"] : "")
+        .navigationBarTitleDisplayMode(week.empty ? .large:.inline)
+    }
+}
+
+private struct ScreenToolbar: ToolbarContent {
+    @EnvironmentObject var app: Campus
+    let screen: Entry
+    let compact: Bool
+    var week: Entry { screen.group("week") }
+    private var daily: Bool { week.flag("daily") }
+    var body: some ToolbarContent {
+        if !week.empty {
+            ToolbarItem(placement:.navigationBarLeading) {
+                Button { app.tap("weeks") } label: {
+                    HStack(spacing:6) {
+                        Image(systemName:"calendar").font(.body)
+                        VStack(alignment:.leading,spacing:1) {
+                            Text(screen["title"]).font(.headline)
+                            Text(screen["sub"]).font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                        }.lineLimit(1).minimumScaleFactor(0.74)
+                    }
+                }.accessibilityLabel("选择教学周，当前"+screen["title"])
+            }
+            if !compact {
+                ToolbarItem(placement:.principal) {
+                    Picker("课表视图",selection:Binding(get:{ daily },set:{ app.tap($0 ? "view:day":"view:week") })) {
+                        Label("周课表",systemImage:"calendar").tag(false)
+                        Label("日课表",systemImage:"list.bullet").tag(true)
+                    }.pickerStyle(.segmented).frame(width:87)
+                }
+            }
+            ToolbarItemGroup(placement:.navigationBarTrailing) {
+                if compact {
+                    Button { app.tap(daily ? "view:week":"view:day") } label: {
+                        Label(daily ? "周课表":"日课表",systemImage:daily ? "calendar":"list.bullet")
                     }
                 }
-                .padding(.horizontal,wk.empty ? max(15,margin) : margin)
-                .frame(maxWidth:.infinity)
+                Button { app.tap("syncMain") } label: {
+                    if week.flag("busy") { ProgressView() }
+                    else { Label("同步",systemImage:"arrow.triangle.2.circlepath") }
+                }.accessibilityLabel(week.flag("busy") ? "查看同步进度":"手动同步课表和调停课")
+                Menu {
+                    Section {
+                        item("回到今天","calendar.badge.clock","today")
+                        item("找课程","magnifyingglass","find")
+                        item("添加日程","calendar.badge.plus","newEvent")
+                        item("调停课","arrow.left.arrow.right","changes")
+                    }
+                    Section("课表管理") {
+                        item("课程与学期","books.vertical","terms")
+                        item("添加课程","plus.rectangle.on.rectangle","add")
+                        item("查询空闲","cup.and.saucer","free")
+                        item("本周课量","chart.bar","summaryPanel")
+                        item(week.flag("overview") ? "收起概览":"下节课","clock.badge.checkmark","overview")
+                        item("作息时间","clock","bells")
+                        item("课表样式","paintpalette","grid:open")
+                        item("同步记录","clock.arrow.circlepath","syncPanel")
+                        item("显示设置","slider.horizontal.3","settings")
+                    }
+                } label: { Label("更多课表操作",systemImage:"ellipsis") }
+                    .accessibilityLabel("更多课表操作")
+            }
+        } else {
+            ToolbarItem(placement:.navigationBarTrailing) {
+                let key = screen["tab"]
+                Button { app.tap(screen["action"]) } label: {
+                    if key=="school" { Label("学校原站",systemImage:"safari") }
+                    else if key=="agenda" { Label("添加日程",systemImage:"plus") }
+                    else { Label("显示设置",systemImage:"slider.horizontal.3") }
+                }
             }
         }
+    }
+    private func item(_ label:String,_ icon:String,_ key:String) -> some View {
+        Button { app.tap(key) } label: { Label(label,systemImage:icon) }
     }
 }
 
@@ -340,10 +473,9 @@ private struct DayInspector: View {
                 }.bubble()
                 if demo {
                     Button { app.tap("syncMain") } label: {
-                        Text("登录教务").font(.subheadline.bold()).foregroundStyle(.white)
-                            .frame(maxWidth:.infinity,minHeight:44)
-                            .background(Color(red:0.09,green:0.38,blue:0.82),in:Capsule())
-                    }
+                        Label("登录教务",systemImage:"person.badge.key.fill")
+                            .font(.subheadline.bold()).frame(maxWidth:.infinity,minHeight:34)
+                    }.actionMaterial(prominent:true)
                 }
             }.padding(18).surface(25)
             VStack(alignment:.leading,spacing:16) {
@@ -352,58 +484,6 @@ private struct DayInspector: View {
             }.padding(18).surface(25).padding(.top,6).padding(.bottom,18)
         }
         .id(board["action"])
-    }
-}
-
-private struct TopBar: View {
-    @EnvironmentObject var app: Campus
-    let data: Entry
-    let landscape: Bool
-    @Environment(\.horizontalSizeClass) var size
-    var body: some View {
-        let wk = data.group("week")
-        let tab = data["tab"]
-        HStack(spacing:7) {
-            if !wk.empty {
-                Button { app.tap("weeks") } label: {
-                    HStack(spacing:landscape ? 12:7) {
-                        if size == .regular || !wk.flag("canToday") {
-                            Image(systemName:"calendar").font(.system(size:landscape ? 21:16,weight:.medium))
-                                .foregroundStyle(.blue).frame(width:landscape ? 43:31,height:landscape ? 43:33).bubble()
-                        }
-                        VStack(alignment:.leading,spacing:2) {
-                            Text(data["title"]).font(.system(size:landscape ? 23:20,weight:.bold,design:.rounded))
-                            Text(data["sub"]).font(.system(size:12)).foregroundStyle(.primary.opacity(0.70)).monospacedDigit()
-                        }.lineLimit(1).minimumScaleFactor(0.69)
-                    }.accessibilityElement(children:.ignore).accessibilityLabel("选择教学周，当前"+data["title"])
-                }.frame(maxWidth:.infinity,alignment:.leading)
-                if wk.flag("canToday") {
-                    Button("今") { app.tap("today") }.font(.subheadline.bold())
-                        .frame(width:39,height:40).bubble().accessibilityLabel("回到今天")
-                }
-                Picker("课表视图",selection:Binding(get:{ wk.flag("daily") },set:{ app.tap($0 ? "view:day" : "view:week") })) {
-                    Text("周").tag(false)
-                    Text("日").tag(true)
-                }.pickerStyle(.segmented).frame(width:80)
-                Button { app.tap("syncMain") } label: {
-                    HStack(spacing:4) {
-                        if wk.flag("busy") { ProgressView().controlSize(.small) }
-                        else { Image(systemName:"arrow.triangle.2.circlepath").font(.system(size:13,weight:.semibold)) }
-                        Text("同步").font(.system(size:14,weight:.semibold))
-                    }.foregroundStyle(.blue).frame(height:40).padding(.horizontal,10)
-                }.bubble().accessibilityLabel(wk.flag("busy") ? "查看同步进度" : "手动同步课表和调停课")
-                Button { app.tap("tableMenu") } label: {
-                    Image(systemName:"ellipsis").font(.body.bold()).frame(width:40,height:40)
-                }.bubble().accessibilityLabel("更多课表操作")
-            } else {
-                Caption(title:data["title"],sub:data["sub"],size:25)
-                Spacer()
-                Button { app.tap(data["action"]) } label: {
-                    Text(tab=="school" ? "学校原站" : tab=="agenda" ? "＋ 添加" : "外观")
-                        .font(.subheadline.bold()).foregroundStyle(.blue).padding(.horizontal,15).frame(height:42)
-                }.bubble()
-            }
-        }.frame(minHeight:landscape ? 66:51)
     }
 }
 
@@ -422,10 +502,10 @@ private struct WeekBanner: View {
                     sub:demo && !busy ? "" : week["stamp"],size:14)
                 Spacer(minLength:5)
                 Button { app.tap(demo ? "syncMain" : "syncPanel") } label: {
-                    Text(demo && !busy ? "登录教务" : "查看")
+                    Label(demo && !busy ? "登录教务" : "查看",systemImage:demo && !busy ? "person.crop.circle" : "info.circle")
                         .font(.subheadline.bold()).foregroundStyle(.blue)
-                        .padding(.horizontal,10).frame(height:38)
-                }
+                        .frame(minHeight:26)
+                }.actionMaterial()
             }.padding(.leading,14).padding(.trailing,7).padding(.vertical,1).surface()
         }
         if !next.empty && week.flag("overview") { LineItem(item:next) }
@@ -444,110 +524,78 @@ private struct WeekBanner: View {
     }
 }
 
-// Keep three pages alive. Horizontal movement never asks the model to render.
+// The page control owns pan tracking, deceleration and accessibility. Each
+// board keeps its real week/day identity while we replace its two neighbors.
 private struct SwipeWeek: View {
     @EnvironmentObject var app: Campus
-    @Environment(\.accessibilityReduceMotion) var quiet
+    @Environment(\.horizontalSizeClass) private var size
     let week: Entry
     let split: Bool
     let availableHeight: CGFloat
-    @State private var shift: CGFloat = 0
-    @State private var settling = false
-    @State private var horizontal: Bool?
-    @GestureState private var tracking = false
-    @Environment(\.horizontalSizeClass) private var size
     private var tall: Bool { size == .regular }
     private var step: CGFloat {
-        if week.flag("short") { return tall ? 54:49 }
-        if split { return min(94,max(51,(availableHeight-177)/11)) }
-        let extra:CGFloat = week.flag("demo") ? 48:0
-        if tall { return min(96,max(54,(availableHeight-242-extra)/11)) }
-        return max(49,min(63,(availableHeight-205-extra)/11))
+        let reserved:CGFloat = (tall ? 91:82) + (week.flag("demo") && !split ? 50:0)
+        let ideal = (availableHeight-reserved) / 11
+        let base:CGFloat = week.flag("short") ? max(42,min(ideal,tall ? 59:49)) :
+            max(tall ? 49:46,min(ideal,tall ? 92:68))
+        let style = week.group("style")
+        let single = week.items("boards").contains { b in
+            b.items("courses").contains { c in c.int("first")==c.int("last") }
+        }
+        let hasTeacher = style.int("teacher")==1 ? 1:0
+        let count = hasTeacher + style.int("time") + style.int("room")
+        let needed = CGFloat(single ? 25+14*count:(46+14*count)/2)
+        return max(base,needed+CGFloat(style.int("vertical")))
     }
-    private var daysHeight: CGFloat { tall ? 63 : 52 }
     var body: some View {
         let boards = week.items("boards")
         let daily = week.flag("daily")
+        let header:CGFloat = tall ? 60:52
         let current = boards.count == 3 ? boards[1]["action"] : ""
+        let binding = Binding<String>(get:{ current },set:{ key in
+            if key != current && !key.isEmpty && app.selected=="table" { app.tap(key) }
+        })
         GeometryReader { geo in
-            let width = geo.size.width
-            ZStack(alignment:.topLeading) {
-                ForEach(boards.indices,id:\.self) { i in
-                    if !boards[i].empty {
-                        Board(data:boards[i],times:week.raw["times"] as? [[String]] ?? [],
-                              split:split,daily:daily,short:week.flag("short"),wide:tall,
-                              width:width,step:step,head:daysHeight)
-                            .frame(width:width,height:geo.size.height,alignment:.topLeading)
-                            .offset(x:CGFloat(i-1)*width + shift)
-                            .accessibilityHidden(i != 1)
-                            .allowsHitTesting(i==1 && !settling)
-                    }
+            TabView(selection:binding) {
+                ForEach(boards.filter { !$0.empty }.map(BoardPage.init)) { page in
+                    Board(data:page.board,style:week.group("style"),times:week.raw["times"] as? [[String]] ?? [],
+                          split:split,daily:daily,short:week.flag("short"),wide:tall,
+                          width:geo.size.width,step:step,head:header)
+                        .frame(width:geo.size.width,height:geo.size.height,alignment:.topLeading)
+                        .tag(page.id)
                 }
             }
-            .frame(width:width,height:geo.size.height,alignment:.topLeading)
-            .contentShape(Rectangle()).clipped()
-            .simultaneousGesture(swipe(width,boards))
+            .tabViewStyle(.page(indexDisplayMode:.never))
         }
-        .frame(height:daysHeight+(daily ? 0 : 11*step+4))
-        .onChange(of:current) { _ in reset() }
-        .onChange(of:tracking) { active in
-            if !active && !settling && shift != 0 { snapBack() }
-            if !active { horizontal = nil }
-        }
-        .accessibilityAction(named: Text(daily ? "前一天" : "上一周")) {
-            if boards.count == 3 { app.tap(boards[0]["action"]) }
-        }
-        .accessibilityAction(named: Text(daily ? "后一天" : "下一周")) {
-            if boards.count == 3 { app.tap(boards[2]["action"]) }
-        }
+        .frame(height:header+(daily ? 0:11*step+4))
     }
-    func reset() {
-        var t = Transaction(animation:nil)
-        t.disablesAnimations = true
-        withTransaction(t) { shift = 0; settling = false; horizontal = nil }
-    }
-    func snapBack() {
-        withAnimation(quiet ? nil : .spring(response:0.28,dampingFraction:0.80)) { shift = 0 }
-    }
-    func swipe(_ width: CGFloat, _ boards: [Entry]) -> some Gesture {
-        DragGesture(minimumDistance:13)
-            .updating($tracking) { _,state,_ in state = true }
-            .onChanged { value in
-                guard !settling, boards.count == 3, width > 1 else { return }
-                let dx = value.translation.width
-                if horizontal == nil { horizontal = abs(dx) > 1.14*abs(value.translation.height) }
-                guard horizontal == true else { return }
-                let gain: CGFloat = boards[dx<0 ? 2:0].empty ? 0.2 : 1
-                shift = min(width,max(-width,dx*gain))
-            }
-            .onEnded { value in
-                guard !settling, boards.count==3, horizontal==true else { return }
-                horizontal = nil
-                let dx = value.translation.width
-                let predicted = value.predictedEndTranslation.width
-                let target = dx<0 ? 2:0
-                let action = boards[target]["action"]
-                guard !action.isEmpty, abs(dx)>width*0.23 || (abs(predicted)>width*0.42 && dx*predicted>0)
-                else { snapBack(); return }
-                settling = true
-                let duration = quiet ? 0.0 : min(0.22,max(0.12,0.27*(1-Double(abs(shift)/width))))
-                withAnimation(quiet ? nil : .timingCurve(0.18,0.77,0.28,1,duration:duration)) {
-                    shift = dx < 0 ? -width : width
-                }
-                DispatchQueue.main.asyncAfter(deadline:.now()+duration) {
-                    guard settling else { return }
-                    app.tap(action)
-                    DispatchQueue.main.asyncAfter(deadline:.now()+1) {
-                        if settling { reset() }
-                    }
-                }
-            }
+}
+private struct BoardPage: Identifiable {
+    let board: Entry
+    var id: String { board["action"] }
+    init(_ data: Entry) { board = data }
+}
+
+private struct CourseSurface: ViewModifier {
+    let item: Entry
+    let style: Entry
+    let thin: Bool
+    func body(content:Content) -> some View {
+        let color = item.accent
+        let live = item.flag("live")
+        let radius = min(style.int("radius"),thin ? 16:20)
+        let shape = RoundedRectangle(cornerRadius:CGFloat(radius),style:.continuous)
+        let tint = [0.075,0.155,0.28][max(0,min(2,style.int("depth")))]
+        content.background(color.opacity(tint + (live ? 0.09:0)),in:shape)
+            .background(Color(uiColor:.secondarySystemGroupedBackground),in:shape)
+            .clipShape(shape).contentShape(shape)
     }
 }
 
 private struct Board: View {
     @EnvironmentObject var app: Campus
     let data: Entry
+    let style: Entry
     let times: [[String]]
     let split, daily, short, wide: Bool
     let width, step, head: CGFloat
@@ -572,7 +620,7 @@ private struct Board: View {
                     }
                 }
                 ForEach(times.indices,id:\.self) { i in
-                    Rectangle().fill(Color.secondary.opacity(i==4 || i==8 ? 0.20:0.105))
+                    Rectangle().fill(Color.secondary.opacity(style.int("lines")==0 ? 0 : i==4 || i==8 ? 0.20:0.105))
                         .frame(width:max(0,width-16),height:i==4 || i==8 ? 0.9:0.6)
                         .offset(x:8,y:head+CGFloat(i)*step)
                     axis(i).offset(y:head+CGFloat(i)*step)
@@ -617,56 +665,89 @@ private struct Board: View {
         let start = row.int("first")
         let span = max(1,row.int("last")-start+1)
         let thin = !wide && data.int("cols")==7
-        let gap: CGFloat = wide ? 8:thin ? 3.6:5.5
-        let w = max(1,cell-gap), h = max(1,step*CGFloat(span)-5)
-        let color = row.accent
-        let shape = RoundedRectangle(cornerRadius:wide ? 16:thin ? 10:12,style:.continuous)
-        let art = LinearGradient(colors:[color.opacity(0.19),color.opacity(0.102)],startPoint:.topLeading,endPoint:.bottomTrailing)
+        let spacing = CGFloat(style.int("vertical"))
+        let gap = min(CGFloat(style.int("gap")),thin ? 8:12)
+        let w = max(1,cell-gap), h = max(1,step*CGFloat(span)-spacing)
         return Button { app.tap(row["action"]) } label: {
-            content(row,span,w,h,thin)
+            CourseText(row:row,style:style,span:span,width:w,height:h,thin:thin,wide:wide,short:short)
                 .frame(width:w,height:h,alignment:.topLeading)
-                .background(art,in:shape)
-                .overlay(shape.strokeBorder(color.opacity(row.flag("live") ? 0.96:0.10),lineWidth:row.flag("live") ? 2:0.65))
-                .clipShape(shape)
+                .modifier(CourseSurface(item:row,style:style,thin:thin))
         }
+        .buttonStyle(.plain)
         .accessibilityLabel([row["title"],row["flag"],row["time"],row["sub"],row["teacher"]].joined(separator:" "))
-        .offset(x:side+CGFloat(row.int("day")-1)*cell+gap/2,y:head+CGFloat(start-1)*step+2.5)
-    }
-    func content(_ row: Entry,_ span:Int,_ w:CGFloat,_ h:CGFloat,_ thin:Bool) -> some View {
-        let single = span==1
-        let lines = single ? (short || h<54 ? 1:2):span==2 ? (short ? 3:4):6
-        let pad:CGFloat = wide ? 10:thin ? 3:5
-        let font:CGFloat = wide ? 15:thin ? 11.7:12.6
-        let capacity = Int(max(0,(w-2*pad)/font))
-        let names = row.raw["balanced"] as? [String] ?? []
-        let title = !wide && names.indices.contains(capacity-2) ? names[capacity-2]:row["title"]
-        return VStack(alignment:.leading,spacing:single ? 1:4) {
-            if !row["flag"].isEmpty && !single {
-                Text(row["flag"]).font(.system(size:wide ? 12:10,weight:.bold))
-                    .foregroundStyle(.primary.opacity(0.82)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            Text(title).font(.system(size:font,weight:.semibold))
-                .lineLimit(lines).minimumScaleFactor(0.86)
-                .multilineTextAlignment(.leading).lineSpacing(1.25)
-            Spacer(minLength:0)
-            if !row["teacher"].isEmpty && (span>2 || wide && span>1 && !short) {
-                Text(row["teacher"]).font(.system(size:wide ? 12:10)).foregroundStyle(.primary.opacity(0.70)).lineLimit(1)
-            }
-            if !row["sub"].isEmpty {
-                HStack(alignment:.firstTextBaseline,spacing:3) {
-                    if wide && !single && w>85 {
-                        Image(systemName:"mappin").font(.system(size:12,weight:.semibold))
-                    }
-                    Text(row["sub"]).font(.system(size:wide ? 13:thin ? 10:11.25,weight:.medium))
-                        .lineLimit(short || single || wide ? 1:2)
-                        .minimumScaleFactor(0.82).multilineTextAlignment(.leading)
-                }.foregroundStyle(.primary.opacity(0.84))
-            }
-        }
-        .padding(.horizontal,pad).padding(.vertical,single ? 3:wide ? 9:7)
+        .offset(x:side+CGFloat(row.int("day")-1)*cell+gap/2,y:head+CGFloat(start-1)*step+spacing/2)
     }
 }
 
+private struct CourseText: View {
+    let row:Entry
+    let style:Entry
+    let span:Int
+    let width:CGFloat, height:CGFloat
+    let thin:Bool, wide:Bool, short:Bool
+    private var single:Bool {span==1}
+    private var showTeacher:Bool {
+        let pref=style.int("teacher")
+        return !row["teacher"].isEmpty && (pref==1 || (pref==0 && (span>2 || wide && span>1 && !short)))
+    }
+    private var showTime:Bool {style.int("time")==1 && !row["time"].isEmpty}
+    private var showRoom:Bool {style.int("room")==1 && !row["sub"].isEmpty}
+    private var inset:CGFloat { CGFloat(style.int("inset")) }
+    private var padX:CGFloat { max(0,min(inset * (wide ? 1.6:thin ? 0.65:1),max(0,(width-23)/2))) }
+    private var padY:CGFloat { single ? min(2,inset):min(wide ? 13:10,inset+(wide ? 4:2)) }
+    private var font:CGFloat { (wide ? 15:thin ? 11.6:12.8)+CGFloat(style.int("font")) }
+    private var caption:CGFloat { single ? 10:wide ? 12:thin ? 10:10.8 }
+    private var align:HorizontalAlignment {
+        style.int("align")==1 ? .center : style.int("align")==2 ? .trailing : .leading
+    }
+    private var anchor:VerticalAlignment {
+        style.int("anchor")==2 ? .center : style.int("anchor")==3 ? .bottom : .top
+    }
+    private var name:String {
+        let capacity=Int(max(0,(width-2*padX)/font))
+        let names=row.raw["balanced"] as? [String] ?? []
+        return !wide && names.indices.contains(capacity-2) ? names[capacity-2]:row["title"]
+    }
+    private var lines:Int {
+        let count = [showTeacher,showTime,showRoom].filter { $0 }.count
+        let reserved = CGFloat(count) * (caption*1.3 + (single ? 0:2))
+        let flag = !row["flag"].isEmpty && !single ? CGFloat(17):0
+        return min(6,max(1,Int((height-2*padY-reserved-flag)/(font*1.23+1))))
+    }
+    var body:some View {
+        VStack(alignment:align,spacing:single ? 0:2) {
+            if !row["flag"].isEmpty && !single {
+                Text(row["flag"]).font(.system(size:wide ? 11:10,weight:.bold))
+                    .foregroundStyle(.primary.opacity(0.84)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            Text(name).font(.system(size:font,weight:style.int("bold")==1 ? .semibold:.regular))
+                .lineLimit(lines).minimumScaleFactor(0.86).lineSpacing(0.7)
+            if style.int("anchor")==0 { Spacer(minLength:0) }
+            if showTime {
+                Text(String(row["time"].prefix(5))).font(.system(size:caption,design:.rounded))
+                    .lineLimit(1).monospacedDigit().minimumScaleFactor(0.78)
+            }
+            if showTeacher {
+                Text(row["teacher"]).font(.system(size:caption)).foregroundStyle(.primary.opacity(0.78))
+                    .lineLimit(1).minimumScaleFactor(0.79)
+            }
+            if showRoom {
+                HStack(spacing:3) {
+                    if wide && !single && width>90 && style.int("align")==0 {
+                        Image(systemName:"mappin").font(.system(size:11,weight:.semibold))
+                    }
+                    Text(row["sub"]).font(.system(size:caption,weight:.medium))
+                        .lineLimit(1).minimumScaleFactor(0.80)
+                }.foregroundStyle(.primary.opacity(0.84))
+            }
+        }
+        .multilineTextAlignment(style.int("align")==1 ? .center:style.int("align")==2 ? .trailing:.leading)
+        .foregroundStyle(.primary)
+        .padding(.horizontal,padX).padding(.vertical,padY)
+        .frame(width:width,height:height,alignment:Alignment(horizontal:align,vertical:anchor))
+        .clipped()
+    }
+}
 
 private struct CourseLoad: View {
     let counts:[Int]
@@ -738,7 +819,7 @@ private struct TermCalendar: View {
                 Button { app.tap("terms") } label: {
                     VStack(alignment:.leading,spacing:3) {
                         Text(data["title"]).font(.subheadline.weight(.semibold))
-                        Text(data["sub"]+" · 切换学期").font(.caption).foregroundStyle(.secondary)
+                        Label(data["sub"]+" · 切换学期",systemImage:"calendar").font(.caption).foregroundStyle(.secondary)
                     }.lineLimit(2)
                 }.accessibilityLabel("切换学期，"+data["title"])
                 Spacer(minLength:7)
@@ -861,13 +942,180 @@ private struct Caption: View {
     }
 }
 
+private struct StylePreview: View {
+    let data: Entry
+    var body: some View {
+        let items = data.items("choices")
+        let style = data.group("style")
+        let x = CGFloat(style.int("gap"))
+        let y = CGFloat(style.int("vertical"))
+        GeometryReader { proxy in
+            let w = max(1,(proxy.size.width-3*x)/4)
+            let h = 99-y/2
+            HStack(alignment:.top,spacing:x) {
+                ForEach(items.indices,id:\.self) { index in
+                    let c=items[index]
+                    VStack(spacing:y) {
+                        CourseText(row:c,style:style,span:2,width:w,height:h,thin:false,wide:false,short:false)
+                            .modifier(CourseSurface(item:c,style:style,thin:false))
+                        RoundedRectangle(cornerRadius:4).fill(items[(index+2)%items.count].accent.opacity(0.19))
+                            .frame(width:w,height:9)
+                    }
+                }
+            }
+        }
+        .frame(height:108+y/2)
+        .padding(9).surface()
+        .accessibilityElement(children:.combine).accessibilityLabel("课表格子预览")
+    }
+}
+
+private struct SpacingControl: View {
+    @EnvironmentObject var app:Campus
+    @State private var number:Double
+    @State private var editing=false
+    let data:Entry
+    init(data:Entry){
+        self.data=data
+        _number=State(initialValue:Double(data.int("value")))
+    }
+    var body:some View {
+        HStack(spacing:10) {
+            Label(data["title"],systemImage:data.icon)
+                .font(.subheadline.weight(.medium)).frame(minWidth:90,alignment:.leading)
+            Slider(value:$number,in:Double(data.int("min"))...Double(data.int("max")),step:1) { dragging in
+                editing=dragging
+                if !dragging && Int(number) != data.int("value") { app.tap(data["action"]+String(Int(number))) }
+            }
+            .accessibilityLabel(data["title"])
+            .accessibilityAdjustableAction { direction in
+                let n=Int(number)+(direction == .increment ? 1:-1)
+                app.tap(data["action"]+String(max(data.int("min"),min(data.int("max"),n))))
+            }
+            Text("\(Int(number))").font(.subheadline.monospacedDigit()).frame(width:26)
+        }.frame(minHeight:44).padding(.horizontal,6)
+        .onChange(of:data["value"]) { _ in if !editing { number=Double(data.int("value")) } }
+    }
+}
+
+private struct CompactMenus: View {
+    @EnvironmentObject var app: Campus
+    @Environment(\.dynamicTypeSize) private var textSize
+    let data: Entry
+    var body: some View {
+        let fields = data.items("choices")
+        let count = textSize.isAccessibilitySize ? 1:max(1,fields.count)
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:1),spacing:8),count:count),spacing:8) {
+            ForEach(fields.indices,id:\.self) { index in
+                control(fields[index])
+            }
+        }
+    }
+    private func control(_ field:Entry) -> some View {
+        let choices = field.items("choices")
+        let selected = choices.first(where: { $0.flag("on") })?["title"] ?? field["value"]
+        return Menu {
+            ForEach(choices.indices,id:\.self) { i in
+                let option = choices[i]
+                Button {
+                    if option["action"].isEmpty { app.input(field,option["value"]) }
+                    else { app.tap(option["action"]) }
+                } label: {
+                    Label(option["title"],systemImage:option.flag("on") ? "checkmark":option.icon)
+                }
+            }
+        } label: {
+            VStack(spacing:4) {
+                Label(field["title"],systemImage:field.icon).font(.caption).foregroundStyle(.secondary)
+                Text(selected).font(.footnote.weight(.semibold)).foregroundStyle(.primary)
+            }.frame(maxWidth:.infinity,minHeight:42).lineLimit(1).minimumScaleFactor(0.68)
+        }
+        .actionMaterial().buttonBorderShape(.roundedRectangle(radius:17))
+        .accessibilityLabel(field["title"]+"，"+selected)
+    }
+}
+
+private struct SmallAction: View {
+    @EnvironmentObject var app: Campus
+    let item: Entry
+    var body:some View {
+        HStack(spacing:10) {
+            Text(item["title"]).font(item["action"]=="allServices" ? .headline:.footnote)
+                .foregroundStyle(item["action"]=="allServices" ? Color.primary:Color.secondary)
+                .frame(maxWidth:.infinity,alignment:.leading)
+            Button { app.tap(item["action"]) } label: {
+                Label(item["value"],systemImage:item.icon).font(.subheadline.weight(.medium))
+                    .lineLimit(1).minimumScaleFactor(0.72)
+            }.actionMaterial().layoutPriority(0.4)
+        }.padding(.horizontal,3).padding(.vertical,3)
+    }
+}
+
+private struct Marks: View {
+    @EnvironmentObject var app: Campus
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let grades:[Entry]
+    var body: some View {
+        let n = typeSize.isAccessibilitySize ? 1:2
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:1),spacing:10),count:n),spacing:10) {
+            ForEach(grades.indices,id:\.self) { i in
+                card(grades[i])
+            }
+        }
+    }
+    private func card(_ item:Entry) -> some View {
+        let credit=item["credit"], point=item["point"]
+        let details=[credit.isEmpty ? "":credit+" 学分",point.isEmpty ? "":"绩点 "+point]
+            .filter { !$0.isEmpty }.joined(separator:"   ")
+        let selected=item.flag("on")
+        return VStack(alignment:.leading,spacing:4) {
+            HStack(spacing:4) {
+                Text(item["value"]).font(.system(size:27,weight:.bold,design:.rounded))
+                    .foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                Button { app.input(item,selected ? "0":"1") } label: {
+                    Image(systemName:selected ? "checkmark.circle.fill":"circle").font(.body.weight(.medium))
+                }.actionMaterial().buttonBorderShape(.circle)
+                    .accessibilityLabel("绩点试算计入"+item["title"])
+                    .accessibilityValue(selected ? "是":"否")
+            }
+            Button { app.tap(item["action"]) } label: {
+                VStack(alignment:.leading,spacing:5) {
+                    Text(item["title"]).font(.subheadline.weight(.semibold))
+                        .lineLimit(2,reservesSpace:true).multilineTextAlignment(.leading)
+                    Text(details.isEmpty ? item["attribute"]:details).font(.caption)
+                        .lineLimit(1).minimumScaleFactor(0.78).foregroundStyle(.secondary)
+                    Label("分项得分",systemImage:"chart.bar").font(.caption.weight(.medium))
+                        .foregroundStyle(.blue).padding(.top,4)
+                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel(item["title"]+"，"+item["value"]+"，查看分项得分")
+        }.padding(13).glassCard(22)
+    }
+}
+
 private struct ListRows: View {
     let rows: [Entry]
+    private var cells:[Entry] {
+        var merged:[Entry]=[], marks:[[String:Any]]=[]
+        for row in rows {
+            if row["type"]=="grade" { marks.append(row.raw);continue }
+            if !marks.isEmpty { merged.append(Entry(["type":"grades","choices":marks] as [String:Any]));marks=[] }
+            merged.append(row)
+        }
+        if !marks.isEmpty { merged.append(Entry(["type":"grades","choices":marks] as [String:Any])) }
+        return merged
+    }
     var body: some View {
+        let rows = cells
         LazyVStack(alignment:.leading,spacing:9) {
             ForEach(rows.indices,id:\.self) { index in
                 let row = rows[index]
                 switch row["type"] {
+                case "grades":Marks(grades:row.items("choices"))
+                case "inline":SmallAction(item:row)
+                case "filters":CompactMenus(data:row)
+                case "slider":SpacingControl(data:row).id(row["action"])
+                case "preview":StylePreview(data:row)
                 case "figure":
                     StudyFigure(data:row)
                 case "weekPicker":
@@ -876,7 +1124,7 @@ private struct ListRows: View {
                     ClassHero(data:row)
                 case "facts":
                     FactList(entry:row)
-                case "strip","tiles","tools","stats","picks":
+                case "strip","tiles","tools","stats","picks","commands":
                     Options(data:row)
                 case "field":
                     FormInput(data:row).id(row["id"]+"-"+row["input"])
@@ -923,34 +1171,29 @@ private struct LineItem: View {
     var kind: String { item["type"] }
     var body: some View {
         if kind=="primary" || kind=="danger" {
-            Button { app.tap(action) } label: {
-                Text(item["title"]).font(.headline).foregroundStyle(kind=="danger" ? Color.red:Color.white)
-                    .padding(.horizontal,12).frame(maxWidth:.infinity,minHeight:49)
-                    .background(kind=="danger" ? Color.red.opacity(0.075):Color.blue,in:Capsule())
+            Button(role:kind=="danger" ? .destructive:nil) { app.tap(action) } label: {
+                Label(item["title"],systemImage:item.icon)
+                    .font(.headline).frame(maxWidth:.infinity,minHeight:36)
             }
+            .controlSize(.large).actionMaterial(prominent:kind != "danger")
         } else {
-            HStack(spacing:12) {
-                if kind=="grade" && !item["id"].isEmpty {
-                    Button { app.input(item,item.flag("on") ? "0":"1") } label: {
-                        Image(systemName:item.flag("on") ? "checkmark.circle.fill":"circle")
-                            .font(.title2).foregroundStyle(.blue)
-                            .frame(width:33,height:42)
-                    }
-                    .accessibilityLabel("绩点试算计入"+item["title"])
-                    .accessibilityValue(item.flag("on") ? "是":"否")
-                }
-                if action.isEmpty { inner }
-                else {
-                    Button { app.tap(action) } label: { inner }
-                }
-            }.padding(.horizontal,15).padding(.vertical,13).surface()
+            if action.isEmpty { inner.padding(.horizontal,15).padding(.vertical,12).surface(16) }
+            else {
+                Button { app.tap(action) } label: {
+                    inner.padding(.horizontal,4).padding(.vertical,6)
+                }.actionMaterial().buttonBorderShape(.roundedRectangle(radius:19))
+            }
         }
     }
     var inner: some View {
         VStack(spacing:10) {
             HStack(spacing:10) {
-                if kind=="item" {
-                    Capsule().fill(item.accent).frame(width:4,height:item["sub"].isEmpty ? 16:32)
+                if !action.isEmpty {
+                    Image(systemName:item.icon).font(.body.weight(.medium))
+                        .symbolRenderingMode(.hierarchical).foregroundStyle(item.accent)
+                        .frame(width:33,height:33)
+                        .background(item.accent.opacity(0.11),in:RoundedRectangle(cornerRadius:10))
+                        .accessibilityHidden(true)
                 }
                 Caption(title:item["title"],sub:item["sub"],size:kind=="metric" ? 17:15.5)
                 if !item["value"].isEmpty {
@@ -977,15 +1220,16 @@ private struct Options: View {
     var wide: Bool { size == .regular }
     var columns: Int {
         switch kind {
-        case "tiles": return wide ? 4:2
-        case "tools": return wide ? 8:4
+        case "commands": return 2
+        case "tiles": return min(data.items("choices").count,wide ? 4:2)
+        case "tools": return min(max(1,data.items("choices").count),wide && data.items("choices").count>=8 ? 8:4)
         case "picks": return 5
         default: return min(4,max(1,data.items("choices").count))
         }
     }
     var body: some View {
         let entries = data.items("choices")
-        let margin: CGFloat = kind=="tiles" ? 10:4
+        let margin: CGFloat = kind=="tiles" ? 11:6
         let grid = Array(repeating:GridItem(.flexible(minimum:1),spacing:margin),count:columns)
         let contents = LazyVGrid(columns:grid,spacing:margin) {
             ForEach(entries.indices,id:\.self) { i in
@@ -997,105 +1241,85 @@ private struct Options: View {
                         Text(entry["title"]).font(.caption).foregroundStyle(.secondary)
                     }.padding(.vertical,8)
                 } else {
-                    Button { app.tap(entry["action"]) } label: {
-                        if kind=="tiles" || kind=="tools" { tool(entry) }
-                        else { chip(entry) }
-                    }.accessibilityAddTraits(entry.flag("on") ? .isSelected:[])
+                    if kind=="tiles" || kind=="tools" || kind=="commands" {
+                        Button { app.tap(entry["action"]) } label: { tool(entry) }
+                            .buttonStyle(.plain).glassCard(kind=="tools" ? 17:22)
+                    } else {
+                        Button { app.tap(entry["action"]) } label: { chip(entry) }
+                            .actionMaterial(prominent:entry.flag("on"))
+                            .accessibilityAddTraits(entry.flag("on") ? .isSelected:[])
+                    }
                 }
             }
         }
-        if kind=="tiles" { contents }
+        if kind != "stats" { contents }
         else { contents.padding(kind=="tools" ? 8:4).surface(kind=="strip" ? 24:20) }
     }
     func tool(_ entry: Entry) -> some View {
-        let large = kind=="tiles"
+        let large = kind=="tiles" || kind=="commands"
         let box = VStack(alignment:large ? .leading:.center,spacing:large ? 9:6) {
             Image(systemName:entry.icon)
                 .font(.system(size:large ? 19:17,weight:.semibold)).foregroundStyle(entry.accent)
                 .frame(width:large ? 40:36,height:large ? 40:36)
                 .background(entry.accent.opacity(0.145),in:RoundedRectangle(cornerRadius:13))
             Text(entry["title"]).font(.system(size:large ? 16:12.5,weight:large ? .semibold:.medium))
-                .lineLimit(1).minimumScaleFactor(0.85)
-            if large {
+                .lineLimit(kind=="commands" ? 3:2).minimumScaleFactor(0.82)
+            if large && !entry["sub"].isEmpty {
                 Text(entry["sub"]).font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).minimumScaleFactor(0.82)
             }
         }.frame(maxWidth:.infinity,alignment:large ? .leading:.center)
         return Group {
-            if large { box.padding(15).surface(22) }
-            else { box.padding(.vertical,7) }
+            if large { box.padding(14) }
+            else { box.padding(.vertical,10) }
         }
     }
     func chip(_ entry: Entry) -> some View {
         let selected = entry.flag("on")
         let color = entry["action"].hasPrefix("color:")
-        return Text(entry["title"])
-            .font(.system(size:color ? 24:13.5,weight:selected ? .bold:.medium))
-            .lineLimit(2).minimumScaleFactor(0.78)
-            .foregroundStyle(color ? entry.accent : selected ? Color.blue:Color.secondary)
-            .frame(maxWidth:.infinity,minHeight:39)
-            .background(selected ? Color(uiColor:.tertiarySystemGroupedBackground):Color.clear,in:Capsule())
-            .overlay(Capsule().strokeBorder(selected ? Color.blue.opacity(0.15):Color.clear))
+        return Group {
+            if color {
+                Image(systemName:selected ? "checkmark.circle.fill":"circle.fill")
+                    .font(.title2).foregroundStyle(entry.accent)
+            } else {
+                VStack(spacing:4) {
+                    Image(systemName:entry.icon).font(.body.weight(.medium))
+                    Text(entry["title"]).font(.caption.weight(.medium))
+                        .lineLimit(2).minimumScaleFactor(0.72)
+                }
+            }
+        }.frame(maxWidth:.infinity,minHeight:38)
     }
 }
 
 private struct FormPanel: View {
     @EnvironmentObject var app: Campus
-    @Environment(\.horizontalSizeClass) var size
-    @Environment(\.accessibilityReduceMotion) var quiet
-    @GestureState private var pull: CGFloat = 0
-    @State private var contentHeight: CGFloat = 300
-    let data: Entry
+    var data: Entry { app.scene.group("modal") }
     var body: some View {
-        GeometryReader { geo in
-            let tablet = size == .regular
-            let available = max(100,geo.size.height*(tablet ? 0.88:0.95)-78)
-            VStack(spacing:0) {
-                HStack(spacing:11) {
-                    if data.flag("back") {
-                        Button { app.back() } label: {
-                            Image(systemName:"chevron.left").font(.headline).frame(width:40,height:42)
-                        }.accessibilityLabel("返回成绩列表")
+        NavigationStack {
+            ScrollView {
+                ListRows(rows:data.items("rows"))
+                    .padding(.horizontal,16).padding(.top,12).padding(.bottom,28)
+                    .id(data["key"])
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle(data["title"])
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if data.flag("back") {
+                    ToolbarItem(placement:.cancellationAction) {
+                        Button { app.back() } label: { Label("返回",systemImage:"chevron.backward") }
                     }
-                    Text(data["title"]).font(.title3.bold()).lineLimit(3).minimumScaleFactor(0.80)
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                    Button { app.tap("close") } label: {
-                        Image(systemName:"xmark").font(.system(size:15,weight:.semibold))
-                            .frame(width:40,height:40)
-                            .background(.secondary.opacity(0.12),in:Circle())
-                    }.accessibilityLabel("关闭")
-                }.padding(.horizontal,19).padding(.vertical,11).frame(minHeight:66)
-                .contentShape(Rectangle())
-                .simultaneousGesture(DragGesture(minimumDistance:12)
-                    .updating($pull) { value,state,_ in
-                        if !data.flag("form") { state = max(0,value.translation.height*0.72) }
-                    }.onEnded { v in if v.translation.height>93 && !data.flag("form") { app.back() } })
-                ScrollView {
-                    ListRows(rows:data.items("rows")).padding(.horizontal,15).padding(.bottom,23)
-                        .background(GeometryReader { proxy in
-                            Color.clear.preference(key:ContentHeight.self,value:proxy.size.height)
-                        })
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .frame(height:min(contentHeight,available))
-                .onPreferenceChange(ContentHeight.self) { height in
-                    if height>0 && abs(contentHeight-height)>1 { contentHeight = height }
+                ToolbarItem(placement:.confirmationAction) {
+                    Button { app.tap("close") } label: { Label("关闭",systemImage:"xmark") }
+                        .accessibilityLabel("关闭")
                 }
             }
-            .frame(maxWidth:640)
-            .panelGlass().shadow(color:.black.opacity(0.10),radius:22,y:8)
-            .padding(.horizontal,8).padding(.bottom,6)
-            .offset(y:pull)
-            .animation(quiet ? nil : .easeOut(duration:0.2),value:contentHeight)
-            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:tablet ? .center:.bottom)
-            .accessibilityAddTraits(.isModal)
-            .accessibilityAction(.escape) { app.back() }
         }
+        .overlay(alignment:.top) { Announcement() }
+        .accessibilityAction(.escape) { app.back() }
     }
-}
-private struct ContentHeight: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat,nextValue: () -> CGFloat) { value = max(value,nextValue()) }
 }
 
 private struct FormInput: View {
@@ -1118,27 +1342,21 @@ private struct FormInput: View {
         let name = data["title"]
         VStack(alignment:.leading,spacing:5) {
             if kind != "checkbox" && kind != "search" && !name.isEmpty {
-                Text(name).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                Label(name,systemImage:data.icon).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
             }
             switch kind {
             case "select":
                 let opts = data.items("choices")
-                Menu {
+                let selected = Binding<String>(get:{ data["value"] },set:{ app.input(data,$0) })
+                Picker(selection:selected) {
                     ForEach(opts.indices,id:\.self) { i in
-                        Button { app.input(data,opts[i]["value"]) } label: {
-                            if opts[i].flag("on") { Label(opts[i]["title"],systemImage:"checkmark") }
-                            else { Text(opts[i]["title"]) }
-                        }
+                        Label(opts[i]["title"],systemImage:opts[i].icon).tag(opts[i]["value"])
                     }
                 } label: {
-                    HStack {
-                        Text(opts.first(where:{ $0.flag("on") })?["title"] ?? data["value"])
-                        Spacer()
-                        Image(systemName:"chevron.up.chevron.down").font(.caption)
-                    }.padding(14).surface(15)
-                }
+                    Label(name.isEmpty ? "选择":name,systemImage:data.icon)
+                }.pickerStyle(.menu).actionMaterial()
             case "checkbox":
-                Toggle(name,isOn:Binding(get:{ data.flag("on") },set:{ app.input(data,$0 ? "1":"0") }))
+                Toggle(isOn:Binding(get:{ data.flag("on") },set:{ app.input(data,$0 ? "1":"0") })) { Label(name,systemImage:data.icon) }
                     .font(.subheadline).padding(.vertical,6)
             case "date","time":
                 let date = Binding<Date>(get:{ dateFormatter.date(from:data["value"]) ?? Date() },

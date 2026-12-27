@@ -21,6 +21,8 @@ for sdk in iphoneos iphonesimulator; do
     test -s "$app/Assets.car"
     cmp "$app/web/index.html" web/index.html
     cmp "$app/web/native.js" web/native.js
+    cmp "$app/web/outline-data.js" web/outline-data.js
+    cmp "$app/web/outline.js" web/outline.js
     cmp "$app/bridge/school-sync.js" bridge/school-sync.js
     if [[ "$sdk" == iphoneos ]]; then
         test ! -e "$app/embedded.mobileprovision"
@@ -70,10 +72,8 @@ PY
     result="$container/Documents/gk-launch.txt"
     for run in fresh relaunch; do
         network=0
-        wide=0
-        if [[ "$kind" == "iPad" && "$run" == "relaunch" ]]; then wide=1; fi
         if [[ "$run" == "relaunch" ]]; then network=1; fi
-        SIMCTL_CHILD_GUANKE_WIDE="$wide" SIMCTL_CHILD_GUANKE_NETWORK="$network" SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
+        SIMCTL_CHILD_GUANKE_NETWORK="$network" SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
         for ((i=0; i<75; ++i)); do
             if [[ -s "$result" ]]; then break; fi
             sleep 1
@@ -87,24 +87,13 @@ PY
             exit 1
         fi
         echo "$kind $run: $(cat "$result")"
-        if [[ "$wide" == 1 ]]; then
-            frame="$container/Documents/gk-wide.png"
-            test -s "$frame"
-            mv "$frame" "$out/$kind-wide.png"
-            python3 - "$out/$kind-wide.png" <<'PY'
-import struct,sys
-with open(sys.argv[1],'rb') as f:
-    w,h=struct.unpack('>II',f.read(24)[16:24])
-if not (w>h and w>=975 and h>=515):
-    sys.exit('Incorrect iPad layout bounds')
-print('Validated landscape content size',w,h)
-PY
-        fi
         mv "$result" "$tmp/$kind-$run.txt"
         for view in weeks course; do
             frame="$container/Documents/gk-$view.png"
             test -s "$frame"
-            mv "$frame" "$out/$kind-$run-$view.png"
+            if [[ "$run" == fresh ]]; then
+                sips -Z 1050 "$frame" --out "$out/$kind-$run-$view.png" >/dev/null
+            fi
         done
         if [[ "$network" == 1 ]]; then
             net="$container/Documents/gk-network.txt"
@@ -120,7 +109,38 @@ PY
             fi
         fi
     done
+    if [[ "$kind" == "iPad" ]]; then
+        xcrun simctl terminate "$selected" "$bundle" || true
+        xcrun simctl uninstall "$selected" "$bundle"
+        echo 'XCUITest: iPad portrait, landscape, sheet and back to portrait'
+        xc="$tmp/rotation.xcresult"
+        log="$tmp/rotation.log"
+        rc=0
+        xcodebuild test -project "$project" -scheme GuankeTests \
+            -destination "platform=iOS Simulator,id=$selected" -parallel-testing-enabled NO \
+            -derivedDataPath "$tmp/rotation-build" -resultBundlePath "$xc" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+            -maximum-test-execution-time-allowance 260 > "$log" 2>&1 || rc=$?
+        grep -Ei 'iPad (portrait|rotated)| error:|Test Case|TEST (FAILED|SUCCEEDED)' "$log" | tail -26 || true
+        if [[ -d "$xc" ]] && xcrun xcresulttool export attachments --path "$xc" --output-path "$tmp/screens"; then
+            python3 - "$tmp/screens" "$out" <<'PY'
+from pathlib import Path
+import subprocess, sys, json, re
+directory, out = map(Path,sys.argv[1:])
+manifest=directory/'manifest.json'
+if manifest.exists():
+    for test in json.loads(manifest.read_text()):
+        for entry in test.get('attachments',[]):
+            name = re.match(r'^(Guanke-iPad-(?:rotated-weeks|rotated|upright))(?=[._ -]|$)', entry.get('suggestedHumanReadableName',''))
+            src = directory / entry.get('exportedFileName','')
+            if name and src.is_file() and src.parent==directory:
+                subprocess.run(['sips','-s','format','png','-Z','1350',str(src),'--out',str(out/(name[1]+'.png'))], check=True)
+PY
+        fi
+        if [[ "$rc" != 0 ]]; then tail -65 "$log"; exit "$rc"; fi
+        echo "XCUITest: iPad rotation passed"
+    fi
     shutdown_sim
 done
 cp "$tmp/device.ipa" "$out/Guanke-$version-ios-unsigned.ipa"
-echo 'All four launches passed.'
+echo 'All four launches and the iPad orientation test passed.'

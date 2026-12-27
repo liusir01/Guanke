@@ -1,5 +1,6 @@
 'use strict'
 window.GKGlass=(()=>{
+ if(window.GuankeDevice?.layout||window.webkit?.messageHandlers?.layout)return null
  const dock=document.getElementById('tabs'),html=document.documentElement
  let native=!window.gkCompatDock&&window.webkit?.messageHandlers?.dock
  window.gkUseSystemDockFallback=()=>{

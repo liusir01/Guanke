@@ -13,20 +13,64 @@ import java.util.Locale;
 abstract class BaseScreen extends Activity {
     static final String PORTAL = "https://jwx.dgut.edu.cn/framework/xsMainV.htmlx";
     static final String COURSE = "https://jwx.dgut.edu.cn/xskb/xskb_list.do";
+    final android.graphics.Rect safe = new android.graphics.Rect();
+    int keyboardHeight;
+    // Draw the scene to every edge. Only the interactive children follow insets.
+    void layoutSystemSpace(View root,int left,int top,int right,int bottom,int keyboard){
+        safe.set(left,top,right,bottom);keyboardHeight=keyboard;
+        root.setPadding(left,top,right,Math.max(bottom,keyboard));
+    }
+    void systemInk(boolean night){
+        Window w=getWindow();
+        if(Build.VERSION.SDK_INT>=30){
+            WindowInsetsController c=w.getInsetsController();
+            final int both=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                       |WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if(c!=null)c.setSystemBarsAppearance(night?0:both,both);
+        }else{
+            int flags=View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    |View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+            if(!night)flags|=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            w.getDecorView().setSystemUiVisibility(flags);
+        }
+    }
     void attach(View root){
         root.setBackgroundColor(0xfff4f7fc);
-        if (Build.VERSION.SDK_INT>=30){
-            getWindow().setDecorFitsSystemWindows(false);
-            root.setOnApplyWindowInsetsListener((v,ins)->{
-                android.graphics.Insets pad=ins.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
-                v.setPadding(pad.left,pad.top,pad.right,pad.bottom);
-                return WindowInsets.CONSUMED;
-            });
-            WindowInsetsController ic=getWindow().getInsetsController();
-            if(ic!=null)ic.setSystemBarsAppearance(24,24);
+        Window w=getWindow();
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        w.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        w.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        if(Build.VERSION.SDK_INT>=28){
+            w.setNavigationBarDividerColor(android.graphics.Color.TRANSPARENT);
+            WindowManager.LayoutParams a=w.getAttributes();
+            a.layoutInDisplayCutoutMode=Build.VERSION.SDK_INT>=30?
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS:
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            w.setAttributes(a);
         }
+        if(Build.VERSION.SDK_INT>=29){
+            w.setNavigationBarContrastEnforced(false);w.setStatusBarContrastEnforced(false);
+        }
+        if(Build.VERSION.SDK_INT>=30)w.setDecorFitsSystemWindows(false);
+        root.setOnApplyWindowInsetsListener((v,i)->{
+            if(Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets m=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                layoutSystemSpace(v,m.left,m.top,m.right,m.bottom,i.getInsets(WindowInsets.Type.ime()).bottom);
+                return WindowInsets.CONSUMED;
+            }
+            int bottom=i.getSystemWindowInsetBottom();
+            int bar=Math.min(i.getStableInsetBottom(),bottom);
+            int left=i.getSystemWindowInsetLeft(),right=i.getSystemWindowInsetRight(),top=i.getSystemWindowInsetTop();
+            if(Build.VERSION.SDK_INT>=28&&i.getDisplayCutout()!=null){
+                DisplayCutout c=i.getDisplayCutout();
+                left=Math.max(left,c.getSafeInsetLeft());top=Math.max(top,c.getSafeInsetTop());
+                right=Math.max(right,c.getSafeInsetRight());bar=Math.max(bar,c.getSafeInsetBottom());
+            }
+            layoutSystemSpace(v,left,top,right,bar,bottom>bar?bottom:0);
+            return i.consumeSystemWindowInsets();
+        });
         setContentView(root);
-        root.requestApplyInsets();
+        systemInk(false);root.requestApplyInsets();
     }
     void registerBack(Runnable back){
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(

@@ -40,9 +40,9 @@ test('后台检查只读取公开版本，下载必须由用户触发，成功�
   return g
  }
  const g=load();a.deepEqual(jobs,[{cmd:'check',id:1}])
- g.gkRelease({type:'metadata',release:release('3.1.2')})
- a.match(g.GKUpdate.summary(),/3\.1\.2/)
- const again=load();a.equal(jobs.length,1);a.match(again.GKUpdate.summary(),/3\.1\.2/)
+ g.gkRelease({type:'metadata',release:release('3.3.0')})
+ a.match(g.GKUpdate.summary(),/3\.3\.0/)
+ const again=load();a.equal(jobs.length,1);a.match(again.GKUpdate.summary(),/3\.3\.0/)
  a.doesNotMatch([...saved.values()].join(''),/cookie|student|grade|teacher|course|password/i)
 })
 test('Android 安装器校验应用标识、递增版本、文件摘要及签名，iOS 仅分享未签名文件',()=>{
@@ -61,10 +61,10 @@ test('打开应用、回前台、恢复联网都不会自行同步课表，账�
 })
 test('先核对正式版本，同版或旧版不要求安装包，新版缺本端文件时提示等待',()=>{
  for(const android of [true,false]){
-  const older=release('2.2.0'),same=release(),next=release('3.1.2')
+  const older=release('2.2.0'),same=release(),next=release('3.3.0')
   a.deepEqual(U.inspect({...same,assets:[]},android),{v:U.version})
   a.deepEqual(U.inspect({...older,assets:[]},android),{v:'2.2.0'})
-  a.deepEqual(U.inspect({...next,assets:[next.assets[android?1:0]]},android),{v:'3.1.2',waiting:true})
+  a.deepEqual(U.inspect({...next,assets:[next.assets[android?1:0]]},android),{v:'3.3.0',waiting:true})
   a.deepEqual(U.inspect(next,android),U.metadata(next,android))
   a.throws(()=>U.inspect({...same,draft:true},android))
   a.throws(()=>U.inspect({...next,assets:next.assets.map(x=>({...x,digest:'invalid'}))},android))
@@ -97,10 +97,10 @@ test('手动检查显示明确结果、可重试、忽略过时回调，关闭�
   g.gkRelease({id:jobs.at(-2).id,type:'metadata',release:release()});a.match(g.body,/正在检查更新/)
   finish({type:'limited'});a.match(g.body,/检查受限/);a.doesNotMatch(g.body,/已是最新版/)
   g.GKUpdate.action('versionCheck');finish({type:'error'});a.match(g.body,/检查失败/);a.doesNotMatch(g.body,/已是最新版/)
-  g.GKUpdate.action('versionCheck');finish({type:'metadata',release:{...release('3.1.2'),assets:[]}})
+  g.GKUpdate.action('versionCheck');finish({type:'metadata',release:{...release('3.3.0'),assets:[]}})
   a.match(g.body,/正在发布/);a.doesNotMatch(g.body,/下载并安装|下载未签名 IPA/)
-  g.GKUpdate.action('versionCheck');finish({type:'metadata',release:release('3.1.2')})
-  a.match(g.body,/发现新版本 3\.1\.2/);a.match(g.body,apple?/下载未签名 IPA/:/下载并安装/)
+  g.GKUpdate.action('versionCheck');finish({type:'metadata',release:release('3.3.0')})
+  a.match(g.body,/发现新版本 3\.3\.0/);a.match(g.body,apple?/下载未签名 IPA/:/下载并安装/)
   a.ok(jobs.every(x=>x.cmd==='check'))
   g.GKUpdate.action('versionDownload');a.equal(jobs.at(-1).cmd,'download')
   finish({type:'verify'});a.match(g.body,/安装包校验失败/)
