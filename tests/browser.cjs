@@ -15,7 +15,7 @@ async function run(engine){
  const errors=[],seen=[],calls=[]
  try{
   const ctx=await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true,locale:'zh-CN',deviceScaleFactor:1,serviceWorkers:'block',timezoneId:'Asia/Shanghai'})
-  let mode='two',expired=false,broken=false,auth=0,pass=0
+  let mode='two',expired=false,broken=false,auth=0,pass=0,blankHomes=1
   const android=engine==='chromium'
   const a=await ctx.newPage(),p=await ctx.newPage()
   for(const page of [p,a]){
@@ -27,6 +27,10 @@ async function run(engine){
     if(u.origin+'/'===local&&/^[a-zA-Z0-9_.-]+$/.test(u.pathname.slice(1))){
      const f=path.join(web,u.pathname.slice(1))
      if(fs.existsSync(f))return route.fulfill({body:fs.readFileSync(f),contentType:mime[path.extname(f)]||'text/plain'})
+    }
+    if(u.href===F.home&&blankHomes>0){
+     blankHomes--
+     return route.fulfill({body:F.doc(''),contentType:'text/html;charset=utf-8'})
     }
     const content=u.href===F.home?F.portal:u.href===F.course?F.wrapper:u.href===F.course+'?fixture=inner'?F.timetable(broken):u.href===F.detail?F.changes(mode):null
     if(content&&u.origin===F.base)return route.fulfill({body:content,contentType:'text/html;charset=utf-8'})
@@ -55,6 +59,10 @@ async function run(engine){
     auth++;expired=false
     await a.goto(F.home);await report(c,{type:'trusted'})
    }else if(c.cmd==='course')await a.goto(F.course)
+   else if(c.cmd==='recover'){
+    assert.equal(a.url(),F.home)
+    await a.goto(F.home)
+   }
    else if(c.cmd==='home'&&a.url()!==F.home)await a.goto(F.home)
    else if(c.cmd==='finish')job=null
    else if(c.cmd==='poll'&&job){
@@ -90,6 +98,8 @@ async function run(engine){
   let db=await get()
   assert.equal(auth,1)
   assert.ok(calls.includes('reveal')&&calls.includes('home'))
+  assert.equal(calls.filter(x=>x==='recover').length,1)
+  assert.equal(seen.filter(x=>x==='emptyHome').length,1)
   assert.equal(db.terms[0].courses.length,11)
   assert.equal(db.terms[0].overrides.length,2)
   assert.equal(db.campus.sheets[F.term].changes.length,2)
@@ -130,6 +140,16 @@ async function run(engine){
   const incomplete=await get()
   assert.equal(incomplete.campus.error,'keep-changes')
   assert.deepEqual(incomplete.terms,db.terms)
+  pass++
+  // A second blank response stops. Never loop, resubmit a form, or replace saved courses.
+  blankHomes=2
+  await p.evaluate(()=>GKLink.handle('syncNow'))
+  await wait(()=>!GKLink.isBusy())
+  assert.equal(blankHomes,0)
+  assert.equal(calls.filter(x=>x==='recover').length,2)
+  assert.equal(auth,1)
+  assert.equal((await get()).campus.error,'network')
+  assert.deepEqual((await get()).terms,db.terms)
   pass++
   mode='offline'
   await p.evaluate(()=>GKLink.handle('syncNow'))

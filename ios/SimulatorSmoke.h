@@ -49,7 +49,7 @@
     }
     if(i+1<filters.count){
         [self.nativeUI smoke:[@"filter:" stringByAppendingString:filters[i+1]]];
-        [self performSelector:@selector(gkSmokeAgenda:) withObject:@(i+1) afterDelay:0.72];
+        [self performSelector:@selector(gkSmokeAgenda:) withObject:@(i+1) afterDelay:((i+2==filters.count)?1.75:0.72)];
     }else{
         if(!self.nativeUI.agendaHasRows){[self gkSmokeWrite:@"failed native timeline"];return;}
         [self gkSmokeCapture:@"gk-agenda.png"];
@@ -129,6 +129,8 @@
     [self.nativeUI smoke:@"close"];
     [self performSelector:@selector(gkSmokeStyle) withObject:nil afterDelay:0.87];
 }
+// Leave the system sheet enough time to finish the dismissal and subsequent
+// appearance before taking its screenshot on a loaded CI simulator.
 - (void)gkSmokeStyle {
     [self.nativeUI smoke:@"grid:open"];
     [self performSelector:@selector(gkSmokeStyleDetail) withObject:nil afterDelay:1.10];
@@ -138,12 +140,12 @@
         [self gkSmokeWrite:@"failed native grid controls"];return;
     }
     [self.nativeUI smoke:@"grid:expand"];
-    [self performSelector:@selector(gkSmokeCloseStyle) withObject:nil afterDelay:0.95];
+    [self performSelector:@selector(gkSmokeCloseStyle) withObject:nil afterDelay:2.1];
 }
 - (void)gkSmokeCloseStyle {
     [self gkSmokeCapture:@"gk-style.png"];
     [self.nativeUI smoke:@"close"];
-    [self performSelector:@selector(gkSmokeReminders) withObject:nil afterDelay:1.0];
+    [self performSelector:@selector(gkSmokeReminders) withObject:nil afterDelay:1.65];
 }
 - (void)gkSmokeReminders {
     NSTimeInterval now=NSDate.date.timeIntervalSince1970;
@@ -153,7 +155,7 @@
         [self gkSmokeWrite:@"failed local notification trigger"];return;
     }
     [self.nativeUI smoke:@"alerts"];
-    [self performSelector:@selector(gkSmokeAlertControls) withObject:nil afterDelay:1.2];
+    [self performSelector:@selector(gkSmokeAlertControls) withObject:nil afterDelay:2.3];
 }
 - (void)gkSmokeAlertControls {
     if(![self.nativeUI.panelTitle isEqualToString:@"上课提醒"]||![self.nativeUI.panelKind isEqualToString:@"styleSwitch"]||![self gkSmokeHasSheet]){
@@ -161,11 +163,11 @@
     }
     [self gkSmokeCapture:@"gk-alerts.png"];
     [self.nativeUI smoke:@"close"];
-    [self performSelector:@selector(gkSmokeCalendar) withObject:nil afterDelay:1.0];
+    [self performSelector:@selector(gkSmokeCalendar) withObject:nil afterDelay:1.65];
 }
 - (void)gkSmokeCalendar {
     [self.nativeUI smoke:@"calendarInfo"];
-    [self performSelector:@selector(gkSmokeCalendarControls) withObject:nil afterDelay:1.1];
+    [self performSelector:@selector(gkSmokeCalendarControls) withObject:nil afterDelay:2.3];
 }
 - (void)gkSmokeCalendarControls {
     if(![self.nativeUI.panelTitle isEqualToString:@"校历与节假日"]||![self gkSmokeHasSheet]){
@@ -210,9 +212,12 @@
         return;
     }
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
-    NSString *value=shown?@"school HTTPS login visible, no credentials":@"school HTTPS login not confirmed on CI network";
-    [self.local evaluateJavaScript:@"window.GKUpdate && GKUpdate.summary().includes('已是最新版')" completionHandler:^(id ok,NSError *error) {
-        NSString *updates=!error && [ok boolValue]?@"public GitHub version verified":@"public GitHub version not confirmed";
+    NSString *value=shown?@"school HTTPS login visible, no credentials":
+        [NSString stringWithFormat:@"school HTTPS login not confirmed on CI network (active %d, ready %d, shown %d)",self.inSync,self.siteReady,self.revealed];
+    // Only emit fixed statuses. Never include a web address, page content, or identifiers.
+    [self.local evaluateJavaScript:@"(()=>{const s=window.GKUpdate?.summary()||'';return s.includes('已是最新版')?1:s.includes('检查受限')?2:s.includes('检查超时')?3:s.includes('检查失败')?4:0})()" completionHandler:^(id ok,NSError *error) {
+        NSInteger code=!error&&[ok isKindOfClass:NSNumber.class]?[ok integerValue]:0;
+        NSString *updates=code==1?@"public GitHub version verified":code==2?@"GitHub rate limited":code==3?@"GitHub check timed out":code==4?@"GitHub check failed":@"public GitHub version not confirmed";
         NSString *result=[NSString stringWithFormat:@"%@, %@",value,updates];
         [result writeToURL:[dir URLByAppendingPathComponent:@"gk-network.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
     }];

@@ -176,6 +176,11 @@ function report(ticket,reply){
  // Never follow a rejected destination. After a school login, a cancelled
  // provisional page may race the normal HTTPS landing page. Re-open the
  // fixed student home once, using the school's own existing session only.
+ if(type==='emptyHome'){
+  if(job.recovered||job.seen||job.pages?.length)return error(job,'network')
+  job.recovered=true;job.since=Date.now();job.authSince=0
+  post('recover');return pulse(job,750)
+ }
  if(type==='blocked'&&!job.recovered&&job.phase!=='changes'){
   job.recovered=true;job.since=Date.now();job.authSince=0
   post('recover');return pulse(job,700)

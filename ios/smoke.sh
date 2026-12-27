@@ -31,6 +31,7 @@ for sdk in iphoneos iphonesimulator; do
         if strings "$app/Guanke" | grep GUANKE_SMOKE >/dev/null; then echo "Unexpected simulator probe"; exit 1; fi
         python3 -B ios/package_ipa.py "$app" "$tmp/device.ipa"
         # Verify a real extraction via macOS tools independently of Python.
+        python3 -B tests/check_ipa.py "$tmp/device.ipa"
         /usr/bin/unzip -tq "$tmp/device.ipa"
         /usr/bin/ditto -x -k "$tmp/device.ipa" "$tmp/roundtrip"
         recovered="$tmp/roundtrip/Payload/Guanke.app"
@@ -85,7 +86,7 @@ PY
         network=0
         if [[ "$run" == "relaunch" ]]; then network=1; fi
         SIMCTL_CHILD_GUANKE_NETWORK="$network" SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
-        for ((i=0; i<75; ++i)); do
+        for ((i=0; i<105; ++i)); do
             if [[ -s "$result" ]]; then break; fi
             sleep 1
         done
@@ -117,6 +118,13 @@ PY
                 echo "$kind: $(cat "$net")"
             else
                 echo "$kind: no school network result"
+            fi
+            if [[ ! -s "$net" ]] || ! grep -q 'login visible, no credentials, public GitHub version verified' "$net"; then
+                # Isolate a runner connectivity problem without logging redirects or page bodies.
+                for probe in 'https://jwx.dgut.edu.cn/framework/xsMainV.htmlx' 'https://api.github.com/repos/spark-official701/Guanke/releases/latest'; do
+                    status="$(curl -q --silent --proto '=https' --max-time 16 --connect-timeout 8 -o /dev/null -w '%{http_code}' "$probe" || true)"
+                    echo "$kind host connectivity check: $probe HTTP $status"
+                done
             fi
         fi
     done

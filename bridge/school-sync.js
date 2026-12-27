@@ -504,6 +504,15 @@ function inspect(win,depth){
   const stateKey='__gkReadOnlySync',key=options.ticket+'-'+options.phase
   if(!win[stateKey]||win[stateKey].ticket!==key)win[stateKey]={ticket:key}
   const mem=win[stateKey]
+  // A successful SSO return can finish with an empty 200 response at the
+  // student home. Never refresh form pages, redirects, or a loaded report.
+  if(root&&depth===0&&win.location.href===origin+home&&doc.readyState==='complete'&&
+     !doc.body.childElementCount&&!doc.body.textContent.trim()&&
+     !doc.querySelector('meta[http-equiv="refresh" i]')&&!mem.opened){
+   if(!mem.blankAt)mem.blankAt=Date.now()
+   return Date.now()-mem.blankAt>=3500?{type:'emptyHome'}:wait
+  }
+  mem.blankAt=0
   for(const el of find(doc,'iframe,frame')){
    const link=el.getAttribute('src')||''
    if(root&&!link.toLowerCase().includes(wanted)&&el.title!==(choice?choice[2]:options.phase==='course'?'学期理论课表':'调停课查询'))continue

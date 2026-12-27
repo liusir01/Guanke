@@ -47,18 +47,29 @@ const entries={
 const termInput='<input readonly type="text" value="'+term+'">'
 const scoreRoute='/kscj/pscj_list.do'
 function components(mode='normal'){
- const keys=['cjxm4','cjxm4bl','cjxm3','cjxm3bl','cjxm2','cjxm2bl','cjxm1','cjxm1bl','zcj']
- const labels=['技能成绩','技能成绩比例','平时成绩','平时成绩比例','期中成绩','期中成绩比例','期末成绩','期末成绩比例','总成绩']
- const values=['','0%','93','50%','0','0%','85','50%',mode==='mismatch'?'70':'89']
+ const keys=['seq','cjxm4','cjxm4bl','cjxm3','cjxm3bl','cjxm2','cjxm2bl','cjxm1','cjxm1bl','zcj']
+ const labels=['序号','技能成绩','技能成绩比例','平时成绩','平时成绩比例','期中成绩','期中成绩比例','期末成绩','期末成绩比例','总成绩']
+ const values=['1','','0%','93','50%','0','0%','85','50%',mode==='mismatch'?'70':'89']
  return doc('<div class="layui-table-view"><div class="layui-table-box"><div class="layui-table-header"><table><tr>'+keys.map((k,i)=>'<th data-field="'+k+'">'+labels[i]+'</th>').join('')+'</tr></table></div><div class="layui-table-main"><table><tbody><tr>'+keys.map((k,i)=>'<td data-field="'+k+'">'+values[i]+'</td>').join('')+'</tr></tbody></table></div></div></div>')
 }
 function list(k,mode){
  const key=i=>k==='level'?['0','skkcdjmc','2','3','kssj','jssj','8','fslbscj','fslsjcj','fslcj','skcjdj','djlbscj','djlsjcj','djlzcj'][i]:k==='grade'&&i===4?'zcjstr':'col'+i
- const header=heads[k].map((t,i)=>'<th data-field="'+key(i)+'">'+t+'</th>').join('')+'<th></th>'
+ // The visible score follows the teaching department. The live list also
+ // has a hidden column. Data-field matching must survive these extra cells.
+ const columns=k==='grade'?['序号','开课学期','课程编号','课程名称','开课单位','成绩','成绩标识','学分','总学时','绩点','补重学期','考核方式','考试性质','课程属性','课程性质','通选课类别']:heads[k]
+ const visible=columns.map((t,i)=>k==='grade'?heads[k].indexOf(t):i)
+ const field=i=>visible[i]===-1?'extra'+i:key(visible[i])
+ const header=columns.map((t,i)=>'<th data-field="'+field(i)+'">'+t+'</th>').join('')+'<th></th>'
  const long=k==='grade'&&['long','mismatch','nodetail'].includes(mode)
  const per=k==='grade'&&!long?2:20,records=mode==='empty'?[]:long?Array.from({length:29},(_,i)=>[i+1,term,'G'+(700+i),'模拟课程'+(i+1),'89','','2','3.5','必修','学科基础','FORBIDDEN']):entries[k]
  const total=records.length+(mode==='partial'?1:0)
- const data=records.map(row=>'<tr>'+row.map((c,i)=>'<td data-field="'+key(i)+'">'+(long&&i===4&&mode!=='nodetail'?'<a onclick="openParts()">'+c+'</a>':c)+'</td>').join('')+'</tr>')
+ const extra={'总学时':'32','考核方式':'考查','考试性质':'正常考试'}
+ const leading=k==='grade'?'<td data-field="internal" hidden>FORBIDDEN</td>':''
+ const data=records.map(row=>'<tr>'+leading+columns.map((col,i)=>{
+  const c=visible[i]===-1?extra[col]||'':row[visible[i]]
+  const score=long&&field(i)==='zcjstr'&&mode!=='nodetail'
+  return '<td data-field="'+field(i)+'"><div>'+(score?'<a onclick="openParts()">'+c+'</a>':c)+'</div></td>'
+ }).join('')+'</tr>')
  const body='<table><tbody id="tbody"></tbody></table><div class="qz-table-empty" id="empty">未查询到相关数据</div>'
  return doc((k==='grade'?'<input readonly placeholder="全部学期">':termInput)+'<button onclick="ask()">查询</button>'+
  '<div class="layui-table-view"><div class="layui-table-box"><div class="layui-table-header"><table><tr>'+header+'</tr></table></div>'+
