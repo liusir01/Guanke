@@ -976,7 +976,7 @@ private struct CalendarGrid: View {
                 context.fill(Path(roundedRect:band,cornerRadius:14),with:.color(hue))
             }
             if style.flag("frame") {
-                for i in days.indices {
+                for i in days.indices.dropFirst() {
                     let x=side+CGFloat(i)*cell
                     context.fill(Path(CGRect(x:x,y:head,width:0.55,height:11*step)),with:.color(Color.secondary.opacity(0.18)))
                 }
