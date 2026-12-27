@@ -1,7 +1,7 @@
 'use strict'
 ;(function(root){
- const version='3.2.0'
- const repo='https://github.com/liusir01/Guanke'
+ const version='3.2.1'
+ const repo='https://github.com/spark-official701/Guanke'
  const supported=v=>typeof v==='string'&&/^(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}$/.test(v)
  function compare(a,b){
   if(!supported(a)||!supported(b))throw Error('version')

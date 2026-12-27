@@ -31,7 +31,7 @@ final class AgendaPane extends LinearLayout {
         list=new ListView(ui.host);
         list.setDivider(null);list.setDividerHeight(0);list.setVerticalScrollBarEnabled(false);
         list.setSelector(new ColorDrawable(Color.TRANSPARENT));list.setItemsCanFocus(true);
-        list.setPadding(0,dp(7),0,bottom);list.setClipToPadding(true);
+        list.setPadding(0,dp(2),0,bottom);list.setClipToPadding(true);
         list.setOnScrollChangeListener((v,x,y,px,py)->ui.bar.requestSample());
         list.setAdapter(new Timeline());
         addView(list,new LayoutParams(-1,0,1));
@@ -53,33 +53,50 @@ final class AgendaPane extends LinearLayout {
         });
     }
     private View header(JSONArray filters,AgendaPane old){
-        LinearLayout tray=ui.row();tray.setBaselineAligned(false);ui.pad(tray,4,4);
-        tray.setBackground(new GlassMaterial.Shell(ui,26,false));
+        final int amount=Math.max(1,filters.length());
+        final float scale=getResources().getConfiguration().fontScale;
+        final int inner=Math.min(dp(820),ui.safeWidth())-getPaddingLeft()-getPaddingRight()-dp(6);
+        final boolean inline=inner/amount>=dp(34+40*scale);
+        final int itemHeight=inline?dp(48):dp(36+17*Math.min(1.9f,scale));
+        // A single highlight travels below all four labels. It never paints over a neighbour.
+        final View marker=new View(ui.host);
+        marker.setBackground(new GlassMaterial.Shell(ui,23,false));
+        final FrameLayout tray=new FrameLayout(ui.host){
+            boolean moved;
+            @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+                super.onLayout(changed,l,t,r,b);
+                float width=(getWidth()-getPaddingLeft()-getPaddingRight())/(float)amount;
+                int x=getPaddingLeft()+Math.round(section*width);
+                marker.layout(x,getPaddingTop(),x+Math.round(width),getHeight()-getPaddingBottom());
+                if(!moved&&ui.motion()&&old!=null&&old.section!=section){
+                    moved=true;
+                    marker.setTranslationX((old.section-section)*width);
+                    marker.setScaleX(1.09f);
+                    marker.animate().translationX(0).scaleX(1f).setDuration(286).setInterpolator(ui.settle).start();
+                }
+            }
+        };
+        tray.setBackground(ui.round(ui.night()?0x72344258:0x6ac5dbef,27,0));
+        ui.pad(tray,3,3);
+        tray.addView(marker,new FrameLayout.LayoutParams(Math.max(1,inner/amount),itemHeight));
+        LinearLayout strip=ui.row();strip.setBaselineAligned(false);
         for(int i=0;i<filters.length();i++){
             JSONObject f=filters.optJSONObject(i);
             boolean active=section==i;
             int color=active?ui.blue:ui.muted;
-            FrameLayout slot=new FrameLayout(ui.host);
-            LinearLayout column=ui.column();column.setGravity(Gravity.CENTER);ui.pad(column,1,6);
-            if(active){
-                View marker=new View(ui.host);
-                marker.setBackground(ui.round(ui.night()?0xff324c69:Color.WHITE,22,0));
-                slot.addView(marker,new FrameLayout.LayoutParams(-1,-1));
-                if(ui.motion()&&old!=null&&old.section!=section){
-                    int offset=(old.section-section)*Math.max(1,old.getWidth()-old.getPaddingLeft()-old.getPaddingRight()-dp(8))/filters.length();
-                    marker.setTranslationX(offset);marker.setScaleX(1.12f);
-                    marker.animate().translationX(0).scaleX(1f).setDuration(286).setInterpolator(ui.settle).start();
-                }
-            }
-            column.addView(Glyph.icon(ui,f.optString("glyph"),color,17),ui.lp(dp(17),dp(17)));
+            LinearLayout slot=inline?ui.row():ui.column();
+            slot.setGravity(Gravity.CENTER);
+            slot.addView(Glyph.icon(ui,f.optString("glyph"),color,17),ui.lp(dp(17),dp(17)));
             TextView name=ui.label(f.optString("title"),13,color,active,Gravity.CENTER);
-            ui.place(column,name,3);
-            slot.addView(column,new FrameLayout.LayoutParams(-1,-2));
-            slot.setMinimumHeight(dp(48));slot.setSelected(active);slot.setClipChildren(false);
-            slot.setContentDescription(f.optString("title"));ui.tap(slot,f.optString("action"));
-            tray.addView(slot,ui.flex(dp(38+18*Math.min(1.65f,getResources().getConfiguration().fontScale))));
+            name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams label=ui.lp(-2,-2);
+            if(inline)label.leftMargin=dp(5);else label.topMargin=dp(2);
+            slot.addView(name,label);
+            slot.setSelected(active);slot.setContentDescription(f.optString("title"));ui.tap(slot,f.optString("action"));
+            strip.addView(slot,ui.flex(itemHeight));
         }
-        tray.setClipChildren(false);return tray;
+        tray.addView(strip,new FrameLayout.LayoutParams(-1,itemHeight));
+        return tray;
     }
     private final class Timeline extends BaseAdapter {
         @Override public int getCount(){return rows.length()-1;}
@@ -96,7 +113,7 @@ final class AgendaPane extends LinearLayout {
             JSONObject data=getItem(position);
             LinearLayout wrap=reusable instanceof LinearLayout?(LinearLayout)reusable:ui.column();
             wrap.animate().cancel();wrap.setAlpha(1);wrap.setTranslationX(0);wrap.setTranslationY(0);
-            wrap.setPadding(0,dp(getItemViewType(position)==1?11:4),0,dp(4));
+            wrap.setPadding(0,dp(position==0?1:getItemViewType(position)==1?10:4),0,dp(4));
             if(getItemViewType(position)==0){
                 Item item=(Item)wrap.getTag();
                 if(item==null){item=new Item();wrap.setTag(item);wrap.addView(item.line,ui.lp(-1,-2));}

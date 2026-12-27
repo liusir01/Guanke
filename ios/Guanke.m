@@ -1,6 +1,7 @@
 // 莞课 · universal iPhone and iPad container. Web content is split across two unrelated
 // WKWebView configurations. Only the local app is a script-message sender.
 #import <UIKit/UIKit.h>
+#import <math.h>
 #import <WebKit/WebKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <CommonCrypto/CommonDigest.h>
@@ -30,6 +31,7 @@ static NSString *resource(NSString *file){
     return [NSString stringWithContentsOfFile:asset(file) encoding:NSUTF8StringEncoding error:0]?:@"";
 }
 #import "OutlineReader.h"
+#import "Planner.h"
 static BOOL allowedHost(NSString *host){
     NSString *h=host.lowercaseString;
     return [h isEqualToString:@"dgut.edu.cn"]||[h hasSuffix:@".dgut.edu.cn"];
@@ -76,6 +78,7 @@ static UIButton *button(id target,SEL action,NSString *title){
 @property(nonatomic,strong) WKWebView *local,*site;
 @property(nonatomic,strong) GKNative *nativeUI;
 @property(nonatomic,strong) GKOutlineReader *outlines;
+@property(nonatomic,strong) GKPlannerService *planner;
 @property(nonatomic,strong) WKUserContentController *content;
 @property(nonatomic,strong) UIView *panel;
 @property(nonatomic,strong) UINavigationController *schoolNavigation;
@@ -154,7 +157,7 @@ static UIButton *button(id target,SEL action,NSString *title){
     WKWebViewConfiguration *config=[WKWebViewConfiguration new];
     GKChannel *channel=[GKChannel new];channel.owner=self;
     self.content=config.userContentController;
-    NSArray *names=@[@"school",@"sync",@"save",@"license",@"cache",@"release",@"layout",@"outline"];
+    NSArray *names=@[@"school",@"sync",@"save",@"license",@"cache",@"release",@"layout",@"outline",@"planner"];
     for(NSUInteger i=0;i<names.count;i++)[config.userContentController addScriptMessageHandler:channel name:names[i]];
     self.local=[[WKWebView alloc]initWithFrame:self.view.bounds configuration:config];
     self.local.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
@@ -234,7 +237,7 @@ static UIButton *button(id target,SEL action,NSString *title){
     [super traitCollectionDidChange:previous];
     if([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previous])[self systemAppearance];
 }
-- (void)resume{[self systemAppearance];[self send:@"gkSyncResume" args:[NSArray array]];}
+- (void)resume{[self systemAppearance];[self send:@"gkSyncResume" args:[NSArray array]];[self send:@"gkPlannerWake" args:@[]];}
 - (void)pause{[self send:@"gkSyncPause" args:[NSArray array]];}
 - (void)handle:(WKScriptMessage *)m{
     if(m.webView!=self.local||!m.frameInfo.isMainFrame||!localPage(self.local.URL))return;
@@ -250,6 +253,16 @@ static UIButton *button(id target,SEL action,NSString *title){
         self.overrideUserInterfaceStyle=self.useSystemAppearance?UIUserInterfaceStyleUnspecified:(self.nativeUI.prefersNight?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight);
         if(!self.started){ self.nativeUI.controller.view.hidden=NO; [self finishBoot]; }
         return;
+    }
+    if([name isEqualToString:@"planner"]){
+        if(!self.planner){
+            self.planner=[GKPlannerService new];
+            __weak GKHome *weakOwner=self;
+            self.planner.reply=^(NSDictionary *packet){
+                dispatch_async(dispatch_get_main_queue(),^{[weakOwner send:@"gkPlanner" args:@[packet]];});
+            };
+        }
+        [self.planner command:str(body)];return;
     }
     if([name isEqualToString:@"outline"]){
         if(![body isKindOfClass:[NSDictionary class]])return;
@@ -294,6 +307,15 @@ static UIButton *button(id target,SEL action,NSString *title){
     [self.view insertSubview:self.panel belowSubview:self.local];
     WKWebViewConfiguration *configuration=[WKWebViewConfiguration new];
     configuration.websiteDataStore=[WKWebsiteDataStore defaultDataStore];
+    if(!forSync){
+        configuration.defaultWebpagePreferences.preferredContentMode=WKContentModeDesktop;
+        configuration.ignoresViewportScaleLimits=YES;
+        NSString *layout=resource(@"bridge/desktop.js");
+        if(layout.length){
+            WKUserScript *script=[[WKUserScript alloc] initWithSource:layout injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:YES inContentWorld:WKContentWorld.defaultClientWorld];
+            [configuration.userContentController addUserScript:script];
+        }
+    }
     self.site=[[WKWebView alloc]initWithFrame:CGRectZero configuration:configuration];
     self.site.navigationDelegate=self;self.site.UIDelegate=self;
     self.site.allowsBackForwardNavigationGestures=!forSync;
@@ -420,7 +442,12 @@ static UIButton *button(id target,SEL action,NSString *title){
         if(self.inSync&&self.epoch==generation&&[token isEqualToString:self.ticket])[self emit:@"blocked"];
     });
 }
-- (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)a decisionHandler:(void (^)(WKNavigationActionPolicy))decide{
+- (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)a preferences:(WKWebpagePreferences *)preferences decisionHandler:(void (^)(WKNavigationActionPolicy,WKWebpagePreferences *))finish{
+    NSURL *target=a.request.URL;
+    if(web==self.site&&!self.inSync&&a.targetFrame.isMainFrame&&campus(target)){
+        preferences.preferredContentMode=loginPage(target)?WKContentModeRecommended:WKContentModeDesktop;
+    }
+    void (^decide)(WKNavigationActionPolicy)=^(WKNavigationActionPolicy policy){finish(policy,preferences);};
     NSURL *url=a.request.URL;
     if(web==self.local){
         if(localPage(url)&&a.targetFrame.isMainFrame){decide(WKNavigationActionPolicyAllow);return;}
@@ -447,7 +474,7 @@ static UIButton *button(id target,SEL action,NSString *title){
     if(a.targetFrame.isMainFrame){
         self.siteReady=NO;self.epoch++;
         BOOL auth=loginPage(url);
-        self.domain.text=[NSString stringWithFormat:@"%@\n%@",auth?@"学校统一身份认证":@"教务系统",url.host];
+        self.domain.text=[NSString stringWithFormat:@"%@\n%@",auth?@"学校统一身份认证":(self.inSync?@"教务系统":@"教务系统 · 电脑版"),url.host];
         if(self.inSync&&self.interactive&&auth)[self emit:@"login"];
     }
     decide(WKNavigationActionPolicyAllow);
@@ -479,7 +506,7 @@ static UIButton *button(id target,SEL action,NSString *title){
     }
     if(web!=self.site||!campus(web.URL))return;
     BOOL auth=loginPage(web.URL);
-    self.domain.text=[NSString stringWithFormat:@"%@\n%@",auth?@"学校统一身份认证":@"教务系统",web.URL.host];
+    self.domain.text=[NSString stringWithFormat:@"%@\n%@",auth?@"学校统一身份认证":(self.inSync?@"教务系统":@"教务系统 · 电脑版"),web.URL.host];
     self.siteReady=YES;
     if(!self.inSync&&!auth&&self.menu.length&&[web.URL.path isEqualToString:@"/framework/xsMainV.htmlx"])[self siteAction];
     if(self.inSync){
@@ -546,7 +573,7 @@ static UIButton *button(id target,SEL action,NSString *title){
 - (void)releaseCommand:(NSDictionary *)cfg{
     NSString *op=str(cfg[@"cmd"]);
     if([op isEqualToString:@"releases"]){
-        [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://github.com/liusir01/Guanke/releases/latest"] options:[NSMutableDictionary dictionary] completionHandler:nil];
+        [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://github.com/spark-official701/Guanke/releases/latest"] options:[NSMutableDictionary dictionary] completionHandler:nil];
         return;
     }
     BOOL download=[op isEqualToString:@"download"];
@@ -555,7 +582,7 @@ static UIButton *button(id target,SEL action,NSString *title){
     if(self.releaseBusy){[self send:@"gkRelease" args:@[@{@"type":@"busy",@"id":requestID}]];return;}
     NSString *v=str(cfg[@"v"]),*digest=str(cfg[@"hash"]);
     NSInteger size=[cfg[@"size"] integerValue];
-    NSString *path=@"https://api.github.com/repos/liusir01/Guanke/releases/latest";
+    NSString *path=@"https://api.github.com/repos/spark-official701/Guanke/releases/latest";
     NSString *file=nil;
     if(download){
         BOOL valid=v.length>=5&&v.length<=14&&[v componentsSeparatedByString:@"."].count==3&&
@@ -566,7 +593,7 @@ static UIButton *button(id target,SEL action,NSString *title){
         }
         if(!valid){[self send:@"gkRelease" args:@[@{@"type":@"verify",@"id":requestID}]];return;}
         file=[NSString stringWithFormat:@"Guanke-%@-ios-unsigned.ipa",v];
-        path=[NSString stringWithFormat:@"https://github.com/liusir01/Guanke/releases/download/v%@/%@",v,file];
+        path=[NSString stringWithFormat:@"https://github.com/spark-official701/Guanke/releases/download/v%@/%@",v,file];
     }
     self.releaseBusy=YES;
     NSURLSessionConfiguration *config=[NSURLSessionConfiguration ephemeralSessionConfiguration];
@@ -652,14 +679,19 @@ static UIButton *button(id target,SEL action,NSString *title){
 - (void)sceneDidBecomeActive:(UIScene *)scene{[self.home resume];}
 - (void)sceneWillResignActive:(UIScene *)scene{[self.home pause];}
 @end
-@interface GKApp:UIResponder <UIApplicationDelegate>
+@interface GKApp:UIResponder <UIApplicationDelegate,UNUserNotificationCenterDelegate>
 @end
 @implementation GKApp
 - (UISceneConfiguration *)application:(UIApplication *)application configurationForConnectingSceneSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options{
     UISceneConfiguration *main=[[UISceneConfiguration alloc]initWithName:@"Main" sessionRole:session.role];
     main.sceneClass=[UIWindowScene class];main.delegateClass=[GKScene class];return main;
 }
-- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options{return YES;}
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options{
+    UNUserNotificationCenter.currentNotificationCenter.delegate=self;return YES;
+}
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center willPresentNotification:(UNNotification *)notification withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completion {
+    completion(UNNotificationPresentationOptionBanner|UNNotificationPresentationOptionList|UNNotificationPresentationOptionSound);
+}
 @end
 int main(int argc,char **argv){
     @autoreleasepool{return UIApplicationMain(argc,argv,nil,@"GKApp");}

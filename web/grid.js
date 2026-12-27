@@ -3,7 +3,7 @@
 // week numbers, the start/end clock, or a student's teaching adjustments.
 window.GKGrid=(()=>{
  const palettes={standard:[0,1,2,3,4,5,6,7],coast:[0,5,3,1,5,0,1,3],sunset:[2,3,4,7,3,2,4,7],ink:[0,0,0,0,0,0,0,0]}
- const basics={vertical:5,inset:5,align:1,anchor:2,bold:1,time:0,radius:10,gap:5,lines:0,font:0,teacher:0,room:1}
+ const basics={vertical:5,inset:5,align:1,anchor:2,bold:1,time:0,radius:10,gap:5,frame:1,lines:0,font:0,teacher:0,room:1}
  const presets={
   solid:{...basics,palette:'standard',depth:1},
   paper:{...basics,palette:'standard',depth:0},
@@ -20,7 +20,8 @@ window.GKGrid=(()=>{
   ['anchor','上下位置','panel-top-close','arrow.up.and.down',[[0,'两端分布'],[1,'靠上'],[2,'居中'],[3,'靠下']]],
   ['bold','字重','pencil-line','bold',[[0,'常规'],[1,'加粗']]],
   ['time','上课时间','clock','clock',[[1,'显示'],[0,'隐藏']]],
-  ['lines','辅助线','rows-3','line.3.horizontal',[[0,'隐藏'],[1,'节次分隔']]],
+  ['frame','背景边框','layout-grid','square.grid.2x2',[[0,'关闭'],[1,'开启']]],
+  ['lines','分隔线','rows-3','line.3.horizontal',[[0,'轻浅'],[1,'加深']]],
   ['font','字号','pencil-ruler','textformat.size',[[-1,'偏小'],[0,'标准'],[1,'偏大'],[2,'大字']]],
   ['palette','配色','palette','paintpalette',[['standard','课程原色'],['coast','海湾'],['sunset','晚霞'],['ink','单色']]],
   ['depth','底色','brush','paintbrush',[[0,'淡雅'],[1,'柔和'],[2,'鲜明']]],
@@ -48,6 +49,7 @@ window.GKGrid=(()=>{
     ['高等数学','6B201',0],['大学英语','6A106',1],['大学体育','体育馆',2],['程序设计','实验室',3]
    ].map(([title,sub,c])=>({title,sub,tone:tone(style,c),teacher:'教师',time:'08:30'}))},
    {type:'strip',choices:titles.map(([k,title,g,s],i)=>choice(title,'grid:preset:'+k,k===current?.[0],g,s,i))},
+   {type:'styleSwitch',title:'背景边框',glyph:'layout-grid',symbol:'square.grid.2x2',on:style.frame===1,action:'grid:frame:'+(style.frame===1?0:1)},
    {type:'inline',title:current?'使用「'+current[1]+'」样式':'自定义样式',action:'grid:expand',value:expanded?'收起细节':'调整细节',glyph:'settings-2',symbol:'slider.horizontal.3'}
   ]
   if(expanded){
@@ -65,7 +67,7 @@ window.GKGrid=(()=>{
     result.push({type:'slider',title,glyph,symbol,action:'grid:'+k+':',value:style[k],min:values[0][0],max:values[values.length-1][0]})
    }
    if(tab==='text'){addMenus(['teacher','room','time']);addMenus(['font','bold'])}
-   else if(tab==='paint'){addRange('radius');addMenus(['palette','depth','lines'])}
+   else if(tab==='paint'){addRange('radius');addMenus(style.frame?['palette','depth','lines']:['palette','depth'])}
    else{addMenus(['align','anchor']);for(const k of ['gap','vertical','inset'])addRange(k)}
   }
   result.push({type:'strip',choices:[choice('恢复默认','grid:reset',false,'rotate-ccw','arrow.counterclockwise'),choice('完成','close',true,'check','checkmark')]})

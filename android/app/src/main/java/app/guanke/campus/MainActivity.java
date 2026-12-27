@@ -27,6 +27,18 @@ public final class MainActivity extends BaseScreen {
     private CampusSync sync;
     private ReleaseUpdate releases;
     private OutlineReader outlines;
+    void plannerResult(JSONObject data){
+        runOnUiThread(()->{
+            // The planner can read its permission before the page's finish event.
+            // A valid local request already has a receiver at this point.
+            if(isFinishing()||isDestroyed()||!trusted())return;
+            String value=data.toString().replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+            web.evaluateJavascript("window.gkPlanner&&window.gkPlanner("+value+")",null);
+        });
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] names,int[] values){
+        super.onRequestPermissionsResult(request,names,values);PlannerReceiver.permissionResult(this,request);
+    }
     void releaseResult(JSONObject data){
         if(ready&&trusted())web.evaluateJavascript("window.gkRelease&&window.gkRelease("+JSONObject.quote(data.toString())+")",null);
     }
@@ -80,6 +92,13 @@ public final class MainActivity extends BaseScreen {
                 if(model.optInt("version")!=3)return;
                 runOnUiThread(()->{if(trusted()&&ui!=null&&!isDestroyed()&&!isFinishing())ui.apply(model);});
             }catch(Exception ignored){}
+        }
+        @JavascriptInterface public void planner(String payload){
+            if(payload==null||payload.length()>720000)return;
+            try{
+                JSONObject request=new JSONObject(payload);
+                runOnUiThread(()->{if(trusted()&&!isFinishing()&&!isDestroyed())PlannerReceiver.command(MainActivity.this,request);});
+            }catch(org.json.JSONException ignored){}
         }
         @JavascriptInterface public void release(String command){
             runOnUiThread(()->{if(trusted()&&releases!=null)releases.command(command);});
@@ -163,7 +182,11 @@ public final class MainActivity extends BaseScreen {
         showNext=state==null&&getIntent().getBooleanExtra("showNext",false);
         frame=new FrameLayout(this);
         // The local rules engine has no visible, focusable or touchable UI.
-        web=new WebView(this);frame.addView(web,new FrameLayout.LayoutParams(1,1));
+        web=new WebView(this);
+        // Keep JS active for school events while excluding the invisible surface
+        // from the Android hardware display list. There is no web UI in this view.
+        web.setAlpha(0f);web.setFocusableInTouchMode(false);
+        frame.addView(web,new FrameLayout.LayoutParams(1,1));
         web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         web.setFocusable(false);web.setClickable(false);
         ui=new NativeUI(this);frame.addView(ui,new FrameLayout.LayoutParams(-1,-1));
@@ -187,6 +210,7 @@ public final class MainActivity extends BaseScreen {
             @Override public void onPageFinished(WebView w,String url){
                 if(!trusted())return;
                 ready=true;systemAppearance();sendCourse();
+                w.evaluateJavascript("if(window.GKPlanner?.state.enabled&&GKPlanner.state.permission==='unknown')GKPlanner.refresh()",null);
                 nextFromWidget();
             }
         });
@@ -267,7 +291,7 @@ public final class MainActivity extends BaseScreen {
     }
     @Override protected void onResume(){
         super.onResume();systemAppearance();
-        if(ready&&trusted())web.evaluateJavascript("window.gkSyncResume&&window.gkSyncResume()",null);
+        if(ready&&trusted())web.evaluateJavascript("window.gkSyncResume&&window.gkSyncResume();window.gkPlannerWake&&window.gkPlannerWake()",null);
     }
     @Override protected void onPause(){
         if(ready&&trusted())web.evaluateJavascript("window.gkSyncPause&&window.gkSyncPause()",null);

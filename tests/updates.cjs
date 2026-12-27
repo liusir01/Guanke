@@ -5,7 +5,7 @@ const src=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8')
 function release(v=U.version){
  return {tag_name:'v'+v,draft:false,prerelease:false,assets:['android.apk','ios-unsigned.ipa'].map(ext=>{
   const name='Guanke-'+v+'-'+ext
-  return {state:'uploaded',name,size:802400,digest:'sha256:'+'a'.repeat(64),browser_download_url:'https://github.com/liusir01/Guanke/releases/download/v'+v+'/'+name}
+  return {state:'uploaded',name,size:802400,digest:'sha256:'+'a'.repeat(64),browser_download_url:'https://github.com/spark-official701/Guanke/releases/download/v'+v+'/'+name}
  })}
 }
 test('只按三段式数字版本比较，拒绝降级和预发行标签',()=>{

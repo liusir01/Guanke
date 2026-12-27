@@ -230,10 +230,26 @@ final class Panels {
         v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,font);v.setGravity(align|Gravity.TOP);
         v.setLineSpacing(0,1f);return v;
     }
+    View settingSwitch(JSONObject data){
+        Switch control=new Switch(host);
+        boolean on=data.optBoolean("on");control.setShowText(false);
+        control.setText(data.optString("title"));control.setTextSize(15);
+        control.setTypeface(Typeface.DEFAULT_BOLD);control.setTextColor(ui.ink);
+        control.setGravity(Gravity.CENTER_VERTICAL);control.setMinHeight(dp(52));
+        control.setBackground(ui.round(ui.card,18,0));ui.pad(control,14,8);
+        Glyph.prefix(control,data.optString("glyph"),dp(20),dp(10));
+        control.setChecked(on);
+        int[][] states={{android.R.attr.state_checked},{}};
+        control.setTrackTintList(new android.content.res.ColorStateList(states,new int[]{ui.night()?0xff4b8add:0xff1370dc,ui.night()?0xff53637b:0xffb7c6d9}));
+        control.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        control.setOnCheckedChangeListener((v,checked)->{if(checked!=on)ui.send(data.optString("action"));});
+        return control;
+    }
     View preview(JSONObject data){
         JSONObject style=data.optJSONObject("style");JSONArray rows=data.optJSONArray("choices");
         LinearLayout box=ui.column();ui.surface(box,22);ui.pad(box,9,9);
         if(style==null||rows==null)return box;
+        if(style.optInt("frame",1)!=0)box.setBackground(ui.round(ui.card,22,NativeUI.alpha(ui.muted,64)));
         int gap=dp(style.optInt("gap",5)),gapV=dp(style.optInt("vertical",5));
         int width=(available()-dp(18)-3*gap)/4,height=dp(99)-gapV/2;
         LinearLayout strip=ui.row();box.addView(strip,ui.lp(-1,height));

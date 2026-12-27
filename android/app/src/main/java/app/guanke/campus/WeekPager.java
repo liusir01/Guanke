@@ -143,17 +143,34 @@ final class WeekPager extends FrameLayout {
         final boolean wide,split;
         Pane(JSONObject b){
             super(ui.getContext());board=b;cols=b.optInt("cols",5);wide=ui.getWidth()>=ui.dp(650);split=ui.landscapeTablet()&&!daily;
-            setWillNotDraw(false);setBackground(ui.round(ui.night()?0x911b2a40:0xadffffff,wide?25:21,ui.edge));
+            setWillNotDraw(false);setClipToOutline(true);
+            int edge=style.optInt("frame",1)!=0&&!daily?NativeUI.alpha(ui.muted,ui.night()?76:55):0;
+            setBackground(ui.round(ui.night()?0x941b2a40:0xa1ffffff,wide?25:21,edge));
             TextView month=ui.label(b.optString("month"),wide?13:11,ui.muted,true,Gravity.CENTER);cell(month,0,0,1);
             JSONArray days=b.optJSONArray("days");
             for(int i=0;i<days.length();i++){
-                JSONObject a=days.optJSONObject(i);boolean dark=a.optBoolean("selected")||(split?i+1==board.optInt("day"):a.optBoolean("today")&&!daily);
+                JSONObject a=days.optJSONObject(i);
+                boolean today=a.optBoolean("today"),rest=a.optBoolean("off")||a.optString("campus").endsWith("假");
+                boolean chosen=a.optBoolean("selected")||(split&&i+1==board.optInt("day"));
                 LinearLayout strip=ui.column();strip.setGravity(Gravity.CENTER);
-                if(dark)strip.setBackground(ui.round(0xff145bc3,17,0));
-                else if(a.optBoolean("today"))strip.setBackground(ui.round(ui.pale(0),17,0));
-                int label=dark?Color.WHITE:a.optBoolean("today")?ui.blue:ui.muted;
-                strip.addView(ui.label(a.optString("title"),wide?13:11,label,false,Gravity.CENTER));
-                TextView num=ui.label(a.optString("date"),wide?19:16,dark?Color.WHITE:ui.ink,true,Gravity.CENTER);
+                if(today)strip.setBackground(ui.round(0xff135ac2,14,0));
+                else if(chosen)strip.setBackground(ui.round(ui.night()?0xff304b71:0xffd5e9ff,14,0));
+                else if(rest)strip.setBackground(ui.round(NativeUI.alpha(ui.muted,31),14,0));
+                int label=today?Color.WHITE:chosen?ui.blue:ui.muted;
+                TextView dayText=ui.label(today?"今天":a.optString("title"),wide?13:11,label,today,Gravity.CENTER);
+                dayText.setMaxLines(1);strip.addView(dayText);
+                String badge=a.optString("badge"),date=a.optString("date");
+                android.text.SpannableString value=new android.text.SpannableString(date+badge);
+                if(!badge.isEmpty()){
+                    int marker=today?Color.WHITE:a.optBoolean("work")?(ui.night()?0xffffca82:0xff9e4302):ui.muted;
+                    value.setSpan(new android.text.style.RelativeSizeSpan(.69f),date.length(),value.length(),0);
+                    value.setSpan(new android.text.style.ForegroundColorSpan(marker),date.length(),value.length(),0);
+                }
+                TextView num=ui.label("",wide?19:16,today?Color.WHITE:chosen?ui.blue:ui.ink,true,Gravity.CENTER);
+                num.setText(value);num.setMaxLines(1);
+                num.setAutoSizeTextTypeUniformWithConfiguration(ui.dp(10),ui.dp(wide?19:16),1,android.util.TypedValue.COMPLEX_UNIT_PX);
+                strip.setSelected(chosen||today&&!split&&!daily);
+                strip.setContentDescription((today?"今天，":"")+a.optString("title")+"，"+date+"日 "+a.optString("caption"));
                 ui.place(strip,num,3);ui.tap(strip,split?"sideDay:"+(i+1):a.optString("action"));cell(strip,i+1,0,1);
             }
             if(daily)return;
@@ -193,9 +210,10 @@ final class WeekPager extends FrameLayout {
                 View v=getChildAt(i);int[] info=(int[])v.getTag();int col=info[0],period=info[1];
                 LayoutParams p=(LayoutParams)v.getLayoutParams();
                 int left=col==0?0:side+Math.round((col-1)*dx),right=col==0?side:side+Math.round(col*dx);
-                p.leftMargin=left+(col==0?0:gap);
+                int margin=col==0?0:period==0?ui.dp(2):gap;
+                p.leftMargin=left+margin;
                 p.topMargin=period==0?ui.dp(4):header+(period-1)*line+gapY/2;
-                p.width=Math.max(1,right-p.leftMargin-(col==0?0:gap));p.height=period==0?header-ui.dp(9):line*info[2]-gapY;
+                p.width=Math.max(1,right-p.leftMargin-margin);p.height=period==0?header-ui.dp(9):line*info[2]-gapY;
                 v.measure(MeasureSpec.makeMeasureSpec(p.width,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(p.height,MeasureSpec.EXACTLY));
             }
             setMeasuredDimension(width,height);
@@ -205,16 +223,26 @@ final class WeekPager extends FrameLayout {
             float dx=(getWidth()-side-ui.dp(3))/(float)cols;
             JSONArray days=board.optJSONArray("days");
             for(int i=0;i<days.length();i++){
-                if(split?i+1!=board.optInt("day"):!days.optJSONObject(i).optBoolean("today"))continue;
-                grid.setColor(NativeUI.alpha(ui.blue,ui.night()?17:10));
-                float pad=ui.dp(1.5f);
-                c.drawRoundRect(side+i*dx+pad,header,side+(i+1)*dx-pad,getHeight()-ui.dp(5),ui.dp(13),ui.dp(13),grid);
+                JSONObject date=days.optJSONObject(i);
+                boolean today=date.optBoolean("today"),chosen=split&&i+1==board.optInt("day");
+                boolean rest=date.optBoolean("off")||date.optString("campus").endsWith("假");
+                float x=side+i*dx,pad=ui.dp(.75f);
+                if(rest||today||chosen){
+                    grid.setColor(rest?(ui.night()?0x485f6d82:0x34717885):NativeUI.alpha(ui.blue,today?(ui.night()?53:33):13));
+                    c.drawRoundRect(x+pad,header,x+dx-pad,getHeight()-ui.dp(4),ui.dp(10),ui.dp(10),grid);
+                }
+                if(today||chosen){
+                    grid.setColor(NativeUI.alpha(ui.blue,today?242:136));
+                    c.drawRoundRect(x+.18f*dx,header-ui.dp(3.5f),x+.82f*dx,header-ui.dp(today?.8f:2f),ui.dp(2),ui.dp(2),grid);
+                }
             }
-            int lines=style.optInt("lines",1);
-            if(lines==0)return;
+            if(style.optInt("frame",1)==0)return;
+            boolean strong=style.optInt("lines")==1;
+            grid.setColor(NativeUI.alpha(ui.muted,strong?52:30));grid.setStrokeWidth(Math.max(1,ui.density*.5f));
+            for(int i=0;i<cols;i++)c.drawLine(side+i*dx,header,side+i*dx,getHeight()-ui.dp(9),grid);
             for(int i=0;i<11;i++){
-                boolean cut=i==4||i==8;grid.setColor(NativeUI.alpha(ui.muted,cut?48:21));
-                grid.setStrokeWidth(Math.max(1,ui.density*(cut?.85f:.55f)));
+                boolean cut=i==0||i==4||i==8;grid.setColor(NativeUI.alpha(ui.muted,strong?(cut?68:47):(cut?42:24)));
+                grid.setStrokeWidth(Math.max(1,ui.density*(cut?.74f:.5f)));
                 c.drawLine(ui.dp(7),header+i*line,getWidth()-ui.dp(8),header+i*line,grid);
             }
         }

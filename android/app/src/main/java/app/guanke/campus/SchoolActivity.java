@@ -7,7 +7,8 @@ import android.os.*;
 import android.view.*;
 import android.webkit.*;
 import android.widget.*;
-import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.json.*;
 
 /** Separate school surface, with no JavascriptInterface or access to the local app. */
@@ -66,6 +67,20 @@ public final class SchoolActivity extends BaseScreen {
         Uri uri=Uri.parse(url);
         return campus(uri)&&"jwx.dgut.edu.cn".equalsIgnoreCase(uri.getHost());
     }
+    private String wideLayout;
+    // Set once, before the first navigation. Changing identity during a POST
+    // or a campus sign-in redirect can reload the page and lose the form.
+    private void desktop(WebSettings settings){
+        wideLayout=asset("desktop.js");
+        Matcher chrome=Pattern.compile("Chrome/[0-9.]+").matcher(settings.getUserAgentString());
+        String browser=chrome.find()?chrome.group():"Chrome/120.0.0.0";
+        settings.setUserAgentString("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "+browser+" Safari/537.36");
+        settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);
+        settings.setSupportZoom(true);settings.setBuiltInZoomControls(true);settings.setDisplayZoomControls(false);
+    }
+    private void fitPage(WebView view){
+        if(schoolPage()&&!wideLayout.isEmpty())view.evaluateJavascript(wideLayout,null);
+    }
     private void options(){
         String[] opts={"重新加载","学校学生端首页","打开学期理论课表","在系统浏览器打开","清除校内浏览器会话"};
         new AlertDialog.Builder(this).setTitle("教务窗口").setItems(opts,(dlg,i)->{
@@ -108,8 +123,7 @@ public final class SchoolActivity extends BaseScreen {
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);body.addView(progress,-1,dp(3));
         web=new WebView(this);body.addView(web,new LinearLayout.LayoutParams(-1,0,1));configure(web,false);
         WebSettings settings=web.getSettings();
-        settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);
-        settings.setSupportZoom(true);settings.setBuiltInZoomControls(true);settings.setDisplayZoomControls(false);
+        desktop(settings);
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         LinearLayout actions=row();
@@ -132,9 +146,11 @@ public final class SchoolActivity extends BaseScreen {
             @Override public void onPageStarted(WebView v,String u,android.graphics.Bitmap icon){
                 Uri uri=Uri.parse(u);
                 if(!campus(uri)){v.stopLoading();return;}
-                host.setText(uri.getHost());progress.setVisibility(View.VISIBLE);
+                host.setText("jwx.dgut.edu.cn".equalsIgnoreCase(uri.getHost())?"电脑版 · "+uri.getHost():uri.getHost());progress.setVisibility(View.VISIBLE);
             }
+            @Override public void onPageCommitVisible(WebView v,String u){fitPage(v);}
             @Override public void onPageFinished(WebView v,String u){
+                fitPage(v);
                 progress.setVisibility(View.INVISIBLE);CookieManager.getInstance().flush();
                 if(!located&&schoolPage()&&"/framework/xsMainV.htmlx".equals(Uri.parse(u).getPath())&&!title.isEmpty()&&!"home".equals(id)){
                     located=true;v.evaluateJavascript(locateScript(),null);
@@ -154,12 +170,12 @@ public final class SchoolActivity extends BaseScreen {
             }
         });
         web.setDownloadListener((url,ua,disposition,mime,bytes)->{
-            if(isCourse())note("使用下方「读取课表」可直接导入。下载文件请从「更多」进入系统浏览器。");
+            if(isCourse())note("可回到课表页点右上角同步。下载文件请从「更多」进入系统浏览器。");
             else note("请从「更多」进入系统浏览器完成下载。");
         });
         registerBack(this::back);
         web.loadUrl(target());
-        if(!path.isEmpty()&&!"home".equals(id))note(isCourse()?"登录后选择全部周次，轻点底部「读取课表」。":path+"\n登录后点「定位菜单」。");
+        if(!path.isEmpty()&&!"home".equals(id))note(isCourse()?"打开课表可双指缩放，回到课表页可手动同步。":path+"\n登录后点「定位菜单」。");
     }
     private void back(){if(web.canGoBack())web.goBack();else finish();}
     @Override public void onBackPressed(){back();}

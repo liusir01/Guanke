@@ -148,6 +148,7 @@ function commit(job,reason=''){
   if(modal==='syncPanel')close()
   if(same){t=result.term;items=K.slots(t)}
   else if(shouldSwitch){selectData();focusMode=startFull()}
+  if(job.interactive)window.GKCalendar?.refresh(result.term)
   if(job.interactive&&shouldSwitch&&!same){tab='table';render(true)}
   else{tab=stayTab;view=stayView;render()}
   if(job.interactive||changed||result.issue&&!previous?.issue)toast(result.issue?'已保存课表，调停课待核对':changed?'校方调停课有更新':result.history.length?'课表已同步，核对了 '+result.history.length+' 条变动':'课表和调停课已同步')

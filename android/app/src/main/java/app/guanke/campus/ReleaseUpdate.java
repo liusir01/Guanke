@@ -15,8 +15,8 @@ import org.json.*;
 
 /** No campus cookies, device identifiers or timetable data are sent here. */
 final class ReleaseUpdate {
-    private static final String REPO="https://github.com/liusir01/Guanke";
-    private static final String API="https://api.github.com/repos/liusir01/Guanke/releases/latest";
+    private static final String REPO="https://github.com/spark-official701/Guanke";
+    private static final String API="https://api.github.com/repos/spark-official701/Guanke/releases/latest";
     private static final int MAX_SIZE=33554432;
     private final MainActivity activity;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();

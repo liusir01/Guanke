@@ -143,6 +143,36 @@
 - (void)gkSmokeCloseStyle {
     [self gkSmokeCapture:@"gk-style.png"];
     [self.nativeUI smoke:@"close"];
+    [self performSelector:@selector(gkSmokeReminders) withObject:nil afterDelay:1.0];
+}
+- (void)gkSmokeReminders {
+    NSTimeInterval now=NSDate.date.timeIntervalSince1970;
+    UNNotificationRequest *notice=[GKPlannerService lesson:@{@"at":@((long long)((now+120)*1000)),@"title":@"测试课程",@"body":@"测试地点"} now:now];
+    UNCalendarNotificationTrigger *trigger=(UNCalendarNotificationTrigger *)notice.trigger;
+    if(!trigger || trigger.repeats || !trigger.nextTriggerDate || fabs(trigger.nextTriggerDate.timeIntervalSince1970-now-120)>1.1){
+        [self gkSmokeWrite:@"failed local notification trigger"];return;
+    }
+    [self.nativeUI smoke:@"alerts"];
+    [self performSelector:@selector(gkSmokeAlertControls) withObject:nil afterDelay:1.2];
+}
+- (void)gkSmokeAlertControls {
+    if(![self.nativeUI.panelTitle isEqualToString:@"上课提醒"]||![self.nativeUI.panelKind isEqualToString:@"styleSwitch"]||![self gkSmokeHasSheet]){
+        [self gkSmokeWrite:@"failed native reminder controls"];return;
+    }
+    [self gkSmokeCapture:@"gk-alerts.png"];
+    [self.nativeUI smoke:@"close"];
+    [self performSelector:@selector(gkSmokeCalendar) withObject:nil afterDelay:1.0];
+}
+- (void)gkSmokeCalendar {
+    [self.nativeUI smoke:@"calendarInfo"];
+    [self performSelector:@selector(gkSmokeCalendarControls) withObject:nil afterDelay:1.1];
+}
+- (void)gkSmokeCalendarControls {
+    if(![self.nativeUI.panelTitle isEqualToString:@"校历与节假日"]||![self gkSmokeHasSheet]){
+        [self gkSmokeWrite:@"failed native calendar controls"];return;
+    }
+    [self gkSmokeCapture:@"gk-calendar.png"];
+    [self.nativeUI smoke:@"close"];
     [self performSelector:@selector(gkSmokeDone) withObject:nil afterDelay:1.15];
 }
 - (void)gkSmokeDone {
@@ -150,7 +180,7 @@
     BOOL wide=size.width>size.height && size.width>=975;
     if(self.inSync||self.site||self.nativeUI.panelTitle.length){[self gkSmokeWrite:@"failed manual-only sync"];return;}
     NSString *mode=wide?@"landscape scene":@"portrait";
-    [self gkSmokeWrite:[NSString stringWithFormat:@"passed SwiftUI, native timetable, 11 time pairs, system TabView, Liquid Glass available, four agenda filters, academic tools, panel, grid style, week chooser, course details, manual-only sync and %@ layout %.0fx%.0f",mode,size.width,size.height]];
+    [self gkSmokeWrite:[NSString stringWithFormat:@"passed SwiftUI, native timetable, 11 time pairs, system TabView, Liquid Glass available, four agenda filters, academic tools, panel, school calendar, reminder controls, local notification trigger, grid style, week chooser, course details, manual-only sync and %@ layout %.0fx%.0f",mode,size.width,size.height]];
     if([[[NSProcessInfo processInfo] environment][@"GUANKE_NETWORK"] isEqualToString:@"1"])
         [self performSelector:@selector(gkSmokeProbe) withObject:nil afterDelay:5.0];
 }

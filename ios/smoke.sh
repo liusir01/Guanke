@@ -88,7 +88,7 @@ PY
         fi
         echo "$kind $run: $(cat "$result")"
         mv "$result" "$tmp/$kind-$run.txt"
-        for view in weeks course agenda style; do
+        for view in weeks course agenda style alerts calendar; do
             frame="$container/Documents/gk-$view.png"
             test -s "$frame"
             if [[ "$run" == fresh ]]; then

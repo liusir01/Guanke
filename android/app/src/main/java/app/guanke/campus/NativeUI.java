@@ -271,7 +271,8 @@ final class NativeUI extends FrameLayout {
             ImageView sync=roundControl(wk.optBoolean("busy")?"hourglass":"refresh-cw","syncMain",
                 wk.optBoolean("busy")?"查看同步进度":"手动同步课表和调停课",19);
             addSpace(top,sync,6);
-            TextView more=pill("•••","tableMenu",false);pad(more,9,8);more.setMinHeight(dp(44));more.setMinWidth(dp(44));more.setContentDescription("更多课表操作");addSpace(top,more,6);
+            ImageView more=roundControl("settings-2","tableMenu","更多课表操作",22);
+            more.setColorFilter(ink);addSpace(top,more,6);
         }else{
             TextView b=pill(tab.equals("school")?"学校原站":tab.equals("agenda")?"添加":"外观",model.optString("action"),false);
             Glyph.prefix(b,model.optString("glyph","settings-2"),dp(17),dp(6));top.addView(b);
@@ -380,6 +381,7 @@ final class NativeUI extends FrameLayout {
         int tone=data.optInt("tone",0);
         switch(type){
             case "slider":return components.slider(data);
+            case "styleSwitch":return components.settingSwitch(data);
             case "preview":return components.preview(data);
             case "filters":return components.filters(data);
             case "inline":return components.inline(data);
@@ -444,7 +446,7 @@ final class NativeUI extends FrameLayout {
         boolean commands=type.equals("commands");
         int width=sheet!=null?components.available():safeWidth();
         boolean readable=getResources().getConfiguration().fontScale>1.22f;
-        int columns=commands?(width>=dp(315)&&!readable?2:1):large?(width>=dp(720)?4:2):tiny?Math.min(choices.length(),width>=dp(800)?8:readable||width<dp(320)?3:4):picks?5:Math.min(choices.length(),stats?4:readable?2:4);
+        int columns=commands?(width>=dp(315)&&!readable?2:1):large?(width>=dp(720)?4:2):tiny?Math.min(choices.length(),width>=dp(800)?8:readable||width<dp(320)?3:4):picks?5:Math.min(choices.length(),stats?4:readable?2:choices.length()==6?3:4);
         LinearLayout box=column();
         if(!large&&!commands){
             if(stats&&data.optBoolean("emphasis")){
@@ -597,6 +599,10 @@ final class NativeUI extends FrameLayout {
             dim.setMargins(-getPaddingLeft(),-getPaddingTop(),-getPaddingRight(),0);addView(backdrop,dim);
             if(motion()){mask.setAlpha(0);mask.animate().alpha(1).setDuration(230).start();}
             LinearLayout panelBox=column();sheet=panelBox;panelBox.setElevation(dp(9));panelBox.setClickable(true);
+            // Clip the scroll stretch and animated children to the material's real corners.
+            panelBox.setClipChildren(true);panelBox.setClipToPadding(true);
+            panelBox.setPadding(0,0,0,dp(11));
+            panelBox.setOutlineProvider(ViewOutlineProvider.BACKGROUND);panelBox.setClipToOutline(true);
             addView(panelBox);
             bar.animate().alpha(0).translationY(dp(landscapeTablet()?-33:33)).setDuration(motion()?155:0).withEndAction(()->{if(sheet!=null)bar.setVisibility(INVISIBLE);}).start();
         }
@@ -632,7 +638,9 @@ final class NativeUI extends FrameLayout {
                 super.onMeasure(ws,MeasureSpec.makeMeasureSpec(h,MeasureSpec.AT_MOST));
             }
         };
-        body=column();body.setPadding(dp(15),0,dp(15),dp(22));
+        sheetScroll.setClipToPadding(true);sheetScroll.setVerticalScrollBarEnabled(false);
+        sheetScroll.setVerticalFadingEdgeEnabled(true);sheetScroll.setFadingEdgeLength(dp(9));
+        body=column();body.setPadding(dp(15),0,dp(15),dp(13));
         addRows(body,panel.optJSONArray("rows"));sheetScroll.addView(body,new ScrollView.LayoutParams(-1,-2));
         panelBox.addView(sheetScroll,lp(-1,-2));
         if(previous>0){ScrollView scroll=sheetScroll;scroll.post(()->scroll.scrollTo(0,previous));}
@@ -644,7 +652,7 @@ final class NativeUI extends FrameLayout {
         }
         if(fresh)animateIn(sheet,0,tablet?35:115,.952f,360);
         else if(replace)animateIn(body,panel.optBoolean("back")?32:-16,8,.988f,270);
-        else if(focus==null&&changedSection)revealRows(body,key.startsWith("gridStyle|")?3:0);
+        else if(focus==null&&changedSection)revealRows(body,key.startsWith("gridStyle|")?4:0);
         else if(focus==null&&!panel.optBoolean("form")&&!key.startsWith("gridStyle|"))animateIn(body,0,5,1f,175);
         panelKey=key;
     }
@@ -654,7 +662,7 @@ final class NativeUI extends FrameLayout {
             view.setRenderEffect(radius>0?RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP):null);
         }
     }
-    int getHeightLimit(){return Math.round((getHeight()-getPaddingTop()-sheetBottom())*.96f)-dp(72);}
+    int getHeightLimit(){return Math.round((getHeight()-getPaddingTop()-sheetBottom())*.96f)-dp(83);}
     void hidePanel(){
         if(sheet==null){bar.setVisibility(VISIBLE);return;}
         hideKeyboard();

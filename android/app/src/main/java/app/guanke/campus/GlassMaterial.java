@@ -55,6 +55,13 @@ final class GlassMaterial {
         }
         @Override public void setAlpha(int a){p.setAlpha(a);}
         @Override public void setColorFilter(ColorFilter f){p.setColorFilter(f);}
+        @Override public void getOutline(Outline out){
+            int inset=Math.round(.8f*d);
+            Rect r=getBounds();
+            if(r.width()<=inset*2||r.height()<=inset*2){out.setEmpty();return;}
+            out.setRoundRect(r.left+inset,r.top+inset,r.right-inset,r.bottom-inset,radius);
+            out.setAlpha(dense?.54f:.26f);
+        }
         @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
     }
 

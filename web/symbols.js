@@ -3,6 +3,8 @@
 // its own controls, using a supported fallback on earlier system versions.
 window.GKSymbols=(()=>{
  const icons={
+  remind:'bell bell',alerts:'bell bell',calendarInfo:'calendar-days calendar',calendarYear:'calendar-range calendar',calendarUpdate:'refresh-cw arrow.clockwise',
+  'remind:settings':'settings-2 gearshape','remind:exact':'alarm-clock alarm','remind:preview':'bell bell.badge','grid:open':'palette paintpalette',
   grid:'settings-2 slider.horizontal.3',weeks:'calendar-days calendar',week:'calendar-check calendar.badge.checkmark',today:'calendar-clock calendar.badge.clock',
   tableMenu:'layout-grid ellipsis',view:'columns-3 calendar',day:'list list.bullet',overview:'panel-top-close rectangle.compress.vertical',
   focus:'goal scope',slot:'calendar-search calendar',filter:'list-filter line.3.horizontal.decrease.circle',size:'rows-3 textformat.size',

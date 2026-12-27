@@ -325,19 +325,15 @@ private struct AgendaPage: View {
     let screen:Entry
     var body:some View {
         let rows=screen.items("rows")
-        let filters=rows.first?.items("choices") ?? []
         let selected=screen["filter"]
-        VStack(alignment:.leading,spacing:8) {
+        VStack(alignment:.leading,spacing:6) {
             if !screen["sub"].isEmpty {
                 Text(screen["sub"]).font(.subheadline).foregroundStyle(.secondary).padding(.horizontal,5)
             }
-            Picker("日程分类",selection:Binding(get:{ "filter:"+selected },set:{ app.tap($0) })) {
-                ForEach(filters.indices,id:\.self) { i in
-                    let choice=filters[i]
-                    Label(choice["title"],systemImage:choice.icon).labelStyle(.titleAndIcon)
-                        .accessibilityLabel(choice["title"]).tag(choice["action"])
-                }
-            }.pickerStyle(.segmented)
+            if let filters=rows.first {
+                AgendaFilters(entries:filters.items("choices")).accessibilityElement(children:.contain)
+                    .accessibilityLabel("日程分类")
+            }
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:9) {
                     ForEach(rows.indices.dropFirst(),id:\.self) { index in
@@ -345,7 +341,7 @@ private struct AgendaPage: View {
                         Group {
                             if row["type"]=="agendaSlot" { AgendaRow(row:row) }
                             else if row["type"]=="heading" {
-                                Text(row["title"]).font(.headline).padding(.leading,4).padding(.top,11)
+                                Text(row["title"]).font(.headline).padding(.leading,4).padding(.top,index == 1 ? 2:10)
                                     .accessibilityAddTraits(.isHeader)
                             } else if row["type"]=="note" { Note(item:row) }
                             else if row["type"]=="strip" { Options(data:row) }
@@ -364,13 +360,53 @@ private struct AgendaPage: View {
             .transition(reduced ? .identity:.asymmetric(insertion:.opacity.combined(with:.offset(y:10)),removal:.opacity))
         }
         .animation(reduced ? nil:.easeInOut(duration:0.23),value:selected)
-        .frame(maxWidth:800).padding(.horizontal,16).padding(.top,6)
+        .frame(maxWidth:800).padding(.horizontal,16).padding(.top,4)
         .frame(maxWidth:.infinity)
         .background(Color(uiColor:.systemGroupedBackground))
         .navigationTitle("日程").navigationBarTitleDisplayMode(.inline)
         .toolbar { ScreenToolbar(screen:screen,compact:false) }
     }
 }
+private struct AgendaFilters: View {
+    @EnvironmentObject var app:Campus
+    @Environment(\.dynamicTypeSize) var size
+    @Environment(\.accessibilityReduceMotion) var reduced
+    let entries:[Entry]
+
+    private var buttons:some View {
+        let columns = size.isAccessibilitySize ? 2:4
+        return LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:1),spacing:6),count:columns),spacing:6) {
+            ForEach(entries.indices,id:\.self) { index in
+                let entry = entries[index]
+                let selected = entry.flag("on")
+                Button { app.tap(entry["action"]) } label: {
+                    ViewThatFits(in:.horizontal) {
+                        HStack(spacing:4) {
+                            Image(systemName:entry.icon)
+                            Text(entry["title"])
+                        }.fixedSize(horizontal:true,vertical:false)
+                        VStack(spacing:2) {
+                            Image(systemName:entry.icon)
+                            Text(entry["title"]).lineLimit(2).minimumScaleFactor(0.8)
+                        }
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .frame(maxWidth:.infinity,minHeight:32)
+                }
+                .actionMaterial(prominent:selected)
+                .accessibilityLabel(entry["title"])
+                .accessibilityAddTraits(selected ? .isSelected:[])
+                .animation(reduced ? nil:.easeInOut(duration:0.2),value:selected)
+            }
+        }
+    }
+    var body:some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing:5) { buttons }
+        } else { buttons }
+    }
+}
+
 private struct AgendaRow: View {
     @EnvironmentObject var app:Campus
     let row: Entry
@@ -499,6 +535,8 @@ private struct ScreenToolbar: ToolbarContent {
                         item("找课程","magnifyingglass","find")
                         item("添加日程","calendar.badge.plus","newEvent")
                         item("调停课","arrow.left.arrow.right","changes")
+                        item("校历与节假日","calendar","calendarInfo")
+                        item("上课提醒","bell","alerts")
                     }
                     Section("课表管理") {
                         item("课程与学期","books.vertical","terms")
@@ -511,7 +549,7 @@ private struct ScreenToolbar: ToolbarContent {
                         item("同步记录","clock.arrow.circlepath","syncPanel")
                         item("显示设置","slider.horizontal.3","settings")
                     }
-                } label: { Label("更多课表操作",systemImage:"ellipsis") }
+                } label: { Label("更多课表操作",systemImage:"slider.horizontal.3").font(.body.weight(.semibold)) }
                     .accessibilityLabel("更多课表操作")
             }
         } else {
@@ -725,6 +763,42 @@ private struct CourseSurface: ViewModifier {
     }
 }
 
+private struct CalendarGrid: View {
+    let data,style:Entry
+    let side,head,cell,step:CGFloat
+    let split:Bool
+    var body:some View {
+        let days=data.items("days")
+        Canvas { context,size in
+            for i in days.indices {
+                let value=days[i],x=side+CGFloat(i)*cell
+                let today=value.flag("today")
+                let selected=split && i+1==data.int("day")
+                let rest=value.flag("off") || value["campus"].hasSuffix("假")
+                let hue:Color=rest ? Color.gray.opacity(0.21):today ? Color.blue.opacity(0.14):selected ? Color.blue.opacity(0.045):.clear
+                let band=CGRect(x:x+0.6,y:head,width:max(1,cell-1.2),height:11*step)
+                context.fill(Path(roundedRect:band,cornerRadius:10),with:.color(hue))
+                if today || selected {
+                    let mark=CGRect(x:x+cell*0.18,y:head-3.5,width:cell*0.64,height:today ? 2.8:1.5)
+                    context.fill(Path(roundedRect:mark,cornerRadius:1.4),with:.color(.blue.opacity(today ? 0.95:0.55)))
+                }
+            }
+            if style.flag("frame") {
+                for i in days.indices {
+                    let x=side+CGFloat(i)*cell
+                    context.fill(Path(CGRect(x:x,y:head,width:0.55,height:11*step-4)),with:.color(Color.secondary.opacity(0.18)))
+                }
+                for i in 0..<11 {
+                    let key=i==4 || i==8 || i==0
+                    let line=CGRect(x:7,y:head+CGFloat(i)*step,width:max(1,size.width-14),height:key ? 0.8:0.55)
+                    let alpha=style.flag("lines") ? (key ? 0.39:0.26):(key ? 0.23:0.14)
+                    context.fill(Path(line),with:.color(Color.secondary.opacity(alpha)))
+                }
+            }
+        }
+    }
+}
+
 private struct Board: View {
     @EnvironmentObject var app: Campus
     let data: Entry
@@ -745,17 +819,10 @@ private struct Board: View {
                 dayLabel(days[i],i+1).offset(x:side+CGFloat(i)*cell)
             }
             if !daily {
-                ForEach(days.indices,id:\.self) { i in
-                    if (split ? i+1 == data.int("day") : days[i].flag("today")) {
-                        RoundedRectangle(cornerRadius:15).fill(Color.blue.opacity(0.055))
-                            .frame(width:max(1,cell-3),height:step*11)
-                            .offset(x:side+CGFloat(i)*cell+1.5,y:head)
-                    }
-                }
+                CalendarGrid(data:data,style:style,side:side,head:head,cell:cell,step:step,split:split)
+                    .frame(width:width,height:head+11*step+4)
+                    .allowsHitTesting(false).accessibilityHidden(true)
                 ForEach(times.indices,id:\.self) { i in
-                    Rectangle().fill(Color.secondary.opacity(style.int("lines")==0 ? 0 : i==4 || i==8 ? 0.20:0.105))
-                        .frame(width:max(0,width-16),height:i==4 || i==8 ? 0.9:0.6)
-                        .offset(x:8,y:head+CGFloat(i)*step)
                     axis(i).offset(y:head+CGFloat(i)*step)
                 }
                 ForEach(cards.indices,id:\.self) { i in course(cards[i]) }
@@ -764,20 +831,38 @@ private struct Board: View {
         .frame(width:width,height:head+(daily ? 0:11*step+4),alignment:.topLeading)
         .background(Color(uiColor:.secondarySystemGroupedBackground).opacity(0.54),
                     in:RoundedRectangle(cornerRadius:22,style:.continuous))
+        .overlay {
+            if style.flag("frame") && !daily {
+                RoundedRectangle(cornerRadius:22,style:.continuous).strokeBorder(Color.secondary.opacity(0.27),lineWidth:0.8)
+                    .allowsHitTesting(false)
+            }
+        }
     }
     func dayLabel(_ day: Entry,_ index: Int) -> some View {
-        let selected = day.flag("selected") || (split ? index==data.int("day"):!daily && day.flag("today"))
+        let today=day.flag("today")
+        let selected=day.flag("selected") || (split && index==data.int("day"))
+        let rest=day.flag("off") || day["campus"].hasSuffix("假")
+        let fill:Color=today ? Color(red:0.07,green:0.34,blue:0.76) : selected ? Color.blue.opacity(0.17) : rest ? Color.secondary.opacity(0.12) : Color.clear
+        let ink:Color=today ? .white : selected ? .blue : .primary
         return Button { app.tap(split ? "sideDay:"+String(index):day["action"]) } label: {
-            VStack(spacing:2) {
-                Text(day["title"]).font(.system(size:wide ? 13:11,weight:.medium))
-                    .foregroundStyle(selected ? Color.white.opacity(0.9) : Color.secondary)
-                Text(day["date"]).font(.system(size:wide ? 21:17,weight:.bold,design:.rounded))
-                    .foregroundStyle(selected ? Color.white : day.flag("today") ? Color.blue : Color.primary)
+            VStack(spacing:1) {
+                Text(today ? "今天":day["title"])
+                    .font(.system(size:wide ? 13:11,weight:today ? .semibold:.medium))
+                    .foregroundStyle(today ? Color.white : Color.primary.opacity(0.74))
+                HStack(spacing:1) {
+                    Text(day["date"]).font(.system(size:wide ? 21:17,weight:.bold,design:.rounded)).foregroundStyle(ink)
+                    if !day["badge"].isEmpty {
+                        Text(day["badge"]).font(.system(size:wide ? 12:10,weight:.bold))
+                            .foregroundStyle(today ? Color.white : day.flag("work") ? Color.orange : Color.secondary)
+                    }
+                }.lineLimit(1).minimumScaleFactor(0.70)
             }
-            .frame(width:max(1,cell-5),height:head-9)
-            .background(selected ? Color(red:0.09,green:0.38,blue:0.82):Color.clear,in:RoundedRectangle(cornerRadius:16,style:.continuous))
+            .frame(width:max(1,cell-4),height:head-9)
+            .background(fill,in:RoundedRectangle(cornerRadius:14,style:.continuous))
             .frame(width:cell,height:head)
-        }.accessibilityAddTraits(selected ? .isSelected : [])
+        }
+        .accessibilityLabel((today ? "今天，":"")+day["title"]+"，"+day["date"]+"日 "+day["caption"])
+        .accessibilityAddTraits(selected || (today && !daily && !split) ? .isSelected : [])
     }
     func axis(_ i:Int) -> some View {
         let pair = times[i]
@@ -1101,6 +1186,11 @@ private struct StylePreview: View {
         }
         .frame(height:108+y/2)
         .padding(9).surface()
+        .overlay {
+            if style.flag("frame") {
+                RoundedRectangle(cornerRadius:19,style:.continuous).strokeBorder(Color.secondary.opacity(0.27),lineWidth:0.8)
+            }
+        }
         .accessibilityElement(children:.combine).accessibilityLabel("课表格子预览")
     }
 }
@@ -1231,6 +1321,19 @@ private struct Marks: View {
     }
 }
 
+private struct SettingSwitch: View {
+    @EnvironmentObject var app:Campus
+    let row:Entry
+    var body:some View {
+        Toggle(isOn:Binding(get:{ row.flag("on") },set:{ now in
+            if now != row.flag("on") { app.tap(row["action"]) }
+        })) {
+            Label(row["title"],systemImage:row.icon).font(.body.weight(.medium))
+        }
+        .padding(.horizontal,14).padding(.vertical,9).surface(18)
+    }
+}
+
 private struct ListRows: View {
     let rows: [Entry]
     private var cells:[Entry] {
@@ -1252,6 +1355,7 @@ private struct ListRows: View {
                 case "grades":Marks(grades:row.items("choices"))
                 case "inline":SmallAction(item:row)
                 case "filters":CompactMenus(data:row)
+                case "styleSwitch":SettingSwitch(row:row)
                 case "slider":SpacingControl(data:row).id(row["action"])
                 case "preview":StylePreview(data:row)
                 case "figure":
@@ -1364,6 +1468,7 @@ private struct Options: View {
     @EnvironmentObject var app: Campus
     @Environment(\.horizontalSizeClass) var size
     let data: Entry
+    @Environment(\.dynamicTypeSize) var typeSize
     var kind: String { data["type"] }
     var wide: Bool { size == .regular }
     var columns: Int {
@@ -1372,7 +1477,10 @@ private struct Options: View {
         case "tiles": return min(data.items("choices").count,wide ? 4:2)
         case "tools": return min(max(1,data.items("choices").count),wide && data.items("choices").count>=8 ? 8:4)
         case "picks": return 5
-        default: return min(4,max(1,data.items("choices").count))
+        default:
+            if typeSize.isAccessibilitySize { return min(2,max(1,data.items("choices").count)) }
+            if data.items("choices").count==6 { return 3 }
+            return min(4,max(1,data.items("choices").count))
         }
     }
     var body: some View {
@@ -1456,6 +1564,7 @@ private struct FormPanel: View {
             .animation(reduced ? nil:.easeInOut(duration:0.25),value:data["key"])
             .animation(reduced ? nil:.easeInOut(duration:0.21),value:data.items("rows").map { $0["type"] })
             .scrollDismissesKeyboard(.interactively)
+            .clipped()
             .navigationTitle(data["title"])
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

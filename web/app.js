@@ -94,8 +94,9 @@ function example(){
  ['形体训练',2,7,8,'体育馆',5],['纪录片创作',3,1,4,'7A-302',3],['文学赏析',3,9,10,'6A-105',7],
  ['传播心理学',4,3,4,'6B-308',1],['声音设计',4,5,6,'录音棚',4],['大学英语',5,1,2,'6C-201',2],['短片策划',5,5,8,'6B-405',0]
  ]
- a.title='课表示例';a.start=K.plus(K.monday(now().date),-21);a.count=18
- a.courses=samples.map(([name,day,first,last,room,color])=>({name,day,first,last,room,color,teacher:'',note:'',id:uid(),weeks:range(1,16),bell:'auto'}))
+ a.title='课表示例'
+ if(week(a)<1||week(a)>a.count){a.start=K.plus(K.monday(now().date),-21);a.count=18}
+ a.courses=samples.map(([name,day,first,last,room,color])=>({name,day,first,last,room,color,teacher:'',note:'',id:uid(),weeks:range(1,a.count),bell:'auto'}))
  return a
 }
 function selectData(){
@@ -622,19 +623,19 @@ function mePage(){
  (demo?(GKLink.available?btn('syncNow','登录教务并同步','primary top block'):btn('import','导入个人课表','primary top block')):`<div class="tally"><span><strong>${total}</strong><small>门课程</small></span><span><strong>${data.length}</strong><small>次上课</small></span><span><strong>${data.reduce((n,x)=>n+x.last-x.first+1,0)}</strong><small>总节次</small></span></div>`)+`</div>`+
  (GKLink.available?group(row('syncPanel','calendar-check','教务同步',GKLink.brief(),0)):'')+
  `<div class="columns"><section>${section('课表管理')}${group(row('terms','calendar-days','我的学期','切换学期、修改开学日期',0)+row('import','file-spreadsheet','恢复备份与其他课表','从文件或文字恢复',1)+row('find','search','课程与日程','浏览、编辑和查找',3)+row('changes','rotate-ccw','调停课记录',(t.overrides.filter(o=>!o.school).length+(GKLink.entry(t.id)?.changes?.length||0))+' 条记录',2)+row('notes','notebook-text','未排课及备注','',6))}</section>
- <section>${section('偏好与数据')}${group(row('settings','settings-2','外观与布局','默认全屏、深浅色、周末和行高',3)+(window.GuankeDevice?.preview?row('widget','grid-2x2','桌面小组件','在桌面查看下一项安排',5):'')+row('bells','clock-3','上课时间','',0)+row('export','bell','日历提醒','导出 ICS 文件',2)+(demo?'':row('weekImage','calendar-days','保存课表图片','第 '+w+' 周 · PNG 高清图片',0))+row('backup','file-down','备份全部学期','导出到本机，跨设备导入',1)+(GKUpdate.available?row('version','cloud-download','应用更新',GKUpdate.summary(),0):'')+row('about','shield-check','关于莞课与数据使用','版本 3.2.0',5))}</section></div>
+ <section>${section('偏好与数据')}${group(row('settings','settings-2','外观与布局','默认全屏、深浅色、周末和行高',3)+(window.GuankeDevice?.preview?row('widget','grid-2x2','桌面小组件','在桌面查看下一项安排',5):'')+row('bells','clock-3','上课时间','',0)+row('export','bell','日历提醒','导出 ICS 文件',2)+(demo?'':row('weekImage','calendar-days','保存课表图片','第 '+w+' 周 · PNG 高清图片',0))+row('backup','file-down','备份全部学期','导出到本机，跨设备导入',1)+(GKUpdate.available?row('version','cloud-download','应用更新',GKUpdate.summary(),0):'')+row('about','shield-check','关于莞课与数据使用','版本 3.2.1',5))}</section></div>
  <p class="hint central">课程只保存在本机，换手机前请先备份。</p>`
 }
 function settings(){
  show('外观与布局',`<label>进入课表时</label>${segmented('launch',[['full','收起概览'],['expanded','显示下一项']],db.launch==='expanded'?'expanded':'full','full')}
  <label>显示模式</label>${segmented('theme',[['auto','跟随系统'],['light','浅色'],['dark','深色']],db.theme,'full')}
  <label>每周显示</label>${segmented('days',[['auto','自动'],['all','总是七天']],db.days,'full')}
- <p class="hint">自动模式下，周末有课或有日程时，会显示周六和周日。日视图始终保留七天。</p>
+ <p class="hint">自动模式下，周末有课、日程或节假日标记，或今天是周末时，自动显示七天。日视图始终保留七天。</p>
  <label>课表行高</label>${segmented('size',[['default','标准'],['small','紧凑']],db.size,'full')}
  <p class="hint">紧凑模式会省略较长的课名，点课程可查看完整内容。</p>${btn('close','完成','primary block top')}`)
 }
 function about(){
- show('关于莞课',`<div class="brandHead"><img alt="" width="56" height="56" src="icon-192.png"><div><h2>莞课 3.2.0</h2><small>非官方个人课表与教务助手</small></div></div>
+ show('关于莞课',`<div class="brandHead"><img alt="" width="56" height="56" src="icon-192.png"><div><h2>莞课 3.2.1</h2><small>非官方个人课表与教务助手</small></div></div>
  ${section('你的课程留在这台设备')}<p class="muted">课程、备注和日程保存在当前设备的本地存储。更换设备、清除应用数据或卸载时可能丢失。导出的 JSON、图片和日历是明文文件，请妥善保存。</p>
  ${section('课表更新')}<p class="muted">只有点按同步时才会读取课表和调停课。登录过期时请在学校页面重新验证。法定节假日、补课和考试以学校通知为准。上课时间按北京时间显示。</p>
  ${section('教务系统')}<p class="muted">本工具不隶属于学校。账号、密码和验证码仅在学校页面输入。本地修改不会提交给学校，教务功能以登录后页面为准。</p>
@@ -761,8 +762,9 @@ document.addEventListener('input',e=>{
  if(e.target.id==='serviceSearch'){$('#studyHome').hidden=!!e.target.value.trim();$('#serviceList').innerHTML=serviceList(e.target.value.trim())}
 })
 window.gkBack=()=>{
+ if((modal==='reminders'||modal==='holidays')&&window.GKNative?.tableBack){GKNative.tableBack();return true}
  if(modal==='outline'&&window.GKOutline?.back())return true
- if(modal==='gridStyle'){settings();return true}
+ if(modal==='gridStyle'){if(window.GKNative?.gridBack)GKNative.gridBack();else settings();return true}
  if(modal==='study'&&GKStudyUI.partBack())return true
  if(!SHADE.hidden){close();return true}
  if(tab!=='table'){go('table');return true}
@@ -801,7 +803,7 @@ function tick(){
  if(minute===lastMinute)return
  lastMinute=minute
  if(renderedOn!==next){
-  if(d===day(renderedOn)&&w===week(t,renderedOn)){d=day(next);w=Math.max(1,Math.min(t.count,week(t,next)))}
+  if(w===week(t,renderedOn)&&(view==='week'||d===day(renderedOn))){d=day(next);w=Math.max(1,Math.min(t.count,week(t,next)))}
   renderedOn=next
  }
  if(!modal&&!document.hidden&&(tab==='table'||tab==='agenda')&&!start&&!document.activeElement?.closest?.('#board'))render()
@@ -820,6 +822,9 @@ window.gkOpenNext=()=>{
  else if(demo)GKLink.available?GKLink.handle('syncPanel'):importSheet()
 }
 selectData();focusMode=startFull();render();GKLink.init();window.gkReady=true;GKUpdate.init();window.GKNative?.start()
+window.gkPlannerWake=()=>{
+ lastMinute='';tick();window.GKPlanner?.refresh()
+}
 window.gkNativeTab=id=>{if(!modal&&['table','agenda','school','me'].includes(id))go(id)}
 setInterval(tick,60000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()})
