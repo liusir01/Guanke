@@ -1,25 +1,17 @@
 {
-  "id": 499395166,
-  "tag_name": "v3.2.2",
+  "id": 499486127,
+  "tag_name": "v3.2.3",
   "draft": false,
   "prerelease": false,
-  "published_at": "2026-12-27T09:50:06Z",
+  "published_at": "2026-12-27T11:41:27Z",
   "assets": [
     {
-      "id": 951471843,
-      "name": "Guanke-3.2.2-android.apk",
+      "id": 951931779,
+      "name": "Guanke-3.2.3-android.apk",
       "state": "uploaded",
-      "size": 1238967,
-      "digest": "sha256:e3cc5f845db6e2b12605e01290a47f3a31a9aa7ab6ff5c3f26ec443bbe94c49d",
-      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.2/Guanke-3.2.2-android.apk"
-    },
-    {
-      "id": 951578270,
-      "name": "Guanke-3.2.2-ios-unsigned.ipa",
-      "state": "uploaded",
-      "size": 2224211,
-      "digest": "sha256:a690ea5850b68dbf1e3c1b33c4b24ff7e2b04600037e863d506b64f4a66bdc42",
-      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.2/Guanke-3.2.2-ios-unsigned.ipa"
+      "size": 1300407,
+      "digest": "sha256:0a152da157a4b3e7cdd76e3a2a05349388c3c6a09f1b18bacfa8ed36e59488f8",
+      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.3/Guanke-3.2.3-android.apk"
     }
   ]
 }

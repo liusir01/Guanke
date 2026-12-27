@@ -26,7 +26,7 @@
   ],
   "analysis": [
     "学分修到哪了？",
-    "学业对比和分组学分进度"
+    "学业进度和各类别的学分明细"
   ]
 }
  const card=pick('#display'),picture=card.querySelector('img')
@@ -47,6 +47,7 @@
   fade(card.querySelector('.featureCopy'))
   card.querySelectorAll('[data-zoom]').forEach(el=>{el.dataset.zoom=k})
   picture.alt=visuals[k][1]
+  picture.loading='eager'
   picture.src=source(k)
   picture.decode().then(()=>{if(token===ticket)fade(picture)}).catch(()=>{})
  }
@@ -74,5 +75,5 @@
  }
  modal.querySelector('.close').onclick=()=>modal.close()
  modal.addEventListener('click',e=>{if(e.target===modal)modal.close()})
- modal.addEventListener('close',()=>{large.removeAttribute('src');returnTo?.focus({preventScroll:true})})
+ modal.addEventListener('close',()=>{if(modal.open)return;large.removeAttribute('src');returnTo?.focus({preventScroll:true})})
 })()
