@@ -85,6 +85,18 @@ final class NativeUI extends FrameLayout {
         canvasBg=night?0xff0c1526:0xfff1f6fe;
         setBackground(new GlassMaterial.Sky(night));
     }
+    // Consistent contrast across cards, narrow schedule cells and both system appearances.
+    int statusInk(JSONObject data,int fallback){
+        switch(data.optInt("signal",-1)){
+            case 0:return dark?0xffa5d7ff:0xff0a4fa8;
+            case 1:return dark?0xff77ebc4:0xff00634f;
+            case 2:return dark?0xffffc785:0xff904000;
+            case 3:return dark?0xffdbbcff:0xff6138a9;
+            case 4:return dark?0xffffadb8:0xffaa1535;
+            case 7:return muted;
+            default:return fallback;
+        }
+    }
     int tint(int i){return accents[Math.floorMod(i,8)];}
     int pale(int i){return dark?mix(0xff192840,tint(i),.27f):washes[Math.floorMod(i,8)];}
     int front(int i){return dark?mix(tint(i),Color.WHITE,.74f):mix(tint(i),0xff071935,.56f);}
@@ -267,8 +279,9 @@ final class NativeUI extends FrameLayout {
             }
             if(wk.optBoolean("overview")&&wk.optJSONObject("next")!=null)place(page,makeRow(wk.optJSONObject("next")),5);
             if(!cur.optString("change").isEmpty()){
-                TextView b=bounded("  "+cur.optString("change")+"   ›",13,front(2),true,1);pad(b,8,8);
-                b.setBackground(round(pale(2),17,edge));Glyph.prefix(b,"shuffle",dp(16),dp(6));tap(b,"changes");place(page,b,5);
+                int signal=statusInk(cur,front(2));
+                TextView b=bounded("  "+cur.optString("change")+"   ›",13,signal,true,1);pad(b,8,8);
+                b.setBackground(round(mix(card,signal,dark?.10f:.075f),17,0));Glyph.prefix(b,"shuffle",dp(16),dp(6));tap(b,"changes");place(page,b,5);
             }
             WeekPager pager=new WeekPager(this,wk);place(page,pager,4);
         }
@@ -305,11 +318,12 @@ final class NativeUI extends FrameLayout {
     View classHero(JSONObject entry){
         int tone=entry.optInt("tone"),inkColor=front(tone);
         LinearLayout box=column();pad(box,17,16);
-        box.setBackground(round(pale(tone),22,alpha(tint(tone),33)));
+        box.setBackground(round(pale(tone),22,0));
         LinearLayout top=row();box.addView(top,lp(-1,-2));
         TextView date=bounded(entry.optString("sub"),13,inkColor,false,2);top.addView(date,flex(-2));
-        TextView type=label(entry.optString("value"),12,inkColor,true,Gravity.CENTER);
-        type.setBackground(round(alpha(tint(tone),24),18,0));pad(type,10,5);addSpace(top,type,8);
+        int signal=statusInk(entry,inkColor);
+        TextView type=label(entry.optString("value"),12,signal,true,Gravity.CENTER);
+        type.setBackground(round(mix(card,signal,dark?.11f:.085f),18,0));pad(type,10,5);addSpace(top,type,8);
         LinearLayout when=row();place(box,when,12);
         TextView time=bounded(entry.optString("title"),getWidth()>=dp(390)?26:23,ink,true,1);
         time.setFontFeatureSettings("tnum");when.addView(time,lp(-2,-2));
@@ -380,7 +394,10 @@ final class NativeUI extends FrameLayout {
         }
         line.addView(titleBlock(title,sub,metric?17:15),flex(-2));
         if(!value.isEmpty()){
-            TextView t=bounded(value,metric||part?19:13,blue,true,2);t.setMaxWidth(dp(106));addSpace(line,t,6);
+            int signal=statusInk(data,blue);boolean tagged=data.optInt("signal",-1)>=0;
+            TextView t=bounded(value,tagged&&metric&&value.length()>3?14:metric||part?19:13,signal,true,2);
+            if(tagged&&!part){t.setBackground(round(alpha(signal,dark?24:18),13,0));pad(t,8,4);}
+            t.setMaxWidth(dp(110));addSpace(line,t,6);
         }
         if(!action.isEmpty()&&!part){
             ImageView arrow=Glyph.icon(this,"chevron-right",muted,15);

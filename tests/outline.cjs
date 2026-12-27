@@ -3,7 +3,7 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm')
 const test=require('node:test')
 const env={window:{}}
-for(const f of ['outline-data.js','outline.js','grid.js'])vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web',f),'utf8'),env,{filename:f})
+for(const f of ['outline-data.js','outline.js','grid.js','symbols.js'])vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web',f),'utf8'),env,{filename:f})
 const {GKCatalog:c,GKOutline:o,GKGrid:g}=env.window
 const term={start:'2026-08-31'}
 test('Only independent public DGUT directories, known attachments and bounded archives',()=>{
@@ -64,4 +64,16 @@ test('Solid borderless defaults survive migrations, style changes and reset',()=
   assert.equal('edge' in alt,false)
  }
  assert.deepEqual(g.change(style,'reset',''),initial)
+})
+test('Status colors follow data across sorts and leave unknown scales unclassified',()=>{
+ const {grade,status}=env.window.GKStatus
+ assert.deepEqual([100,90,89.5,80,77,70,69,60,59.9,0].map(x=>grade(x)),[1,1,0,0,3,3,2,2,4,4])
+ for(const n of ['待公布','未录入','',null])assert.equal(grade(n),7)
+ assert.equal(grade(0,'缓考'),7);assert.equal(grade(83,'缺考'),4)
+ assert.equal(grade('合格'),1);assert.equal(grade('不合格'),4)
+ assert.equal(grade('425'),-1);assert.equal(grade('18/20'),-1)
+ assert.equal(status('18'),-1);assert.equal(status('0%'),-1)
+ assert.deepEqual(['调课','补课','停课','2 项冲突'].map(status),[0,3,2,4])
+ assert.deepEqual(['出勤','病假','迟到','缺勤','未登记'].map(status),[1,3,2,4,7])
+ assert.deepEqual(['明天','已结束','已达标','未达标'].map(status),[0,7,1,4])
 })

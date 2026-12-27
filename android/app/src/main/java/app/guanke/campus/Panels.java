@@ -98,11 +98,11 @@ final class Panels {
     /** The checkbox only changes the local metric; opening a score never changes it. */
     View grade(JSONObject r){
         String name=r.optString("title"),score=r.optString("value"),credit=r.optString("credit"),point=r.optString("point");
-        int tone=r.optInt("tone",0);
+        int tone=r.optInt("tone",0),signal=ui.statusInk(r,ui.ink);
         LinearLayout card=ui.column();
         card.setBackground(ui.round(ui.night()?0xe624354c:0xefffffff,21,ui.edge));ui.pad(card,12,10);
         LinearLayout top=ui.row();
-        TextView value=ui.bounded(score,score.length()<=4?27:18,ui.front(tone),true,1);
+        TextView value=ui.bounded(score,score.length()<=4?27:18,signal,true,1);
         value.setFontFeatureSettings("tnum");
         top.addView(value,ui.flex(-2));
         CheckBox pick=new CheckBox(host);pick.setContentDescription("绩点试算计入"+name);pick.setChecked(r.optBoolean("on"));
@@ -111,6 +111,8 @@ final class Panels {
         top.addView(pick,ui.lp(dp(36),dp(38)));card.addView(top,ui.lp(-1,-2));
         TextView title=ui.bounded(name,14.5f,ui.ink,true,2);title.setMinLines(2);title.setGravity(Gravity.TOP);
         title.setLineSpacing(dp(1),1.04f);ui.place(card,title,4);
+        String remark=r.optString("flag");
+        if(!remark.isEmpty()&&!remark.equals(score))ui.place(card,ui.bounded(remark,11,signal,true,1),2);
         String detail=(credit.isEmpty()?"":credit+" 学分")+((point.isEmpty()||credit.isEmpty())?"":"   ")+(point.isEmpty()?"":"绩点 "+point);
         if(detail.isEmpty())detail=r.optString("attribute","");
         ui.place(card,ui.bounded(detail,11.5f,ui.muted,false,1),3);
@@ -190,13 +192,20 @@ final class Panels {
         float caption=single?10:wide?12:thin?10:10.8f;
         int reserved=2*py+dp(secondary*(caption*1.3f+(single?0:2))+(showFlag?17:0));
         int lines=Math.max(1,Math.min(6,(int)((cellHeight-reserved)/(ui.density*(font*1.23f+1)))));
-        if(showFlag)card.addView(courseText(flag,wide?11:10,ink,true,1,horizontal),ui.lp(-1,dp(16)));
-        int color=NativeUI.mix(ink,ui.ink,ui.night()?.46f:.42f);
-        TextView heading=courseText(title,font,color,style.optBoolean("bold",style.optInt("bold",1)>0),lines,horizontal);
+        if(showFlag){
+            int signal=ui.statusInk(c,ink);
+            TextView tag=courseText(flag,wide?11:10,signal,true,1,Gravity.CENTER_HORIZONTAL);
+            tag.setBackground(ui.round(NativeUI.mix(ui.card,signal,ui.night()?.11f:.07f),9,0));
+            ui.pad(tag,4,0);tag.setMaxWidth(Math.max(1,cellWidth-2*px));
+            tag.setAutoSizeTextTypeUniformWithConfiguration(dp(8),dp(wide?11:10),1,android.util.TypedValue.COMPLEX_UNIT_PX);
+            card.addView(tag,ui.lp(-2,dp(16)));
+        }
+        int color=single&&!flag.isEmpty()?ui.statusInk(c,ink):NativeUI.mix(ink,ui.ink,ui.night()?.46f:.42f);
+        TextView heading=courseText(single&&!flag.isEmpty()?flag+" · "+title:title,font,color,style.optBoolean("bold",style.optInt("bold",1)>0),lines,horizontal);
         heading.setLineSpacing(ui.dp(.7f),1.0f);
         heading.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
         heading.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
-        if(!wide){
+        if(!wide&&!(single&&!flag.isEmpty())){
             JSONArray balanced=c.optJSONArray("balanced");
             int limit=(int)((cellWidth-2*px)/heading.getPaint().measureText("课"));
             if(balanced!=null&&limit>=2&&limit<=5)heading.setText(balanced.optString(limit-2,title));

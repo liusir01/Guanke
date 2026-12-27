@@ -12,7 +12,7 @@
  let nextFrame=false,toastText='',historyTab='',maxAgenda=36
  let previousPanel='',serial=0,gridExpanded=false,gridSection='layout'
  const block=(type,title='',sub='',action='',value='',tone=0)=>({type,title,sub,action,value,tone})
- const item=(title,sub,code,value='',tone=0)=>block('item',title,sub,code,value,tone)
+ const item=(title,sub,code,value='',tone=0)=>({...block('item',title,sub,code,value,tone),signal:GKStatus.status(value)})
  const heading=title=>block('heading',title)
  const info=(title,sub='')=>block('note',title,sub)
  const button=(title,action)=>block('primary',title,'',action)
@@ -29,7 +29,7 @@
  function component(node){
   const title=txt(node.querySelector('.studyTop b')),value=txt(node.querySelector('.studyTop strong'))
   const sub=txt(node.querySelector('.studyTop small'))
-  return {...block('part',title,sub,'',value),progress:node.dataset.fraction===''?-1:Number(node.dataset.fraction)/100}
+  return {...block('part',title,sub,'',value),signal:GKStatus.status(value),progress:node.dataset.fraction===''?-1:Number(node.dataset.fraction)/100}
  }
  function control(node){
   const act=node.dataset.a||(node.type==='submit'?'nativeSubmit':'')
@@ -40,7 +40,11 @@
   if(cls.contains('primary')||node.type==='submit')return button(title,act)
   if(cls.contains('danger')||cls.contains('red')||/^(delCourse|delTerm|delEvent|remove|syncOff|syncDisconnect|skip):?/.test(act))return block('danger',title,'',act)
   const sub=txt(small)||Array.from(node.querySelectorAll('span')).filter(k=>!k.children.length).map(txt).filter(q=>q&&q!==title).join(' · ')
-  return item(title,sub,act,txt(node.querySelector('.end b')),tone)
+  const result=item(title,sub,act,txt(node.querySelector('.end b')),tone)
+  if(act.startsWith('undo:')){
+   result.value=sub.includes('已停课')?'停课':'调课';result.signal=GKStatus.status(result.value)
+  }
+  return result
  }
  // Local forms share their validation and field names with the import/export
  // logic. Only typed control values and plain text cross to native code.
@@ -60,10 +64,10 @@
   if(node.hasAttribute('data-course-key')){
    const course=items.find(x=>x.key===node.dataset.courseKey)
    if(course){
-    const tag=course.extra?'学校补课':course.change?'已调课':course.kind||'课程'
+    const tag=course.conflict?'时间冲突':course.extra?'学校补课':course.change?'已调课':course.kind||'课程'
     const place=course.room||'地点待定'
     const dayCaption=pretty(course.date)+' · 第 '+course.week+' 周'
-    out.push({...block('classHero',course.begin+' – '+course.end,dayCaption,'',tag,course.color),place,
+    out.push({...block('classHero',course.begin+' – '+course.end,dayCaption,'',tag,course.color),place,signal:GKStatus.status(tag),
      period:course.event?'':fmtParts(course)})
     const facts=[]
     if(!course.event){
@@ -99,16 +103,26 @@
   if(c.contains('studyFooter')){
    out.push({type:'strip',choices:Array.from(node.querySelectorAll('button'),control)});return
   }
+  if(c.contains('linkedChanges')){
+   for(const row of node.querySelectorAll('article')){
+    const tag=txt(row.querySelector('.pill')),action=row.querySelector('[data-a]')?.dataset.a||''
+    out.push(item(txt(row.querySelector('strong')),Array.from(row.querySelectorAll('small'),txt).join('\n'),action,tag,Math.max(0,GKStatus.status(tag))))
+   }
+   return
+  }
   if(c.contains('gradeRow')){
    const ctl=node.querySelector('[data-include]'),main=node.querySelector('[data-a^="parts:"]')
    const b=block('grade',txt(node.querySelector('b')),txt(node.querySelector('small')),main?.dataset.a||'',txt(node.querySelector('strong')))
-   Object.assign(b,{credit:node.dataset.credit||'',point:node.dataset.point||'',attribute:node.dataset.attr||'',term:node.dataset.term||'',tone:out.filter(r=>r.type==='grade').length%6})
+   Object.assign(b,{credit:node.dataset.credit||'',point:node.dataset.point||'',attribute:node.dataset.attr||'',term:node.dataset.term||'',tone:0,signal:GKStatus.grade(b.value,node.dataset.flag),flag:node.dataset.flag||''})
    if(ctl){b.id=fields.push(ctl)-1;b.on=ctl.checked}
    out.push(b);return
   }
   if(c.contains('component')){out.push(component(node));return}
   if(c.contains('studyTop')){
-   out.push(block('metric',txt(node.querySelector('b')),txt(node.querySelector('small')),'',txt(node.querySelector('strong,.tag'))));return
+   const result=block('metric',txt(node.querySelector('b')),txt(node.querySelector('small')),'',txt(node.querySelector('strong,.tag')))
+   const score=node.querySelector('[data-grade-flag]')
+   result.signal=score?GKStatus.grade(result.value,score.dataset.gradeFlag):GKStatus.status(result.value)
+   out.push(result);return
   }
   if(node.matches('progress')){out.push({type:'meter',progress:node.value/node.max});return}
   if(node.matches('.segment,.gridWeeks,#weekPicks,.palette,.presets')&&node.querySelector('[data-a]')){
@@ -140,7 +154,9 @@
    const caption=[txt(cap?.querySelector('small')),txt(cap?.querySelector('.tag'))].filter(Boolean).join(' · ')
    out.push(block(c.contains('studyExplain')?'inline':'item',txt(cap?.querySelector('b'))||txt(summary),caption,'nativeExpand:'+id,node.open?'收起':'展开'))
    const progress=summary?.querySelector('progress')
-   if(progress)out.push({type:'meter',progress:progress.value/progress.max})
+   const signal=GKStatus.status(txt(cap?.querySelector('.tag')))
+   if(signal>=0)out[out.length-1].signal=signal
+   if(progress)out.push({type:'meter',progress:progress.value/progress.max,tone:progress.value>=progress.max?1:0})
    if(node.open)for(const n of node.children)if(n!==summary)describe(n,out)
    return
   }
@@ -278,24 +294,24 @@
     while(k+1<dayRows.length&&dayRows[k+1].first<=end){set.push(dayRows[++k]);end=Math.max(end,dayRows[k].last)}
     const flag=set.length>1?set.length+' 项冲突':x.conflict?'冲突':x.extra?'补课':x.change?'调课':''
     const name=compactName(x)
-    courses.push({title:name,balanced:[2,3,4,5].map(n=>courseLines(name,n)),sub:shortRoom(x.room).replace(/^(\d+[A-Za-z])-(\d+)$/,'$1$2'),teacher:x.teacher||'',day:x.day,first:x.first,last:end,tone:x.color,flag,
+    courses.push({title:name,balanced:[2,3,4,5].map(n=>courseLines(name,n)),sub:shortRoom(x.room).replace(/^(\d+[A-Za-z])-(\d+)$/,'$1$2'),teacher:x.teacher||'',day:x.day,first:x.first,last:end,tone:x.color,flag,signal:GKStatus.status(flag),
      time:x.begin+' – '+x.end,live:x.date===stamp.date&&x.begin<=stamp.time&&stamp.time<x.end,
      action:(set.length>1?'overlaps:':'detail:')+x.key})
    }
   }
   for(const x of a.filter(x=>view==='day'?x.day===dd:x.event)){
-   events.push(item(x.name,(view==='day'?'':'周'+DAYS[x.day-1]+'  ')+x.begin+' – '+x.end+(x.room?'   '+shortRoom(x.room):''),'detail:'+x.key,x.conflict?'冲突':x.kind||'',x.color))
+   events.push(item(x.name,(view==='day'?'':'周'+DAYS[x.day-1]+'  ')+x.begin+' – '+x.end+(x.room?'   '+shortRoom(x.room):''),'detail:'+x.key,x.conflict?'冲突':x.extra?'补课':x.change?'调课':x.kind||'',x.color))
   }
   const changes=GKLink.entry(t.id)?.changes?.filter(v=>[v.from,v.to].some(p=>p?.date&&week(t,p.date)===n&&(view==='week'||day(p.date)===dd)))||[]
   const timeline=a.filter(x=>x.day===dd).sort((x,y)=>x.begin.localeCompare(y.begin)).map(x=>({
-   ...item(x.name,x.begin+' – '+x.end,'detail:'+x.key,x.conflict?'冲突':'',x.color),
+   ...item(x.name,x.begin+' – '+x.end,'detail:'+x.key,x.conflict?'冲突':x.extra?'补课':x.change?'调课':'',x.color),
    place:shortRoom(x.room),teacher:x.teacher||'',live:x.date===stamp.date&&x.begin<=stamp.time&&stamp.time<x.end
   }))
   const dayStamp=pretty(dateOf(t,n,dd))
   const available=range(1,11).filter(j=>!a.some(x=>x.day===dd&&(x.event?x.begin<TIMES[j-1][1]&&x.end>TIMES[j-1][0]:j>=x.first&&j<=x.last)))
   const from=dateOf(t,n,1),to=dateOf(t,n,7)
   return {week:n,day:dd,active:dateOf(t,n,dd)===stamp.date,title:'第 '+n+' 周',sub:md(from)+' – '+md(to),month:+from.slice(5,7)+'月',days:b,cols,courses,events,timeline,dayStamp,available,load:range(1,7).map(i=>a.filter(x=>x.day===i&&!x.event).reduce((n,x)=>n+x.last-x.first+1,0)),
-   change:changes.length?(changes[0].kind+' · '+changes[0].name+(changes.length>1?' 等 '+changes.length+' 条':'')):'',
+   signal:GKStatus.status(changes[0]?.kind),change:changes.length?(changes[0].kind+' · '+changes[0].name+(changes.length>1?' 等 '+changes.length+' 条':'')):'',
    action:'slot:'+n+':'+dd,count:a.filter(x=>!x.event).length}
  }
  function scheduleHome(out){
@@ -329,7 +345,7 @@
   let last=''
   for(const x of a.slice(0,maxAgenda)){
    if(x.date!==last){out.rows.push(heading((x.date===nowAt.date?'今天   ':'')+pretty(x.date)+'   ·   第 '+x.week+' 周'));last=x.date}
-   out.rows.push(item(x.name,x.begin+' – '+x.end+'    '+shortRoom(x.room),'detail:'+x.key,x.conflict?'冲突':x.kind||fmtParts(x),x.color))
+   out.rows.push(item(x.name,x.begin+' – '+x.end+'    '+shortRoom(x.room),'detail:'+x.key,x.conflict?'冲突':x.extra?'补课':x.change?'调课':x.kind||fmtParts(x),x.color))
   }
   if(!a.length)out.rows.push(info('暂无安排','你可以在这里添加作业、考试和个人计划。'))
   if(a.length>maxAgenda)out.rows.push(item('查看更多日程','','agendaMore'))

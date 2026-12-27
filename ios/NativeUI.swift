@@ -21,6 +21,24 @@ struct Entry {
         let colors: [Color] = [.blue, .teal, .orange, .purple, .pink, .cyan, .green, .brown]
         return colors[max(0, int("tone")) % colors.count]
     }
+    var signal: Color? {
+        guard let code = (raw["signal"] as? NSNumber)?.intValue else { return nil }
+        let light:Int, dark:Int
+        switch code {
+        case 0: light = 0x0A4FA8; dark = 0xA5D7FF
+        case 1: light = 0x00634F; dark = 0x77EBC4
+        case 2: light = 0x904000; dark = 0xFFC785
+        case 3: light = 0x6138A9; dark = 0xDBBCFF
+        case 4: light = 0xAA1535; dark = 0xFFADB8
+        case 7: light = 0x455972; dark = 0xC4D5EB
+        default: return nil
+        }
+        return Color(uiColor: UIColor { traits in
+            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red:CGFloat(rgb >> 16)/255,green:CGFloat((rgb >> 8) & 255)/255,
+                           blue:CGFloat(rgb & 255)/255,alpha:1)
+        })
+    }
     var icon: String {
         if !self["symbol"].isEmpty, UIImage(systemName:self["symbol"]) != nil { return self["symbol"] }
         switch self["action"] {
@@ -518,7 +536,8 @@ private struct WeekBanner: View {
                     Image(systemName:"chevron.right")
                 }
                 .font(.subheadline.weight(.medium)).padding(11)
-                .background(.orange.opacity(0.16),in:RoundedRectangle(cornerRadius:16))
+                .foregroundStyle(boards[1].signal ?? .orange)
+                .background((boards[1].signal ?? .orange).opacity(0.10),in:RoundedRectangle(cornerRadius:16))
             }
         }
     }
@@ -718,9 +737,11 @@ private struct CourseText: View {
         VStack(alignment:align,spacing:single ? 0:2) {
             if !row["flag"].isEmpty && !single {
                 Text(row["flag"]).font(.system(size:wide ? 11:10,weight:.bold))
-                    .foregroundStyle(.primary.opacity(0.84)).lineLimit(1).minimumScaleFactor(0.8)
+                    .foregroundStyle(row.signal ?? .primary).lineLimit(1).minimumScaleFactor(0.76)
+                    .padding(.horizontal,4).padding(.vertical,1.5)
+                    .background(Color(uiColor:.secondarySystemGroupedBackground).opacity(0.9),in:Capsule())
             }
-            Text(name).font(.system(size:font,weight:style.int("bold")==1 ? .semibold:.regular))
+            Text(single && !row["flag"].isEmpty ? row["flag"]+" · "+name:name).font(.system(size:font,weight:style.int("bold")==1 ? .semibold:.regular))
                 .lineLimit(lines).minimumScaleFactor(0.86).lineSpacing(0.7)
             if style.int("anchor")==0 { Spacer(minLength:0) }
             if showTime {
@@ -880,7 +901,7 @@ private struct TermCalendar: View {
 private struct ClassHero: View {
     let data: Entry
     var body: some View {
-        let color = data.accent
+        let color = data.signal ?? data.accent
         VStack(alignment:.leading,spacing:13) {
             HStack(alignment:.center) {
                 Text(data["sub"]).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
@@ -1071,7 +1092,7 @@ private struct Marks: View {
         return VStack(alignment:.leading,spacing:4) {
             HStack(spacing:4) {
                 Text(item["value"]).font(.system(size:27,weight:.bold,design:.rounded))
-                    .foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.6)
+                    .foregroundStyle(item.signal ?? .primary).lineLimit(1).minimumScaleFactor(0.6)
                     .frame(maxWidth:.infinity,alignment:.leading)
                 Button { app.input(item,selected ? "0":"1") } label: {
                     Image(systemName:selected ? "checkmark.circle.fill":"circle").font(.body.weight(.medium))
@@ -1083,6 +1104,9 @@ private struct Marks: View {
                 VStack(alignment:.leading,spacing:5) {
                     Text(item["title"]).font(.subheadline.weight(.semibold))
                         .lineLimit(2,reservesSpace:true).multilineTextAlignment(.leading)
+                    if !item["flag"].isEmpty && item["flag"] != item["value"] {
+                        Text(item["flag"]).font(.caption.bold()).foregroundStyle(item.signal ?? .secondary).lineLimit(1)
+                    }
                     Text(details.isEmpty ? item["attribute"]:details).font(.caption)
                         .lineLimit(1).minimumScaleFactor(0.78).foregroundStyle(.secondary)
                     Label("分项得分",systemImage:"chart.bar").font(.caption.weight(.medium))
@@ -1205,8 +1229,10 @@ private struct LineItem: View {
                 Caption(title:item["title"],sub:item["sub"],size:kind=="metric" ? 17:15.5)
                 if !item["value"].isEmpty {
                     Text(item["value"]).font(.system(size:kind=="item" ? 13:19,weight:.semibold,design:.rounded))
-                        .lineLimit(2).minimumScaleFactor(0.80).foregroundStyle(.blue)
+                        .lineLimit(2).minimumScaleFactor(0.80).foregroundStyle(item.signal ?? .blue)
                         .multilineTextAlignment(.trailing).layoutPriority(0.3)
+                        .padding(.horizontal,item.signal == nil ? 0:7).padding(.vertical,item.signal == nil ? 0:4)
+                        .background((item.signal ?? .clear).opacity(0.1),in:Capsule())
                 }
                 if !action.isEmpty {
                     Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)

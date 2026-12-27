@@ -143,7 +143,7 @@ window.GKStudyUI=(()=>{
   top+='<details class="studyExplain"><summary>已选 '+included.length+' 门 · '+g.pointRows+' 门有可计绩点</summary><p>按所选课程的校方绩点和学分加权，均分只计算有数字成绩的课程。课程缺少对应数值时不参与该项，重修与重复课程请自行取消勾选。仅供试算，校方认定以正式成绩单为准。</p></details>'
   if(!a.length)return top+noMatches()
   top+='<div class="studyTitle"><b>科目明细</b>'+btn('studyReset','全部计入','text')+'</div>'
-  return top+div('studyList',a.slice(0,limit).map((x,i)=>'<article class="gradeRow" data-credit="'+E(x.credit||'')+'" data-point="'+E(x.points||'')+'" data-attr="'+E(x.attribute||'')+'" data-term="'+E(x.term||'')+'">'+
+  return top+div('studyList',a.slice(0,limit).map((x,i)=>'<article class="gradeRow" data-flag="'+E(x.flag||'')+'" data-credit="'+E(x.credit||'')+'" data-point="'+E(x.points||'')+'" data-attr="'+E(x.attribute||'')+'" data-term="'+E(x.term||'')+'">'+
     '<label class="studyCheck"><input type="checkbox" data-include="'+i+'" aria-label="计入 '+E(x.name)+'" '+(hidden.has(x)?'':'checked')+'></label>'+
     btn('parts:'+i,head(x.name,join(x.credit?x.credit+' 学分':'',x.points?'绩点 '+x.points:'',x.attribute),'<strong>'+E(x.score||'待公布')+'</strong>')+'<small>查看分项 '+I('chevron-right',14)+'</small>','gradeDetail')+'</article>').join(''))
  }
@@ -152,7 +152,7 @@ window.GKStudyUI=(()=>{
   const {row,data,error,index}=selectedPart
   const extra=join(row.term,row.code,row.method,row.examType,row.flag)
   const nav=btn('partsBack',I('chevron-left',16)+'全部成绩','text')
-  const title=head(row.name,extra,'<strong>'+E(row.score||'待公布')+'</strong>')
+  const title=head(row.name,extra,'<strong data-grade-flag="'+E(row.flag||'')+'">'+E(row.score||'待公布')+'</strong>')
   const detail=data?'<div class="gradeParts">'+data.parts.map(p=>{
    const percent=p.weight.trim().match(/^(\d+(?:\.\d+)?)\s*[%％]$/)
    const frac=percent?Math.min(100,+percent[1]):null
@@ -312,7 +312,8 @@ window.GKStudyUI=(()=>{
   if(type==='attendance'){
    return plot('考勤记录','各类记录占比，未登记课次不计入',series(rows,'status').map((s,i)=>{
     const n=rows.filter(r=>r.status===s).length
-    return line(s,n+' 次',n/Math.max(1,rows.length),/迟到|旷课|缺勤|早退/.test(s)?4:/出勤|正常/.test(s)?1:2)
+    const signal=window.GKStatus?.status(s)??-1
+    return line(s,n+' 次',n/Math.max(1,rows.length),signal>=0?signal:0)
    }))
   }
   if(type==='credits'){

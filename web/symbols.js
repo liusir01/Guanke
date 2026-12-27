@@ -87,3 +87,35 @@ window.GKSymbols=(()=>{
  }
  return {screen}
 })()
+
+// Numeric colors mirror the existing percentage chart, not an official pass
+// decision. Never infer a grade band from credits, weights or component scores.
+window.GKStatus=(()=>{
+ function status(raw){
+  const v=String(raw||'').trim()
+  if(!v)return -1
+  if(/冲突|重叠|缺考|旷考|旷课|缺勤|旷到|违纪|作弊|不及格|未及格|不合格|未合格|未出勤|未签到|未通过|不通过|未达标|不达标/.test(v))return 4
+  if(/停课|已停|取消上课|早退|迟到|补考|重修|未完成|还需|未修满/.test(v))return 2
+  if(/补课|增课|加课|请假|公假|事假|病假/.test(v))return 3
+  if(/缓考|待公布|未公布|未录入|未出分|待核|待定|未登|未评价|已结束|待确认|^--?$/.test(v))return 7
+  if(/已调课|调课|调整|改至|调动|今天|明天|天后|安排中/.test(v))return 0
+  if(/出勤|正常|已签到|全勤|到课|已修满|已达标|已完成|^达标$|^及格$|合格|通过|免修|考试中/.test(v))return 1
+  return -1
+ }
+ function grade(raw,flag=''){
+  const value=String(raw??'').normalize('NFKC').trim()
+  const override=status(flag)
+  if(override>=0)return override
+  if(!value)return 7
+  if(/^\d{1,3}(?:\.\d+)?$/.test(value)){
+   const score=Number(value)
+   return score>100?-1:score>=90?1:score>=80?0:score>=70?3:score>=60?2:4
+  }
+  if(/^(优|优秀)$/.test(value))return 1
+  if(/^(良|良好)$/.test(value))return 0
+  if(/^(中|中等)$/.test(value))return 3
+  if(/^(及格|及)$/.test(value))return 2
+  return status(value)
+ }
+ return {status,grade}
+})()
