@@ -72,7 +72,7 @@ async function test(engine){
   else await tap('tab:school')
   await snap('home')
   prompt=true
-  await tap('study:grade');await wait('.gradeRow')
+  await tap('study:grade');await wait('[data-a="parts:0"]')
   assert.equal(await panel.locator('.gradeRow').count(),3)
   assert.match(await visibleText(),/3\.35/)
   assert.equal(await panel.locator('[data-include]').count(),0)
