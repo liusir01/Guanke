@@ -12,6 +12,14 @@
       "size": 1300407,
       "digest": "sha256:0a152da157a4b3e7cdd76e3a2a05349388c3c6a09f1b18bacfa8ed36e59488f8",
       "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.3/Guanke-3.2.3-android.apk"
+    },
+    {
+      "id": 952091996,
+      "name": "Guanke-3.2.3-ios-unsigned.ipa",
+      "state": "uploaded",
+      "size": 2374823,
+      "digest": "sha256:9b3522da682cd604b7be344884afbc895e58fad0afa8a5f08d300bf8ac9251e6",
+      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.3/Guanke-3.2.3-ios-unsigned.ipa"
     }
   ]
 }
