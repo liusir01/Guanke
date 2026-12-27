@@ -691,6 +691,23 @@ static UIButton *button(id target,SEL action,NSString *title){
 }
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center willPresentNotification:(UNNotification *)notification withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completion {
     completion(UNNotificationPresentationOptionBanner|UNNotificationPresentationOptionList|UNNotificationPresentationOptionSound);
+#if TARGET_OS_SIMULATOR
+    // XCUITest explicitly enables notifications on its disposable simulator.
+    // The preview tests the actual bridge, followed by an independent timed delivery.
+    if(![[NSProcessInfo.processInfo environment][@"GUANKE_ALERT_QA"] isEqualToString:@"1"])return;
+    NSString *identifier=notification.request.identifier;
+    if([identifier isEqualToString:@"guanke.preview"]){
+        NSTimeInterval now=NSDate.date.timeIntervalSince1970;
+        NSDictionary *sample=@{@"at":@((long long)((now+5)*1000)),@"title":@"测试课程",@"body":@"本机定时通知测试"};
+        UNNotificationRequest *alarm=[GKPlannerService lesson:sample now:now];
+        if(alarm)[center addNotificationRequest:alarm withCompletionHandler:^(NSError *error){
+            if(error)NSLog(@"Simulator could not queue reminder (%ld)",(long)error.code);
+        }];
+    }else if([identifier hasPrefix:@"guanke.class."]&&[notification.request.content.title isEqualToString:@"测试课程"]){
+        NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+        [@"received" writeToURL:[dir URLByAppendingPathComponent:@"gk-delivery.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    }
+#endif
 }
 @end
 int main(int argc,char **argv){

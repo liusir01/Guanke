@@ -263,7 +263,7 @@ final class NativeUI extends FrameLayout {
             for(String v:new String[]{"周","日"}){
                 boolean daily="日".equals(v),chosen=wk.optBoolean("daily")==daily;
                 ImageView b=Glyph.icon(this,daily?"list":"columns-3",chosen?blue:muted,18);pad(b,narrow?7:9,9);
-                if(chosen)b.setBackground(round(dark?0xff3c506d:0xffffffff,20,edge));
+                if(chosen)b.setBackground(new GlassMaterial.Shell(this,20,false));
                 b.setSelected(chosen);b.setContentDescription(daily?"日课表":"周课表");
                 tap(b,daily?"view:day":"view:week");mode.addView(b,lp(dp(narrow?33:40),dp(38)));
             }
@@ -478,7 +478,7 @@ final class NativeUI extends FrameLayout {
                 cell.addView(label(r.optString("value"),20,blue,true,Gravity.CENTER));
                 TextView name=label(title,11,muted,false,Gravity.CENTER);place(cell,name,5);pad(cell,3,7);
             }else{
-                if(on)cell.setBackground(round(dark?0xff39506b:Color.WHITE,22,edge));
+                if(on)cell.setBackground(new GlassMaterial.Shell(this,22,false));
                 boolean dot=code.startsWith("color:");
                 TextView t=label(title,dot?24:picks?13:13,dot?tint(tone):on?blue:muted,on,Gravity.CENTER);t.setMaxLines(2);
                 if(!dot){
@@ -499,10 +499,7 @@ final class NativeUI extends FrameLayout {
     View input(JSONObject f){
         int id=f.optInt("id");String name=f.optString("title"),kind=f.optString("input"),value=f.optString("value");
         LinearLayout box=column();
-        if(kind.equals("checkbox")){
-            CheckBox b=new CheckBox(host);b.setText(name);b.setTextColor(ink);b.setTextSize(14);b.setChecked(f.optBoolean("on"));Glyph.prefix(b,f.optString("glyph"),dp(17),dp(7));b.setButtonTintList(android.content.res.ColorStateList.valueOf(blue));
-            b.setOnCheckedChangeListener((v,checked)->field(id,checked?"1":"0"));return b;
-        }
+        if(kind.equals("checkbox"))return components.formSwitch(f);
         if(!name.isEmpty()&&!kind.equals("search")){TextView t=bounded(name,13,muted,false,2);pad(t,5,2);Glyph.prefix(t,f.optString("glyph"),dp(16),dp(6));box.addView(t);}
         if(kind.equals("select")||kind.equals("date")||kind.equals("time")){
             JSONArray opts=f.optJSONArray("choices");int pos=-1;String current=value;String[] labels=new String[opts==null?0:opts.length()];

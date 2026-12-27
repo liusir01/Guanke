@@ -11,7 +11,7 @@
  const fields=[]
  let nextFrame=false,toastText='',historyTab='',maxAgenda=36
  let calendarYear=0
- let previousPanel='',serial=0,gridExpanded=false,gridSection='layout',gridFrom=''
+ let previousPanel='',serial=0,gridExpanded=false,gridSection='layout',gridFrom='',utilityFromMenu=false
  const block=(type,title='',sub='',action='',value='',tone=0)=>({type,title,sub,action,value,tone})
  const item=(title,sub,code,value='',tone=0)=>({...block('item',title,sub,code,value,tone),signal:GKStatus.status(value)})
  const heading=title=>block('heading',title)
@@ -316,7 +316,7 @@
   const key=modal+'|'+title+(modal==='outline'?'|'+GKOutline.stage():'')
   if(previousPanel!==key)serial++
   previousPanel=key
-  return {key:key+'|'+serial,title,rows:nodes,form:!!SHEET.querySelector('form'),back:title==='成绩明细'||modal==='reminders'||modal==='holidays'||modal==='gridStyle'&&!!gridFrom||modal==='outline'&&GKOutline.canBack()}
+  return {key:key+'|'+serial,title,rows:nodes,form:!!SHEET.querySelector('form'),back:title==='成绩明细'||utilityFromMenu&&(modal==='reminders'||modal==='holidays')||modal==='gridStyle'&&!!gridFrom||modal==='outline'&&GKOutline.canBack()}
  }
  function schedule(){
   if(nextFrame)return
@@ -505,10 +505,12 @@
   if(cmd!=='do'||typeof code!=='string'||code.length>300)return
   const [key,idx,dd]=code.split(':')
   if(key==='alerts'){
+   utilityFromMenu=modal==='tableMenu'
    GKPlanner.readPermission()
    show('上课提醒','','reminders')
   }else if(key==='remind'&&modal==='reminders'){GKPlanner.control(idx,dd)
   }else if(key==='calendarInfo'){
+   utilityFromMenu=modal==='tableMenu'
    calendarYear=Number(dateOf(t,w,d).slice(0,4))
    show('校历与节假日','','holidays')
   }else if(key==='calendarYear'&&modal==='holidays'&&GKCalendar.period(t).includes(+idx)){calendarYear=+idx
@@ -565,5 +567,5 @@
   else if(gridFrom==='外观与布局')settings()
   else close()
  }
- window.GKNative={schedule,toast,start,gridBack,tableBack:()=>dispatch(['do','tableMenu',''])}
+ window.GKNative={schedule,toast,start,gridBack,tableBack:()=>utilityFromMenu?dispatch(['do','tableMenu','']):close()}
 })()

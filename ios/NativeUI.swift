@@ -1265,13 +1265,17 @@ private struct SmallAction: View {
     let item: Entry
     var body:some View {
         HStack(spacing:10) {
-            Text(item["title"]).font(item["action"]=="allServices" ? .headline:.footnote)
-                .foregroundStyle(item["action"]=="allServices" ? Color.primary:Color.secondary)
-                .frame(maxWidth:.infinity,alignment:.leading)
+            Button { app.tap(item["action"]) } label: {
+                Text(item["title"]).font(item["action"]=="allServices" ? .headline:.footnote)
+                    .foregroundStyle(item["action"]=="allServices" ? Color.primary:Color.secondary)
+                    .frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityHidden(true)
             Button { app.tap(item["action"]) } label: {
                 Label(item["value"],systemImage:item.icon).font(.subheadline.weight(.medium))
                     .lineLimit(1).minimumScaleFactor(0.72)
             }.actionMaterial().layoutPriority(0.4)
+                .accessibilityLabel(item["value"]).accessibilityHint(item["title"])
         }.padding(.horizontal,3).padding(.vertical,3)
     }
 }

@@ -77,6 +77,11 @@ async function check(engine){
   assert.equal((await tap('grid:reset')).week.style.gap,first.week.style.gap)
   assert.equal((await close()).modal.title,'外观与布局')
   await close()
+  // Apple may open these directly from the system Menu, without an Android panel behind them.
+  for(const direct of ['alerts','calendarInfo']){
+   assert.equal((await tap(direct)).modal.back,false)
+   assert.equal((await close()).modal,null)
+  }
   const menu=await tap('tableMenu')
   assert.ok(menu.modal.rows.some(x=>x.action==='grid:open'))
   assert.ok(buttons(menu.modal.rows).some(x=>x.action==='alerts'))

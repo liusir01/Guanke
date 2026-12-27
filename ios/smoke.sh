@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp="$(mktemp -d)"
 out="$PWD/build"
-mkdir -p "$out" "$tmp/archive/Payload"
+mkdir -p "$out" "$tmp/roundtrip"
 project=ios/Guanke.xcodeproj
 bundle=app.guanke.campus
 version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' ios/Info.plist)"
@@ -29,8 +29,19 @@ for sdk in iphoneos iphonesimulator; do
         test ! -e "$app/_CodeSignature"
         if codesign -dv "$app" 2>/dev/null; then echo "Expected an unsigned device app"; exit 1; fi
         if strings "$app/Guanke" | grep GUANKE_SMOKE >/dev/null; then echo "Unexpected simulator probe"; exit 1; fi
-        ditto "$app" "$tmp/archive/Payload/Guanke.app"
-        (cd "$tmp/archive" && /usr/bin/zip -qry "$tmp/device.ipa" Payload -x '*.DS_Store')
+        python3 -B ios/package_ipa.py "$app" "$tmp/device.ipa"
+        # Verify a real extraction via macOS tools independently of Python.
+        /usr/bin/unzip -tq "$tmp/device.ipa"
+        /usr/bin/ditto -x -k "$tmp/device.ipa" "$tmp/roundtrip"
+        recovered="$tmp/roundtrip/Payload/Guanke.app"
+        plutil -lint "$recovered/Info.plist"
+        test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$recovered/Info.plist")" = "$bundle"
+        test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$recovered/Info.plist")" = "$version"
+        test -x "$recovered/Guanke"
+        cmp "$app/Guanke" "$recovered/Guanke"
+        cmp bridge/desktop.js "$recovered/bridge/desktop.js"
+        cmp web/calendar.js "$recovered/web/calendar.js"
+        cmp web/planner.js "$recovered/web/planner.js"
         shasum -a 256 "$tmp/device.ipa"
     else
         codesign --force --sign - --timestamp=none "$app"
@@ -131,18 +142,23 @@ manifest=directory/'manifest.json'
 if manifest.exists():
     for test in json.loads(manifest.read_text()):
         for entry in test.get('attachments',[]):
-            name = re.match(r'^(Guanke-iPad-(?:rotated-weeks|rotated|upright))(?=[._ -]|$)', entry.get('suggestedHumanReadableName',''))
+            name = re.match(r'^(Guanke-iPad-(?:rotated-weeks|rotated|upright|notifications))(?=[._ -]|$)', entry.get('suggestedHumanReadableName',''))
             src = directory / entry.get('exportedFileName','')
             if name and src.is_file() and src.parent==directory:
                 subprocess.run(['sips','-s','format','png','-Z','1350',str(src),'--out',str(out/(name[1]+'.png'))], check=True)
 PY
         fi
         if [[ "$rc" != 0 ]]; then tail -65 "$log"; exit "$rc"; fi
-        if rotdata="$(xcrun simctl get_app_container "$selected" "$bundle" data)"; then
+        rotdata="$(xcrun simctl get_app_container "$selected" "$bundle" data)"
+        if [[ -d "$rotdata" ]]; then
+            grep -qx 'received' "$rotdata/Documents/gk-delivery.txt"
+            echo "XCUITest: preview and scheduled iPad notification received"
             for view in wide weeks; do
                 frame="$rotdata/Documents/gk-window-$view.png"
                 if [[ -s "$frame" ]]; then cp "$frame" "$out/iPad-window-$view.png"; fi
             done
+        else
+            echo "Missing notification test container"; exit 1
         fi
         echo "XCUITest: iPad rotation passed"
     fi

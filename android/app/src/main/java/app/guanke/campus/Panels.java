@@ -29,6 +29,13 @@ final class Panels {
         line.addView(key,ui.flex(-2));
         TextView t=button(r,r.optString("value"));t.setMaxWidth(Math.round(available()*.52f));
         ui.addSpace(line,t,7);
+        // Both the current value and the title should open the same control.
+        if(!action.isEmpty()){
+            key.setMinHeight(dp(44));
+            key.setOnClickListener(v->t.performClick());
+            key.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            t.setContentDescription(name+"，"+r.optString("value"));
+        }
         return line;
     }
     View filters(JSONObject data){
@@ -230,20 +237,14 @@ final class Panels {
         v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,font);v.setGravity(align|Gravity.TOP);
         v.setLineSpacing(0,1f);return v;
     }
+    private final GlassSwitch.Transition toggling=new GlassSwitch.Transition();
     View settingSwitch(JSONObject data){
-        Switch control=new Switch(host);
-        boolean on=data.optBoolean("on");control.setShowText(false);
-        control.setText(data.optString("title"));control.setTextSize(15);
-        control.setTypeface(Typeface.DEFAULT_BOLD);control.setTextColor(ui.ink);
-        control.setGravity(Gravity.CENTER_VERTICAL);control.setMinHeight(dp(52));
-        control.setBackground(ui.round(ui.card,18,0));ui.pad(control,14,8);
-        Glyph.prefix(control,data.optString("glyph"),dp(20),dp(10));
-        control.setChecked(on);
-        int[][] states={{android.R.attr.state_checked},{}};
-        control.setTrackTintList(new android.content.res.ColorStateList(states,new int[]{ui.night()?0xff4b8add:0xff1370dc,ui.night()?0xff53637b:0xffb7c6d9}));
-        control.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-        control.setOnCheckedChangeListener((v,checked)->{if(checked!=on)ui.send(data.optString("action"));});
-        return control;
+        return new GlassSwitch(ui,data,true,toggling,value->{
+            if(value!=data.optBoolean("on"))ui.send(data.optString("action"));
+        });
+    }
+    View formSwitch(JSONObject data){
+        return new GlassSwitch(ui,data,false,toggling,value->ui.field(data.optInt("id"),value?"1":"0"));
     }
     View preview(JSONObject data){
         JSONObject style=data.optJSONObject("style");JSONArray rows=data.optJSONArray("choices");

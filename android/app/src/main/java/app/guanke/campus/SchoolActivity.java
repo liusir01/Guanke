@@ -67,19 +67,42 @@ public final class SchoolActivity extends BaseScreen {
         Uri uri=Uri.parse(url);
         return campus(uri)&&"jwx.dgut.edu.cn".equalsIgnoreCase(uri.getHost());
     }
-    private String wideLayout;
-    // Set once, before the first navigation. Changing identity during a POST
-    // or a campus sign-in redirect can reload the page and lose the form.
+    private String wideLayout,desktopAgent;
+    private boolean desktopSet;
+    private int navigation;
     private void desktop(WebSettings settings){
         wideLayout=asset("desktop.js");
         Matcher chrome=Pattern.compile("Chrome/[0-9.]+").matcher(settings.getUserAgentString());
         String browser=chrome.find()?chrome.group():"Chrome/120.0.0.0";
-        settings.setUserAgentString("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "+browser+" Safari/537.36");
+        desktopAgent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "+browser+" Safari/537.36";
         settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);
         settings.setSupportZoom(true);settings.setBuiltInZoomControls(true);settings.setDisplayZoomControls(false);
     }
     private void fitPage(WebView view){
         if(schoolPage()&&!wideLayout.isEmpty())view.evaluateJavascript(wideLayout,null);
+    }
+    // Start with the normal authentication UA. Only the authenticated student
+    // landing page has the menu. Never reload a ticket, login or form POST.
+    private void studentHome(WebView v,int turn,int attempts){
+        if(turn!=navigation||isFinishing()||isDestroyed()||!schoolPage()||
+                !"/framework/xsMainV.htmlx".equals(Uri.parse(v.getUrl()).getPath()))return;
+        String ready="location.origin==='https://jwx.dgut.edu.cn' && location.pathname==='/framework/xsMainV.htmlx' && "+
+            "!document.querySelector('input[type=password]') && !!document.querySelector('.menu-one-label,li.menu-three,.menu-two-label')";
+        v.evaluateJavascript(ready,value->{
+            if(turn!=navigation||isFinishing()||isDestroyed()||!schoolPage())return;
+            if(!"true".equals(value)||v.getProgress()<100){
+                if(attempts>0)v.postDelayed(()->studentHome(v,turn,attempts-1),350);
+                return;
+            }
+            if(!desktopSet){
+                desktopSet=true;
+                v.getSettings().setUserAgentString(desktopAgent);
+            }
+            fitPage(v);
+            if(!located&&!title.isEmpty()&&!"home".equals(id)){
+                located=true;v.evaluateJavascript(locateScript(),null);
+            }
+        });
     }
     private void options(){
         String[] opts={"重新加载","学校学生端首页","打开学期理论课表","在系统浏览器打开","清除校内浏览器会话"};
@@ -144,6 +167,7 @@ public final class SchoolActivity extends BaseScreen {
                 return true;
             }
             @Override public void onPageStarted(WebView v,String u,android.graphics.Bitmap icon){
+                navigation++;
                 Uri uri=Uri.parse(u);
                 if(!campus(uri)){v.stopLoading();return;}
                 host.setText("jwx.dgut.edu.cn".equalsIgnoreCase(uri.getHost())?"电脑版 · "+uri.getHost():uri.getHost());progress.setVisibility(View.VISIBLE);
@@ -152,9 +176,8 @@ public final class SchoolActivity extends BaseScreen {
             @Override public void onPageFinished(WebView v,String u){
                 fitPage(v);
                 progress.setVisibility(View.INVISIBLE);CookieManager.getInstance().flush();
-                if(!located&&schoolPage()&&"/framework/xsMainV.htmlx".equals(Uri.parse(u).getPath())&&!title.isEmpty()&&!"home".equals(id)){
-                    located=true;v.evaluateJavascript(locateScript(),null);
-                }
+                if(schoolPage()&&"/framework/xsMainV.htmlx".equals(Uri.parse(u).getPath()))
+                    studentHome(v,navigation,12);
             }
             @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
                 if(r.isForMainFrame()&&e.getErrorCode()!=ERROR_FAILED_SSL_HANDSHAKE)error();
