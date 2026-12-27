@@ -3,7 +3,16 @@ const GKLink=(()=>{
 const available=!!(window.GuankeDevice?.sync||window.webkit?.messageHandlers?.sync)
 let current=null,online=true,paused=false
 const active=()=>db.campus?.active===true
-const entry=id=>Object.values(db.campus?.sheets||{}).find(x=>x.id===id)
+// An old or interrupted change-history write must not take down a valid timetable.
+// Sanitize only the read view; leave the original backup and authoritative term alone.
+function entry(id){
+ const sheet=Object.values(db.campus?.sheets||{}).find(x=>x&&x.id===id)
+ if(!sheet||sheet.changes==null)return sheet
+ const place=p=>p==null||typeof p==='object'&&(!p.date||typeof p.date==='string'&&K.validDate(p.date))
+ const safe=x=>x&&typeof x.name==='string'&&typeof x.kind==='string'&&(x.from||x.to)&&place(x.from)&&place(x.to)
+ if(Array.isArray(sheet.changes)&&sheet.changes.every(safe))return sheet
+ return {...sheet,changes:Array.isArray(sheet.changes)?sheet.changes.filter(safe):[],issue:sheet.issue||'incomplete'}
+}
 const stamp=ms=>ms?`${K.md(K.now(ms).date)} ${K.now(ms).time}`:'还没有成功记录'
 const messages={
  login:'学校登录已失效，点此重新登录。',cancel:'已取消本次同步。',offline:'网络不可用，联网后将重试。',
@@ -22,7 +31,7 @@ const messages={
 const hint=code=>messages[code]||messages.unknown
 function post(cmd,job=current,extra={}){
  if(!job)return
- const raw=JSON.stringify({cmd,ticket:job.ticket,phase:job.phase,interactive:!!job.interactive,page:job.pages?.length||0,week:job.week||0,part:job.part||0,...(job.phase==='list'?{keyword:job.keyword}:{}),seen:job.seen||0,confirmEmpty:!!job.confirmEmpty,...extra})
+ const raw=JSON.stringify({cmd,ticket:job.ticket,phase:job.phase,interactive:!!job.interactive,page:job.pages?.length||0,week:job.week||0,part:job.part||0,...(job.phase==='list'?{keyword:job.keyword}:job.phase==='comparison'?{choices:job.choices}:{}),seen:job.seen||0,confirmEmpty:!!job.confirmEmpty,...extra})
  if(window.GuankeDevice?.sync)window.GuankeDevice.sync(raw)
  else window.webkit.messageHandlers.sync.postMessage(raw)
 }
@@ -75,7 +84,7 @@ function preview(){
 }
 function panel(){
  const c=db.campus||{},e=entry(t.id)||c.sheets?.[c.lastCode]
- const names=Object.keys(c.sheets||{}).filter(k=>c.sheets[k]===e)
+ const names=Object.keys(c.sheets||{}).filter(k=>e&&c.sheets[k]?.id===e.id)
  show('教务同步',`<div class="syncPanel"><h3>${E(brief())}</h3><p class="muted">东莞理工学院 · ${E(names[0]||'学校统一身份认证')}</p>`+
  (e?`<div class="syncTimes"><span>学期课表</span><b>${E(stamp(e.courseAt))}</b><span>调停课查询</span><b>${E(stamp(e.changesAt))}</b></div>`:'')+
  (!current&&c.error&&c.error!=='cancel'&&c.error!=='blocked'?`<p class="note warn">${E(hint(c.error))}</p>`:'')+
@@ -213,6 +222,8 @@ function report(ticket,reply){
   if(type==='invalid'||type==='incomplete')return error(job,type)
   if(type==='study'){
    const data=reply.data
+   if(job.phase==='comparison'&&(data?.step!==job.choices.length||JSON.stringify(data.choices)!==JSON.stringify(job.choices)))return error(job,'incomplete')
+   if(job.phase==='conclusion'&&(data?.group!==(job.week||1)||job.pages.length&&(data.verdict!==job.pages[0].verdict||data.degree!==job.pages[0].degree)))return error(job,'incomplete')
    if(!data||!Array.isArray(data.rows)||job.pages.length>=50||typeof data.more!=='boolean'||
       !data.term||job.pages.length&&(data.term!==job.pages[0].term||data.total!==job.pages[0].total)||
       !data.rows.length&&(!data.empty||data.more||job.seen))return error(job,'incomplete')
@@ -261,13 +272,15 @@ function report(ticket,reply){
  if(type==='incomplete'||type==='invalid')return error(job,'incomplete')
  pulse(job)
 }
-function queryStudy(kind,week=0,part=0,keyword=''){
+function queryStudy(kind,week=0,part=0,keyword='',choices=[]){
  if(!available||!GKStudy.kinds.includes(kind))return false
+ if(kind==='comparison'&&!GKStudy.validChoices(choices))return false
+ if(kind==='conclusion'&&(!Number.isInteger(week)||week<0||week>4))return false
  if(current){
   if(!current.study&&current.interactive)return false
   end(current)
  }
- const job=current={ticket:uid(),study:true,phase:kind,week,part,keyword,interactive:true,pages:[],seen:0,keys:new Set(),since:Date.now()}
+ const job=current={ticket:uid(),study:true,phase:kind,week,part,keyword,choices:kind==='comparison'?[...choices]:[],interactive:true,pages:[],seen:0,keys:new Set(),since:Date.now()}
  try{post('start');pulse(job,110)}catch(_){error(job,'network')}
  return true
 }

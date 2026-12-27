@@ -1,0 +1,252 @@
+'use strict'
+// Fabricated field values and intercept-only routing. No credentials or live
+// queries are needed to exercise either browser engine.
+const assert=require('node:assert/strict')
+const test=require('node:test')
+const fs=require('node:fs'),path=require('node:path'),pw=require('playwright-core')
+const S=require('../web/study.js')
+const script=fs.readFileSync(path.join(__dirname,'../bridge/school-sync.js'),'utf8')
+const origin='https://jwx.dgut.edu.cn'
+const routes={
+ record:'/grxx/xsxx',graduation:'/bygl/bysxx',verify:'/xsxj/xjxxgl.do',
+ status:'/xsxj/xsydxx.do',progress:'/xxwcqk/byqkcx.do',conclusion:'/bygl/bygl_ckxsList',
+ comparison:'/xxwcqk/xxwcqk_idxOnlb.do'
+}
+const resultPath='/xxwcqk/xxwcqkOnkctx.do'
+const tabs=['应修所得学分课程','应修未得学分课程','已修未在计划中课程','在计划中未修课程']
+const tabPaths=['_yxsd','_yxwd','_yxjhn','_yxjhw'].map(v=>routes.conclusion+v)
+const heads={
+ verify:'序号 学号 姓名 修改字段 修改信息 审核状态 修改时间 操作',
+ status:'序号 原班级 原学籍 原在校 原院系 原专业 原状态 新班级 新学籍 新在校 新院系 新专业 新状态 异动类别 审核记录 操作',
+ progress:'毕业届别 毕业类型 毕业结论 毕业时间 毕业证书编号',
+ conclusion:'学年学期 课程编号 课程名称 学分 总学时 课程性质 课程属性 课程体系 总成绩 '
+}
+const field=(name,value,extra='')=>'<div class="layui-form-item"><label class="layui-form-label">'+name+'</label><div class="layui-input-block"><input readonly value="'+value+'">'+extra+'</div></div>'
+const values={
+ verify:['1','FORBIDDEN','FORBIDDEN','入学日期','FORBIDDEN','审核中','2026-10-01','FORBIDDEN'],
+ status:['1','甲班','正常','是','甲院','专业甲','','乙班','在籍','是','乙院','专业乙','注册','转专业','FORBIDDEN','FORBIDDEN'],
+ progress:['2027','全日制','待审','2027-06','FORBIDDEN'],
+ conclusion:['2026-2027-1','CS104','测试课程','2','32','必修','选考','专业基础','合格','FORBIDDEN']
+}
+function table(phase,rows,header=heads[phase],pager=''){
+ const cols=header.split(' ')
+ const head='<table class="layui-table"><thead><tr>'+cols.map((v,i)=>'<th data-field="f'+i+'"><div>'+v+'</div></th>').join('')+'</tr></thead></table>'
+ // Reverse body cell positions to check exact data-field matching.
+ const body='<table class="layui-table"><tbody>'+rows.map(r=>'<tr>'+r.map((v,i)=>'<td data-field="f'+i+'">'+v+'</td>').reverse().join('')+'</tr>').join('')+'</tbody></table>'
+ return '<div class="layui-table-view"><div class="layui-table-box">'+
+  '<div class="layui-table-header">'+head+'</div><div class="layui-table-main">'+body+
+  (rows.length?'':'<div class="qz-table-empty">未查询到相关数据</div>')+'</div>'+
+  '<div class="layui-table-fixed"><div class="layui-table-header">'+head+'</div></div></div>'+pager+'</div>'
+}
+const pager='<div class="layui-laypage"><span class="layui-laypage-count">共 2 条</span>'+
+ '<span class="layui-laypage-curr">1</span><a class="layui-laypage-next" onclick="this.classList.add(\'layui-disabled\');this.previousElementSibling.textContent=2;document.querySelector(\'td[data-field=f2]\').textContent=\'第二门课程\';top.taps.push(\'next\')">下一页</a></div>'
+function conclusions(first='',second=''){
+ return '<div class="rightcontentDetailtext">'+
+  ['姓名：FORBIDDEN','历史毕业结论：FORBIDDEN','毕业结论： '+first,'学位结论: '+second].map(x=>'<p class="detiailtextItem">'+x+'</p>').join('')+'</div>'+
+  '<ul class="layui-tab-title"><li onclick="top.taps.push(\'forbidden\')">应修所得学分课程说明</li>'+
+  tabs.map((v,i)=>'<li '+(i?'':'class="layui-this"')+' onclick="top.taps.push('+i+');document.querySelector(\'iframe\').src=\''+tabPaths[i]+'\'">'+v+'</li>').join('')+
+  '</ul><iframe src="'+tabPaths[0]+'"></iframe>'
+}
+const choices=['模拟院系','2027','课程试点 [甲]']
+const dropdown=(name,i)=>'<div class="layui-form-item"><label>'+name+'：</label>'+
+ '<div class="layui-form-select"><div class="layui-select-title"><input readonly placeholder="请选择" onclick="this.parentNode.nextElementSibling.style.display=\'block\'"></div>'+
+ '<dl style="display:none"><dd class="layui-select-tips">请选择</dd><dd class="layui-disabled">FORBIDDEN</dd>'+
+ '<dd onclick="top.taps.push('+i+');this.parentNode.previousElementSibling.firstChild.value=this.textContent;this.parentNode.style.display=\'none\'">'+choices[i]+'</dd></dl></div></div>'
+function controls(target=resultPath){
+ return ['上课院系','年级','专业'].map(dropdown).join('')+
+  '<button type="button" data-forbidden>重置</button><button type="button" data-forbidden>展开</button>'+
+  '<button type="submit" data-forbidden>查询</button><button type="button" data-forbidden>查询明细</button>'+
+  '<button type="button" onclick="top.taps.push(\'query\');'+(target?'document.getElementById(\'tabIframe\').src=\''+target+'\'':'')+'"><i>\ue615</i> 查 询</button>'+
+  '<iframe id="tabIframe" src="'+resultPath+'?stale"></iframe>'
+}
+function divRows(header,rows,sub=false){
+ const line=(cells,row,cell)=>'<div class="'+row+'">'+cells.map(t=>'<div class="'+cell+'">'+t+'</div>').join('')+'</div>'
+ return '<div class="'+(sub?'sub-table':'total-list')+'">'+line(header.split(' '),sub?'sub-table-header-tr':'list-header-tr','header-th')+
+  rows.map(r=>line(r,'list-tr'+(r[0]==='合计'?' total-tr':''),'list-td')).join('')+'</div>'
+}
+const creditHeader='课程体系 要求学分 已修学分 正修读学分 还需学分'
+const courseHeader='修读学期 课程编号 课程名称 学分 课程属性 课程性质 修读情况 课程成绩 备注 是否学位课'
+function courseList(title,course){
+ return '<div class="mod-item-detail"><div class="header-content-title">\ue615<span class="header-title-text">课程体系 ：</span>'+title+'</div>'+
+  divRows(courseHeader,[['2026-2027-1','T002',course,'2','必修','理论','在读','','FORBIDDEN','否']],true).replace('class="sub-table"','class="sub-table" style="display:none"')+'</div>'
+}
+const report=divRows(creditHeader,[['通识','4','0','2','2'],['专业基础','2','0','2','0'],['通识','2','0','0','2'],['合计','8','0','4','4']])+
+ '<div class="mod-curriculum-system">'+courseList('通识','课程甲')+courseList('专业 基础','课程乙')+courseList('拓展','课程丙')+'</div>'
+for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','webkit']){
+ test(engine+' · 学籍毕业只读桥',async t=>{
+  const browser=await pw[engine].launch({headless:true,executablePath:engine==='chromium'?process.env.GK_CHROME:undefined})
+  t.after(()=>browser.close())
+  const ctx=await browser.newContext({serviceWorkers:'block',locale:'zh-CN'})
+  const site=await ctx.newPage()
+  const pages=new Map(),errors=[]
+  await site.addInitScript(()=>{
+   // One poll advances the synthetic school clock without real-time delays.
+   Date.now=()=>top.tick
+   window.tick=1000;window.taps=[]
+   document.addEventListener('click',e=>{if(e.target.closest('[data-forbidden]'))top.taps.push('forbidden')},true)
+  })
+  site.on('pageerror',e=>errors.push(e.message))
+  await site.route('**/*',r=>{
+   const url=new URL(r.request().url())
+   const key=url.pathname+url.search
+   const body=pages.get(key)
+   if(body==null||r.request().method()!=='GET')errors.push(key)
+   return r.fulfill({body:'<!doctype html><meta charset="utf-8"><body>'+(body||'')+'</body>',contentType:'text/html;charset=utf-8'})
+  })
+  let ticket=0,phase
+  async function open(kind,body,p=routes[kind],host=origin){
+   ticket++;phase=kind
+   pages.set(p,body+'<button type="button" data-forbidden>提交</button><button data-forbidden>确认</button>')
+   await site.goto(host+p)
+  }
+  const taps=()=>site.evaluate(()=>window.taps)
+  async function poll(opts={},max=20){
+   let result
+   for(let i=0;i<max;i++){
+    result=await site.evaluate('window.tick+=1400;'+script+'('+JSON.stringify({ticket,phase,...opts})+')')
+    assert.doesNotMatch(JSON.stringify(result),/FORBIDDEN/)
+    assert.ok(!(await taps()).includes('forbidden'))
+    if(result.type!=='wait')break
+    await site.waitForTimeout(15)
+   }
+   if(result.type==='study')assert.ok(S.valid(phase,result.data),JSON.stringify(result))
+   return result
+  }
+  async function study(opts){
+   const r=await poll(opts)
+   assert.equal(r.type,'study',phase+' '+JSON.stringify(opts||{})+' '+JSON.stringify(await taps()))
+   return r.data
+  }
+  const card=field('★姓名','FORBIDDEN')+field('学号','FORBIDDEN')+field('班级联系人','FORBIDDEN')+
+   field('所属院系：','模拟院系')+field('* 专业名称：','基础学科','<input type="hidden" value="FORBIDDEN">')+
+   field('班级','甲班')+field('在校状态','正常')+field('校区','请选择')+field('年级','2027')+
+   '<div hidden>'+field('学院','FORBIDDEN')+'</div>'
+  await t.test('只读取批准字段，不把相似名称、隐藏值、登录或错误来源当作学籍',async()=>{
+   for(const kind of ['graduation','record']){
+    await open(kind,card)
+    assert.deepEqual((await study()).rows,[
+     {name:'所属院系',value:'模拟院系'},{name:'专业名称',value:'基础学科'},{name:'班级',value:'甲班'},
+     {name:'在校状态',value:'正常'},{name:'年级',value:'2027'}])
+    assert.deepEqual(await taps(),[])
+   }
+   await open('record',card,routes.record+'Extra')
+   assert.equal((await poll({},2)).type,'wait')
+   await open('record',card,routes.record,'https://other.invalid')
+   assert.equal((await poll({},2)).type,'wait')
+   await open('record',card+'<input type=password>')
+   assert.equal((await poll()).type,'login')
+   await open('record',card+'<p>无访问权限 FORBIDDEN</p>')
+   assert.equal((await poll()).type,'blocked')
+   await open('record',field('入学日期',''))
+   assert.ok((await study()).notice)
+   await open('record',field('班级','甲班')+field('班级','乙班'))
+   assert.equal((await poll()).type,'invalid')
+   await open('graduation',card+'<span class="danger-text">毕业生信息核对时间未到 FORBIDDEN</span>')
+   const closed=await study()
+   assert.ok(closed.empty);assert.match(closed.notice,/核对时间/)
+  })
+  await t.test('Layui 分离表头只返回指定列，识别明确空表和查询时间',async()=>{
+   const expected={
+    verify:{name:'入学日期',status:'审核中',when:'2026-10-01'},
+    status:{name:'转专业',before:'甲班 · 正常 · 是 · 甲院 · 专业甲',after:'乙班 · 在籍 · 是 · 乙院 · 专业乙 · 注册'},
+    progress:{name:'待审',year:'2027',category:'全日制',when:'2027-06'}
+   }
+   for(const kind of Object.keys(expected)){
+    await open(kind,table(kind,[values[kind]]))
+    assert.deepEqual((await study()).rows,[expected[kind]])
+    await open(kind,table(kind,[]))
+    const none=await study();assert.ok(none.empty);assert.ok(none.notice)
+   }
+   await open('progress',table('progress',[])+'<div class="warmContex"><b>不是当前毕业届别或不在查询时间范围内 FORBIDDEN</b></div>')
+   assert.equal((await study()).notice,'不属于当前毕业届别，或不在学校查询时间内。')
+   await open('progress',table('progress',[['2029','全日制','','','FORBIDDEN']]))
+   assert.match((await study()).notice,/暂未公布/)
+   await open('verify',table('verify',[values.verify],heads.verify.replace('修改字段','修改字段说明')))
+   assert.equal((await poll({},3)).type,'wait')
+   await open('verify',table('verify',[values.verify]).replace('th data-field="f3"','th'))
+   assert.equal((await poll()).type,'invalid')
+   await open('verify',table('verify',[values.verify]).replace('td data-field="f3"','td data-field="f4"'))
+   assert.equal((await poll()).type,'invalid')
+  })
+  await t.test('毕业结论四个固定分类、空结论、分页、末组无成绩列',async()=>{
+   pages.set(tabPaths[0],table('conclusion',[values.conclusion],heads.conclusion,pager))
+   pages.set(tabPaths[1],table('conclusion',[]))
+   pages.set(tabPaths[2],table('conclusion',[values.conclusion]))
+   pages.set(tabPaths[3],table('conclusion',[values.conclusion.slice(0,-2)],heads.conclusion.replace(' 总成绩 ','')))
+   await open('conclusion',conclusions())
+   const first=await study()
+   assert.equal(first.verdict,'');assert.equal(first.degree,'');assert.equal(first.group,1)
+   assert.equal(first.more,true);assert.equal(first.total,2);assert.equal(first.rows[0].name,'测试课程')
+   const last=await study({page:1,seen:1,week:1})
+   assert.equal(last.rows[0].name,'第二门课程');assert.equal(last.more,false)
+   assert.deepEqual(await taps(),['next'])
+   for(let week=2;week<=4;week++){
+    await open('conclusion',conclusions('待审核','未审核'))
+    const result=await study({week})
+    assert.equal(result.group,week);assert.equal(result.verdict,'待审核');assert.equal(result.degree,'未审核')
+    assert.deepEqual(await taps(),[week-1])
+    if(week===2){assert.ok(result.empty);assert.ok(result.notice)}
+    else assert.deepEqual(result.rows,[{name:'测试课程',code:'CS104',credit:'2',term:'2026-2027-1',group:'专业基础',score:week===3?'合格':'',attr:'选考',nature:'必修',hours:'32'}])
+   }
+   await open('conclusion',conclusions())
+   assert.equal((await poll({week:5})).type,'invalid');assert.deepEqual(await taps(),[])
+   await open('conclusion',conclusions().replace('应修未得学分课程','应修未得学分课程确认'))
+   assert.equal((await poll({week:2},3)).type,'wait');assert.deepEqual(await taps(),[])
+  })
+  pages.set(resultPath+'?stale',divRows(creditHeader,[['FORBIDDEN','1','2','3','4']]))
+  pages.set(resultPath,report)
+  await t.test('联动筛选只重放准确标签，查询一次，不将重复体系归错组',async()=>{
+   for(let step=0;step<4;step++){
+    await open('comparison',controls())
+    const picked=choices.slice(0,step)
+    const r=await study({choices:picked})
+    assert.equal(r.step,step);assert.deepEqual(r.choices,picked)
+    if(step!==3){
+     assert.deepEqual(r.rows,[{name:choices[step]}])
+     assert.deepEqual(await taps(),[0,1,2].slice(0,step))
+    }else{
+     assert.deepEqual(await taps(),[0,1,2,'query'])
+     assert.deepEqual(r.rows.map(r=>r.name),['通识','专业基础','通识','合计','通识 · 课程明细','拓展 · 课程明细'])
+     assert.deepEqual(r.rows[1].courses,[{name:'课程乙',term:'2026-2027-1',code:'T002',credit:'2',attr:'必修',nature:'理论',status:'在读',score:'',degree:'否'}])
+     assert.deepEqual(r.rows[3],{name:'合计',need:'8',got:'0',taking:'4',left:'4',status:'',courses:[]})
+     assert.deepEqual(r.rows[0].courses,[]);assert.deepEqual(r.rows[2].courses,[])
+     assert.equal(r.rows[4].courses[0].name,'课程甲');assert.equal(r.rows[4].got,'')
+     assert.equal(r.rows[5].courses[0].name,'课程丙')
+    }
+   }
+   const duplicate=resultPath+'?duplicate'
+   pages.set(duplicate,report+
+    '<div class="mod-curriculum-system">'+courseList('专业基础','课程丁')+courseList('','课程戊')+'</div>')
+   await open('comparison',controls(duplicate))
+   const dup=(await study({choices})).rows
+   assert.deepEqual(dup[1].courses,[])
+   assert.deepEqual(dup.filter(row=>row.name==='专业基础 · 课程明细').map(row=>row.courses[0].name),['课程乙','课程丁'])
+   assert.equal(dup.at(-1).name,'课程明细')
+   assert.deepEqual(dup.flatMap(row=>row.courses.map(c=>c.name)),['课程甲','课程乙','课程丙','课程丁','课程戊'])
+   await open('comparison',controls().replace(choices[0],''))
+   const none=await study({choices:[]});assert.ok(none.notice);assert.equal(none.empty,true)
+  })
+  await t.test('非法输入、过时选项、旧结果、不匹配路径和重复查询按钮均不能误报',async()=>{
+   for(const list of [['<模拟院系>'],['a'.repeat(91)],['\n'],['第一个','第二个','第三个','第四个'],['模拟'],['未知院系'],[1],null]){
+    await open('comparison',controls())
+    assert.equal((await poll({choices:list})).type,'invalid')
+    assert.deepEqual(await taps(),[])
+   }
+   await open('comparison',controls()+'<button type="button" data-forbidden>查询</button>')
+   assert.equal((await poll({choices})).type,'invalid')
+   assert.deepEqual(await taps(),[0,1,2])
+   pages.set(resultPath+'Extra',report)
+   for(const target of ['',resultPath+'Extra']){
+    await open('comparison',controls(target))
+    assert.equal((await poll({choices},12)).type,'wait')
+    assert.deepEqual(await taps(),[0,1,2,'query'])
+   }
+  })
+  await t.test('仅通过学籍业务菜单进入对应学校子页',async()=>{
+   pages.set(routes.record,card)
+   await open('record','<li class="menu-three" onclick="document.querySelector(\'iframe\').src=\''+routes.record+'\'"><span>学籍卡片查看</span></li><iframe></iframe>','/framework/xsMainV.htmlx')
+   assert.equal((await study()).rows[0].value,'模拟院系')
+  })
+  assert.deepEqual(errors,[])
+ })
+}

@@ -5,6 +5,13 @@
  // The allowed query routes and labels are intentionally fixed. Never take a
  // URL, selector, or script from the local UI, the network, or an imported file.
  const pages={
+  record:['学籍毕业','学籍管理','学籍卡片查看','/grxx/xsxx'],
+  verify:['学籍毕业','学籍管理','学生信息核对','/xsxj/xjxxgl.do'],
+  status:['学籍毕业','学籍管理','学籍异动信息','/xsxj/xsydxx.do'],
+  comparison:['学籍毕业','学业达成情况','对比学业情况','/xxwcqk/xxwcqk_idxonlb.do'],
+  graduation:['学籍毕业','毕业管理','毕业生信息核对','/bygl/bysxx'],
+  conclusion:['学籍毕业','毕业管理','毕业结论查看','/bygl/bygl_ckxslist'],
+  progress:['学籍毕业','毕业管理','毕业情况查询','/xxwcqk/byqkcx.do'],
   plan:['培养服务','培养方案','教学执行计划','/pyfa/pyfa_query'],
   result:['培养服务','选课管理','选课结果确认','/xsxkqr/xsxkqrlist'],
   inclass:['考试成绩','我的考试','随堂考试查询','/xsks/xsstk_query'],
@@ -452,6 +459,356 @@ function classroom(doc,mem){
  return sendStudy(term,data,false,{week,groups})
 }
 
+// Only read the requested module. Personal forms never go through query(),
+// getTerm(), generic input enumeration or an automatic form submission.
+const academic=['record','verify','status','comparison','graduation','conclusion','progress'].includes(options.phase)
+const iconsRE=/[\uE000-\uF8FF]/g
+const titleOf=el=>label(el).replace(iconsRE,'').replace(/^[*＊]+|[：:]+$/g,'')
+const busy=doc=>find(doc,'.layui-layer-loading,.el-loading-mask,.loading-mask,.layui-table-loading,.ant-spin-spinning,[aria-busy=true]').length>0
+const invalid={type:'invalid'},incomplete={type:'incomplete'}
+function observed(mem,rows,summary={},delay=240){
+ if(!settle(mem,JSON.stringify([rows,summary]),delay))return wait
+ return sendStudy(choice[2],rows,false,rows.length?summary:{...summary,empty:true})
+}
+function notice(doc,kind){
+ const text=[]
+ // Only message surfaces and stand-alone page notices. Never return server
+ // messages verbatim: they can contain account details or arbitrary markup.
+ for(const n of find(doc,'.warmContex b,.danger-text,.layui-layer-content,.qz-table-empty,.layui-none,.layui-table-none,.notice,.tips,.message,[role=alert],body>p,body>div:only-child')){
+  if(!n.querySelector('input,form,select,table,textarea,.layui-form-item')&&n.textContent.length<400)text.push(label(n))
+ }
+ for(const n of doc.body.childNodes)if(n.nodeType===3&&n.nodeValue.length<400)text.push(n.nodeValue.replace(/\s+/g,''))
+ if(text.some(s=>/没有(?:访问|查看|查询)?权限|无(?:操作|查询|访问)?权限|无权(?:访问|查看|查询)/.test(s)))return 'blocked'
+ if(kind==='graduation'&&text.some(s=>/(?:未到|尚未到|不在|未进入|未开始).{0,20}核对.{0,8}时间|核对时间.{0,6}(?:未到|未开始|已过|已结束)/.test(s)))return '当前不在毕业生信息核对时间内。'
+ if(kind==='progress'&&text.some(s=>s.includes('不是当前毕业届别')&&s.includes('查询时间')))return '不属于当前毕业届别，或不在学校查询时间内。'
+ if(kind==='progress'&&text.some(s=>/(?:不在|未到|尚未到|未进入).{0,20}查询.{0,8}时间|查询时间.{0,6}(?:未到|未开始|已过|已结束)/.test(s)))return '当前不在毕业情况查询时间内。'
+ return ''
+}
+function academicCard(doc,mem){
+ const keys=new Set(['学院','所属院系','所在院系','院系','专业','专业名称','班级','所在班级','层次','培养层次','学制','校区','年级','学籍状态','在校状态','入学日期'])
+ const found=new Map()
+ let recognized=false
+ for(const labelCell of find(doc,'.layui-form-item label.layui-form-label')){
+  const name=titleOf(labelCell)
+  if(!keys.has(name))continue
+  const item=labelCell.closest('.layui-form-item')
+  const block=labelCell.nextElementSibling
+  if(!block?.matches('.layui-input-block')||block.closest('.layui-form-item')!==item)continue
+  const inputs=find(block,'input:not([type]),input[type=text],input[type=date]').filter(n=>n.closest('.layui-form-item')===item)
+  if(inputs.length!==1)continue
+  recognized=true
+  const value=clean(inputs[0].value).replace(/\s+/g,' ')
+  if(!value||/^请选择/.test(value)||value.length>100||/[<>@\u0000-\u001f]|\d{9,}/.test(value))continue
+  if(found.has(name)&&found.get(name)!==value)return invalid
+  found.set(name,value)
+ }
+ const rows=Array.from(found,([name,value])=>({name,value}))
+ if(!recognized)return wait
+ return rows.length?observed(mem,rows,{},420):observed(mem,[],{notice:emptyNotices[options.phase]},1000)
+}
+const emptyNotices={
+ record:'学校暂未提供可显示的学籍信息。',graduation:'学校暂未提供可核对的毕业生信息。',
+ verify:'暂未查询到学籍信息修改记录。',status:'暂未查询到学籍异动记录。',
+ progress:'暂未查询到毕业情况。',conclusion:'该分类下暂未查询到课程。',
+ comparison:'暂未查询到该专业的学业对比结果。'
+}
+const historyFields=['班级','学籍','在校','院系','专业','状态']
+const records={
+ verify:{name:'修改字段',status:'审核状态',when:'修改时间'},
+ status:{name:'异动类别',...Object.fromEntries(['原','新'].flatMap(prefix=>historyFields.map(k=>[prefix+k,prefix+k])))},
+ progress:{name:'毕业结论',year:'毕业届别',category:'毕业类型',when:'毕业时间'},
+ conclusion:{name:'课程名称',code:'课程编号',credit:'学分',term:'学年学期',group:'课程体系',score:'总成绩',attr:'课程属性',nature:'课程性质',hours:'总学时'}
+}
+function selectedTable(doc,kind){
+ const mapping=records[kind],candidates=[]
+ for(const head of find(doc,'.layui-table-box > .layui-table-header')){
+  if(head.closest('.layui-table-fixed'))continue
+  const cols=Array.from(head.querySelectorAll('th'),el=>({title:titleOf(el),id:el.getAttribute('data-field')}))
+  const fields=[]
+  for(const [key,title] of Object.entries(mapping)){
+   const hits=cols.filter(c=>c.title===title)
+   // The fourth graduation group is planned but unstarted: it has no score.
+   if(!hits.length&&kind==='conclusion'&&key==='score'&&Number(options.week)===4){
+    fields.push({key,id:null});continue
+   }
+   if(!hits.length)break
+   const id=hits[0].id
+   if(!id||hits.length!==1||cols.filter(c=>c.id===id).length!==1)return invalid
+   fields.push({key,id})
+  }
+  if(fields.length!==Object.keys(mapping).length)continue
+  const box=head.parentElement,scope=box.closest('.layui-table-view')||box
+  const bodies=find(box,':scope > .layui-table-main')
+  if(bodies.length!==1)return invalid
+  candidates.push({fields,scope,body:bodies[0]})
+ }
+ return candidates.length===1?candidates[0]:candidates.length>1?invalid:null
+}
+function academicRow(tr,kind,table){
+ const cells=Array.from(tr.cells)
+ const row={}
+ // Never fall back to ordinal cell positions: adjacent columns can contain
+ // personal values and fixed panes may duplicate the same headings.
+ for(const {key,id} of table.fields){
+  if(!id){row[key]='';continue}
+  const selected=cells.filter(c=>c.getAttribute('data-field')===id)
+  if(selected.length!==1)return null
+  const cell=selected[0]
+  if(cell.querySelector('input,textarea,button,form,select'))return null
+  row[key]=clean(cell.innerText||'').replace(/\s+/g,' ').replace(iconsRE,'').trim()
+  if(row[key].length>100)return null
+ }
+ if(kind==='status'){
+  const join=prefix=>historyFields.map(k=>row[prefix+k]).filter(Boolean).join(' · ')
+  const before=join('原'),after=join('新')
+  if(before.length>200||after.length>200)return null
+  return {name:row.name,before,after}
+ }
+ return row
+}
+function academicTable(doc,mem,kind,summary={}){
+ if(busy(doc))return wait
+ const t=selectedTable(doc,kind)
+ if(!t||t===invalid)return t||wait
+ const {body,scope}=t
+ const page=Number(options.page||0),seen=Number(options.seen||0)
+ if(!Number.isSafeInteger(page)||!Number.isSafeInteger(seen)||page<0||page>=50||seen<0||seen>1100)return incomplete
+ const pager=scope.querySelector('.layui-laypage')?scope:doc
+ const counts=find(pager,'.layui-laypage-count'),currents=find(pager,'.layui-laypage-curr')
+ if(counts.length>1||currents.length>1)return incomplete
+ const total=label(counts[0]).match(/共(\d+)条/)?.[1]
+ const current=Number(label(currents[0]).match(/\d+/)?.[0]||0)
+ if(current&&current!==page+1)return wait
+ const lines=find(body,'tbody tr').filter(r=>r.closest('table')===body.querySelector('table'))
+ const empty=find(body,'.qz-table-empty,.layui-none,.layui-table-none,tbody tr>td[colspan]').some(n=>/未查询到|暂无数据|无相关记录|没有数据/.test(label(n)))
+ if(!lines.length||empty&&lines.length===1&&lines[0].cells.length===1){
+  if(page||seen||Number(total)>0)return incomplete
+  return empty?observed(mem,[],{...summary,notice:emptyNotices[kind]},1000):wait
+ }
+ if(empty)return wait
+ if(lines.length+seen>1100)return incomplete
+ const rows=lines.map(line=>academicRow(line,kind,t))
+ if(rows.some(r=>!r))return invalid
+ if(rows.some(r=>!r.name)){
+  if(kind==='progress'&&rows.every(r=>!r.name)&&!page&&!seen&&Number(total||rows.length)===rows.length)
+   return observed(mem,[],{notice:'学校暂未公布毕业结论。'},900)
+  return invalid
+ }
+ const sig=JSON.stringify([kind,summary,rows])
+ if(sig===mem.used||!settle(mem,sig,240))return wait
+ const next=find(pager,'.layui-laypage-next').filter(n=>!n.closest('.layui-disabled,.disabled,[aria-disabled=true],[disabled]'))
+ const n=seen+rows.length
+ if(next.length>1||Number(total)>1100||total!=null&&(next.length?n>=Number(total):n!==Number(total)))return incomplete
+ if(next.length){
+  const link=next[0]
+  if(!current||!total||!link.matches('a,span,button[type=button]')||link.querySelector('button,input,form')||!click(link))return incomplete
+  mem.used=sig
+ }
+ return sendStudy(choice[2],rows,!!next.length,{...summary,total:Number(total||n)})
+}
+
+
+function reportFrame(frame,path){
+ try{
+  const w=frame?.contentWindow
+  if(!w||w.location.origin!==origin||w.location.pathname.toLowerCase()!==path)return null
+  const doc=w.document
+  if(doc.readyState!=='complete'||!doc.body||busy(doc)||find(doc,'input[type=password]').length)return null
+  return doc
+ }catch(_){return null}
+}
+const conclusionTabs=[
+ ['应修所得学分课程','/bygl/bygl_ckxslist_yxsd'],
+ ['应修未得学分课程','/bygl/bygl_ckxslist_yxwd'],
+ ['已修未在计划中课程','/bygl/bygl_ckxslist_yxjhn'],
+ ['在计划中未修课程','/bygl/bygl_ckxslist_yxjhw']
+]
+function conclusion(doc,mem){
+ const group=Number(options.week||1)
+ if(!Number.isInteger(group)||group<1||group>4)return invalid
+ const [title,path]=conclusionTabs[group-1]
+ const summary={group,verdict:'',degree:''},keys=new Set()
+ for(const item of find(doc,'.rightcontentDetailtext .detiailtextItem')){
+  const match=label(item).replace(iconsRE,'').match(/^(毕业结论|学位结论)[:：]([^:：<>]{0,60})$/)
+  if(!match)continue
+  const key=match[1]==='毕业结论'?'verdict':'degree'
+  if(keys.has(key))return invalid
+  keys.add(key)
+  summary[key]=match[2]
+ }
+ if(keys.size!==2)return wait
+ const tabs=find(doc,'.layui-tab-title li').filter(n=>label(n).replace(iconsRE,'')===title)
+ if(!tabs.length)return wait
+ if(tabs.length!==1||tabs[0].querySelector('input,form,select,a[href],button'))return invalid
+ const tab=tabs[0]
+ if(mem.courseGroup&&mem.courseGroup!==group)return invalid
+ const frames=find(doc,'iframe').map(f=>reportFrame(f,path)).filter(Boolean)
+ if(frames.length>1)return invalid
+ if(!mem.courseGroup){
+  mem.courseGroup=group
+  if(!tab.matches('.layui-this,[aria-selected=true]')&&!frames.length){
+   if(!click(tab))return invalid
+   return wait
+  }
+ }
+ if(!frames.length)return wait
+ if(notice(frames[0],'conclusion')==='blocked')return {type:'blocked'}
+ return academicTable(frames[0],mem,'conclusion',summary)
+}
+
+const choiceNames=['上课院系','年级','专业']
+const safeOption=s=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=90&&!/[\u0000-\u001f\u007f-\u009f<>]/.test(s)
+function comparisonControl(doc,step){
+ const labels=find(doc,'.layui-form-item label').filter(n=>titleOf(n)===choiceNames[step])
+ if(!labels.length)return null
+ if(labels.length!==1)return invalid
+ const field=labels[0].closest('.layui-form-item')
+ const inputs=find(field,'.layui-form-select .layui-select-title input').filter(n=>n.closest('.layui-form-item')===field)
+ if(!inputs.length)return null
+ if(inputs.length!==1||inputs[0].type!=='text')return invalid
+ const input=inputs[0],box=input.closest('.layui-form-select')
+ const items=new Map()
+ // Layui collapses the list between polls. Read only this control's options,
+ // and expand it only to replay an explicitly requested value.
+ for(const dd of box.querySelectorAll('dl dd')){
+  if(dd.closest('.layui-form-select')!==box||dd.matches('[hidden],[disabled],[aria-disabled=true],.layui-disabled,.layui-select-tips,.disabled'))continue
+  const name=dd.textContent.trim()
+  if(!name||name==='请选择')continue
+  if(!safeOption(name)||items.has(name)||dd.querySelector('form,input,select,a[href],button'))return invalid
+  items.set(name,dd)
+ }
+ if(items.size>1100)return incomplete
+ return {items,input}
+}
+const creditFields={name:'课程体系',need:'要求学分',got:'已修学分',taking:'正修读学分',left:'还需学分'}
+const courseFields={name:'课程名称',code:'课程编号',credit:'学分',status:'修读情况',attr:'课程属性',degree:'是否学位课',term:'修读学期',score:'课程成绩',nature:'课程性质'}
+const compactTitle=s=>s.replace(iconsRE,'').replace(/\s+/g,'').replace(/^课程体系[:：]/,'')
+function comparisonRows(table,mapping){
+ const header=mapping===creditFields?'.list-header-tr':'.sub-table-header-tr'
+ const titles=Array.from(table.querySelectorAll(':scope > '+header+' > .header-th'),n=>compactTitle(n.textContent))
+ if(!titles.length)return wait
+ if(mapping===creditFields&&!titles[0])titles[0]='课程体系'
+ const fields=[]
+ for(const [key,title] of Object.entries(mapping)){
+  const index=titles.indexOf(title)
+  if(index<0||index!==titles.lastIndexOf(title))return invalid
+  fields.push({key,index})
+ }
+ const lines=table.querySelectorAll(':scope > .list-tr')
+ if(lines.length>(mapping===creditFields?1100:350))return incomplete
+ const rows=[]
+ for(const line of lines){
+  const cells=line.querySelectorAll(':scope > .list-td')
+  if(cells.length!==titles.length)return invalid
+  const row={}
+  for(const {key,index} of fields){
+   const cell=cells[index]
+   if(cell.querySelector('form,select,input,button,textarea'))return invalid
+   const value=clean(cell.textContent.replace(iconsRE,'')).replace(/\s+/g,' ')
+   if(value.length>200)return invalid
+   row[key]=value
+  }
+  if(!row.name)return invalid
+  rows.push(row)
+ }
+ return rows
+}
+function comparisonDetails(doc,mem,summary){
+ if(notice(doc,'comparison')==='blocked')return {type:'blocked'}
+ const tables=find(doc,'.total-list')
+ if(tables.length>1)return invalid
+ if(!tables.length){
+  const empty=find(doc,'.layui-none,.qz-table-empty,.layui-table-none,.no-data,.empty').some(n=>/未查询到|暂无数据|无相关记录|没有数据/.test(label(n)))
+  return empty?observed(mem,[],{...summary,notice:emptyNotices.comparison},1000):wait
+ }
+ const totals=comparisonRows(tables[0],creditFields)
+ if(!Array.isArray(totals))return totals
+ const rows=totals.map(row=>({...row,status:'',courses:[]}))
+ const details=[]
+ for(const table of doc.querySelectorAll('.mod-curriculum-system > .mod-item-detail > .sub-table')){
+  const headings=table.closest('.mod-item-detail').querySelectorAll('.header-content-title')
+  const title=headings.length===1?compactTitle(headings[0].textContent.trim()):''
+  if(title.length>190)return invalid
+  const courses=comparisonRows(table,courseFields)
+  if(!Array.isArray(courses))return courses
+  details.push({title,courses})
+ }
+ // Some summary rows have identical labels and the detail count can differ.
+ // Never infer membership by position, and never overwrite an existing card.
+ for(const {title,courses} of details){
+  if(!courses.length)continue
+  const matches=title&&title!=='合计'?totals.filter(r=>compactTitle(r.name)===title):[]
+  if(matches.length===1&&details.filter(d=>d.title===title).length===1){
+   rows[totals.indexOf(matches[0])].courses=courses
+  }else{
+   rows.push({name:title?title+' · 课程明细':'课程明细',need:'',got:'',taking:'',left:'',status:'',courses})
+  }
+ }
+ if(rows.length>1100)return incomplete
+ if(!rows.length)return observed(mem,[],{...summary,notice:emptyNotices.comparison},1000)
+ return observed(mem,rows,summary,620)
+}
+function comparison(doc,mem){
+ const choices=options.choices,step=choices?.length
+ if(!Array.isArray(choices)||step>3||!Array.from(choices).every(safeOption))return invalid
+ const request=JSON.stringify(choices)
+ if(mem.request&&mem.request!==request)return invalid
+ mem.request=request
+ const summary={step,choices}
+ if(mem.changed&&Date.now()-mem.changed<390)return wait
+ for(let i=0;i<=step&&i<choiceNames.length;i++){
+  const field=comparisonControl(doc,i)
+  if(!field||field.type)return field||wait
+  const {input,items}=field
+  if(i===step){
+   const rows=Array.from(items.keys(),name=>({name}))
+   if(!rows.length)return observed(mem,[],{...summary,notice:'暂无可选的'+choiceNames[i]+'。'},1100)
+   return observed(mem,rows,summary,450)
+  }
+  const requested=choices[i],item=items.get(requested)
+  if(!item){
+   return settle(mem,'missing:'+i+':'+JSON.stringify(Array.from(items.keys())),1100)?invalid:wait
+  }
+  if(input.value.trim()===requested)continue
+  if(mem.sent||mem.selected>=i)return invalid
+  if(!visible(item)){
+   if(mem.opened===i)return wait
+   if(!click(input))return invalid
+   mem.opened=i
+   return wait
+  }
+  if(!click(item))return invalid
+  mem.selected=i;mem.changed=Date.now()
+  return wait
+ }
+ const frame=doc.querySelector('iframe#tabIframe')
+ if(!mem.sent){
+  const buttons=find(doc,'button[type=button]').filter(n=>label(n).replace(iconsRE,'')==='查询')
+  if(!buttons.length)return wait
+  if(buttons.length!==1||buttons[0].querySelector('form,input,a[href],button'))return invalid
+  mem.oldReport=frame?.contentDocument
+  mem.oldTable=mem.oldReport?.querySelector('.total-list')
+  if(!click(buttons[0]))return invalid
+  mem.sent=Date.now()
+  return wait
+ }
+ const report=reportFrame(frame,'/xxwcqk/xxwcqkonkctx.do')
+ if(!report||!visible(frame))return wait
+ if(report===mem.oldReport&&(!mem.oldTable||mem.oldTable===report.querySelector('.total-list')))return wait
+ return comparisonDetails(report,mem,summary)
+}
+function readAcademic(doc,mem){
+ const kind=options.phase
+ if(busy(doc))return wait
+ const message=notice(doc,kind)
+ if(message==='blocked')return {type:'blocked'}
+ if(message)return observed(mem,[],{notice:message},650)
+ if(kind==='record'||kind==='graduation')return academicCard(doc,mem)
+ if(kind==='conclusion')return conclusion(doc,mem)
+ if(kind==='comparison')return comparison(doc,mem)
+ return academicTable(doc,mem,kind)
+}
+
 function menu(doc,mem){
  const course=options.phase==='course'
  const target=choice?choice[2]:course?'学期理论课表':'调停课查询',group=choice?choice[1]:course?'我的课表':'日常管理'
@@ -513,6 +870,7 @@ function inspect(win,depth){
    return Date.now()-mem.blankAt>=3500?{type:'emptyHome'}:wait
   }
   mem.blankAt=0
+  if(!root&&academic)return readAcademic(doc,mem)
   for(const el of find(doc,'iframe,frame')){
    const link=el.getAttribute('src')||''
    if(root&&!link.toLowerCase().includes(wanted)&&el.title!==(choice?choice[2]:options.phase==='course'?'学期理论课表':'调停课查询'))continue

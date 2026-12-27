@@ -3,14 +3,47 @@
 (function(root){
 'use strict'
 const K=typeof module!=='undefined'?require('./core.js'):root.K
-const kinds=['grade','exam','attendance','completion','classroom','plan','result','inclass','level','teach','cal','list']
+const academic=['record','verify','status','comparison','graduation','conclusion','progress']
+const kinds=['grade','exam','attendance','completion','classroom','plan','result','inclass','level','teach','cal','list',...academic]
 const isText=v=>typeof v==='string'&&v.length<=200
 const num=v=>{
  const raw=String(v??'').trim()
  return /^\d{1,4}(?:\.\d{1,5})?$/.test(raw)?Number(raw):null
 }
+// The comparison screen can only select labels that the school supplied.
+// Never use a display label as a URL, script, selector or action identifier.
+const safeChoice=v=>isText(v)&&!!v.trim()&&v.length<=90&&!/[\x00-\x1F\x7F<>]/.test(v)
+const validChoices=v=>Array.isArray(v)&&v.length<=3&&v.every(safeChoice)
+const validFields=(r,keys)=>r&&typeof r==='object'&&!Array.isArray(r)&&
+ Object.keys(r).every(k=>keys.includes(k))&&keys.every(k=>isText(r[k]))&&!!r.name.trim()
+const academicKeys={
+ record:['name','value'],graduation:['name','value'],verify:['name','when','status'],
+ status:['name','before','after'],progress:['name','category','year','when'],
+ conclusion:['name','code','term','credit','hours','attr','nature','group','score']
+}
+function validAcademic(kind,d){
+ if(d.notice!=null&&!isText(d.notice))return false
+ if(kind==='conclusion'&&(!Number.isInteger(d.group)||d.group<1||d.group>4||!isText(d.verdict)||!isText(d.degree)))return false
+ if(kind==='comparison'){
+  if(!validChoices(d.choices)||d.step!==d.choices.length)return false
+  if(!d.rows.length)return d.empty===true&&!!d.notice
+  if(d.step!==3)return d.rows.length<=1100&&d.rows.every(r=>validFields(r,['name'])&&safeChoice(r.name))&&
+   new Set(d.rows.map(r=>r.name)).size===d.rows.length
+  return d.rows.every(r=>{
+   if(!r||!Array.isArray(r.courses)||r.courses.length>350)return false
+   const {courses,...summary}=r
+   return validFields(summary,['name','need','got','taking','left','status'])&&
+    courses.every(c=>validFields(c,['name','code','credit','status','attr','degree','term','score','nature']))
+  })
+ }
+ if(!d.rows.length)return d.empty===true&&(!['record','graduation'].includes(kind)||!!d.notice)
+ const card=kind==='record'||kind==='graduation'
+ const academicLabels=['学院','所属院系','所在院系','院系','专业','专业名称','班级','所在班级','层次','培养层次','学制','校区','年级','学籍状态','在校状态','入学日期']
+ return d.rows.every(r=>validFields(r,academicKeys[kind])&&(!card||academicLabels.includes(r.name)))
+}
 function valid(kind,d){
  if(!kinds.includes(kind)||!d||!isText(d.term)||!d.term||!Array.isArray(d.rows)||d.rows.length>1100)return false
+ if(academic.includes(kind))return validAcademic(kind,d)
  if(!d.rows.length)return d.empty===true&&!['cal','classroom','completion'].includes(kind)
  if(kind==='classroom'){
   if(!Number.isInteger(d.week)||d.week<1||d.week>30||!Array.isArray(d.groups)||!d.groups.length||d.groups.length>11||
@@ -94,7 +127,7 @@ function search(rows,q){
  const keys=(q||'').trim().toLowerCase().split(/\s+/).filter(Boolean)
  if(!keys.length)return rows
  return rows.filter(r=>{
-  const combined=Object.entries(r).filter(([k])=>k!=='marks').map(([,v])=>Array.isArray(v)?v.map(c=>c.name).join(' '):v).join(' ').toLowerCase()
+  const combined=Object.entries(r).filter(([k])=>k!=='marks').map(([,v])=>Array.isArray(v)?v.map(c=>[c.name,c.code,c.attr,c.status,c.term].join(' ')).join(' '):v).join(' ').toLowerCase()
   return keys.every(x=>combined.includes(x))
  })
 }
@@ -122,6 +155,6 @@ function gradeProfiles(records){
  return {groups:groups.map(g=>({title:g.title,count:g.rows.length,...metrics(g.rows),
   total:g.rows.reduce((a,r)=>a+num(r.credit)*num(r.points),0)})),uncertain}
 }
-const api={gradeProfiles,kinds,valid,partsValid,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
+const api={gradeProfiles,kinds,academic,validChoices,valid,partsValid,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
 if(typeof module!=='undefined')module.exports=api;else root.GKStudy=api
 })(globalThis)

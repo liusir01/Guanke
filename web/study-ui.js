@@ -3,7 +3,8 @@
 // added to the user's calendar is stored with their other local events.
 window.GKStudyUI=(()=>{
  const titles={grade:'课程成绩',exam:'考试安排',attendance:'我的考勤',completion:'学业进度',classroom:'找教室',
-  plan:'教学执行计划',result:'选课结果',teach:'授课安排',level:'等级考试成绩',inclass:'随堂考试',cal:'教学日历',list:'课程课表查询'}
+  plan:'教学执行计划',result:'选课结果',teach:'授课安排',level:'等级考试成绩',inclass:'随堂考试',cal:'教学日历',list:'课程课表查询',
+  record:'学籍卡片',verify:'信息核对记录',status:'学籍异动',comparison:'学业对比',graduation:'毕业信息核对',conclusion:'毕业结论',progress:'毕业情况'}
  const title=k=>titles[k]||'教务查询'
  const cache=new Map(),partCache=new Map()
  let selectedPart=null,keyword=''
@@ -25,7 +26,85 @@ window.GKStudyUI=(()=>{
  const chip=(v,cls='')=>'<span class="tag '+cls+'">'+E(v)+'</span>'
  const unique=(data,key)=>[...new Set(data.map(x=>x[key]).filter(Boolean))]
  const countLabel=(a,unit='条')=>'<div class="studyCount">'+a.length+' '+unit+'</div>'
+ // School choices only live for the current query session. Going back can
+ // reuse the previous school's option list, but never a different plan.
+ const targets=['上课院系','年级','专业']
+ const groupNames=['应修所得学分课程','应修未得学分课程','已修未在计划中课程','在计划中未修课程']
+ const groupShort=['已获学分','未获学分','计划外','尚未修读']
+ const past=new Map()
+ let selection=[],graduateGroup=1
+ const academicStage=()=>kind==='comparison'?'plan'+selection.length:kind==='conclusion'?'courses'+graduateGroup:''
+ const canCompareBack=()=>kind==='comparison'&&selection.length>0
+ function choosePlan(path,back=false){
+  if(kind!=='comparison'||!GKStudy.validChoices(path))return
+  if(loading){
+   if(!back)return
+   GKLink.cancelStudy()
+  }
+  const key=JSON.stringify(path),previous=past.get(key)
+  selection=path.slice();query='';limit=30;loading=false;requestError='';rows=[]
+  cache.delete(kind)
+  if(back&&previous&&Date.now()-previous.at<lifetime(kind)){
+   cache.set(kind,previous);armExpiry();draw()
+  }else refresh()
+ }
+ function changeGroup(n){
+  if(kind!=='conclusion'||loading||!Number.isInteger(n)||n<1||n>4||graduateGroup===n)return
+  graduateGroup=n;query='';limit=30;requestError='';rows=[]
+  cache.delete(kind);refresh()
+ }
+ function academicHeader(s){
+  if(kind==='comparison'){
+   const step=selection.length
+   const edit=['改院系','改年级','改专业']
+   const picked=step?factTable(selection.map((value,i)=>[targets[i],value])):''
+   const rewind=step?div('segment',selection.map((_,i)=>btn('compareEdit:'+i,edit[i],'text')).join('')):''
+   const prompt=step<3?'<h3>选择'+targets[step]+' · '+(step+1)+' / 3</h3>':''
+   return picked+rewind+prompt
+  }
+  if(kind==='conclusion'){
+   const summary=s?factTable([['毕业结论',s.verdict||'学校尚未公布'],['学位结论',s.degree||'学校尚未公布']]):''
+   return summary+div('segment',groupShort.map((name,i)=>btn('graduateGroup:'+(i+1),name,graduateGroup===i+1?'on':'')).join(''))+
+    '<h3>'+groupNames[graduateGroup-1]+'</h3>'
+  }
+  return ''
+ }
+ function academicRows(s){
+  const note=s.notice?div('note warn',E(s.notice)):''
+  rows=[]
+  if(!s.rows.length){
+   const fallback={verify:'暂无信息修改记录',status:'暂无学籍异动记录',conclusion:'本组暂无课程',progress:'暂无毕业情况记录',comparison:'暂无可选项'}
+   return note||empty('calendar-check',fallback[kind]||'暂无校方记录','更新范围和时间由学校决定。')
+  }
+  if(kind==='record'||kind==='graduation'){
+   return note+factTable(s.rows.map(r=>[r.name,r.value||'未填写']))+
+    '<p class="hint">仅显示学业相关字段。证件、家庭和联系方式不进入本页。</p>'
+  }
+  if(kind==='comparison'&&s.step===3)return note+completion(s)
+  rows=GKStudy.search(s.rows,query)
+  if(!rows.length)return note+noMatches()
+  if(kind==='comparison'){
+   const icons=['university','calendar-days','graduation-cap']
+   const options=rows.slice(0,limit).map(r=>row('comparePick:'+s.rows.indexOf(r),icons[s.step],r.name,'',[0,1,3][s.step]))
+   return note+'<div class="academicChoices'+(s.step===1?' compact':'')+'" data-step="'+s.step+'">'+options.join('')+'</div>'
+  }
+  return note+rows.slice(0,limit).map(r=>{
+   let body=''
+   if(kind==='verify')body=head(r.name,join(r.when),chip(r.status||'未列状态'))
+   if(kind==='status')body=head(r.name,'')+factTable([['异动前',r.before],['异动后',r.after]])
+   if(kind==='progress')body=head(r.name,join(r.year,r.category,r.when))
+   if(kind==='conclusion'){
+    const sub=join(r.term,r.credit?r.credit+' 学分':'',r.attr)
+    const facts=factTable([['课程编号',r.code],['课程体系',r.group],['课程性质',r.nature],['总学时',r.hours]])
+    const label=head(r.name,sub,r.score?chip(r.score):'')
+    if(facts!==div('details',''))return '<details class="studyCard"><summary>'+label+'</summary>'+facts+'</details>'
+    body=label
+   }
+   return '<article class="studyCard">'+body+'</article>'
+  }).join('')
+ }
  function forget(inDetail=false){
+  past.clear()
   resetAnalysis();keyword='';cache.clear();hidden.clear();rows=[];partCache.clear();selectedPart=null
   if(inDetail&&modal==='study')draw()
   clearTimeout(timer)
@@ -56,6 +135,11 @@ window.GKStudyUI=(()=>{
   if(k==='classroom'&&wanted&&s.week!==wanted)return failed(k,'没有获取到所选周次，请重试。')
   if(k==='grade'){partCache.clear();resetAnalysis()}
   if(k==='list')s.keyword=keyword
+  if(k==='comparison'){
+   if(s.step!==selection.length||JSON.stringify(s.choices)!==JSON.stringify(selection))return failed(k,'培养方案发生变化，请重新选择。')
+   if(s.step<3)past.set(JSON.stringify(selection),s)
+  }
+  if(k==='conclusion'&&s.group!==graduateGroup)return failed(k,'学校返回了其他分组，请重新查询。')
   cache.set(k,s);requestError='';wanted=0
   armExpiry()
   draw()
@@ -69,6 +153,7 @@ window.GKStudyUI=(()=>{
    for(const [k,s] of cache){
     if(Date.now()-s.at<lifetime(k))continue
     cache.delete(k)
+    if(k==='comparison')past.clear()
     if(k==='grade'){partCache.clear();resetAnalysis()}
     if(modal==='study'&&kind===k&&!loading){
      rows=[];selectedPart=null;hidden.clear()
@@ -91,6 +176,8 @@ window.GKStudyUI=(()=>{
   loading=false;requestError=''
   const s=cache.get(kind)
   if(s&&Date.now()-s.at>=lifetime(kind)){cache.delete(kind);if(kind==='grade'){partCache.clear();resetAnalysis()}}
+  if(kind==='comparison')selection=cache.get(kind)?.choices?.slice()||[]
+  if(kind==='conclusion')graduateGroup=cache.get(kind)?.group||1
   if(kind==='list'){keyword=cache.get(kind)?.keyword||'';return draw()}
   if(!cache.has(kind)||week&&s?.week!==week||kind==='classroom'&&Date.now()-s.at>90000)return refresh()
   draw()
@@ -99,7 +186,8 @@ window.GKStudyUI=(()=>{
   if(loading)return
   if(!GKLink.available){requestError='请在安装版莞课中使用学校查询。';return draw()}
   loading=true;requestError='';draw()
-  if(!GKLink.queryStudy(kind,wanted,0,keyword))failed(kind,'请先完成正在进行的教务登录，再刷新。')
+  const group=kind==='conclusion'?graduateGroup:wanted
+  if(!GKLink.queryStudy(kind,group,0,keyword,selection))failed(kind,'请先完成正在进行的教务登录，再刷新。')
  }
  function intro(s){
   if(kind==='list'&&!loading&&!requestError&&!s)return ''
@@ -110,7 +198,9 @@ window.GKStudyUI=(()=>{
  }
  function controls(s){
   const a=s.rows
-  const search='<div class="searchBox">'+I('search',18)+'<input type="search" id="studySearch" autocomplete="off" maxlength="80" placeholder="'+(kind==='classroom'?'教学楼、教室名或类型':kind==='completion'?'课程体系或课程名':'输入课程名或课程编号')+'" value="'+E(query)+'" aria-label="搜索当前查询结果"></div>'
+  const search='<div class="searchBox">'+I('search',18)+'<input type="search" id="studySearch" autocomplete="off" maxlength="80" placeholder="'+(kind==='classroom'?'教学楼、教室名或类型':kind==='comparison'&&s.step<3?'搜索'+targets[s.step]:kind==='completion'||kind==='comparison'?'课程体系、课程名或编号':'输入课程名或课程编号')+'" value="'+E(query)+'" aria-label="搜索当前查询结果"></div>'
+  if(GKStudy.academic.includes(kind)&&!['comparison','conclusion'].includes(kind))return ''
+  if(kind==='comparison'&&s.step<3&&a.length<6)return ''
   let top=''
   if(kind==='grade'){
    if(!gradePick)return gradeActions()+search
@@ -135,8 +225,8 @@ window.GKStudyUI=(()=>{
   const emptyState=(!s&&!loading&&kind!=='list')?empty('cloud-off','暂时没有可显示的结果','你可以重新查询，或在学校原页核对。',btn('studyRefresh','重新查询','secondary')):''
   const footer=div('studyFooter',btn('studyClear','清除查询记录','text')+btn('studySource',I('external-link',15)+'核对学校原页','text'))
   const finder=kind==='list'?'<label>学校课程名称或编号<input type="search" id="catalogueTerm" maxlength="48" placeholder="至少 2 个字" value="'+E(keyword)+'"></label>'+(loading?'':btn('studyLookup','查询学校课程','primary block')):''
-  show(title(kind),'<section class="study">'+finder+intro(s)+(s&&s.rows.length?controls(s):'')+'<div id="studyResults"></div>'+emptyState+
-   '<p class="hint">查询结果仅在本次使用中暂存，退出学校登录时清除。单独加入日程的考试会保留。</p>'+footer+'</section>','study')
+  show(title(kind),'<section class="study">'+finder+intro(s)+academicHeader(s)+(s&&s.rows.length?controls(s):'')+'<div id="studyResults"></div>'+emptyState+
+   '<p class="hint">查询结果仅在本次使用中暂存，退出学校登录时清除。'+(['exam','inclass'].includes(kind)?'单独加入日程的考试会保留。':'')+'</p>'+footer+'</section>','study')
   results()
  }
  function gradeActions(){
@@ -205,6 +295,7 @@ window.GKStudyUI=(()=>{
   if(!GKLink.queryStudy('grade',0,index+1))partFailed('请先结束正在进行的教务查询。')
  }
  function partBack(){
+  if(canCompareBack()){choosePlan(selection.slice(0,-1),true);return true}
   if(analysisOpen){analysisOpen=false;draw();return true}
   if(!selectedPart)return false
   if(loading)GKLink.cancelStudy()
@@ -240,16 +331,21 @@ window.GKStudyUI=(()=>{
   const a=GKStudy.search(s.rows,query)
   rows=a
   if(!a.length)return noMatches()
-  const unfinished=a.filter(x=>num(x.left)>0)
-  return stats(stat(a.length,'课程体系'),stat(unfinished.length,'还需学分的体系'),stat(a.reduce((n,r)=>n+r.courses.length,0),'课程明细'))+graph('credits')+
+  const sections=a.filter(x=>x.name!=='合计'&&(kind!=='comparison'||[x.got,x.need,x.taking,x.left].some(Boolean)))
+  const unfinished=sections.filter(x=>num(x.left)>0)
+  const total=a.find(r=>r.name==='合计')
+  const statsRow=kind==='comparison'&&total&&!query?stats(stat(total.need||'—','要求'),stat(total.got||'—','已修'),stat(total.taking||'—','正修读'),stat(total.left||'—','还需')):
+   stats(stat(sections.length,'课程体系'),stat(unfinished.length,'还需学分的体系'),stat(a.reduce((n,r)=>n+r.courses.length,0),'课程明细'))
+  return statsRow+graph('credits')+
    '<p class="hint">学分要求按体系分别列出，可能交叉计算。毕业资格请以学校审核为准。</p>'+
    a.slice(0,limit).map(r=>{
     const got=num(r.got),need=num(r.need),left=num(r.left)
     const progress=need&&got!=null?'<progress aria-label="'+E(r.name)+'" value="'+Math.min(got,need)+'" max="'+need+'"></progress>':''
     const courses=query&&!r.name.toLowerCase().includes(query.toLowerCase())?GKStudy.search(r.courses,query):r.courses
-    const text=join(got!=null?'已修 '+got:'',need!=null?'要求 '+need:'',left!=null?'还需 '+left:'')||'学校未列出学分要求'
+    const text=join(got!=null?'已修 '+got:'',need!=null?'要求 '+need:'',r.taking?'正修 '+r.taking:'',left!=null?'还需 '+left:'')||(courses.length?courses.length+' 门课':'学校未列出学分要求')
+    if(!courses.length)return '<article class="studyCard">'+head(r.name,text,r.status?chip(r.status,left>0?'bad':''):'')+progress+'</article>'
     return '<details class="studyCard" '+(query?'open':'')+'><summary>'+head(r.name,text,r.status?chip(r.status,left>0?'bad':''):'')+progress+'<small>'+courses.length+' 门课 · 查看明细</small></summary>'+
-     courses.map(c=>'<div class="moduleLine">'+head(c.name,join(c.term,c.credit?c.credit+' 学分':'',c.attr,c.degree==='是'?'学位课':''),chip(c.status||'待核对'))+'</div>').join('')+'</details>'
+     courses.map(c=>'<div class="moduleLine">'+head(c.name,join(c.term,c.code,c.credit?c.credit+' 学分':'',c.attr,c.nature,c.degree==='是'?'学位课':'',c.score?'成绩 '+c.score:''),chip(c.status||'待核对'))+'</div>').join('')+'</details>'
    }).join('')
  }
 
@@ -340,7 +436,7 @@ window.GKStudyUI=(()=>{
    }))
   }
   if(type==='credits'){
-   const a=rows.filter(r=>num(r.need)>0&&num(r.got)!=null)
+   const a=rows.filter(r=>r.name!=='合计'&&num(r.need)>0&&num(r.got)!=null)
    return plot('学分进度','按培养体系分别核对，学分不跨组相加',a.slice(0,10).map(r=>line(r.name,r.got+' / '+r.need,num(r.got)/num(r.need),num(r.got)>=num(r.need)?1:0,r.left?'还需 '+r.left+' 学分':'')))
   }
   return null
@@ -350,8 +446,9 @@ window.GKStudyUI=(()=>{
   const a=GKStudy.search(GKStudy.roomSlots(s,roomDay,first,last),query)
   rows=a
   const rangeText='第 '+s.week+' 周 · '+nameOf(roomDay)+' · '+TIMES[first-1][0]+'–'+TIMES[last-1][1]
-  const personal=!demo&&week(t,today())===s.week&&K.TERMS[s.term]===t.start&&items.some(x=>x.week===s.week&&x.day===roomDay&&x.begin<TIMES[last-1][1]&&x.end>TIMES[first-1][0])
-  const note=div('studyNotice','<b>'+E(rangeText)+'</b><p>有 '+a.length+' 间未标占用。成组节次按整组核对，实际开放与临时借用请到场确认。</p>'+(personal?'<p class="warn">这段时间你已有安排。</p>':''))
+  const sameTerm=!demo&&K.TERMS[s.term]===t.start&&s.week<=t.count
+  const personal=sameTerm&&items.some(x=>x.week===s.week&&x.day===roomDay&&x.begin<TIMES[last-1][1]&&x.end>TIMES[first-1][0])
+  const note=div('studyNotice','<b>'+E(rangeText)+'</b><p>有 '+a.length+' 间未标占用。成组节次按整组核对，实际开放与临时借用请到场确认。</p>'+(personal?'<p class="warn">这段时间你已有安排。</p>':!sameTerm&&!demo?'<p class="warn">教室查询与当前课表学期不同，未核对个人日程。</p>':''))
   if(!a.length)return note+noMatches()
   return note+div('studyList',a.slice(0,limit).map((r,i)=>'<details class="roomRow"><summary>'+head(r.name,join(r.roomType,r.capacity?'座位 '+r.capacity:''),I('chevron-down',15))+'</summary><div class="periodGroups">'+s.groups.map((g,j)=>{
    const busy=r.marks[(roomDay-1)*s.groups.length+j]!=='0'
@@ -362,6 +459,11 @@ window.GKStudyUI=(()=>{
  function results(){
   const s=cache.get(kind),node=$('#studyResults')
   if(!s||!node)return
+  if(GKStudy.academic.includes(kind)){
+   const content=academicRows(s)
+   node.innerHTML=content+(rows.length>limit?btn('studyMore','再看 '+Math.min(30,rows.length-limit)+' 条','secondary block top'):'')
+   return
+  }
   if(!s.rows.length){rows=[];node.innerHTML=empty('calendar-check','学校暂未查到记录',kind==='exam'?'当前学期没有已公布的考试安排，后续可刷新查看。':'已按学校默认范围查询。请留意学校公布时间。');return}
   node.innerHTML=(({grade:grades,exam:exams,inclass:exams,attendance,completion,classroom:rooms})[kind]||moduleRows)(s)+(rows.length>limit?btn('studyMore','再看 '+Math.min(30,rows.length-limit)+' 条','secondary block top'):'')
  }
@@ -389,6 +491,15 @@ window.GKStudyUI=(()=>{
   if(a==='study'&&GKStudy.kinds.includes(b)){open(b);return true}
   if(!kind||modal!=='study')return false
   switch(a){
+   case 'comparePick':{
+    const s=cache.get('comparison'),r=s?.rows[+b]
+    if(kind==='comparison'&&!loading&&s?.step===selection.length&&s.step<3&&r&&rows.includes(r))choosePlan([...selection,r.name])
+    break
+   }
+   case 'compareEdit':
+    if(kind==='comparison'&&/^[012]$/.test(b)&&+b<selection.length)choosePlan(selection.slice(0,+b),true)
+    break
+   case 'graduateGroup':changeGroup(+b);break
    case 'gradePick':
     if(kind==='grade'&&!loading){
      gradePick=!gradePick
@@ -447,5 +558,5 @@ window.GKStudyUI=(()=>{
   }
   limit=30;results()
  })
- return {title,figures,open,loaded,failed,progress,dismiss,forget,action,partLoaded,partFailed,partBack}
+ return {title,figures,academicStage,canCompareBack,open,loaded,failed,progress,dismiss,forget,action,partLoaded,partFailed,partBack}
 })()

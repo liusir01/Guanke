@@ -41,7 +41,7 @@ test('拒绝长度错误、占用状态未知或分组缺失的房间快照',()=
 test('仅可识别的列表允许空结果，空的学业和教室页均不作为成功',()=>{
  for(const k of S.kinds){
   a.equal(S.valid(k,{term:'学期',rows:[]}),false)
-  a.equal(S.valid(k,{term:'学期',rows:[],empty:true}),['grade','exam','attendance','plan','teach','level','result','inclass','list'].includes(k))
+  a.equal(S.valid(k,{term:'学期',rows:[],empty:true}),['grade','exam','attendance','plan','teach','level','result','inclass','list','verify','status','progress'].includes(k))
  }
  a.ok(!S.valid('profile',{term:'学期',rows:[{name:'test'}]}))
  a.ok(!S.valid('grade',{term:'学期',rows:[{name:'无成绩栏'}]}))

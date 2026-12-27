@@ -102,6 +102,16 @@ async function check(engine){
   await close()
   assert.equal((await tap('grid:open')).modal.back,false)
   assert.equal((await close()).modal,null)
+  await page.evaluate(()=>{
+   const sample={name:'模拟调停',kind:'停课',from:{date:K.dateOf(t,1,1)},to:null}
+   db.campus={sheets:{legacy:null,sample:{id:t.id,changes:[null,sample]}}}
+  })
+  assert.ok((await tap('week:1')).week.boards[1].change.includes('模拟调停'))
+  assert.equal(await page.evaluate(()=>db.campus.sheets.sample.changes.length),2)
+  await page.evaluate(()=>{db.campus.sheets.sample.changes={}})
+  assert.equal((await tap('week:2')).week.problem,true)
+  await page.evaluate(()=>{delete db.campus})
+  await tap('today')
   const grid=(await tap('weeks')).modal.rows.find(r=>r.type==='weekPicker')
   assert.ok(grid.choices.length>=16&&grid.choices.every(x=>x.sub.includes(' – ')&&x.load.length===7))
   assert.equal(grid.choices.filter(x=>x.on).length,1)
@@ -131,6 +141,17 @@ async function check(engine){
   assert.equal(end[2],null)
   assert.equal(end[1].day,7)
   assert.equal((await tap(end[0].action)).week.boards[1].day,6)
+  // A dense, synthetic make-up date must never overflow the native transport.
+  await page.evaluate(()=>{
+   window.oldSlots=items
+   items=Array.from({length:4000},(_,i)=>({...items[0],name:'模拟加课'+i,key:'sim-'+i,week:w,day:d,first:1,last:2,event:false,begin:'08:30',end:'10:10'}))
+  })
+  const large=await tap('day:6')
+  assert.ok(JSON.stringify(large).length<300000)
+  assert.ok(buttons(large.rows).some(x=>x.action==='eventPage:1'))
+  const nextBatch=await tap('eventPage:1')
+  assert.ok(buttons(nextBatch.rows).some(x=>x.action==='detail:sim-80'))
+  await page.evaluate(()=>{items=window.oldSlots;delete window.oldSlots})
   await tap('view:week');await tap('today')
   const picked=(await tap('sideDay:1')).week
   assert.equal(picked.daily,false)

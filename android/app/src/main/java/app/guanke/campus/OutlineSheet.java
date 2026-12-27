@@ -29,9 +29,6 @@ class OutlineSheet extends Dialog {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         if(Build.VERSION.SDK_INT>=30){
             window.setDecorFitsSystemWindows(false);
-            WindowInsetsController ctl=window.getInsetsController();
-            int flags=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            if(ctl!=null)ctl.setSystemBarsAppearance(dark?0:flags,flags);
         }
         window.setStatusBarColor(paper);window.setNavigationBarColor(paper);
         root=column();root.setBackgroundColor(paper);
@@ -51,13 +48,27 @@ class OutlineSheet extends Dialog {
         bar.addView(titles,fr(-2));
         setContentView(root);
     }
+    // PhoneWindow has no decor in the constructor. In particular Android 15
+    // can throw while obtaining its insets controller before attachment.
+    @Override public void onAttachedToWindow(){
+        super.onAttachedToWindow();
+        if(Build.VERSION.SDK_INT>=30){
+            WindowInsetsController ctl=getWindow().getDecorView().getWindowInsetsController();
+            int flags=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if(ctl!=null)ctl.setSystemBarsAppearance(dark?0:flags,flags);
+            root.requestApplyInsets();
+        }
+    }
     @Override protected void onStart(){
         super.onStart();getWindow().setLayout(-1,-1);root.requestApplyInsets();
     }
     private static boolean night(MainActivity app){
         Window w=app.getWindow();
-        if(Build.VERSION.SDK_INT>=30&&w.getInsetsController()!=null)
-            return (w.getInsetsController().getSystemBarsAppearance()&WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)==0;
+        if(Build.VERSION.SDK_INT>=30){
+            WindowInsetsController ctl=w.getDecorView().getWindowInsetsController();
+            if(ctl!=null)return (ctl.getSystemBarsAppearance()&WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)==0;
+            return (app.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+        }
         return (w.getDecorView().getSystemUiVisibility()&View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR)==0;
     }
     int dp(float n){return Math.round(n*host.getResources().getDisplayMetrics().density);}

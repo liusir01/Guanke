@@ -194,6 +194,17 @@ final class CampusSync {
         JSONObject cfg=new JSONObject().put("ticket",ticket).put("phase",phase)
             .put("confirmEmpty",msg.optBoolean("confirmEmpty")).put("page",msg.optInt("page")).put("seen",msg.optInt("seen")).put("week",msg.optInt("week")).put("part",msg.optInt("part"));
         if("list".equals(phase)&&msg.optString("keyword").length()<=48)cfg.put("keyword",msg.optString("keyword"));
+        if("comparison".equals(phase)){
+            JSONArray choices=msg.optJSONArray("choices");
+            if(choices==null||choices.length()>3){emit("invalid");return;}
+            for(int i=0;i<choices.length();i++){
+                Object label=choices.opt(i);
+                if(!(label instanceof String)||((String)label).trim().isEmpty()||((String)label).length()>90){
+                    emit("invalid");return;
+                }
+            }
+            cfg.put("choices",choices);
+        }
         if(javascript.isEmpty()){emit("invalid");return;}
         target.evaluateJavascript(javascript+"("+cfg.toString()+")",raw->{
             if(page!=target||!valid()||epoch!=generation||!school(uri(target)))return;
@@ -218,7 +229,7 @@ final class CampusSync {
             }
             if("start".equals(cmd)){
                 String next=msg.optString("phase","course");
-                if(!next.matches("course|grade|exam|attendance|completion|classroom|plan|result|inclass|level|teach|cal|list"))return;
+                if(!next.matches("course|grade|exam|attendance|completion|classroom|plan|result|inclass|level|teach|cal|list|record|verify|status|comparison|graduation|conclusion|progress"))return;
                 dispose();ticket=token;phase=next;interactive=msg.optBoolean("interactive");
                 create();open(BaseScreen.PORTAL);return;
             }

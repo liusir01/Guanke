@@ -567,6 +567,7 @@ function schoolPage(){
  (GKLink.available?group(row('syncPanel','folder-sync','教务同步',GKLink.brief(),0)):'')+
  '<section id="studyHome">'+section('我的学业')+built+
  '<div class="box quick miniTools">'+[['study:classroom','school','找教室',5],['changes','calendar-clock','调停课',2],['summaryPanel','chart-no-axes-column','本周概览',3],['free','clock','查空闲',1],['find','book-open','课程清单',0],['terms','calendar-days','学期管理',5],['addExam','calendar-plus','记考试',4],['bells','alarm-clock','作息时间',0]].map(r=>tile(...r)).join('')+'</div></section>'+
+ section('学籍与毕业')+'<div class="box quick miniTools">'+GKServices.filter(([id,g])=>g==='学籍毕业'&&id!=='completion'&&GKStudy.kinds.includes(id)).map(([id,,,name,icon,c])=>tile('study:'+id,icon,GKStudyUI.title(id)||name,c)).join('')+'</div>'+
  section('更多教务服务')+searchBox('serviceSearch','搜索成绩、缓考、评教等功能')+'<div id="serviceList">'+serviceList()+'</div>'
 }
 function divCards(cards){

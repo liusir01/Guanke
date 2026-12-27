@@ -469,7 +469,7 @@ static UIButton *button(id target,SEL action,NSString *title){
     if([cmd isEqualToString:@"start"]){
         if(self.site&&!self.inSync){[self send:@"gkSyncReport" args:@[token,@{@"type":@"cancel"}]];return;}
         NSString *next=str(c[@"phase"]);
-        if(![@[@"course",@"grade",@"exam",@"attendance",@"completion",@"classroom",@"plan",@"result",@"inclass",@"level",@"teach",@"cal",@"list"] containsObject:next])return;
+        if(![@[@"course",@"grade",@"exam",@"attendance",@"completion",@"classroom",@"plan",@"result",@"inclass",@"level",@"teach",@"cal",@"list",@"record",@"verify",@"status",@"comparison",@"graduation",@"conclusion",@"progress"] containsObject:next])return;
         [self showSite:YES];self.ticket=token;self.phase=next;
         self.interactive=[c[@"interactive"] boolValue];[self navigate:Home];return;
     }
@@ -491,6 +491,16 @@ static UIButton *button(id target,SEL action,NSString *title){
     if(!self.inspector)self.inspector=resource(@"bridge/school-sync.js");
     if(!self.inspector.length){[self emit:@"invalid"];return;}
     NSDictionary *config=@{@"ticket":self.ticket,@"phase":self.phase,@"confirmEmpty":@([c[@"confirmEmpty"] boolValue]),@"page":@([c[@"page"] integerValue]),@"seen":@([c[@"seen"] integerValue]),@"week":@([c[@"week"] integerValue]),@"part":@([c[@"part"] integerValue]),@"keyword":([self.phase isEqualToString:@"list"]&&str(c[@"keyword"]).length<=48?str(c[@"keyword"]):@"")};
+    if([self.phase isEqualToString:@"comparison"]){
+        NSArray *choices=[c[@"choices"] isKindOfClass:NSArray.class]?c[@"choices"]:nil;
+        if(!choices||choices.count>3){[self emit:@"invalid"];return;}
+        for(id label in choices){
+            if(![label isKindOfClass:NSString.class]||!str(label).length||str(label).length>90){[self emit:@"invalid"];return;}
+        }
+        NSMutableDictionary *selection=[config mutableCopy];
+        selection[@"choices"]=choices;
+        config=selection;
+    }
     NSString *script=[NSString stringWithFormat:@"%@(%@)",self.inspector,json(config)];
     NSInteger generation=self.epoch;
     [self.site evaluateJavaScript:script completionHandler:^(id result,NSError *error){
