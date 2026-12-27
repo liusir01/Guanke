@@ -7,6 +7,8 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <TargetConditionals.h>
 #import "Guanke-Swift.h"
+#import <zlib.h>
+#import "GKRuntimeData.h"
 
 static NSString *const Home = @"https://jwx.dgut.edu.cn/framework/xsMainV.htmlx";
 static NSString *const Course = @"https://jwx.dgut.edu.cn/xskb/xskb_list.do";
@@ -27,8 +29,22 @@ static NSDictionary *object(NSString *s){
 static NSString *asset(NSString *file){
     return [[NSBundle mainBundle].resourcePath stringByAppendingPathComponent:file];
 }
+static NSDictionary *GKEmbeddedModel(void){
+    static NSDictionary *model;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        uLongf count=GKRawLength;
+        if(!count||count>6000000)return;
+        NSMutableData *plain=[NSMutableData dataWithLength:count];
+        if(uncompress(plain.mutableBytes,&count,GKCompressed,sizeof(GKCompressed))!=Z_OK||count!=GKRawLength)return;
+        id object=[NSJSONSerialization JSONObjectWithData:plain options:0 error:0];
+        if([object isKindOfClass:[NSDictionary class]])model=object;
+    });
+    return model;
+}
 static NSString *resource(NSString *file){
-    return [NSString stringWithContentsOfFile:asset(file) encoding:NSUTF8StringEncoding error:0]?:@"";
+    NSString *embedded=str(GKEmbeddedModel()[file]);
+    return embedded.length?embedded:([NSString stringWithContentsOfFile:asset(file) encoding:NSUTF8StringEncoding error:0]?:@"");
 }
 #import "OutlineReader.h"
 #import "Planner.h"
@@ -59,7 +75,7 @@ static BOOL loginPage(NSURL *u){
     return !isSchool(u)||[path containsString:@"login"]||[path containsString:@"authserver"]||
         [path containsString:@"oauth"]||[path containsString:@"logout"]||[path containsString:@"sso/"];
 }
-static BOOL localPage(NSURL *u){return u.isFileURL&&[[u URLByResolvingSymlinksInPath].path isEqualToString:[[NSURL fileURLWithPath:asset(@"web/index.html")] URLByResolvingSymlinksInPath].path];}
+static BOOL localPage(NSURL *u){return u.isFileURL&&[[u URLByResolvingSymlinksInPath].path isEqualToString:[[NSURL fileURLWithPath:asset(@"web/native-shell.html")] URLByResolvingSymlinksInPath].path];}
 
 static UIButton *button(id target,SEL action,NSString *title){
     UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];
@@ -89,9 +105,13 @@ static UIButton *button(id target,SEL action,NSString *title){
 @property NSInteger returnsToHTTPS,terminations;
 @property(nonatomic,copy) NSString *ticket,*phase,*inspector,*menu,*group,*sub;
 @property(nonatomic,strong) NSURL *file;
-@property NSInteger epoch;
+@property NSInteger epoch,bootGeneration;
+@property BOOL inMemory,engineLaunched;
+@property(nonatomic,strong) WKNavigation *localNavigation;
 @property BOOL inSync,interactive,siteReady,revealed,started;
 - (void)handle:(WKScriptMessage *)m;
+- (void)openLocal;
+- (void)recoverLocal:(NSString *)part;
 - (void)resume;
 - (void)pause;
 @end
@@ -148,7 +168,7 @@ static UIButton *button(id target,SEL action,NSString *title){
     [self.nativeUI.controller.view removeFromSuperview];
     [self.nativeUI.controller removeFromParentViewController];
     self.nativeUI=nil;
-    self.local=nil;self.content=nil;self.started=NO;self.terminations=0;
+    self.local=nil;self.content=nil;self.localNavigation=nil;self.started=NO;self.inMemory=YES;self.terminations=0;
     [self startLocal];
 }
 - (void)startLocal{
@@ -176,16 +196,23 @@ static UIButton *button(id target,SEL action,NSString *title){
     [self.view insertSubview:home.view belowSubview:self.bootLabel];
     [home didMoveToParentViewController:self];
     [self openLocal];
-    [self performSelector:@selector(checkBoot) withObject:nil afterDelay:10.0];
     } @catch(id exception){[self bootProblem:@"课表组件启动失败（A1）\n请点下方按钮重试"];}
 }
-- (void)checkBoot{
-    if(!self.started&&!self.retryLocal.hidden)return;
-    if(!self.started)[self bootProblem:@"课表资源未能加载（A2）\n请重试或检查安装包"];
+- (BOOL)ourDocument:(NSURL *)url{
+    return self.inMemory?[url.absoluteString isEqualToString:@"about:blank"]:localPage(url);
+}
+- (void)recoverLocal:(NSString *)part{
+    if(self.started||!self.retryLocal.hidden)return;
+    if(!self.inMemory){
+        self.inMemory=YES;
+        [self openLocal];
+        return;
+    }
+    [self bootProblem:[NSString stringWithFormat:@"本机课表暂时无法打开（%@）\n请重试，已保存的数据会保留。",part]];
 }
 - (void)finishBoot{
     if(!self.nativeUI.ready)return;
-    self.started=YES;self.bootLabel.hidden=YES;self.retryLocal.hidden=YES;
+    self.started=YES;self.nativeUI.controller.view.hidden=NO;self.bootLabel.hidden=YES;self.retryLocal.hidden=YES;
     [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"GKIncompleteLaunchV8"];
 }
 - (NSURL *)dataFile{
@@ -195,15 +222,52 @@ static UIButton *button(id target,SEL action,NSString *title){
     return [root URLByAppendingPathComponent:@"course-data-v2"];
 }
 - (void)openLocal{
+    // Boot from an empty, local-only DOM. All rules ship in the executable.
+    // No personal information or script is injected into the school WebView.
+    NSInteger generation=++self.bootGeneration;
+    self.engineLaunched=NO;
+    self.localNavigation=nil;
+    self.retryLocal.hidden=YES;
     [self.content removeAllUserScripts];
-
+    NSString *shell=str(GKEmbeddedModel()[@"shell"]);
+    if(!shell.length||!str(GKEmbeddedModel()[@"engine"]).length){[self bootProblem:@"应用资源不完整（L01）\n请重新下载完整安装包。"];return;}
+    NSString *path=asset(@"web/native-shell.html");
+    if(![shell isEqualToString:resource(@"web/native-shell.html")])self.inMemory=YES;
+#if TARGET_OS_SIMULATOR
+    if([[[NSProcessInfo processInfo] environment][@"GUANKE_MEMORY_BOOT"] isEqualToString:@"1"])self.inMemory=YES;
+#endif
+    if(self.inMemory)self.localNavigation=[self.local loadHTMLString:shell baseURL:nil];
+    else self.localNavigation=[self.local loadFileURL:[NSURL fileURLWithPath:path] allowingReadAccessToURL:[NSURL fileURLWithPath:asset(@"web")]];
+    __weak GKHome *weak=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,12*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        GKHome *owner=weak;
+        if(!owner||owner.bootGeneration!=generation||owner.started)return;
+        [owner recoverLocal:owner.engineLaunched?@"L04":@"L02"];
+    });
+}
+- (void)startEngine:(WKNavigation *)nav{
+    if(nav!=self.localNavigation||self.engineLaunched||![self ourDocument:self.local.URL])return;
+    self.engineLaunched=YES;
+    NSInteger generation=self.bootGeneration;
     NSURL *u=[self dataFile];
-    NSString *previous=u?[NSString stringWithContentsOfFile:u.path encoding:NSUTF8StringEncoding error:0]:nil;
-    if(previous.length&&previous.length<=5000000){
-        NSString *js=[NSString stringWithFormat:@"if(location.protocol==='file:'&&location.pathname.endsWith('/web/index.html'))window.gkBootSnapshot=%@[0]",json(@[previous])];
-        [self.content addUserScript:[[WKUserScript alloc]initWithSource:js injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
-    }
-    [self.local loadFileURL:[NSURL fileURLWithPath:asset(@"web/index.html")] allowingReadAccessToURL:[NSURL fileURLWithPath:asset(@"web")]];
+    NSString *snapshot=u?[NSString stringWithContentsOfFile:u.path encoding:NSUTF8StringEncoding error:0]:nil;
+    if(snapshot.length>5000000)snapshot=nil;
+    // Pass the snapshot as data. It must never become executable code.
+    NSString *code=[NSString stringWithFormat:@"window.gkBootSnapshot=%@[0];\n%@",json(@[snapshot?:@""]),str(GKEmbeddedModel()[@"engine"])];
+    [self.local evaluateJavaScript:code completionHandler:^(id ok,NSError *e){
+        if(generation!=self.bootGeneration||nav!=self.localNavigation)return;
+        if(!e&&[ok boolValue]){
+            [self systemAppearance];
+            if(self.nativeUI.ready)[self finishBoot];
+            return;
+        }
+        // Only a small stage number is shown. Never log user data or JS errors.
+        [self.local evaluateJavaScript:@"Number(window.gkBootPart||0)" completionHandler:^(id stage,NSError *unused){
+            if(generation!=self.bootGeneration||self.started)return;
+            NSInteger n=[stage isKindOfClass:[NSNumber class]]?[stage integerValue]:0;
+            [self recoverLocal:[NSString stringWithFormat:@"L3-%ld",(long)MAX(0,MIN(n,99))]];
+        }];
+    }];
 }
 - (void)viewDidLayoutSubviews{
     [super viewDidLayoutSubviews];
@@ -222,13 +286,13 @@ static UIButton *button(id target,SEL action,NSString *title){
 #endif
 }
 - (void)send:(NSString *)method args:(NSArray *)args{
-    if(!localPage(self.local.URL))return;
+    if(![self ourDocument:self.local.URL])return;
     NSString *code=[NSString stringWithFormat:@"window.%@&&window.%@.apply(window,%@)",method,method,json(args)];
     [self.local evaluateJavaScript:code completionHandler:nil];
 }
 - (void)notice:(NSString *)s{[self send:@"gkMessage" args:@[s]];}
 - (void)systemAppearance{
-    if(!self.isViewLoaded||!localPage(self.local.URL))return;
+    if(!self.isViewLoaded||![self ourDocument:self.local.URL])return;
     UIUserInterfaceStyle style=self.view.window.windowScene.traitCollection.userInterfaceStyle;
     if(style==UIUserInterfaceStyleUnspecified)style=self.traitCollection.userInterfaceStyle;
     [self send:@"gkSystemNight" args:@[@(style==UIUserInterfaceStyleDark)]];
@@ -240,7 +304,7 @@ static UIButton *button(id target,SEL action,NSString *title){
 - (void)resume{[self systemAppearance];[self send:@"gkSyncResume" args:[NSArray array]];[self send:@"gkPlannerWake" args:@[]];}
 - (void)pause{[self send:@"gkSyncPause" args:[NSArray array]];}
 - (void)handle:(WKScriptMessage *)m{
-    if(m.webView!=self.local||!m.frameInfo.isMainFrame||!localPage(self.local.URL))return;
+    if(m.webView!=self.local||!m.frameInfo.isMainFrame||![self ourDocument:self.local.URL])return;
     NSString *name=m.name;id body=m.body;
     if([name isEqualToString:@"layout"]){
         [self.nativeUI apply:str(body)];
@@ -450,7 +514,7 @@ static UIButton *button(id target,SEL action,NSString *title){
     void (^decide)(WKNavigationActionPolicy)=^(WKNavigationActionPolicy policy){finish(policy,preferences);};
     NSURL *url=a.request.URL;
     if(web==self.local){
-        if(localPage(url)&&a.targetFrame.isMainFrame){decide(WKNavigationActionPolicyAllow);return;}
+        if([self ourDocument:url]&&a.targetFrame.isMainFrame&&!self.engineLaunched&&a.navigationType==WKNavigationTypeOther){decide(WKNavigationActionPolicyAllow);return;}
         decide(WKNavigationActionPolicyCancel);
         if(campus(url)){
             if(self.inSync)[self emit:@"cancel"];
@@ -494,14 +558,7 @@ static UIButton *button(id target,SEL action,NSString *title){
 }
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)nav{
     if(web==self.local){
-        if(localPage(web.URL)){
-            [self systemAppearance];
-            [self.local evaluateJavaScript:@"Boolean(window.gkReady)" completionHandler:^(id ok,NSError *e){
-                if(web!=self.local)return;
-                if(!e&&[ok boolValue])[self finishBoot];
-                else if(!self.started)[self bootProblem:@"本机课表资源未就绪（A3）"];
-            }];
-        }
+        [self startEngine:nav];
         return;
     }
     if(web!=self.site||!campus(web.URL))return;
@@ -515,7 +572,7 @@ static UIButton *button(id target,SEL action,NSString *title){
     }
 }
 - (void)failure:(NSError *)e page:(WKWebView *)web{
-    if(web==self.local&&e.code!=NSURLErrorCancelled){[self bootProblem:@"未能载入本机课表（A4）"];return;}
+    if(web==self.local&&e.code!=NSURLErrorCancelled){[self recoverLocal:@"L02"];return;}
     if(web!=self.site||e.code==NSURLErrorCancelled||([e.domain isEqualToString:@"WebKitErrorDomain"]&&e.code==102))return;
     if(self.inSync&&!self.retriedNetwork&&!self.revealed&&
        (e.code==-1001||e.code==-1003||e.code==-1004||e.code==-1005)){

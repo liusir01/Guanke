@@ -24,6 +24,10 @@
     return self.nativeUI.panelTitle.length>0 && self.view.window.rootViewController.presentedViewController!=nil;
 }
 - (void)gkSmokeCheck {
+    if(!self.retryLocal.hidden) {
+        [self gkSmokeWrite:[@"failed offline boot: " stringByAppendingString:self.bootLabel.text?:@""]];
+        return;
+    }
     if(!self.started || !self.nativeUI.ready || !self.nativeUI.weekNumber) {
         [self performSelector:@selector(gkSmokeCheck) withObject:nil afterDelay:0.5];
         return;
@@ -35,7 +39,7 @@
     BOOL shown=self.nativeUI.ready && self.nativeUI.weekNumber>0 && view.window && !view.hidden &&
         view.bounds.size.width>240 && self.local.bounds.size.width<2 && self.local.accessibilityElementsHidden;
     if(!shown) { [self gkSmokeWrite:@"failed initial native timetable"];return; }
-    [self.local evaluateJavaScript:@"Boolean(window.gkReady && window.GKNative && !document.querySelector('#board'))" completionHandler:^(id ok,NSError *error) {
+    [self.local evaluateJavaScript:@"Boolean(window.gkReady && window.gkEmbedded && window.gkBootPart===99 && window.GKNative && !document.querySelector('#board,script[src]'))" completionHandler:^(id ok,NSError *error) {
         if(error || ![ok boolValue]) { [self gkSmokeWrite:@"failed local data bridge"]; return; }
         [self.nativeUI smoke:@"tab:agenda"];
         [self performSelector:@selector(gkSmokeAgenda:) withObject:@0 afterDelay:0.95];
@@ -119,7 +123,7 @@
 }
 - (void)gkSmokeCourse {
     [self.nativeUI smokeCourse];
-    [self performSelector:@selector(gkSmokeDetails) withObject:nil afterDelay:1.0];
+    [self performSelector:@selector(gkSmokeDetails) withObject:nil afterDelay:2.05];
 }
 - (void)gkSmokeDetails {
     if(![self.nativeUI.panelKind isEqualToString:@"classHero"] || ![self gkSmokeHasSheet]){
@@ -182,7 +186,7 @@
     BOOL wide=size.width>size.height && size.width>=975;
     if(self.inSync||self.site||self.nativeUI.panelTitle.length){[self gkSmokeWrite:@"failed manual-only sync"];return;}
     NSString *mode=wide?@"landscape scene":@"portrait";
-    [self gkSmokeWrite:[NSString stringWithFormat:@"passed SwiftUI, native timetable, 11 time pairs, system TabView, Liquid Glass available, four agenda filters, academic tools, panel, school calendar, reminder controls, local notification trigger, grid style, week chooser, course details, manual-only sync and %@ layout %.0fx%.0f",mode,size.width,size.height]];
+    [self gkSmokeWrite:[NSString stringWithFormat:@"passed SwiftUI, native timetable, 11 time pairs, system TabView, Liquid Glass available, four agenda filters, academic tools, panel, school calendar, reminder controls, local notification trigger, grid style, week chooser, course details, manual-only sync, embedded %@ and %@ layout %.0fx%.0f",self.inMemory?@"memory":@"shell",mode,size.width,size.height]];
     if([[[NSProcessInfo processInfo] environment][@"GUANKE_NETWORK"] isEqualToString:@"1"])
         [self performSelector:@selector(gkSmokeProbe) withObject:nil afterDelay:5.0];
 }

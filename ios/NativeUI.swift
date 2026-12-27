@@ -498,6 +498,10 @@ private struct ScreenToolbar: ToolbarContent {
     let compact: Bool
     var week: Entry { screen.group("week") }
     private var daily: Bool { week.flag("daily") }
+    private var onPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    private var perspective: Binding<Bool> {
+        Binding(get:{ daily }, set:{ if daily != $0 { app.tap($0 ? "view:day":"view:week") } })
+    }
     var body: some ToolbarContent {
         if !week.empty {
             ToolbarItem(placement:.navigationBarLeading) {
@@ -511,16 +515,27 @@ private struct ScreenToolbar: ToolbarContent {
                     }
                 }.accessibilityLabel("选择教学周，当前"+screen["title"])
             }
-            if !compact {
+            if !onPad && !compact {
                 ToolbarItem(placement:.principal) {
-                    Picker("课表视图",selection:Binding(get:{ daily },set:{ app.tap($0 ? "view:day":"view:week") })) {
+                    Picker("课表视图",selection:perspective) {
                         Label("周课表",systemImage:"calendar").tag(false)
                         Label("日课表",systemImage:"list.bullet").tag(true)
                     }.pickerStyle(.segmented).frame(width:87)
                 }
             }
             ToolbarItemGroup(placement:.navigationBarTrailing) {
-                if compact {
+                if onPad {
+                    Menu {
+                        Picker("课表视图",selection:perspective) {
+                            Label("周课表",systemImage:"calendar").tag(false)
+                            Label("日课表",systemImage:"list.bullet").tag(true)
+                        }.pickerStyle(.inline)
+                    } label: {
+                        Label(daily ? "日课表":"周课表",systemImage:daily ? "list.bullet":"calendar.day.timeline.leading")
+                    }
+                    .accessibilityLabel("切换课表视图")
+                    .accessibilityValue(daily ? "日课表":"周课表")
+                } else if compact {
                     Button { app.tap(daily ? "view:week":"view:day") } label: {
                         Label(daily ? "周课表":"日课表",systemImage:daily ? "calendar":"list.bullet")
                     }
@@ -776,20 +791,16 @@ private struct CalendarGrid: View {
                 let selected=split && i+1==data.int("day")
                 let rest=value.flag("off") || value["campus"].hasSuffix("假")
                 let hue:Color=rest ? Color.gray.opacity(0.21):today ? Color.blue.opacity(0.14):selected ? Color.blue.opacity(0.045):.clear
-                let band=CGRect(x:x+0.6,y:head,width:max(1,cell-1.2),height:11*step)
-                context.fill(Path(roundedRect:band,cornerRadius:10),with:.color(hue))
-                if today || selected {
-                    let mark=CGRect(x:x+cell*0.18,y:head-3.5,width:cell*0.64,height:today ? 2.8:1.5)
-                    context.fill(Path(roundedRect:mark,cornerRadius:1.4),with:.color(.blue.opacity(today ? 0.95:0.55)))
-                }
+                let band=CGRect(x:x+0.8,y:4,width:max(1,cell-1.6),height:head+11*step-4)
+                context.fill(Path(roundedRect:band,cornerRadius:14),with:.color(hue))
             }
             if style.flag("frame") {
                 for i in days.indices {
                     let x=side+CGFloat(i)*cell
-                    context.fill(Path(CGRect(x:x,y:head,width:0.55,height:11*step-4)),with:.color(Color.secondary.opacity(0.18)))
+                    context.fill(Path(CGRect(x:x,y:10,width:0.55,height:head+11*step-16)),with:.color(Color.secondary.opacity(0.18)))
                 }
-                for i in 0..<11 {
-                    let key=i==4 || i==8 || i==0
+                for i in 1..<11 {
+                    let key=i==4 || i==8
                     let line=CGRect(x:7,y:head+CGFloat(i)*step,width:max(1,size.width-14),height:key ? 0.8:0.55)
                     let alpha=style.flag("lines") ? (key ? 0.39:0.26):(key ? 0.23:0.14)
                     context.fill(Path(line),with:.color(Color.secondary.opacity(alpha)))
@@ -812,6 +823,11 @@ private struct Board: View {
         let days = data.items("days")
         let cards = data.items("courses")
         ZStack(alignment:.topLeading) {
+            if !daily {
+                CalendarGrid(data:data,style:style,side:side,head:head,cell:cell,step:step,split:split)
+                    .frame(width:width,height:head+11*step+4)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
             Text(data["month"])
                 .font(.system(size:wide ? 13:11,weight:.semibold,design:.rounded)).foregroundStyle(.secondary)
                 .frame(width:side,height:head)
@@ -819,9 +835,6 @@ private struct Board: View {
                 dayLabel(days[i],i+1).offset(x:side+CGFloat(i)*cell)
             }
             if !daily {
-                CalendarGrid(data:data,style:style,side:side,head:head,cell:cell,step:step,split:split)
-                    .frame(width:width,height:head+11*step+4)
-                    .allowsHitTesting(false).accessibilityHidden(true)
                 ForEach(times.indices,id:\.self) { i in
                     axis(i).offset(y:head+CGFloat(i)*step)
                 }
@@ -831,12 +844,6 @@ private struct Board: View {
         .frame(width:width,height:head+(daily ? 0:11*step+4),alignment:.topLeading)
         .background(Color(uiColor:.secondarySystemGroupedBackground).opacity(0.54),
                     in:RoundedRectangle(cornerRadius:22,style:.continuous))
-        .overlay {
-            if style.flag("frame") && !daily {
-                RoundedRectangle(cornerRadius:22,style:.continuous).strokeBorder(Color.secondary.opacity(0.27),lineWidth:0.8)
-                    .allowsHitTesting(false)
-            }
-        }
     }
     func dayLabel(_ day: Entry,_ index: Int) -> some View {
         let today=day.flag("today")

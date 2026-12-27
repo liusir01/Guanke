@@ -85,7 +85,7 @@ PY
     for run in fresh relaunch; do
         network=0
         if [[ "$run" == "relaunch" ]]; then network=1; fi
-        SIMCTL_CHILD_GUANKE_NETWORK="$network" SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
+        SIMCTL_CHILD_GUANKE_MEMORY_BOOT="$network" SIMCTL_CHILD_GUANKE_NETWORK="$network" SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
         for ((i=0; i<105; ++i)); do
             if [[ -s "$result" ]]; then break; fi
             sleep 1
@@ -99,6 +99,7 @@ PY
             exit 1
         fi
         echo "$kind $run: $(cat "$result")"
+        if [[ "$run" == relaunch ]]; then grep -q 'embedded memory' "$result"; else grep -q 'embedded shell' "$result"; fi
         mv "$result" "$tmp/$kind-$run.txt"
         for view in weeks course agenda style alerts calendar; do
             frame="$container/Documents/gk-$view.png"

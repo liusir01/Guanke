@@ -144,8 +144,7 @@ final class WeekPager extends FrameLayout {
         Pane(JSONObject b){
             super(ui.getContext());board=b;cols=b.optInt("cols",5);wide=ui.getWidth()>=ui.dp(650);split=ui.landscapeTablet()&&!daily;
             setWillNotDraw(false);setClipToOutline(true);
-            int edge=style.optInt("frame",1)!=0&&!daily?NativeUI.alpha(ui.muted,ui.night()?76:55):0;
-            setBackground(ui.round(ui.night()?0x941b2a40:0xa1ffffff,wide?25:21,edge));
+            setBackground(ui.round(ui.night()?0x941b2a40:0xa1ffffff,wide?25:21,0));
             TextView month=ui.label(b.optString("month"),wide?13:11,ui.muted,true,Gravity.CENTER);cell(month,0,0,1);
             JSONArray days=b.optJSONArray("days");
             for(int i=0;i<days.length();i++){
@@ -229,19 +228,15 @@ final class WeekPager extends FrameLayout {
                 float x=side+i*dx,pad=ui.dp(.75f);
                 if(rest||today||chosen){
                     grid.setColor(rest?(ui.night()?0x485f6d82:0x34717885):NativeUI.alpha(ui.blue,today?(ui.night()?53:33):13));
-                    c.drawRoundRect(x+pad,header,x+dx-pad,getHeight()-ui.dp(4),ui.dp(10),ui.dp(10),grid);
-                }
-                if(today||chosen){
-                    grid.setColor(NativeUI.alpha(ui.blue,today?242:136));
-                    c.drawRoundRect(x+.18f*dx,header-ui.dp(3.5f),x+.82f*dx,header-ui.dp(today?.8f:2f),ui.dp(2),ui.dp(2),grid);
+                    c.drawRoundRect(x+pad,ui.dp(4),x+dx-pad,getHeight()-ui.dp(4),ui.dp(14),ui.dp(14),grid);
                 }
             }
             if(style.optInt("frame",1)==0)return;
             boolean strong=style.optInt("lines")==1;
             grid.setColor(NativeUI.alpha(ui.muted,strong?52:30));grid.setStrokeWidth(Math.max(1,ui.density*.5f));
-            for(int i=0;i<cols;i++)c.drawLine(side+i*dx,header,side+i*dx,getHeight()-ui.dp(9),grid);
-            for(int i=0;i<11;i++){
-                boolean cut=i==0||i==4||i==8;grid.setColor(NativeUI.alpha(ui.muted,strong?(cut?68:47):(cut?42:24)));
+            for(int i=0;i<cols;i++)c.drawLine(side+i*dx,ui.dp(10),side+i*dx,getHeight()-ui.dp(9),grid);
+            for(int i=1;i<11;i++){
+                boolean cut=i==4||i==8;grid.setColor(NativeUI.alpha(ui.muted,strong?(cut?68:47):(cut?42:24)));
                 grid.setStrokeWidth(Math.max(1,ui.density*(cut?.74f:.5f)));
                 c.drawLine(ui.dp(7),header+i*line,getWidth()-ui.dp(8),header+i*line,grid);
             }

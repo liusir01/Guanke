@@ -445,7 +445,7 @@
   if(!demo)data.push(['课表图片','weekImage','',3],['日历提醒','export','',2])
   data.push(['备份学期','backup','',0],['恢复课表','import','',5])
   out.rows.push(heading('数据与分享'),tiles(data,true),heading('关于'),tiles([
-   ['应用更新','version',GKUpdate.summary(),0],['关于莞课','about','版本 3.2.1',1]]))
+   ['应用更新','version',GKUpdate.summary(),0],['关于莞课','about','版本 3.2.2',1]]))
  }
  function publish(){
   nextFrame=false
