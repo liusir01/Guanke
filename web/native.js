@@ -278,11 +278,20 @@
    else if(titles.length)out.push(info(titles.join('   ')))
    return
   }
+  if(node.dataset.copyIcon){
+   out.push({...info(txt(node.querySelector('h3')),txt(node.querySelector('p'))),glyph:node.dataset.copyIcon,symbol:node.dataset.copySymbol})
+   return
+  }
+  if(c.contains('changeList')){
+   out.push({...info('本版更新',Array.from(node.children,p=>'• '+txt(p)).join('\n')),glyph:'notebook-text',symbol:'list.bullet.rectangle'})
+   return
+  }
   if(name==='DETAILS'){
    const summary=node.querySelector('summary')
    const id=fields.push(node)-1,cap=summary?.querySelector('.studyTop')
    const caption=[txt(cap?.querySelector('small')),txt(cap?.querySelector('.tag'))].filter(Boolean).join(' · ')
    out.push({...block(c.contains('studyExplain')?'inline':'item',txt(cap?.querySelector('b'))||txt(summary),caption,'nativeExpand:'+id,node.open?'收起':'展开'),open:node.open})
+   if(c.contains('changeNotes'))Object.assign(out[out.length-1],{glyph:'notebook-text',symbol:'clock.arrow.circlepath'})
    if(c.contains('analysisFold')){
     const key=node.dataset.analysis
     const [glyph,symbol]=({terms:['calendar-range','calendar'],categories:['shapes','square.grid.2x2'],
@@ -608,7 +617,12 @@
   if(!modal||SHADE.hidden){previousPanel='';return null}
   const nodes=[]
   const title=txt(SHEET.querySelector('#subject'))
-  if(modal==='semesterReport'){
+  if(modal==='about'){
+   nodes.push({type:'aboutBrand',title:'莞课',sub:'非官方个人课表与教务助手',value:GKUpdate.version})
+   for(const [rowKey,head,entries] of aboutGroups){
+    nodes.push(heading(head),{type:'commands',rowKey,choices:entries.map(([name,glyph,label,tone])=>({...item(label,'',name,'',tone),glyph}))})
+   }
+  }else if(modal==='semesterReport'){
    nodes.push({...field($('#reportTerm')),rowKey:'report-select'},...GKCenters.reportRows())
   }else if(modal==='schoolGroup'&&Object.prototype.hasOwnProperty.call(schoolGroups,groupKey)){
    for(const [group,entries] of schoolGroups[groupKey][1]){
@@ -747,11 +761,12 @@
   const key=modal+'|'+title+(stage===null?'':'|'+stage)
   // Keep direction stable for the lifetime of this key, including async refreshes.
   if(previousPanel!==key){
-   direction=!previousPanel?0:returningToParent(title,stage)?-1:1
+   const popped=window.GKPanelTrail?.direction()
+   direction=!previousPanel?0:popped||returningToParent(title,stage)?-1:1
    serial++
    previousPanel=key
   }
-  return {key:key+'|'+serial,direction,title,rows:nodes,...(modal==='gridPaper'?{paperError,paperSaving}:modal==='gridStyle'&&paperApplied?{paperApplied:true}:{}),query:modal==='study',form:!!SHEET.querySelector('form'),back:modal==='noticeArticle'||['成绩明细','成绩分析'].includes(title)||modal==='study'&&GKStudyUI.canCompareBack()||utilityFromMenu&&['reminders','holidays','freeTime'].includes(modal)||modal==='gridPaper'||modal==='gridStyle'&&(gridSection!=='main'||!!gridFrom)||modal==='outline'&&GKOutline.canBack()}
+  return {key:key+'|'+serial,direction,title,rows:nodes,...(modal==='gridPaper'?{paperError,paperSaving}:modal==='gridStyle'&&paperApplied?{paperApplied:true}:{}),query:modal==='study',form:!!SHEET.querySelector('form'),back:!!window.GKPanelTrail?.has()||modal==='noticeArticle'||['成绩明细','成绩分析'].includes(title)||modal==='study'&&GKStudyUI.canCompareBack()||utilityFromMenu&&['reminders','holidays','freeTime'].includes(modal)||modal==='gridPaper'||modal==='gridStyle'&&(gridSection!=='main'||!!gridFrom)||modal==='outline'&&GKOutline.canBack()}
  }
  function schedule(){
   if(nextFrame)return
@@ -1042,7 +1057,6 @@
   }
   else if(key==='tab'){maxAgenda=36;go(idx)}
   else{
-   if(modal==='tableMenu')close()
    if(window.GKOutline?.action(code))return schedule()
    if(key==='filter'||key==='agendaPast')maxAgenda=36
    action(code)

@@ -213,11 +213,11 @@ final class RotationTests: XCTestCase {
         XCTAssertTrue(weeks.waitForExistence(timeout: 5))
         weeks.tap()
         let close = labeled("关闭")
-        XCTAssertTrue(close.waitForExistence(timeout: 6))
+        XCTAssertTrue(tappable(close), "Week picker close control is not reachable")
         XCTAssertTrue(labeled("切换学期，").waitForExistence(timeout: 5))
         save("Guanke-iPad-rotated-weeks")
         close.tap()
-        XCTAssertTrue(sync.waitForExistence(timeout: 6))
+        XCTAssertTrue(tappable(sync), "Timetable is still covered after closing the week picker")
         device.orientation = .portrait
         XCTAssertTrue(frameIsWide(false), "Unable to return to portrait")
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format:"exists == false"), object: free)

@@ -44,6 +44,24 @@ final class ProfilePane extends CenterViews {
             ui.pad(footer,8,9);ui.place(page,footer,11);
         }
     }
+    void aboutBrand(LinearLayout parent,JSONObject row){
+        LinearLayout identity=ui.row();
+        identity.setGravity(Gravity.CENTER_VERTICAL);
+        identity.setBackground(gradient(new int[]{0xff1463c6,0xff354cb5},
+                new int[]{0xff183d68,0xff333361},21));
+        ui.pad(identity,16,16);
+        LinearLayout.LayoutParams logo=ui.lp(dp(54),dp(54));
+        logo.setMarginEnd(dp(14));
+        ImageView icon=portrait("",0,false);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        identity.addView(icon,logo);
+        LinearLayout content=ui.column();
+        String version=display(row,"value");
+        ui.place(content,text(display(row,"title")+(version.isEmpty()?"":"  "+version),20,Color.WHITE,true),0);
+        ui.place(content,text(display(row,"sub"),13,0xffe7efff,false),4);
+        identity.addView(content,ui.flex(-2));
+        ui.place(parent,identity,6);
+    }
     private ImageView portrait(String glyph,int tone,boolean custom){
         ImageView icon;
         if(custom&&!glyph.isEmpty()){

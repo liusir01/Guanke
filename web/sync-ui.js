@@ -67,7 +67,6 @@ function entry(id){
  if(Array.isArray(sheet.changes)&&sheet.changes.every(safe))return sheet
  return {...sheet,changes:Array.isArray(sheet.changes)?sheet.changes.filter(safe):[],issue:sheet.issue||'incomplete'}
 }
-const stamp=ms=>ms?`${K.md(K.now(ms).date)} ${K.now(ms).time}`:'还没有成功记录'
 const messages={
  login:'学校登录已失效，点此重新登录。',cancel:'已取消本次同步。',offline:'网络不可用，请联网后重试。',
  timeout:'学校响应较慢，请稍后重试。',network:'未连上教务系统，请检查网络或校园网。',
@@ -101,7 +100,7 @@ function brief(){
  const e=entry(t.id)
  if(!e)return '查看同步学期'
  if(e.issue)return '课表已保存 · 调停课待核对'
- if(e.courseAt)return '已同步 '+stamp(e.courseAt)+(e.changes?.length?' · '+e.changes.length+' 条变动':'')
+ if(e.courseAt)return '已同步'+(e.changes?.length?' · '+e.changes.length+' 条变动':'')
  return '查看同步状态'
 }
 // Timetable sync survives restarts. It is not evidence of a live school session.
@@ -112,17 +111,15 @@ function profileStatus(){
  if(detached())return '已断开教务同步'
  if(db.campus?.error==='login')return '登录已失效'
  const at=active()&&!archived(t.id)&&entry(t.id)?.courseAt
- if(Number.isFinite(at)&&at>0&&at<=Date.now())return '上次同步 '+stamp(at)
+ if(Number.isFinite(at)&&at>0&&at<=Date.now())return '已同步'
  return '登录状态未知'
 }
  function accountState(){
   const sheet=!demo&&!archived(t.id)&&entry(t.id)
   const linked=!!(available&&active()&&sheet?.courseAt&&canAttach())
-  const saved=sheet?.courseAt
-  const stampText=Number.isFinite(saved)&&saved>0&&saved<=Date.now()?'上次同步 '+stamp(saved):''
   const status=needsIdentity()||detached()||current?.waiting||db.campus?.error==='login'||!available?profileStatus():
-   current&&!current.study?'同步中':linked?'已关联教务课表':archived(t.id)?'本机保留':demo?'未连接教务':'本机课表'
-  return {linked,status,stamp:stampText,editable:!demo&&!broken&&canAttach()&&!detached()&&!needsIdentity()&&
+   current&&!current.study?'同步中':linked?'已同步':archived(t.id)?'本机保留':demo?'未连接教务':'本机课表'
+  return {linked,status,stamp:'',editable:!demo&&!broken&&canAttach()&&!detached()&&!needsIdentity()&&
    (linked||!t.courses.some(c=>c.school))&&db.campus?.error!=='login'}
  }
 function status(){
@@ -162,7 +159,6 @@ function panel(){
  const c=db.campus||{},e=entry(t.id)||c.sheets?.[c.lastCode]
  const names=Object.keys(c.sheets||{}).filter(k=>e&&c.sheets[k]?.id===e.id)
  show('教务同步',`<div class="syncPanel"><h3>${E(brief())}</h3><p class="muted">东莞理工学院 · ${E(names[0]||'学校统一身份认证')}</p>`+
- (e?`<div class="syncTimes"><span>学期课表</span><b>${E(stamp(e.courseAt))}</b><span>调停课查询</span><b>${E(stamp(e.changesAt))}</b></div>`:'')+
  (!current&&c.error&&c.error!=='cancel'&&c.error!=='blocked'?`<p class="note warn">${E(hint(c.error))}</p>`:'')+
  (e?.issue&&current?.phase!=='changes'?`<p class="note warn">调停课未更新，请到教务系统核对。</p>`:'')+
  `<p class="muted">账号和验证码只在学校登录页输入。同步后可离线查看课表。</p>`+
@@ -365,7 +361,7 @@ function retryDelay(reply,fallback){
  return Number.isFinite(delay)?Math.max(55,Math.min(750,delay)):fallback
 }
 function pulse(job,delay=650){
- if(job!==current||job.committing||job.detached||job.identity)return
+ if(job!==current||job.committing||job.detached||job.identity||job.parked)return
  if(job.homeSheet&&Date.now()-job.started>18000)return error(job,'timeout')
  clearTimeout(job.timer);clearTimeout(job.watch)
  if(paused||document.hidden)return
@@ -381,10 +377,22 @@ function pulse(job,delay=650){
 function report(ticket,reply){
  const job=current
  if(!job||job.ticket!==ticket||job.detached||job.committing)return
- if(job.homeSheet&&job.homeSheet!==linkedHome())return stopHome(tab!=='agenda'||!!modal||document.hidden||paused)
+ if(job.homeSheet&&(job.homeTab!==tab||job.homeSheet!==linkedHome()))return stopHome(true)
  if(typeof reply==='string')try{reply=JSON.parse(reply)}catch(_){reply={type:'invalid'}}
  if(reply?.phase&&reply.phase!==job.phase)return
  const type=reply?.type
+ if(job.parked&&['pageReady','wait','study','trusted','portal'].includes(type))return
+ if(job.adopted&&['login','session'].includes(type)){
+  // Native interactivity is fixed at start. A manual tap may authorize a
+  // fresh login, but must never join pages from two authentication sessions.
+  end(job);GKStudyUI.forget(true);queryStudy('grade');return
+ }
+ // A brief SSO redirect before the first row can settle without interaction.
+ // Never carry an already-read page across a login or identity mismatch.
+ if(job.homeSheet&&job.phase==='grade'&&(type==='mismatch'||type==='login'&&job.pages.length))
+  return error(job,'login')
+ if(job.homeTab==='school'&&job.homeSheet&&['blocked','emptyHome'].includes(type))
+  return error(job,'network')
  if(job.identity){
   if(['login','session','network','tls','blocked','cancel'].includes(type))error(job,'cancel')
   return
@@ -479,10 +487,20 @@ function report(ticket,reply){
     end(job)
     if(job.homeSheet){
      GKStudyUI.acceptHome(job.phase,snapshot)
+     if(job.phase==='grade'&&!GKStudyUI.homeNeeds('grade'))overviewTried.delete(job.attempt)
      return
     }
     if(job.phase==='cal')applyCalendar(snapshot)
     GKStudyUI.loaded(job.phase,snapshot)
+    if(job.adopted&&job.attempt&&!GKStudyUI.homeNeeds('grade'))overviewTried.delete(job.attempt)
+    return
+   }
+   if(job.homeSheet&&job.homeTab==='school'){
+    if(!GKStudy.valid('grade',data)||!Number.isInteger(data.total)||data.total>1000)return error(job,'incomplete')
+    // The school pager already advanced. Hold its ticket briefly without
+    // polling or exposing partial grades to summaries, storage or analytics.
+    clearTimeout(job.timer);job.parked=true
+    job.timer=setTimeout(()=>end(job),15000)
     return
    }
    if(!job.part&&!job.homeSheet)GKStudyUI.progress(job.seen,data.total,job.pages[0])
@@ -519,15 +537,16 @@ function report(ticket,reply){
  const elapsed=Date.now()-job.since
  pulse(job,type==='trusted'?60:retryDelay(reply,elapsed<3300?190:elapsed<9000?360:650))
 }
-// Read-only, at most one pass per linked timetable in this app session.
+// Read-only, once per linked timetable or expired grade snapshot. The school
+// tab's short first-page read must not consume the dashboard's full pass.
 // Never start authentication, resume in the background, or compete with an
 // explicit request. A course/adjustment read still requires the sync button.
 const overviewKinds=['exam','completion','grade']
-let idleTimer=0,overviewSheet=null,overviewTried=new Set()
+let idleTimer=0,idleTab='',overviewSheet=null,overviewTried=new Set()
 const interrupted=new Set()
-function linkedHome(){
- if(!available||!window.GKNative||!online||paused||document.hidden||modal||tab!=='agenda'||
-   demo||broken||!active()||!canAttach()||db.campus.error)return null
+function linkedHome(takingOver=false){
+ if(!available||!window.GKNative||!online||globalThis.navigator?.onLine===false||paused||document.hidden||(modal&&!takingOver)||!['agenda','school'].includes(tab)||
+   demo||broken||!active()||!canAttach()||db.campus.error||db.current!==t.id)return null
  const sheet=db.campus.sheets?.[db.campus.lastCode]
  const currentWeek=week(t)
  return sheet&&sheet.id===t.id&&sheet.courseAt&&!sheet.issue&&currentWeek>=1&&currentWeek<=t.count?sheet:null
@@ -535,7 +554,7 @@ function linkedHome(){
 function stopHome(resume=false){
  clearTimeout(idleTimer);idleTimer=0
  if(!current?.homeSheet)return
- const k=current.phase
+ const k=current.attempt
  if(resume&&current.homeSheet===overviewSheet&&!interrupted.has(k)){
   interrupted.add(k)
   overviewTried.delete(k)
@@ -544,33 +563,47 @@ function stopHome(resume=false){
 }
 function warmHome(){
  const sheet=linkedHome()
- if(!sheet||current?.homeSheet&&sheet!==current.homeSheet)stopHome(tab!=='agenda'||!!modal||document.hidden||paused)
+ if(!sheet||idleTimer&&idleTab!==tab||current?.homeSheet&&(sheet!==current.homeSheet||current.homeTab!==tab))
+  stopHome(!!modal||document.hidden||paused||current?.homeTab!==tab)
  if(!sheet||current||idleTimer)return
  if(overviewSheet!==sheet){overviewSheet=sheet;overviewTried.clear();interrupted.clear()}
- const kind=overviewKinds.find(k=>!overviewTried.has(k)&&GKStudyUI.homeNeeds(k))
+ const kind=tab==='school'?(!overviewTried.has('schoolGrade')&&GKStudyUI.homeNeeds('grade')?'grade':null)
+  :overviewKinds.find(k=>!overviewTried.has(k)&&GKStudyUI.homeNeeds(k))
  if(!kind)return
+ idleTab=tab
  idleTimer=setTimeout(()=>{
   idleTimer=0
-  if(linkedHome()!==sheet||current||!GKStudyUI.homeNeeds(kind))return
-  overviewTried.add(kind)
+  if(tab!==idleTab||linkedHome()!==sheet||current||!GKStudyUI.homeNeeds(kind))return
   queryStudy(kind,0,0,'',[],sheet)
   window.GKNative?.schedule()
- },overviewTried.size?240:1050)
+ },tab==='school'?600:overviewTried.size?240:1050)
 }
 function skipHome(){
  stopHome()
  overviewSheet=db.campus?.sheets?.[db.campus.lastCode]||null
- overviewTried=new Set(overviewKinds)
+ overviewTried=new Set([...overviewKinds,'schoolGrade'])
 }
 function queryStudy(kind,week=0,part=0,keyword='',choices=[],homeSheet=null){
  if(!available||!GKStudy.kinds.includes(kind))return false
  if(kind==='comparison'&&!GKStudy.validChoices(choices))return false
  if(kind==='conclusion'&&(!Number.isInteger(week)||week<0||week>4))return false
  if(current){
+  if(!homeSheet&&kind==='grade'&&!part&&current.phase==='grade'&&current.homeSheet&&
+    current.homeTab===tab&&current.homeSheet===linkedHome(true)&&!current.authSince){
+   const job=current
+   job.homeSheet=null;job.adopted=true;job.since=Date.now()
+   if(job.pages.length)GKStudyUI.progress(job.seen,job.pages[0].total,job.pages[0])
+   if(job.parked){job.parked=false;pulse(job,0)}
+   return true
+  }
   if(!current.study&&current.interactive)return false
   end(current)
  }
  const job=current={ticket:uid(),study:true,phase:kind,week,part,keyword,choices:kind==='comparison'?[...choices]:[],homeSheet,started:Date.now(),interactive:!homeSheet,pages:[],seen:0,keys:new Set(),since:Date.now()}
+ if(homeSheet){
+  job.homeTab=tab;job.attempt=tab==='school'?'schoolGrade':kind
+  overviewTried.add(job.attempt)
+ }
  try{post('start');pulse(job,110)}catch(_){error(job,'network')}
  return true
 }

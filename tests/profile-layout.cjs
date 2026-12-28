@@ -42,7 +42,8 @@ for(const engine of ['chromium','webkit'])test(engine+' · 我的、同步、日
   a.deepEqual(await buttons('sync-actions'),['syncNow','terms','changes','syncOfficial'])
   if(!native)a.equal(await p.locator('.actionGrid').evaluate(el=>new Set([...el.children].map(n=>n.offsetTop)).size),2)
   await tap('close');await tap('about')
-  a.deepEqual(await buttons('about-links'),['aboutSite','aboutGitHub','aboutGitee','aboutFeedback'])
+  a.deepEqual(await buttons('about-services'),['aboutLog','aboutHelp','aboutFeedback','centerPolicy'])
+  a.deepEqual(await buttons('about-project'),['aboutSite','aboutGitHub','aboutGitee','aboutCredits'])
   await tap('close')
   await p.evaluate(term=>{
    const local=K.blank()
@@ -51,7 +52,8 @@ for(const engine of ['chromium','webkit'])test(engine+' · 我的、同步、日
    db.campus={active:true,sheets:{[term]:{id:local.id,courseAt:Date.now()-5000}}}
    selectData();render()
   },term)
-  a.match(await profile(),/上次同步/)
+  a.match(await profile(),/已同步/)
+  a.doesNotMatch(await profile(),/上次同步|已同步\s+\d{1,2}[:/月]/)
   a.doesNotMatch(await profile(),/已登录/)
   await tap('syncPanel')
   a.deepEqual(await buttons('sync-actions'),['syncNow','syncOff','changes','syncOfficial'])

@@ -211,6 +211,16 @@ p{line-height:1.62}
 .brandHead{display:flex;align-items:center;gap:15px;padding:8px 0}
 .brandHead img,#tabs img{border-radius:22%;box-shadow:0 3px 10px #1464dd20}
 .brandHead small{display:block;margin-top:3px}
+.readCard h3{display:flex;align-items:center;gap:9px;font-size:1.02rem}
+.readCard h3 svg{color:var(--blue);flex-shrink:0}
+.readCard p,.changeList p{font-size:.94rem;color:var(--soft);line-height:1.65;overflow-wrap:anywhere}
+.readCard p,.changeList p+p{margin-top:7px}
+.changeNotes{border-top:1px solid var(--line)}
+.changeNotes summary{padding:14px 2px;color:var(--ink);font-size:1.02rem;font-weight:650;cursor:pointer}
+.changeNotes[open] summary{color:var(--blue)}
+.changeNotes .changeList{margin:0 0 12px}
+.changeList p{padding-inline-start:15px;position:relative}
+.changeList p::before{content:"";position:absolute;inset-inline-start:1px;top:.68em;width:6px;height:6px;border-radius:50%;background:var(--blue)}
 .free{display:grid;gap:8px;margin-top:8px}
 .free div{display:grid;grid-template-columns:44px auto;align-items:start;font-size:.94rem;padding:8px 0;border-bottom:1px solid var(--line)}
 .tally{display:flex;gap:14px;justify-content:space-around;padding:11px 0}

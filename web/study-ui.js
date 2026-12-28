@@ -338,7 +338,7 @@ window.GKStudyUI=(()=>{
   return homeKinds.includes(k)&&(scope!==studyScope()||!fresh(cache.get(k),lifetime(k)))
  }
  function acceptHome(k,s){
-  if(!homeNeeds(k)||!GKLink.canAttach()||modal||tab!=='agenda')return
+  if(!homeNeeds(k)||!GKLink.canAttach()||modal||tab!=='agenda'&&!(k==='grade'&&tab==='school'))return
   const context=studyScope()
   if(scope!==context){forget();scope=context}
   if(k==='grade'){partCache.clear();resetAnalysis()}
@@ -514,6 +514,12 @@ window.GKStudyUI=(()=>{
   const local=kind==='list'?(a.length>6?search.replace('输入课程名或课程编号','在结果中筛选课程、教师或教室'):''):search
   return (kind==='grade'?gradeActions():'')+(top?div('studyFilter '+kind,top):'')+(extra?div('studyFilter places',extra):'')+
    (kind==='cal'?local.replace('输入课程名或课程编号','搜索教学周或备注'):kind==='level'?local.replace('输入课程名或课程编号','搜索考试名称或等级'):local)
+ }
+ function resumeSheet(){
+  if(!kind||scope!==studyScope())return false
+  if(!fresh(cache.get(kind),lifetime(kind)))expired()
+  else draw()
+  return true
  }
  function draw(){
   if(!kind)return
@@ -947,7 +953,6 @@ window.GKStudyUI=(()=>{
   if(!GKLink.canAttach())return toast('请先同步并切换到当前账号的课表，再添加自习。')
   const at=K.times({first,last,room:r.name})
   const date=dateOf(t,s.week,roomDay)
-  dismiss()
   eventForm('','活动',{name:'自习',date,first,last,...at,room:r.name,
    note:'记入日程不会预约教室，请到场确认是否开放。'})
  }
@@ -981,7 +986,7 @@ window.GKStudyUI=(()=>{
    case 'studyLookup':if(kind==='list')searchCourses();break
    case 'studyWeek':if(kind==='cal'&&+b>=1&&+b<=t.count){close();go('table');view='week';moveWeek(+b)}break
    case 'studyRefresh':if(kind==='list')searchCourses(true);else refresh();break
-   case 'studyCancel':close();break
+   case 'studyCancel':window.gkBack();break
    case 'studyClear':GKLink.skipHome?.();forget();close();toast('本次查询数据已清除');break
    case 'studySource':{const prev=kind;close();live(prev);break}
    case 'studyStatus':
@@ -994,7 +999,7 @@ window.GKStudyUI=(()=>{
    case 'studyExam':addExam(+b);break
    case 'studySeat':addSeat(+b);break
    case 'close':return false
-   default:if(a==='detail')dismiss();return false
+   default:return false
   }
   return true
  }
@@ -1039,5 +1044,5 @@ window.GKStudyUI=(()=>{
   }
   syncFilterCaptions();limit=30;results()
  })
- return {title,figures,homeSnapshot,homeNeeds,acceptHome,schoolSummary,academicContext,academicParts,openAnalysis,academicStage,canCompareBack,reselectComparison,open,loaded,failed,progress,dismiss,forget,action,partLoaded,partFailed,partBack}
+ return {resumeSheet,title,figures,homeSnapshot,homeNeeds,acceptHome,schoolSummary,academicContext,academicParts,openAnalysis,academicStage,canCompareBack,reselectComparison,open,loaded,failed,progress,dismiss,forget,action,partLoaded,partFailed,partBack}
 })()

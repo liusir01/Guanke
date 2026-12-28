@@ -37,7 +37,7 @@ final class NativeUI extends FrameLayout {
     private boolean updatingQuery,paperCommit;
     private PaperPreview paperEditor;
     private int paperSelection=-1, paperErrors, paperTarget=-1;
-    int gradeScroll;
+    private final PanelOffsets panelOffsets=new PanelOffsets();
     final GlassPage pageHost;
     private JSONObject last;
     private View content,mask,sheet;
@@ -77,10 +77,13 @@ final class NativeUI extends FrameLayout {
         }
         if(sheet!=null){
             FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)sheet.getLayoutParams();
-            p.bottomMargin=sheetBottom();sheet.setLayoutParams(p);sheet.requestLayout();
+            p.gravity=panelGravity();p.bottomMargin=sheetBottom();sheet.setLayoutParams(p);
         }
     }
     int sheetBottom(){return Math.max(keyboard,bottomSafe)+(safeWidth()>dp(660)?0:dp(6));}
+    private int panelGravity(){
+        return Gravity.CENTER_HORIZONTAL|(safeWidth()>dp(660)&&keyboard<=bottomSafe?Gravity.CENTER_VERTICAL:Gravity.BOTTOM);
+    }
     NativeUI(MainActivity activity){
         super(activity);host=activity;components=new Panels(this);density=getResources().getDisplayMetrics().density;
         displayMode=new TimetableDisplay(this);
@@ -655,6 +658,9 @@ final class NativeUI extends FrameLayout {
         for(int i=0;i<count;i++){
             JSONObject r=rows.optJSONObject(i);if(r==null)continue;
             JSONObject next=rows.optJSONObject(i+1);
+            if("aboutBrand".equals(r.optString("type"))){
+                new ProfilePane(this,components.available()).aboutBrand(layout,r);continue;
+            }
             if(widget&&next!=null&&"pinWidget".equals(r.optString("action"))
                     &&"refreshWidget".equals(next.optString("action"))){
                 place(layout,components.actions(new JSONArray().put(r).put(next)),14);i++;continue;
@@ -1068,6 +1074,31 @@ final class NativeUI extends FrameLayout {
             }
         });
     }
+    // The final bridge key component is a visit serial. Remember only the
+    // parent scroll positions for this sheet, never form or query contents.
+    static final class PanelOffsets {
+        private final HashMap<String,Integer> offsets=new HashMap<>();
+        private static String route(String key){
+            int end=key.lastIndexOf('|');
+            return end>0?key.substring(0,end):key;
+        }
+        void clear(){offsets.clear();}
+        int change(String from,String to,int y,int direction){
+            if(from.equals(to))return y;
+            if(from.isEmpty())return 0;
+            if(direction<0){
+                Integer parent=offsets.remove(route(to));
+                return parent==null?0:parent;
+            }
+            offsets.put(route(from),y);
+            return 0;
+        }
+    }
+    static int panelBodyLimit(int window,int header,int footer,int padding,int parent){
+        // LinearLayout has already subtracted its padding and preceding header
+        // from the child's measure spec. The footer still needs its own space.
+        return Math.max(0,Math.min(parent,Math.round(window*.96f)-header-padding)-footer);
+    }
     void showPanel(JSONObject panel,boolean theme){
         String key=panel.optString("key");String data=panel.toString();
         // A new page count alone should not replay the panel entrance, reset
@@ -1093,7 +1124,8 @@ final class NativeUI extends FrameLayout {
         boolean fresh=sheet==null,replace=!key.equals(panelKey);
         boolean query=panel.optBoolean("query");
         boolean paper=key.startsWith("gridPaper|");
-        if(replace&&panelKey.startsWith("gridPaper|"))
+        boolean fromPaper=replace&&panelKey.startsWith("gridPaper|");
+        if(fromPaper)
             finishPaper(key.startsWith("gridStyle|")&&panel.optBoolean("paperApplied"));
         if(paper){
             int errors=panel.optInt("paperError");
@@ -1123,11 +1155,9 @@ final class NativeUI extends FrameLayout {
             return;
         }
         studyRows.clear();
-        String nextTitle=panel.optString("title");
-        boolean details=nextTitle.equals("成绩明细")||nextTitle.equals("成绩分析");
-        if(replace&&details&&sheetScroll!=null&&panelKey.contains("课程成绩"))gradeScroll=sheetScroll.getScrollY();
-        boolean returning=nextTitle.equals("课程成绩")&&(panelKey.contains("成绩明细")||panelKey.contains("成绩分析"));
-        int previous=sheetScroll!=null&&!replace?sheetScroll.getScrollY():replace&&returning?gradeScroll:0;
+        int direction=panel.optInt("direction",1)<0?-1:1;
+        int current=sheetScroll==null?0:sheetScroll.getScrollY();
+        int previous=fromPaper?current:panelOffsets.change(panelKey,key,current,direction);
         View focused=findFocus();Object focus=focused instanceof EditText?focused.getTag():null;
         int cursor=focused instanceof EditText?((EditText)focused).getSelectionStart():-1;
         // One local texture per stable page. Never sample a disappearing
@@ -1164,25 +1194,34 @@ final class NativeUI extends FrameLayout {
         LinearLayout panelBox=(LinearLayout)sheet;panelBox.removeAllViews();
         boolean tablet=safeWidth()>dp(660);int bottom=sheetBottom();
         int measuredWidth=Math.min(safeWidth()-dp(14),dp("选择教学周".equals(panel.optString("title"))?632:565));
-        FrameLayout.LayoutParams frame=new FrameLayout.LayoutParams(measuredWidth,-2,(tablet?Gravity.CENTER_VERTICAL:Gravity.BOTTOM)|Gravity.CENTER_HORIZONTAL);
+        FrameLayout.LayoutParams frame=new FrameLayout.LayoutParams(measuredWidth,-2,panelGravity());
         frame.bottomMargin=bottom;panelBox.setLayoutParams(frame);
         // The same refracting surface survives data updates and subpage changes.
         if(fresh||theme)panelBox.setBackground(new GlassMaterial.Shell(this,30,true));
         LinearLayout head=new SheetHeader(this,panelBox,!panel.optBoolean("form"),tablet);
         head.setPadding(dp(16),dp(13),dp(15),dp(7));
-        if(panel.optBoolean("back"))head.addView(roundControl("chevron-left","nativeBack","返回",20),lp(dp(44),dp(44)));
-        TextView title=bounded(panel.optString("title"),20,ink,true,3);pad(title,4,2);title.setLineSpacing(dp(2),1.05f);
-        head.addView(title,flex(-2));ImageView close=roundControl("x","close","关闭",19);
-        close.setContentDescription("关闭");head.addView(close,lp(dp(44),dp(44)));panelBox.addView(head,lp(-1,-2));
+        boolean nested=panel.optBoolean("back");
+        if(nested)head.addView(roundControl("chevron-left","nativeBack","返回",20),lp(dp(44),dp(44)));
+        TextView title=bounded(panel.optString("title"),20,ink,true,3);
+        pad(title,nested?10:4,2);title.setLineSpacing(dp(2),1.05f);
+        if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
+        head.addView(title,flex(-2));
+        if(!nested)head.addView(roundControl("x","close","关闭",19),lp(dp(44),dp(44)));
+        panelBox.addView(head,lp(-1,-2));
         JSONArray rows=panel.optJSONArray("rows");
         View footer=(key.startsWith("gridStyle|")||paper)?components.gridActions(rows):null;
         if(footer!=null)footer.measure(MeasureSpec.makeMeasureSpec(measuredWidth,MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
         sheetScroll=new ScrollView(host){
             @Override protected void onMeasure(int ws,int hs){
-                int reserve=footer==null?0:footer.getMeasuredHeight()+Math.max(0,head.getMeasuredHeight()-dp(62));
-                int h=Math.max(dp(35),Math.min(getHeightLimit()-reserve,MeasureSpec.getSize(hs)));
-                super.onMeasure(ws,MeasureSpec.makeMeasureSpec(h,query?MeasureSpec.EXACTLY:MeasureSpec.AT_MOST));
+                int parent=MeasureSpec.getMode(hs)==MeasureSpec.UNSPECIFIED?Integer.MAX_VALUE:MeasureSpec.getSize(hs);
+                int window=NativeUI.this.getHeight()-NativeUI.this.getPaddingTop()-sheetBottom();
+                // FrameLayout shifts a centred panel up by the full bottom
+                // margin. Keep the same clearance above a tall tablet sheet.
+                if((panelGravity()&Gravity.VERTICAL_GRAVITY_MASK)==Gravity.CENTER_VERTICAL)window-=sheetBottom();
+                int h=panelBodyLimit(window,head.getMeasuredHeight(),footer==null?0:footer.getMeasuredHeight(),
+                        panelBox.getPaddingTop()+panelBox.getPaddingBottom(),parent);
+                super.onMeasure(ws,MeasureSpec.makeMeasureSpec(h,MeasureSpec.AT_MOST));
             }
         };
         sheetScroll.setClipToPadding(true);sheetScroll.setVerticalScrollBarEnabled(false);
@@ -1200,14 +1239,13 @@ final class NativeUI extends FrameLayout {
         sheetScroll.addView(body,new ScrollView.LayoutParams(-1,-2));
         panelBox.addView(sheetScroll,lp(-1,-2));
         if(footer!=null)panelBox.addView(footer,lp(-1,-2));
-        if(previous>0){ScrollView scroll=sheetScroll;scroll.post(()->scroll.scrollTo(0,previous));}
+        restoreOffset(sheetScroll,previous);
         if(focus!=null&&!replace){
             View edit=body.findViewWithTag(focus);
             if(edit instanceof EditText){
                 EditText et=(EditText)edit;et.requestFocus();et.setSelection(Math.max(0,Math.min(cursor,et.length())));
             }
         }
-        int direction=panel.optInt("direction",1)<0?-1:1;
         if(fresh){
             animateIn(sheet,0,tablet?25:68,.969f,345);
             if(motion())GlassRoute.move(sheet,0);
@@ -1240,6 +1278,7 @@ final class NativeUI extends FrameLayout {
     }
     void hidePanel(){
         if(panelKey.startsWith("gridPaper|"))finishPaper(false);
+        panelOffsets.clear();
         if(sheet==null){bar.setVisibility(VISIBLE);return;}
         hideKeyboard();
         if(android.os.Build.VERSION.SDK_INT>=31)SheetBlur.set(pageHost,0);

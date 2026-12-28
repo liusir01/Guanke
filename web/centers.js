@@ -70,9 +70,9 @@ window.GKCenters=(()=>{
    ['全局设置','settings',window.GKNative?'外观、启动页面与课表样式':'外观、启动页面与课表显示',3],['课程时间','bells','上课与下课时间',0],
    ['备份恢复','dataTools','导出或导入课表',1],['导出日历','export','课程与日程',5],
    ['隐私安全','centerPrivacy','个人资料与查询记录',2],['本地数据管理','centerData','学期、课程与调停课',0]
-  ]),groupOf('commands','profile-links','更多',[
-   ...(GKUpdate.available||window.GKNative?[['检查更新','version',GKUpdate.summary(),0]]:[]),['版本记录','aboutLog','',3],['反馈问题','aboutFeedback','',2],
-   ['GitHub','aboutGitHub','',5],['莞课官网','aboutSite','',1],['隐私政策','centerPolicy','',3],['关于莞课','about','版本 '+GKUpdate.version,0]
+  ]),groupOf('commands','profile-links','应用',[
+   ...(GKUpdate.available||window.GKNative?[['检查更新','version',GKUpdate.summary().replace('当前版本 '+GKUpdate.version,'').replace(' · '+GKUpdate.version,''),0]]:[]),
+   ['关于莞课','about','',0,'v'+GKUpdate.version]
   ]),{type:'note',rowKey:'profile-brand',title:'莞课 · 让每一周都有安排'})
   return {title:'个人中心',sub:'',action:'',actionLabel:'',rows}
  }
@@ -120,16 +120,17 @@ window.GKCenters=(()=>{
  }
  function privacy(){
   show('隐私安全',group((!demo?row('centerAccount','user-round','教务账号',GKLink.accountState().status):'')+
-   row('centerPolicy','shield','隐私政策','账号、课表与查询数据',3)+row('centerClearQueries','rotate-ccw','清除查询记录','清除本次成绩、考试与学籍查询，不移除日程',2)+
+   row('centerClearQueries','rotate-ccw','清除查询记录','清除本次成绩、考试与学籍查询，不移除日程',2)+
    row('centerRemove','trash-2','删除本机个人资料','移除所有学期手动填写的资料及自定义头像',4,'','danger'))+
    '<p class="hint">学号不收集、不显示。分享课表或备份前请检查课程、地点和备注。</p>','centerPrivacy')
  }
  function policy(){
-  show('隐私政策',section('学校登录')+'<p class="muted">账号、密码和验证码由学校登录页处理。莞课不会读取登录表单或学号。退出教务账号会清理本机学校登录状态。</p>'+
-   section('本机资料')+'<p class="muted">只有主动保存的头像和自填资料会留在本机。学籍卡片、成绩与考试查询暂存在当前会话，可随时清除。切换账号或退出时会移除自填个人资料，保留本机课表与已保存的日程。</p>'+
-   section('备份与分享')+'<p class="muted">课表备份、日历和图片为明文文件。课表备份包含课程、日程与备注，不含个人中心资料。请自行选择接收方并核对分享内容。</p>'+
-   (window.GKNative?section('课表壁纸')+'<p class="muted">壁纸只保存在这台设备。分享课表、备份和小组件都不会带上照片。可在「课表样式 → 壁纸」中移除。</p>':'')+
-   section('联网功能')+'<p class="muted">教务查询、公告和更新会访问相应的学校或发布服务。外部页面遵循对应网站的隐私政策。</p>'+row('centerPrivacy','shield-check','管理本机隐私'),'centerPolicy')
+  show('隐私政策',
+   readingCard('学校登录','账号、密码和验证码只在学校认证页填写。退出教务账号会清除本机的学校登录状态。','lock','lock')+
+   readingCard('本机资料','头像和自填资料仅在本机保存。切换账号或退出时清除自填资料，保留已保存的课表和日程。','user-round','person.crop.circle')+
+   readingCard('查询与备份','可从「隐私安全」清除本次查询记录。备份含课程、地点和日程，不含个人资料。分享前请核对内容。','shield-check','checkmark.shield')+
+   (window.GKNative?readingCard('课表壁纸','壁纸只保存在本机，分享课表、备份和小组件均不带照片。可在「课表样式 → 壁纸」中移除。','palette','paintpalette'):'')+
+   readingCard('网络访问','查询和通知访问学校网站，检查更新访问发布服务。使用外部页面时适用其隐私政策。','external-link','safari'),'centerPolicy')
  }
  function localData(){
   show('本地数据管理','<p class="hint">本机共有 '+db.terms.length+' 个个人学期。移除课表前请先备份。</p>'+

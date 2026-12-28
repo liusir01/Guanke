@@ -25,6 +25,7 @@ test('dashboard idle study requests',async t=>{
  await p.clock.pauseAt(new Date(at))
  await p.addInitScript(({term,at})=>{
   const mode=location.search.slice(1)
+  if(mode==='offline')Object.defineProperty(navigator,'onLine',{value:false,configurable:true})
   const course={id:'one',name:'模拟课堂',room:'模拟教室',day:1,first:1,last:2,weeks:[2],teacher:'模拟教师',color:1,school:true}
   const schedule={id:'sheet',title:'合成测试学期',start:'2026-08-31',count:20,events:[],courses:[course]}
   const sheet={id:schedule.id,courseAt:at-2000,changesAt:at-1000,changes:[],issue:''}
@@ -185,9 +186,120 @@ test('dashboard idle study requests',async t=>{
   }
  })
 
+ await t.test('school prefetch pauses after one batch and hands the same ticket to a manual query',async()=>{
+  await open();await tap('tab:school');await advance(500)
+  assert.deepEqual(await commands(),[])
+  await advance(300)
+  const [job]=await starts()
+  assert.equal(job.phase,'grade');assert.equal(job.interactive,false)
+  await reply(job,'study',{term,rows:rows.grade.slice(0,1),total:2,more:true})
+  const count=(await commands()).length
+  await p.evaluate(()=>gkSyncResume())
+  await reply(job,'pageReady');await advance(2000)
+  assert.equal((await commands()).length,count)
+  assert.equal(await p.evaluate(()=>GKStudyUI.homeSnapshot().gpa),null)
+  assert.doesNotMatch(JSON.stringify(await state()),/模拟甲/)
+  await tap('study:grade');await advance(100)
+  assert.equal((await starts()).length,1)
+  const poll=(await commands()).at(-1)
+  assert.deepEqual([poll.cmd,poll.ticket,poll.page,poll.seen],['poll',job.ticket,1,1])
+  assert.match(JSON.stringify((await state()).modal),/模拟甲/)
+  await reply(job,'study',{term,rows:rows.grade.slice(1),total:2,more:false})
+  assert.equal(await p.evaluate(()=>GKStudyUI.homeSnapshot().gpa),3)
+  await back();await p.evaluate(()=>{gkSyncPause();gkSyncResume()});await advance(1500)
+  await tap('study:grade')
+  assert.equal((await starts()).length,1)
+  assert.doesNotMatch(await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage,writes])),/模拟甲|模拟乙/)
+ })
+ await t.test('school prefetch yields to other work and ignores expired or abandoned tickets',async()=>{
+  for(const mode of ['pause','leave','session','auth','timeout','manual','cancel','term']){
+   await open();await tap('tab:school');await advance(800)
+   const [job]=await starts()
+   if(mode==='session')await reply(job,'session')
+   else{
+    await reply(job,'study',{term,rows:rows.grade.slice(0,1),total:2,more:true})
+    if(mode==='pause')await p.evaluate(()=>gkSyncPause())
+    if(mode==='leave')await tap('tab:table')
+    if(mode==='auth')await p.evaluate(()=>gkSchoolSession('interactive'))
+    if(mode==='timeout')await advance(16000)
+    if(mode==='manual')await tap('study:exam')
+    if(mode==='cancel'){await tap('study:grade');await tap('studyCancel')}
+    if(mode==='term')await p.evaluate(()=>GKLink.onTermSelection())
+   }
+   await reply(job,'study',{term,rows:rows.grade.slice(1),total:2,more:false})
+   assert.equal(await p.evaluate(()=>GKStudyUI.homeSnapshot().gpa),null,mode)
+   assert.equal((await commands()).filter(x=>x.ticket===job.ticket&&x.cmd==='finish').length,1,mode)
+   assert.ok(!(await commands()).some(x=>['reveal','recover'].includes(x.cmd)),mode)
+   assert.equal((await starts()).length,mode==='manual'?2:1,mode)
+  }
+ })
+ await t.test('abandoned school preview does not consume the dashboard pass or cross a login',async()=>{
+  await open();await tap('tab:school');await advance(800)
+  const [job]=await starts()
+  await reply(job,'study',{term,rows:rows.grade.slice(0,1),total:2,more:true})
+  await advance(16000);await tap('tab:agenda');await advance(1500)
+  for(const phase of ['exam','completion']){
+   const next=(await starts()).at(-1)
+   assert.equal(next.phase,phase);await reply(next);await advance(600)
+  }
+  const pending=(await starts()).at(-1)
+  assert.equal(pending.phase,'grade');assert.notEqual(pending.ticket,job.ticket)
+  await tap('study:grade')
+  assert.equal((await starts()).length,4)
+  await reply(pending,'login')
+  const manual=(await starts()).at(-1)
+  assert.equal(manual.interactive,true);assert.notEqual(manual.ticket,pending.ticket)
+  await reply(pending)
+  assert.equal(await p.evaluate(()=>GKStudyUI.homeSnapshot().gpa),null)
+  assert.ok(!(await commands()).some(x=>x.cmd==='reveal'))
+ })
+ await t.test('single page grades reuse the cache, even across suspension, until expiry',async()=>{
+  await open();await tap('tab:school');await advance(800)
+  const [job]=await starts()
+  await reply(job)
+  await p.evaluate(()=>{gkSyncPause();gkSyncResume()});await advance(1500)
+  await tap('study:grade')
+  assert.equal((await starts()).length,1)
+  assert.match(JSON.stringify((await state()).modal),/模拟甲/)
+  await back();await p.clock.fastForward(3600100);await advance(1000)
+  assert.equal((await starts()).length,2)
+  await tap('study:grade')
+  assert.equal((await starts()).length,2)
+  assert.ok((await state()).modal.rows.some(x=>x.type==='loading'))
+  await reply((await starts())[1])
+  assert.match(JSON.stringify((await state()).modal),/模拟甲/)
+ })
+ await t.test('silent SSO tolerates a transient redirect only before any grades arrive',async()=>{
+  for(const mode of ['transient','expired','session','mismatch','partial']){
+   await open();await advance(1300)
+   await reply((await starts())[0])
+   await tap('tab:school');await advance(800)
+   const job=(await starts()).at(-1)
+   assert.equal(job.phase,'grade')
+   const exams=()=>p.evaluate(()=>GKStudyUI.homeSnapshot().exams.length)
+   assert.equal(await exams(),1)
+   if(mode==='partial')await reply(job,'study',{term,rows:rows.grade.slice(0,1),total:2,more:true})
+   await reply(job,['session','mismatch'].includes(mode)?mode:'login')
+   if(mode==='transient'||mode==='expired'){
+    await advance(800)
+    assert.equal(await exams(),1)
+    assert.equal((await commands()).at(-1).cmd,'poll')
+    if(mode==='transient'){await reply(job,'trusted');await reply(job)}
+    else{await advance(6000);await reply(job,'login')}
+   }
+   assert.equal((await commands()).at(-1).cmd,'finish',mode)
+   await reply(job);await advance(2000)
+   assert.equal(await exams(),mode==='transient'?1:0,mode)
+   assert.equal(await p.evaluate(()=>GKStudyUI.homeSnapshot().gpa),mode==='transient'?3:null,mode)
+   assert.equal((await starts()).length,2)
+   assert.ok((await commands()).every(x=>!x.interactive&&!['reveal','recover'].includes(x.cmd)))
+  }
+ })
  await t.test('only the active, synchronized current term can initiate reads',async()=>{
-  for(const mode of ['local','inactive','detached','pending','error','issue','other','old','unsynced']){
+  for(const mode of ['offline','local','inactive','detached','pending','error','issue','other','old','unsynced']){
    await open(mode);await advance(5000)
+   assert.deepEqual(await commands(),[],mode)
+   await tap('tab:school');await advance(2000)
    assert.deepEqual(await commands(),[],mode)
   }
  })

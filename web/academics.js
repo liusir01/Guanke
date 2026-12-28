@@ -308,7 +308,6 @@
   const op=code.slice(9)
   if(op==='analysis'){GKStudyUI.openAnalysis();return true}
   if(op==='office'){
-   if(modal)close()
    if(!root.GKNotices?.action('noticeList'))toast('请在手机应用里查看学校通知。')
    else root.GKNotices.action('noticeFilter:教务')
    return true

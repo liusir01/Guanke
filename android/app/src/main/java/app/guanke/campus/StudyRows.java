@@ -127,10 +127,34 @@ final class StudyRows {
         return row;
     }
 
+    static boolean reading(String title,String sub){
+        String body=sub.isEmpty()?title:sub;
+        return body.length()>=44||body.indexOf('\n')>=0;
+    }
+    // Long extracts and release notes use the full column. Reserve the icon
+    // gutter for short hints and alerts, not every line of a paragraph.
+    private View passage(String title,String sub){
+        LinearLayout block=ui.column();
+        block.setBackground(ui.round(ui.card,18,0));
+        ui.pad(block,16,15);
+        boolean hasHeading=!title.isEmpty()&&!sub.isEmpty();
+        if(hasHeading){
+            TextView heading=ui.label(title,16,ui.ink,true,Gravity.START);
+            heading.setLineSpacing(dp(2),1.05f);
+            if(android.os.Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+            block.addView(heading,ui.lp(-1,-2));
+        }
+        TextView text=ui.label(sub.isEmpty()?title:sub,15,ui.ink,false,Gravity.START);
+        text.setLineSpacing(dp(4),1.12f);
+        text.setTextIsSelectable(true);
+        ui.place(block,text,hasHeading?9:0);
+        return block;
+    }
     View note(JSONObject data){
         String title=data.optString("title"),sub=data.optString("sub");
         if(title.isEmpty()&&sub.isEmpty())return null;
         boolean warn="warning".equals(data.optString("type"));
+        if(!warn&&reading(title,sub))return passage(title,sub);
         int color=ui.statusInk(data,warn?ui.front(2):ui.blue);
         LinearLayout row=ui.row();row.setGravity(Gravity.TOP);
         row.setBackground(ui.round(warn?ui.pale(2):NativeUI.alpha(color,ui.night()?20:12),16,0));
@@ -139,11 +163,13 @@ final class StudyRows {
         row.addView(Glyph.icon(ui,icon,color,18),ui.lp(dp(18),dp(18)));
         LinearLayout labels=ui.column();
         LinearLayout.LayoutParams p=ui.flex(-2);p.leftMargin=dp(9);row.addView(labels,p);
-        TextView text=ui.label(title,sub.isEmpty()?13:14,warn?color:sub.isEmpty()?ui.muted:ui.ink,!sub.isEmpty(),Gravity.START);
-        text.setLineSpacing(dp(3),1);labels.addView(text,ui.lp(-1,-2));
+        if(!title.isEmpty()){
+            TextView text=ui.label(title,sub.isEmpty()?13.5f:15,warn?color:sub.isEmpty()?ui.muted:ui.ink,!sub.isEmpty(),Gravity.START);
+            text.setLineSpacing(dp(3),1.06f);labels.addView(text,ui.lp(-1,-2));
+        }
         if(!sub.isEmpty()){
-            TextView secondary=ui.label(sub,13,ui.muted,false,Gravity.START);
-            secondary.setLineSpacing(dp(3),1);ui.place(labels,secondary,5);
+            TextView secondary=ui.label(sub,13.5f,ui.muted,false,Gravity.START);
+            secondary.setLineSpacing(dp(3),1.06f);ui.place(labels,secondary,title.isEmpty()?0:6);
         }
         if(warn)row.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         return row;

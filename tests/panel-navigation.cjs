@@ -1,0 +1,106 @@
+'use strict'
+// Synthetic, offline profile data and grade sheets. A profile visit must
+// never request a student record or assume a stored timetable is a login.
+const test=require('node:test'),a=require('node:assert/strict')
+const {pathToFileURL}=require('node:url'),path=require('node:path')
+const home=pathToFileURL(path.resolve(__dirname,'../web/index.html')).href
+for(const engine of ['chromium','webkit'])test(engine+' · nested panels restore context, no lost filters or duplicate account links',async t=>{
+ const ios=engine==='webkit',errors=[]
+ const b=await require('playwright-core')[engine].launch({headless:true,executablePath:ios?undefined:process.env.GK_CHROME})
+ t.after(()=>b.close())
+ const native=true
+  const p=await b.newPage({viewport:{width:320,height:740},hasTouch:true,serviceWorkers:'block'})
+  p.on('pageerror',e=>errors.push(e.message))
+  await p.route('**/*',r=>r.request().url().startsWith(home.slice(0,-10))?r.continue():r.abort())
+  await p.addInitScript(([ios,native])=>{
+   window.starts=[]
+   const layout=s=>{window.ui=JSON.parse(s);if(ui.fault)throw Error('model')}
+   const sync=s=>{const m=JSON.parse(s);if(m.cmd==='start')starts.push(m)}
+   if(ios)Object.defineProperty(window,'webkit',{value:{messageHandlers:{sync:{postMessage:sync},school:{postMessage(){}},...native?{layout:{postMessage:layout}}:{}}}})
+   else window.GuankeDevice={sync,school(){},...native?{layout}:{}}
+   window.tap=a=>{
+    const msg=['do',a,'']
+    if(native)gkNativeEvent(ios?JSON.stringify(msg):msg)
+    else action(a)
+   }
+  },[ios,native])
+  await p.goto(home)
+ const act=async code=>{
+  const state=await p.evaluate(async code=>{
+   if(code==='BACK')window.gkBack()
+   else tap(code)
+   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+   return [modal,ui.modal||null]
+  },code)
+  a.deepEqual(errors,[])
+  return state
+ }
+ const open=async(code,key,back=true,dir)=>{
+  const [name,row]=await act(code)
+  a.equal(name,key,code)
+  if(key){
+   a.ok(row,key)
+   a.equal(row.back,back,code+' back')
+   if(dir!=null)a.equal(row.direction,dir,code+' direction')
+  }else a.equal(row,null)
+  return row
+ }
+ await act('tab:me')
+ const links=await p.evaluate(()=>ui.rows.find(x=>x.rowKey==='profile-links').choices.map(x=>x.action))
+ a.deepEqual(links,['version','about'])
+ const about=await open('about','about',false)
+ a.equal(about.rows[0].type,'aboutBrand')
+ a.deepEqual(about.rows.filter(x=>x.type==='commands').flatMap(x=>x.choices.map(o=>o.action)),
+  ['aboutLog','aboutHelp','aboutFeedback','centerPolicy','aboutSite','aboutGitHub','aboutGitee','aboutCredits'])
+ const log=await open('aboutLog','aboutLog',true,1)
+ const versions=log.rows.filter(x=>x.action?.startsWith('nativeExpand:'))
+ a.deepEqual(versions.map(x=>x.title),['莞课 '+about.rows[0].value,'莞课 3.2.4','莞课 3.2.3'])
+ a.deepEqual(versions.map(x=>x.open),[true,false,false])
+ a.ok(JSON.stringify(log.rows).includes('整屏壁纸'))
+ const expanded=await open(versions[1].action,'aboutLog')
+ a.match(JSON.stringify(expanded.rows),/首页整合日程/)
+ await open('BACK','about',false,-1)
+ for(const code of ['aboutHelp','centerPolicy','aboutCredits']){
+  const sheet=await open(code,code,true,1)
+  a.ok(sheet.rows.length>=3)
+  if(code==='aboutCredits'){
+   await p.evaluate(()=>{gkLicense('SheetJS','example');GKNative.schedule()})
+   await p.waitForFunction(()=>ui.modal?.title==='SheetJS')
+   await open('BACK','aboutCredits',true,-1)
+  }
+  await open('close','about',false,-1)
+ }
+ await open('BACK','')
+ await p.evaluate(()=>window.gkLicense('SheetJS','late'))
+ a.equal(await p.evaluate(()=>modal),'')
+ await act('tab:table')
+ await open('tableMenu','tableMenu',false)
+ await open('free','freeTime',true,1)
+ const free=await open('freeDay:7','freeTime')
+ a.match(JSON.stringify(free.rows),/freeRoom/)
+ await open('freeRoom','study',true,1)
+ const restored=await open('BACK','freeTime',true,-1)
+ a.deepEqual(restored.rows,free.rows)
+ await open('BACK','tableMenu',false,-1)
+ await open('BACK','')
+ await open('allServices','nativeServices',false)
+ await p.evaluate(()=>{
+  const e=document.getElementById('allNativeServices')
+  e.value='考试';e.dispatchEvent(new Event('input'))
+ })
+ await open('study:exam','study',true,1)
+ await open('BACK','nativeServices',false,-1)
+ a.equal(await p.inputValue('#allNativeServices'),'考试')
+ await open('BACK','')
+ await open('academic:plans','academicPlans',false)
+ await open('academic:forecast','academicForecast',true,1)
+ await open('BACK','academicPlans',false,-1)
+ await open('BACK','')
+ await open('syncPanel','syncPanel',false)
+ await open('terms','我的学期',true,1)
+ await open('newTerm','新建个人课表',true,1)
+ await open('BACK','我的学期',true,-1)
+ await open('BACK','syncPanel',false,-1)
+ await open('BACK','')
+ a.deepEqual(errors,[])
+})

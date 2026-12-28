@@ -152,7 +152,7 @@
  }
  function action(code){
   if(!initialized||typeof code!=='string'||!code.startsWith('notice'))return false
-  if(code==='noticeList'&&(!ui.modal()||ui.modal()==='noticeArticle')){
+  if(code==='noticeList'&&(!ui.modal()||ui.modal()==='noticeArticle'||ui.modal().startsWith('academic'))){
    if(!ui.modal())filter='全部'
    list()
   }else if(ui.modal()==='noticeList'){

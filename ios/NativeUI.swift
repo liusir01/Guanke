@@ -48,7 +48,11 @@ struct Entry {
         if self["action"].hasPrefix("studyWeek:") { return "calendar" }
         if self["symbol"].isEmpty || self["symbol"]=="square.grid.2x2" {
             switch self["action"] {
-            case "aboutSite": return "globe"
+            case "aboutLog": return "clock.arrow.circlepath"
+        case "aboutHelp": return "questionmark.circle"
+        case "aboutCredits": return "doc.text"
+        case "centerPolicy": return "hand.raised"
+        case "aboutSite": return "globe"
             case "aboutGitHub": return "chevron.left.forwardslash.chevron.right"
             case "aboutGitee": return "shippingbox"
             case "aboutFeedback": return "bubble.left.and.bubble.right"
@@ -371,6 +375,7 @@ private extension EnvironmentValues {
 }
 
 private struct Home: View {
+    @State private var windowSize=CGSize.zero
     @EnvironmentObject var app: Campus
     private var presenting: Binding<Bool> {
         // Ignore a late dismissal from the previous sheet after a quick save → edit.
@@ -397,11 +402,17 @@ private struct Home: View {
         }
         .adaptTabs()
         .campusBackdrop()
+        .background {
+            GeometryReader { proxy in
+                Color.clear.onAppear {windowSize=proxy.size}
+                    .onChange(of:proxy.size) { windowSize=$0 }
+            }.ignoresSafeArea(.keyboard)
+        }
         .modifier(LocalImport(sheet:false))
         .overlay(alignment:.top) { Announcement() }
-        .sheet(isPresented:$app.widgetGuide) { WidgetGuide() }
+        .sheet(isPresented:$app.widgetGuide) { WidgetGuide(window:$windowSize) }
         .sheet(isPresented:presenting) {
-            FormPanel()
+            FormPanel(window:$windowSize)
                 .environmentObject(app)
                 .modifier(LocalImport(sheet:true))
                 .presentationDragIndicator(.visible)
@@ -416,6 +427,8 @@ private struct Home: View {
 // WidgetKit installation is initiated from the system widget gallery.
 // A re-signed IPA can retain the extension but lose its shared container.
 private struct WidgetGuide: View {
+    @Binding var window:CGSize
+    @State private var measured:CGFloat=0
     @Environment(\.dismiss) private var dismiss
     private let installed:Bool = Bundle.main.builtInPlugInsURL.map {
         FileManager.default.fileExists(atPath:$0.appendingPathComponent("GuankeWidget.appex").path)
@@ -451,6 +464,7 @@ private struct WidgetGuide: View {
                     }
                 }
                 .lineSpacing(4).padding(20).frame(maxWidth:600)
+                .modifier(PanelHeight(value:$measured))
             }
             .frame(maxWidth:.infinity).background(Color(uiColor:.systemGroupedBackground))
             .navigationTitle("桌面小组件").navigationBarTitleDisplayMode(.inline)
@@ -458,6 +472,7 @@ private struct WidgetGuide: View {
                 ToolbarItem(placement:.confirmationAction) { Button("完成") { dismiss() } }
             }
         }
+        .modifier(PanelSizing(window:window,measured:measured))
     }
     private func step(_ n:Int,_ text:String)->some View {
         HStack(alignment:.top,spacing:12) {
@@ -1217,7 +1232,17 @@ private struct ProfileContent {
         self.account=account
         self.term=term
         stats=rows.first(where: { $0["rowKey"]=="profile-stats" })?.items("choices") ?? []
-        groups=rows.filter { !["profile-account","profile-term","profile-stats"].contains($0["rowKey"]) }
+        groups=rows.compactMap { row -> Entry? in
+            if ["profile-account","profile-term","profile-stats"].contains(row["rowKey"]) {return nil}
+            guard row["rowKey"]=="profile-links" else {return row}
+            var links=row
+            let choices=row.items("choices")
+            let visible=["version","about"].compactMap { action in
+                choices.first(where:{$0["action"]==action})?.raw
+            }
+            links.raw["choices"]=visible
+            return visible.isEmpty ? nil:links
+        }
     }
 }
 
@@ -4794,6 +4819,32 @@ private struct CreditRow: View {
     }
 }
 
+private struct AboutBrand:View {
+    let row:Entry
+    @Environment(\.dynamicTypeSize) private var type
+    var body:some View {
+        let layout=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:12)):
+            AnyLayout(HStackLayout(spacing:16))
+        layout {
+            CampusAvatar(account:Entry())
+            VStack(alignment:.leading,spacing:5) {
+                Text(row["title"]).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                if !row["value"].isEmpty {
+                    Text("版本 \(row["value"])").font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.tint).textSelection(.enabled)
+                }
+                if !row["sub"].isEmpty {
+                    Text(row["sub"]).font(.footnote).foregroundStyle(.secondary)
+                }
+            }.fixedSize(horizontal:false,vertical:true)
+        }
+        .frame(maxWidth:.infinity,alignment:.leading).padding(18)
+        .background(LinearGradient(colors:[Color.blue.opacity(0.13),Color.teal.opacity(0.06)],
+                                   startPoint:.topLeading,endPoint:.bottomTrailing),
+                    in:RoundedRectangle(cornerRadius:24,style:.continuous))
+    }
+}
+
 private struct ListRows: View {
     let rows: [Entry]
     var academic=false
@@ -4848,6 +4899,9 @@ private struct ListRows: View {
             ForEach(entries) { cell in
                 let row=cell.item
                 switch row["type"] {
+                case "aboutBrand": AboutBrand(row:row)
+                case "commands" where ["about-services","about-project"].contains(row["rowKey"]):
+                    CenterList(group:row).padding(.top,8)
                 case "avatarEditor": AvatarEditor(icon:row.group("iconField"),tone:row.group("toneField"))
                 case "metric" where gradePage && row["action"].isEmpty && !row.flag("course"):
                     GradeDetailHeading(item:row)
@@ -5330,7 +5384,20 @@ private struct PanelLayout {
         rows=panel.items("rows")
         arrangement=panel["key"].hasPrefix("arrangement|")
         if panel.flag("back") {
-            rows.removeAll { $0["action"]=="partsBack" && $0["title"].isEmpty }
+            // The back destination is owned by the bridge. A toolbar arrow
+            // replaces equivalent inline links, never other commands.
+            var redundant:Set<String> = ["partsBack","nativeBack"]
+            if panel["key"].hasPrefix("noticeArticle|") {redundant.insert("noticeList")}
+            rows=rows.compactMap { source -> Entry? in
+                if redundant.contains(source["action"]) {return nil}
+                guard ["actions","strip","commands","tools"].contains(source["type"]) else {return source}
+                let original=source.items("choices")
+                let choices=original.filter { !redundant.contains($0["action"]) }
+                guard choices.count != original.count else {return source}
+                var row=source
+                row.raw["choices"]=choices.map { $0.raw }
+                return choices.isEmpty ? nil:row
+            }
         }
         if panel["key"].hasPrefix("outline|"),
            let index=rows.firstIndex(where:{ $0["input"]=="search" }) {
@@ -5437,7 +5504,53 @@ private struct PanelGlassTitle:View {
     }
 }
 
+// The sheet's viewport is deliberately not its content measurement.
+// Measuring the unconstrained stack inside the scroll view also catches
+// line wrapping, disclosures, asynchronous results and Dynamic Type.
+private struct PanelHeight:ViewModifier {
+    @Binding var value:CGFloat
+    func body(content:Content)->some View {
+        content.background {
+            GeometryReader { proxy in
+                Color.clear.onAppear {value=ceil(proxy.size.height)}
+                    .onChange(of:proxy.size.height) { height in
+                        let next=ceil(height)
+                        if next != value {value=next}
+                    }
+            }
+        }
+    }
+}
+
+private struct PanelSizing:ViewModifier {
+    let window:CGSize
+    let measured:CGFloat
+    @Environment(\.verticalSizeClass) private var vertical
+    private var height:CGFloat {
+        // Keep space for the inline navigation bar and drag handle. UIKit
+        // accounts for the bottom safe area outside a custom detent.
+        let available=window.height>0 ? max(1,window.height-24):CGFloat(640)
+        guard measured>0 else {return available}
+        let wanted=measured+(vertical == .compact ? 52:72)
+        return min(available,max(130,wanted))
+    }
+    @ViewBuilder func body(content:Content)->some View {
+        if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad {
+            // Keep the width independent of the text's ideal line length.
+            // Fitted sizing follows the measured height in a floating sheet.
+            content.frame(idealWidth:window.width>0 ? min(640,max(1,window.width-32)):640,idealHeight:height)
+                .presentationSizing(.fitted)
+        } else {
+            content.presentationDetents(measured>0 && height<window.height-24 ? [.height(height)]:[.large])
+        }
+    }
+}
+
 private struct FormPanel: View {
+    @Binding var window:CGSize
+    @State private var measured:CGFloat=0
+    @State private var footer:CGFloat=0
+    @Environment(\.verticalSizeClass) private var vertical
     @Namespace private var navigationGlass
     @Environment(\.campusReducedMotion) var reduced
     @Environment(\.dynamicTypeSize) private var type
@@ -5455,20 +5568,26 @@ private struct FormPanel: View {
         let gradePage=data.flag("query") && ["课程成绩","成绩明细","成绩分析"].contains(data["title"])
         let preferences=["globalSettings|","gridStyle|","gridPaper|"].contains {data["key"].hasPrefix($0)}
         let grouped=preferences || academic || data.flag("query") || data["key"].hasPrefix("center") ||
+            data["key"].hasPrefix("about") ||
             panel.rows.contains(where:{ $0["rowKey"]=="report-summary" })
         let destination=PanelDestination(data)
+        let scrollActions=type.isAccessibilitySize || vertical == .compact
+        let pinned=scrollActions || panel.actions.isEmpty ? 0:footer
         NavigationStack {
             ScrollView {
-                ListRows(rows:panel.rows,academic:academic,gradePage:gradePage)
-                    .frame(maxWidth:panel.arrangement || preferences ? 570:790)
-                    .frame(maxWidth:.infinity)
-                    .padding(.horizontal,16).padding(.top,12).padding(.bottom,28)
-                    .animation(reduced ? nil:.easeInOut(duration:0.21),value:destination.section)
-                // A stack of large controls must not cover the entire form
-                // when a landscape keyboard leaves very little vertical space.
-                if type.isAccessibilitySize && !panel.actions.isEmpty {
-                    ActionRow(entries:panel.actions).padding(.horizontal,16).padding(.bottom,16)
+                VStack(spacing:0) {
+                    ListRows(rows:panel.rows,academic:academic,gradePage:gradePage)
+                        .frame(maxWidth:panel.arrangement || preferences ? 570:790)
+                        .frame(maxWidth:.infinity)
+                        .padding(.horizontal,16).padding(.top,12).padding(.bottom,28)
+                        .animation(reduced ? nil:.easeInOut(duration:0.21),value:destination.section)
+                    // A stack of large controls must not cover the entire form
+                    // when a landscape keyboard leaves very little vertical space.
+                    if scrollActions && !panel.actions.isEmpty {
+                        ActionRow(entries:panel.actions).padding(.horizontal,16).padding(.bottom,16)
+                    }
                 }
+                .modifier(PanelHeight(value:$measured))
             }
             .modifier(Arrival())
             .id(destination.route)
@@ -5479,10 +5598,11 @@ private struct FormPanel: View {
                 }
             }
             .safeAreaInset(edge:.bottom,spacing:0) {
-                if !type.isAccessibilitySize && !panel.actions.isEmpty {
+                if !scrollActions && !panel.actions.isEmpty {
                     ActionRow(entries:panel.actions)
                         .padding(.horizontal,16).padding(.vertical,10)
                         .background(.bar)
+                        .modifier(PanelHeight(value:$footer))
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -5502,7 +5622,7 @@ private struct FormPanel: View {
                         Button { app.back() } label: { Label("返回",systemImage:"chevron.backward") }
                     }
                 }
-                if !panel.hasDismissButton {
+                if !data.flag("back") && !panel.hasDismissButton {
                     ToolbarItem(placement:.confirmationAction) {
                         Button { app.tap("close") } label: { Label("关闭",systemImage:"xmark") }
                             .accessibilityLabel("关闭")
@@ -5513,6 +5633,7 @@ private struct FormPanel: View {
         .disabled(app.applyingPaper)
         .overlay(alignment:.top) { Announcement() }
         .accessibilityAction(.escape) { app.back() }
+        .modifier(PanelSizing(window:window,measured:measured+pinned))
         .fullScreenCover(item:paper) { route in
             PaperEditor(route:route).environmentObject(app)
         }

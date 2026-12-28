@@ -199,15 +199,76 @@ function releaseWeekCanvas(){
  const canvas=SHEET.querySelector('#weekPrint')
  if(canvas)canvas.width=canvas.height=0
 }
+// A short, in-memory trail for sheets. Retain search controls as live nodes so
+// filters and disclosure state survive a drill-down. Never save an editor,
+// login form, query results or a canvas. A term/account boundary ends the trail.
+const panelParents=new Set([
+ 'about','aboutCredits','centerPrivacy','centerAccount','centerData','dataTools','tableMenu',
+ 'freeTime','schoolGroup','nativeServices','itemDetail','courseDates','unscheduled',
+ '我的学期','课程与日程','导入课表','调停课记录','syncPanel','version','semesterReport',
+ 'academicPlans','academicRisk','academicReview','academicForecast','academicHistory',
+ 'academicAssessment','academicRemind','academicNotices','globalSettings'
+])
+const panelTrail=[]
+let returningPanel=false
+function clearPanelTrail(){
+ if(panelTrail.some(p=>p.key==='study'))window.GKStudyUI?.dismiss()
+ panelTrail.length=0;returningPanel=false
+}
+function recordPanel(next){
+ if(!modal||SHADE.hidden||next==='syncIdentity'||next==='iosSaveWarning'){
+  clearPanelTrail();return
+ }
+ if(next===modal||next==='deleteConfirm'||['gridStyle','gridPaper'].includes(next))return
+ const last=panelTrail.at(-1)
+ if(last&&(last.tab!==tab||last.term!==t?.id)){clearPanelTrail();return}
+ if(last?.key===next){panelTrail.pop();returningPanel=true;return}
+ // The timetable editor and the catalogue own their own sub-navigation.
+ if(['gridStyle','gridPaper'].includes(modal))return
+ const fromStudy=modal==='study'&&['arrangement','itemDetail'].includes(next)
+ if(!fromStudy&&!panelParents.has(modal)&&!modal.startsWith('当天安排 · '))return
+ if(panelTrail.length>=10){clearPanelTrail();return}
+ const useModel=fromStudy||modal==='semesterReport'||modal.startsWith('academic')
+ panelTrail.push({key:modal,tab,term:t?.id,scroll:SHEET.scrollTop,
+  report:modal==='semesterReport'?$('#reportTerm')?.value:null,
+  nodes:useModel?null:[...SHEET.childNodes]})
+ returningPanel=false
+}
+function previousSheet(){
+ if(!panelTrail.length||modal==='deleteConfirm')return false
+ const parent=panelTrail.pop()
+ if(parent.tab!==tab||parent.term!==t?.id){clearPanelTrail();close();return true}
+ releaseWeekCanvas()
+ if(modal==='study')window.GKStudyUI?.dismiss()
+ if(modal==='semesterReport'||modal==='centerEdit')GKCenters.dismiss()
+ pending=null;deleteDraft=null;modal=parent.key;returningPanel=true
+ if(parent.key==='semesterReport')GKCenters.openReport(parent.report)
+ else if(parent.key==='study'){
+  if(!GKStudyUI.resumeSheet()){close();return true}
+ }else if(parent.key.startsWith('academic')){
+  const op=parent.key.slice(8).toLowerCase()
+  GKAcademics.action('academic:'+op)
+ }else if(parent.key==='syncPanel')GKLink.handle('syncPanel')
+ else SHEET.replaceChildren(...parent.nodes)
+ SHEET.scrollTop=parent.scroll;SHEET.focus({preventScroll:true})
+ window.GKNative?.schedule()
+ return true
+}
+window.GKPanelTrail={
+ has:()=>panelTrail.length>0,
+ from:key=>panelTrail.at(-1)?.key===key,
+ direction:()=>{const b=returningPanel;returningPanel=false;return b}
+}
 let deleteDraft=null
 function show(title,content,kind=''){
+ recordPanel(kind||title)
  if((modal==='semesterReport'||modal==='centerEdit')&&kind!==modal)GKCenters.dismiss()
  if(kind!=='deleteConfirm')deleteDraft=null
  releaseWeekCanvas()
  if(modal==='syncIdentity'&&kind!==modal)GKLink.cancelIdentity()
  if(SHADE.hidden)returnEl=document.activeElement
  modal=kind||title
- SHEET.innerHTML=`<div class="sheethead"><h2 id="subject">${E(title)}</h2>${ib('close','x','关闭')}</div>`+content
+ SHEET.innerHTML=`<div class="sheethead"><h2 id="subject">${E(title)}</h2>${panelTrail.length?ib('close','chevron-left','返回'):ib('close','x','关闭')}</div>`+content
  window.GKGlass?.showSheet(true);SHADE.hidden=false;$('#shell').inert=true;document.body.style.overflow='hidden'
  SHEET.scrollTop=0;SHEET.focus({preventScroll:true})
 }
@@ -220,7 +281,7 @@ function close(){
   SHEET.replaceChildren(...draft.nodes);SHEET.scrollTop=draft.scroll
   SHEET.focus({preventScroll:true});return
  }
- releaseWeekCanvas()
+ clearPanelTrail();releaseWeekCanvas()
  if(modal==='syncIdentity')GKLink.cancelIdentity()
  if(modal==='study')window.GKStudyUI?.dismiss()
  window.GKGlass?.showSheet(false);SHADE.hidden=true;$('#shell').inert=false;document.body.style.overflow='';SHEET.innerHTML='';modal='';pending=null
@@ -445,8 +506,7 @@ function dashboardData(stamp=now(),study=GKStudyUI.homeSnapshot()){
    const sheet=GKLink.entry(t.id)
    if(sheet?.issue)sync='调停课待核对'
    else if(sheet?.courseAt&&Number.isFinite(+sheet.courseAt)&&sheet.courseAt>0&&sheet.courseAt<4102444800000){
-    const when=now(+sheet.courseAt)
-    sync='已同步 '+(when.date===stamp.date?when.time:md(when.date))
+    sync='已同步'
    }
   }
  }else if(demo)sync='导入课表'
@@ -966,16 +1026,40 @@ function savePreference(key,value){
   if(modal==='globalSettings'&&!window.GKNative)settings()
  }
 }
+const aboutGroups=[
+ ['about-services','使用与支持',[
+  ['aboutLog','notebook-text','更新日志',0],['aboutHelp','book-open','使用帮助',1],
+  ['aboutFeedback','messages-square','意见反馈',2],['centerPolicy','shield','隐私政策',3]]],
+ ['about-project','开源项目',[
+  ['aboutSite','external-link','莞课官网',0],['aboutGitHub','book-open','GitHub 源码',3],
+  ['aboutGitee','cloud-download','Gitee 下载',1],['aboutCredits','file-text','开源许可',5]]]
+]
+const localChanges=Object.freeze([[GKUpdate.version,["新增整屏壁纸预览和课程配色，点周次即可选周。","优化安卓底栏实时模糊、平板布局和面板高度，返回时保留上一级页面。","精简个人中心，新增全局设置和学期报告。","成绩支持预加载和分类色标，新增绩点试算、学期趋势及学分缺口分析。","改进桌面小组件和应用更新。"]],
+ ["3.2.4",["首页整合日程、课程倒计时、近期考试和校园通知。","新增桌面小组件、课表分享预览和教学大纲 PDF 滑动阅读。","优化成绩分析，支持在应用内查看新版内容。"]],
+ ["3.2.3",["课表先显示，调停课在后台核对。","统一课程、考试与日程的添加入口，支持按学期查看校历。","改进成绩分项、学业对比与空闲教室查询。"]]])
 function about(){
- show('关于莞课',`<div class="brandHead"><img alt="" width="56" height="56" src="icon-192.png"><div><h2>莞课 3.2.5</h2><small>非官方个人课表与教务助手</small></div></div>
- ${actionGrid('about-links',[['aboutSite','external-link','莞课官网',0],['aboutGitHub','book-open','GitHub 源码',3],
-  ['aboutGitee','cloud-download','Gitee 发行',1],['aboutFeedback','messages-square','反馈问题',2]])}
- <p class="hint">反馈前请移除账号、成绩和其他个人信息。</p>
- ${section('你的课程留在这台设备')}<p class="muted">换机、清除数据或卸载前，请先备份课程、备注和日程。导出的 JSON、图片和日历未加密，请妥善保存。</p>
- ${section('课表更新')}<p class="muted">点「同步」更新课表和调停课。时间按北京时间显示，节假日、补课和考试安排以学校通知为准。</p>
- ${section('教务系统')}<p class="muted">莞课不是学校官方应用。账号、密码和验证码只在学校登录页输入。本机修改不影响学校记录。</p>
- ${section('使用帮助')}<p class="muted">在「我的 → 教务同步」查看同步时间、刷新或断开同步。左右滑动课表切周，点日期看当天，点课程看详情。</p>
- ${section('资源与许可')}<p class="muted">Excel 解析使用 SheetJS CE，图标使用 Lucide。</p>`+row('license:SheetJS','file-text','SheetJS 许可')+row('license:Lucide','file-text','Lucide 许可'))
+ const header='<div class="brandHead"><img alt="" width="54" height="54" src="icon-192.png"><div><h2>莞课 '+E(GKUpdate.version)+'</h2><small>非官方个人课表与教务助手</small></div></div>'
+ show('关于莞课',header+aboutGroups.map(([key,title,items])=>section(title)+actionGrid(key,items)).join(''),'about')
+}
+function readingCard(title,body,glyph='info',symbol='info.circle'){
+ return '<div class="box readCard" data-copy-icon="'+E(glyph)+'" data-copy-symbol="'+E(symbol)+'"><h3>'+I(glyph,19)+E(title)+'</h3><p>'+E(body)+'</p></div>'
+}
+function changelog(){
+ show('更新日志',localChanges.map(([version,items],i)=>
+  '<details class="changeNotes"'+(i?'':' open')+'><summary>莞课 '+E(version)+'</summary><div class="box changeList">'+
+  items.map(t=>'<p>'+E(t)+'</p>').join('')+'</div></details>').join(''),'aboutLog')
+}
+function guide(){
+ show('使用帮助',
+  readingCard('同步课表','在「我的」点「教务同步」，通过学校统一认证后手动同步。临时调课可在课程详情里单独修改。','calendar-check','calendar.badge.checkmark')+
+  readingCard('切周与外观','轻点周次选周，左右滑动翻周。打开「课表选项 → 课表样式」调整间距、文字、配色和整屏壁纸。','palette','paintpalette')+
+  readingCard('成绩与学分','从「教务」进入「课程成绩」。点课程看分项得分，点「成绩分析」查绩点。已修学分采用已出分且通过的课程。','graduation-cap','graduationcap')+
+  readingCard('更换设备','在「我的 → 备份恢复」导出课表。新设备可从同一入口恢复课表和日程。','file-down','square.and.arrow.down'),'aboutHelp')
+}
+function credits(){
+ show('开源许可',readingCard('莞课','原创代码采用 Apache License 2.0。完整许可证和第三方声明见源码仓库。','file-text','doc.text')+
+  (window.GuankeDevice?readingCard('Kyant Backdrop','安卓玻璃折射与动效参考并移植自 Kyant Backdrop 2.0.x，采用 Apache License 2.0。','palette','paintpalette'):'')+
+  group(row('license:SheetJS','file-text','SheetJS CE','表格解析 · Apache 2.0')+row('license:Lucide','shield-check','Lucide','界面图标 · ISC 与 MIT',1)),'aboutCredits')
 }
 function deletion(kind,id){
  const name=kind==='delTerm'?t.title:kind==='delCourse'?t.courses.find(v=>v.id===id)?.name:t.events.find(v=>v.id===id)?.name
@@ -997,11 +1081,12 @@ function remove(kind,id){
 }
 
 function action(code){
+ if(code==='aboutLog')return changelog()
  if(window.GKNotices?.action(code)||GKUpdate.action(code)||window.GKAcademics?.action(code)||GKCenters.action(code)||GKStudyUI.action(code)||GKLink.handle(code))return
  const [k,v='',j='']=code.split(':')
  switch(k){
  case 'tab':if(!modal&&tab===v){window.scrollTo({top:0,behavior:'instant'});return}return go(v)
- case 'close':return close()
+ case 'close':return panelTrail.length?window.gkBack():close()
  case 'homePlans':homeExpanded=!homeExpanded;return render()
  case 'homeAdd':return eventForm('','活动',actual()>=1&&actual()<=t.count?{date:today()}:{})
  case 'homeToday':case 'homeTable':
@@ -1096,16 +1181,19 @@ function action(code){
  case 'theme':case 'size':case 'days':case 'launch':case 'motion':case 'startAt':case 'bulletin':
   return savePreference(k,v)
  case 'about':return about()
+ case 'aboutHelp':return guide()
+ case 'aboutCredits':return credits()
  case 'license':{
   if(!['Lucide','SheetJS'].includes(v))return
   if(window.webkit?.messageHandlers?.license)return window.webkit.messageHandlers.license.postMessage(v)
-  fetch(v+'-LICENSE.txt').then(r=>{if(!r.ok)throw Error();return r.text()}).then(s=>window.gkLicense(v,s)).catch(()=>toast('许可文件暂时无法打开'))
+  const source=SHEET.firstElementChild
+  fetch(v+'-LICENSE.txt').then(r=>{if(!r.ok)throw Error();return r.text()}).then(s=>{if(source===SHEET.firstElementChild)window.gkLicense(v,s)}).catch(()=>{if(source===SHEET.firstElementChild)toast('许可文件暂时无法打开')})
   break
  }
  }
 }
 document.addEventListener('click',e=>{
- if(e.target===SHADE){if(!SHEET.querySelector('form'))close();return}
+ if(e.target===SHADE){if(!SHEET.querySelector('form'))window.gkBack();return}
  const a=e.target.closest('[data-a]')
  if(a&&!a.disabled)action(a.dataset.a)
 })
@@ -1138,11 +1226,12 @@ document.addEventListener('input',e=>{
  if(e.target.id==='serviceSearch'){$('#studyHome').hidden=!!e.target.value.trim();$('#serviceList').innerHTML=serviceList(e.target.value.trim())}
 })
 window.gkBack=()=>{
- if(modal==='noticeArticle')return GKNotices.action('noticeList')
- if(['reminders','holidays','freeTime'].includes(modal)&&window.GKNative?.tableBack){GKNative.tableBack();return true}
+ if(modal==='noticeArticle'&&!GKPanelTrail.from('academicNotices'))return GKNotices.action('noticeList')
  if(modal==='outline'&&window.GKOutline?.back()){GKCenters.refreshOutline();return true}
  if(modal==='gridStyle'||modal==='gridPaper'){if(window.GKNative?.gridBack)GKNative.gridBack();else settings();return true}
  if(modal==='study'&&GKStudyUI.partBack())return true
+ if(previousSheet())return true
+ if(['reminders','holidays','freeTime'].includes(modal)&&window.GKNative?.tableBack){GKNative.tableBack();return true}
  if(!SHADE.hidden){close();return true}
  if(tab==='agenda'){
   if(!homeExpanded)return false
@@ -1191,6 +1280,7 @@ function tick(){
  if(!modal&&!document.hidden&&(tab==='table'||tab==='agenda')&&!start&&!document.activeElement?.closest?.('#board'))render()
 }
 window.gkLicense=(name,text)=>{
+ if(modal!=='aboutCredits')return
  if(['Lucide','SheetJS'].includes(name)&&text)show(name,`<div style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px">${E(text)}</div>`)
  else toast('许可文件暂时无法打开')
 }

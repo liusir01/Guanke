@@ -141,7 +141,8 @@ test('版本和设备声明在项目、更新器与两端安装包中一致',()=
  const build=plist.match(/<key>CFBundleVersion<\/key><string>(\d+)<\/string>/)[1]
  a.ok(plist.includes('<string>'+U.version+'</string>')&&android.includes('versionName="'+U.version+'"')&&android.includes('versionCode="'+build+'"'))
  a.ok(src('ios/Guanke.xcodeproj/project.pbxproj').includes('TARGETED_DEVICE_FAMILY = "1,2"'))
- a.ok(src('web/app.js').includes('莞课 '+U.version))
+ a.ok(src('web/app.js').includes('莞课 \'+E(GKUpdate.version)'))
+ a.match(src('web/native.js'),/type:'aboutBrand'.*value:GKUpdate\.version/)
 })
 test('每次冷启动检查一次，恢复联网与返回前台不轮询，只有主动操作能下载',()=>{
  const jobs=[],saved=new Map()
