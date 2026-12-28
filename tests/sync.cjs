@@ -273,3 +273,59 @@ test('教学日历的周界与学期对齐后只采纳明确日期，更新与�
  rows[0].start='8月30日'
  a.equal(S.calendarDays(t,term,{term,rows}),null)
 })
+
+test('跨周整日补课已排实课，单次停课、改期、撤销只影响唯一课次',()=>{
+ const R=require('../web/semester.js')
+ const r=withNotice('9月20日补9月21日的课')
+ r.term.courses.push({...r.term.courses[0],id:'exists',weeks:[3],day:7,room:'7A-118'})
+ const check=(dates,n)=>{
+  r.term=K.cleanTerm(r.term)
+  const items=slots(r)
+  a.deepEqual(items.filter(x=>x.id==='exists'||x.date==='2026-09-20'||x.date==='2026-09-21').map(x=>x.date),dates)
+  a.equal(R.build({term:r.term,items}).planned,n)
+ }
+ check(['2026-09-20'],26)
+ K.editOccurrence(r.term,'exists',3,{skip:true})
+ check([],25)
+ K.editOccurrence(r.term,'exists',3,{date:'2026-09-28',first:3,last:4,room:'A'})
+ check(['2026-09-28'],26)
+ const changed=slots(r).find(x=>x.id==='exists')
+ a.equal(changed.week,5);a.equal(changed.origin,3);a.equal(changed.day,1)
+ K.editOccurrence(r.term,'exists',3)
+ check(['2026-09-20'],26)
+})
+test('本地先调整原课，校方随后补排对应课次时不重新出现，也不重复计入提醒',()=>{
+ const r=withNotice('9月20日补9月21日的课')
+ const source=r.term.courses[0]
+ K.editOccurrence(r.term,source.id,4,{skip:true})
+ const placed={...source,id:'later',weeks:[3],day:7,room:'6A-200'}
+ for(const order of [[...r.term.courses,placed],[placed,...r.term.courses]]){
+  const t=K.cleanTerm({...r.term,courses:order})
+  const selected=()=>K.slots(t).filter(x=>x.id==='later'||x.id===source.id&&x.origin===4)
+  a.equal(selected().length,0)
+  K.editOccurrence(t,source.id,4,{date:'2026-09-29',first:1,last:2,room:'6C-305'})
+  a.deepEqual(selected().map(x=>[x.key,x.date,x.room]),[[source.id+'_4','2026-09-29','6C-305']])
+  a.equal(require('../web/planner.js').plan(selected(),10,0).length,1)
+  K.editOccurrence(t,source.id,4)
+  a.deepEqual(selected().map(x=>[x.id,x.date,x.room]),[['later','2026-09-20','6A-200']])
+ }
+})
+test('本地改动保留校方调课，重读、同步和撤销均恢复到最新有效安排',()=>{
+ const r=data([move]),id=r.term.courses[0].id
+ const target=t=>K.slots(t).find(x=>x.id===id&&x.origin===4)
+ const actual=target(r.term)
+ K.editOccurrence(r.term,id,4,{date:'2026-10-03',first:1,last:2,room:'A'})
+ K.editOccurrence(r.term,id,4,{skip:true})
+ r.term=K.cleanTerm(JSON.parse(JSON.stringify(r.term)))
+ a.equal(target(r.term),undefined)
+ const stage=S.stage(input(),r.term,r.history)
+ const fresh=S.reconcile(stage.term,term,[page([move])])
+ a.equal(target(fresh.term),undefined)
+ a.throws(()=>data([[...move.slice(0,6),'7A-303','已通过']],fresh),/local-conflict/)
+ const reset=data([],fresh)
+ K.editOccurrence(reset.term,id,4)
+ a.equal(target(reset.term).date,'2026-09-21')
+ K.editOccurrence(fresh.term,id,4)
+ a.deepEqual(target(fresh.term),actual)
+ a.deepEqual(target(data([move],fresh).term),actual)
+})

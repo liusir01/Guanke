@@ -60,6 +60,28 @@ test('撤销、未发布和在修的占位行不抢占有效课号，也不污�
   a.deepEqual([g.gpa,g.weighted,g.average,g.pointRows,g.markRows],[3,67.5,45,2,2],flag)
  }
 })
+test('未评和待审核的占位绩点不进入均分与绩点，也不挤掉同课号已公布成绩',()=>{
+ const published=[mark('甲','优秀','2',{code:'A',points:'4'}),mark('乙','及格','1',{code:'B',points:'0'}),mark('丙','80','2',{code:'C',points:'3'})]
+ const baseline=S.metrics(published)
+ a.equal(baseline.gpa,2.8)
+ for(const status of ['未评','待评','待审核','待确认','待评分','暂未评定','暂无成绩','成绩未发布']){
+  a.deepEqual(S.visibleParts([{name:'课堂表现',score:status,weight:''}]),[])
+  a.deepEqual(S.visibleParts([{name:'课堂表现',score:status,weight:'25%'}]),[{name:'课堂表现',score:'',weight:'25%'}])
+  for(const field of ['score','flag','examType']){
+   const extra=mark('待处理','0','2',{code:'D',points:'0',[field]:status})
+   for(const code of ['D','A','C']){
+    const rows=[...published,{...extra,code}]
+    a.equal(S.gradeState(rows.at(-1)),'pending',status)
+    a.deepEqual(S.metrics(rows),baseline)
+    const {all}=S.gradeProfiles(rows)
+    a.deepEqual([all.total,all.pointCredits,all.gpa,all.weighted,all.average],[14,5,2.8,80,80])
+    a.deepEqual(S.creditSummary(rows),{earned:5,partial:false})
+   }
+  }
+ }
+ // A separate published point may exist without a mark column.
+ a.equal(S.metrics([mark('丁','','2',{points:'3.5'})]).gpa,3.5)
+})
 test('绩点、均分采用各自的有效学分，不把空项和等级成绩当成零',()=>{
  const g=S.metrics([{credit:'3',points:'3.6',score:'88'},{credit:'1',points:'0',score:'45'},{credit:'2',points:'',score:'优'},{credit:'1',points:'4',score:'合格'},{credit:'0',points:'3',score:'80'}])
  a.equal(g.credits,7);a.equal(g.pointCredits,5);a.equal(g.markCredits,4)

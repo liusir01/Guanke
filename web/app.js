@@ -629,20 +629,21 @@ function changeCourse(key){
 }
 function patchCourse(key,f){
  const x=items.find(o=>o.key===key)
+ if(!x||x.event)return fail('这节课的安排已变化，请重新打开课程。')
  if(f&&+f.first>+f.last)return fail('结束节次不能早于开始节次。')
  const delta={id:x.id,w:x.origin,skip:!f}
  if(f)Object.assign(delta,{date:f.date,first:+f.first,last:+f.last,room:f.room,bell:f.bell})
  if(!modify(a=>{
-  a.overrides=a.overrides.filter(o=>o.id!==x.id||o.w!==x.origin)
-  a.overrides.push(delta)
+  K.editOccurrence(a,x.id,x.origin,delta)
  }))return
  if(f){w=week(t,f.date);d=day(f.date)}
- finish(!f?'本次已停课，可在「我的」恢复。':items.find(o=>o.key===key)?.conflict?'已调课，有时间冲突。':'已更新这一次课')
+ finish(!f?'本次已停课，可在「调停课记录」中撤销。':items.find(o=>o.key===key)?.conflict?'已调课，有时间冲突。':'已更新这一次课')
 }
 function changes(){
  show('调停课记录',GKLink.preview()+section('本地调整')+(t.overrides.filter(o=>!o.school).length?'<p class="muted">点记录可撤销调整。</p>':'')+(t.overrides.filter(o=>!o.school).map(o=>{
-  let c=t.courses.find(v=>v.id===o.id)
-  return row('undo:'+o.id+':'+o.w,'rotate-ccw',c.name,'调整前 '+pretty(dateOf(t,o.w,c.day))+' · '+(o.skip?'已停课':'改为 '+pretty(o.date)+' '+fmtParts(o)),c.color)
+  const c=t.courses.find(v=>v.id===o.id),base=dateOf(t,o.w,c.day)
+  const previous=o.schoolBase?.date||(c.school&&!c.extra&&t.makeups?.find(m=>m.from===base)?.to)||base
+  return row('undo:'+o.id+':'+o.w,'rotate-ccw',c.name,'调整前 '+pretty(previous)+' · '+(o.skip?'已停课':'改为 '+pretty(o.date)+' '+fmtParts(o)),c.color)
  }).join('')||empty('calendar-check','没有本地调整','点开一节课，选择「只调整这一次」。')))
 }
 function saveEvent(f){
@@ -1024,7 +1025,7 @@ function action(code){
  case 'change':return changeCourse(v)
  case 'skip':return patchCourse(v,null)
  case 'changes':return changes()
- case 'undo':if(modify(a=>a.overrides=a.overrides.filter(o=>o.school||o.id!==v||o.w!==+j)))finish('已撤销本次调整');break
+ case 'undo':if(modify(a=>K.editOccurrence(a,v,+j)))finish('已撤销本次调整');break
  case 'cancelDelete':return close()
  case 'delCourse':case 'delEvent':case 'delTerm':return deletion(k,v)
  case 'remove':return remove(v,j)

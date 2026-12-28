@@ -79,10 +79,14 @@ function partsValid(d){
    !/[<>]/.test(p.name+p.weight+p.score))&&
   new Set(d.parts.map(p=>p.name)).size===d.parts.length
 }
+// Only explicit publication states. A separate published grade point can
+// be valid even if the school has left the mark column blank.
+const pendingMark=/^(?:暂?未评(?:分|定)?|待评(?:分|定)?|待审核|待确认|暂无成绩|(?:成绩)?(?:待|未)(?:公布|发布|录入)|未出分|待定)$/
 // Keep the raw response intact for identity and total checks. Apply only when displaying it.
 function visibleParts(parts){
  const clean=v=>{
   const s=gradeText(v)
+  if(pendingMark.test(s.normalize('NFKC').replace(/\s+/g,'')))return ''
   return /^(?:[-·–—―‐_\/\s]+|暂无(?:成绩|数据)?|未(?:公布|发布|录入|给出|填写|设置)|待公布|无|null|undefined|n\/a)$/i.test(s.normalize('NFKC'))?'':s
  }
  // A genuine zero mark must remain visible unless the component is explicitly
@@ -210,9 +214,10 @@ function gradeState(r){
   .replace(/不计入(?:平均)?(?:学分)?绩点|不计入(?:加权)?(?:均分|平均分|平均成绩)/g,'')
  const state=mark+' '+meta
  if(/原始成绩|无效|作废|已撤销|取消成绩|不计入/.test(state))return 'invalid'
+ if(state.split(' ').some(s=>pendingMark.test(s)))return 'pending'
  if(/(?:^| )(?:计划|拟修|在读|预估)(?: |$)|待定|待公布|未公布|待发布|未发布|未录入|待录入|未出分|在修|修读中|正修读|未修读|未考试/.test(state))return 'pending'
  if(/缺考|旷考|作弊|违纪|挂科|不及格|未及格|不合格|未合格|未通过|不通过|未达标|不达标/.test(state)||/^(?:不及|F|FAIL)$/i.test(mark))return 'failed'
- if(!mark||/^(?:[-—–/]+|暂无(?:成绩)?|缓考|免修|未评|待评|待审核|待确认|无|null|undefined|n\/a)$/i.test(mark))return 'missing'
+ if(!mark||/^(?:[-—–/]+|暂无(?:成绩)?|缓考|免修|无|null|undefined|n\/a)$/i.test(mark))return 'missing'
  const score=num(mark)
  if(score!=null&&score<=100)return score<60?'failed':'passed'
  return /^(?:优(?:秀)?|良(?:好)?|中(?:等)?|及(?:格)?|合格|已?通过|达标|[A-D][+-]?|P|PASS)$/i.test(mark)?'passed':'unknown'

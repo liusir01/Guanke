@@ -72,7 +72,7 @@ function dayMoves(t,values){
  // Contradictory or chained dates require a more specific school record.
  return Array.from(unique.values()).filter(v=>use.get(v.from)===1&&use.get(v.to)===1)
 }
-function projectDays(t,rows,moves){
+function projectDays(t,rows,moves,overrides){
  if(!moves?.length)return rows
  const targets=new Map(moves.map(m=>[m.from,m.to]))
  const destinations=new Set(targets.values()),byTime=new Map()
@@ -90,7 +90,14 @@ function projectDays(t,rows,moves){
   // Some semesters already include the rescheduled meeting in the base
   // timetable. Keep its assigned room, identity, and bell times.
   if(placed?.length===1){
-   Object.assign(placed[0],{extra:true,change:true,makeupFrom:x.date})
+   const actual=placed[0]
+   // A local adjustment may predate a timetable refresh which first adds
+   // the destination. Keep the identity the student edited until undo.
+   const source=overrides.get(x.id+'/'+x.origin),dest=overrides.get(actual.id+'/'+actual.origin)
+   if(source&&!source.school&&(!dest||dest.school)){
+    Object.assign(actual,{id:x.id,origin:x.origin,key:x.key,weeks:x.weeks,short:x.short,note:x.note,color:x.color})
+   }
+   Object.assign(actual,{extra:true,change:true,makeupFrom:x.date})
    continue
   }
   if(placed?.length){out.push(x);continue}
@@ -101,12 +108,22 @@ function projectDays(t,rows,moves){
  }
  return out
 }
+// A local edit can mask one school change. Retain it through repeated edits
+// and restore it on undo, including its teacher, bell and supplementary flag.
+function editOccurrence(t,id,w,edit){
+ const i=t.overrides.findIndex(o=>o.id===id&&o.w===w)
+ const old=t.overrides[i],base=old?.school?old:old?.schoolBase
+ if(i>=0)t.overrides.splice(i,1)
+ if(edit)t.overrides.push({...edit,id,w,...(base?{schoolBase:base}:{})})
+ else if(base)t.overrides.push(base)
+}
 function slots(t){
  const index=new Map(t.overrides.map(o=>[o.id+'/'+o.w,o]))
  let out=[]
  for (let c of t.courses){
   for(let w of c.weeks){
-   const o=index.get(c.id+'/'+w)
+   const entry=index.get(c.id+'/'+w)
+   const o=entry?.school?entry:entry?.schoolBase
    if(o&&o.skip)continue
    let x={...c,origin:w,date:dateOf(t,w,c.day),change:!!o||!!c.extra,key:c.id+'_'+w}
    if(o?.school&&o.extra)x.extra=true
@@ -115,7 +132,18 @@ function slots(t){
    out.push(x)
   }
  }
- if(t.makeups?.length)out=projectDays(t,out,t.makeups)
+ if(t.makeups?.length)out=projectDays(t,out,t.makeups,index)
+ // Resolve pre-placed makeups before applying local edits. Otherwise hiding
+ // their destination resurrects the source and moving it creates a duplicate.
+ if(t.overrides.some(o=>!o.school))out=out.filter(x=>{
+  const o=index.get(x.id+'/'+x.origin)
+  if(!o||o.school)return true
+  if(o.skip)return false
+  Object.assign(x,{change:true,date:o.date,day:day(o.date),week:week(t,o.date),
+   first:o.first,last:o.last,room:o.room,bell:o.bell||'auto'})
+  Object.assign(x,times(x))
+  return true
+ })
  for(const e of t.events)out.push({...e,key:e.id,day:day(e.date),week:week(t,e.date),event:true})
  out.sort((a,b)=>a.date.localeCompare(b.date)||a.begin.localeCompare(b.begin)||a.end.localeCompare(b.end))
  for(let i=0;i<out.length;i++){
@@ -142,15 +170,23 @@ function cleanTerm(src){
  const inside=d=>validDate(d)&&week(t,d)>0&&week(t,d)<=t.count
  const moves=dayMoves(t,src.makeups)
  if(moves.length)t.makeups=moves
+ const position=o=>{
+  if(!inside(o.date))bad()
+  return {...parts(o),date:o.date,room:str(o.room),...(o.school&&o.teacher?{teacher:str(o.teacher)}:{})}
+ }
  const done=new Set()
  t.overrides=arr(src.overrides||[],7500).map(o=>{
   if(!t.courses.some(c=>c.id===o.id&&c.weeks.includes(o.w))||done.has(o.id+'/'+o.w))bad()
   done.add(o.id+'/'+o.w)
   let m={id:o.id,w:o.w,skip:!!o.skip,...(o.school?{school:true}:{})}
+  if(!o.school&&o.schoolBase){
+   const b=o.schoolBase
+   if(!b.school||b.skip||b.id!==o.id||b.w!==o.w)bad()
+   m.schoolBase={id:o.id,w:o.w,skip:false,school:true,...(b.extra?{extra:true}:{}),...position(b)}
+  }
   if(m.skip)return m
   if(o.school&&o.extra)m.extra=true
-  if(!inside(o.date))bad()
-  return {...m,...parts(o),date:o.date,room:str(o.room),...(o.school&&o.teacher?{teacher:str(o.teacher)}:{})}
+  return {...m,...position(o)}
  })
  t.events=arr(src.events||[],360).map(e=>{
   if(!inside(e.date)||[e.begin,e.end].some(x=>typeof x!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(x))||e.begin>=e.end)bad()
@@ -173,6 +209,6 @@ function toICS(items,alarm=15){
  const enc=new TextEncoder()
  return list.map(line=>{let n=0,v='';for(const c of line){let len=enc.encode(c).length;if(n+len>75){v+='\r\n ';n=1}v+=c;n+=len}return v}).join('\r\n')+'\r\n'
 }
-const api={DAYS,TIMES,TERMS,uid,range,z,now,validDate,plus,diff,day,monday,week,dateOf,md,mins,termTitle,blank,parseWeeks,weekText,shortRoom,shifted,times,dayMoves,slots,cleanTerm,toICS}
+const api={DAYS,TIMES,TERMS,uid,range,z,now,validDate,plus,diff,day,monday,week,dateOf,md,mins,termTitle,blank,parseWeeks,weekText,shortRoom,shifted,times,dayMoves,editOccurrence,slots,cleanTerm,toICS}
 if(typeof module!=='undefined')module.exports=api;else root.K=api
 })(globalThis)

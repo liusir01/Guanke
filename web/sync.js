@@ -326,6 +326,10 @@ function apply(t,changes,old){
  }
  slots.forEach(remember)
  const slotKey=x=>x.id+'/'+x.origin
+ // Rebuild the school layer first, then verify it against the occurrence
+ // that the user actually edited. An unrelated new change still conflicts.
+ const masked=t.overrides.filter(o=>o.schoolBase)
+ t.overrides=t.overrides.filter(o=>!o.schoolBase)
  const indexes=new Map(t.overrides.map((o,i)=>[o.id+'/'+o.w,i]))
  // 部分教务表按最新一条在前排序。先应用找得到来源的一条，再重试依赖它的记录。
  const setOverride=o=>{
@@ -396,6 +400,17 @@ function apply(t,changes,old){
   for(let i=0;i<todo.length;)if(process(todo[i],false)){todo.splice(i,1);progress++}else i++
   if(!progress){for(const c of todo)process(c,true);break}
  }
+ for(const local of masked){
+  const i=indexes.get(local.id+'/'+local.w),prior=local.schoolBase
+  if(i===undefined){
+   const {schoolBase,...edit}=local
+   t.overrides.push(edit) // school withdrew the change, undo now restores the base course
+  }else{
+   const fresh=t.overrides[i]
+   if(fresh.skip||fieldKey(fresh)!==fieldKey(prior)||(fresh.teacher||'')!==(prior.teacher||'')||!!fresh.extra!==!!prior.extra)fail('local-conflict')
+   t.overrides[i]={...local,schoolBase:fresh}
+  }
+ }
  // Local one-off edits to a supplementary lesson belong to that exact
  // lesson. Never silently discard or transfer them when the school changes it.
  for(const o of old?.overrides||[]){
@@ -429,7 +444,7 @@ function schoolVersion(t,includeExtra=true){
 function stage(input,old,previous=[]){
  const term=prepare(input,old)
  if(!old)return {term,history:[]}
- const adjusted=old.courses.some(c=>c.extra)||old.overrides.some(o=>o.school)
+ const adjusted=old.courses.some(c=>c.extra)||old.overrides.some(o=>o.school||o.schoolBase)
  if(!adjusted&&!previous?.length)return {term,history:[]}
  if(!Array.isArray(previous))fail('keep-changes')
  if(schoolVersion(term,false)===schoolVersion(old,false)){
@@ -459,7 +474,7 @@ function merge(input,old,pages,previous){
  let changes,issue=''
  try{changes=parseChanges(t,input.code,pages)}catch(e){issue=e.code||'unknown'}
  // 变动列表损坏时不能把已经核实过的变动抹掉。
- if(issue&&old&&(previous?.length||old.courses.some(c=>c.school&&c.extra)||old.overrides.some(o=>o.school)))fail('keep-changes')
+ if(issue&&old&&(previous?.length||old.courses.some(c=>c.school&&c.extra)||old.overrides.some(o=>o.school||o.schoolBase)))fail('keep-changes')
  if(issue)return {term:K.cleanTerm(t),history:[],issue}
  try{return {...apply(K.cleanTerm(t),changes,old),issue:''}}
  catch(e){
