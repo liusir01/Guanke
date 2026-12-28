@@ -248,12 +248,26 @@
 }
 - (void)gkSmokeOpenLogin {
     if(self.inSync||self.site||!self.nativeUI.ready)return;
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"gkSmokeLoginRendered"];
     [self.nativeUI smoke:@"syncMain"];
     [self performSelector:@selector(gkSmokeNetwork:) withObject:@0 afterDelay:1.0];
 }
 - (void)gkSmokeNetwork:(NSNumber *)attempt {
     BOOL shown=self.inSync && self.revealed && self.siteReady && self.site.window && loginPage(self.site.URL);
     if(!self.inSync && !self.site && attempt.integerValue==23)[self.nativeUI smoke:@"syncMain"];
+    // A slow asset can delay didFinish even after the public login UI has
+    // already rendered. In the empty simulator, record a boolean only. Never
+    // collect form values, URLs, text, cookies or login screenshots.
+    if(!shown && (attempt.integerValue==12 || attempt.integerValue==41) &&
+       self.inSync && self.revealed && self.site.window && loginRoute(self.site.URL)){
+        WKWebView *login=self.site;
+        [login evaluateJavaScript:@"document.readyState!=='loading' && !!document.body && Array.from(document.querySelectorAll('form,button,[role=button],input')).some(el=>el.offsetWidth>0 && el.offsetHeight>0)"
+           inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld completionHandler:^(id visible,NSError *error){
+            if(login==self.site && self.revealed && loginRoute(login.URL) && !error &&
+               [visible isKindOfClass:NSNumber.class] && [visible boolValue])
+                [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"gkSmokeLoginRendered"];
+        }];
+    }
     if((!shown||attempt.integerValue<6) && attempt.integerValue<53) {
         [self performSelector:@selector(gkSmokeNetwork:) withObject:@(attempt.integerValue+1) afterDelay:1.0];
         return;
@@ -261,10 +275,12 @@
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     NSString *value=shown?@"school HTTPS login visible, no credentials":
         [NSString stringWithFormat:@"school HTTPS login not confirmed on CI network (active %d, ready %d, shown %d)",self.inSync,self.siteReady,self.revealed];
+    if(!shown&&[[NSUserDefaults standardUserDefaults] boolForKey:@"gkSmokeLoginRendered"])
+        value=@"school HTTPS login controls rendered, page load incomplete, no credentials";
     // Only emit fixed statuses. Never include a web address, page content, or identifiers.
-    [self.local evaluateJavaScript:@"(()=>{const s=window.GKUpdate?.summary()||'';return s.includes('已是最新版')?1:s.includes('检查受限')?2:s.includes('检查超时')?3:s.includes('检查失败')?4:0})()" completionHandler:^(id ok,NSError *error) {
+    [self.local evaluateJavaScript:@"(()=>{const s=window.GKUpdate?.summary()||'';return s.includes('已是最新版')?1:s.includes('检查受限')?2:s.includes('检查超时')?3:s.includes('检查失败')?4:s.includes('版本列表正在更新')?5:0})()" completionHandler:^(id ok,NSError *error) {
         NSInteger code=!error&&[ok isKindOfClass:NSNumber.class]?[ok integerValue]:0;
-        NSString *updates=code==1?@"public release version verified":code==2?@"release rate limited":code==3?@"release check timed out":code==4?@"release check failed":@"public release version not confirmed";
+        NSString *updates=code==1?@"public release version verified":code==2?@"release rate limited":code==3?@"release check timed out":code==4?@"release check failed":code==5?@"mirror metadata received, published version behind build":@"public release version not confirmed";
         NSString *result=[NSString stringWithFormat:@"%@, %@",value,updates];
         [result writeToURL:[dir URLByAppendingPathComponent:@"gk-network.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
     }];

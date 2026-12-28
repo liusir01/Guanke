@@ -131,6 +131,17 @@ async function check(engine){
     }
     assert.equal((await tap('tab:agenda')).action,'add')
     assert.equal((await tap('filter:exams')).action,'addExam')
+    // In a new profile, creating the term must preserve the chosen section.
+    await page.evaluate(()=>{db.terms=[];db.current='';save();selectData();render()})
+    const taskHome=await tap('filter:tasks')
+    await tap(taskHome.action)
+    assert.equal(modal.title,'新建个人课表')
+    await tap('nativeSubmit')
+    assert.equal(modal.title,'添加安排')
+    assert.equal(field('kind').value,'作业')
+    await set('name','写作业')
+    await tap('nativeSubmit')
+    assert.equal((await data()).events[0].kind,'作业')
     assert.deepEqual(errors,[])
     console.log('PASS',engine,'unified add, dates, paired fields, week presets, cancel, edit, exam reminders, free periods')
   }finally{await browser.close()}

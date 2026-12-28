@@ -413,7 +413,7 @@ async function check(engine){
   const sunday=supplement.courses.find(x=>x.day===7)
   assert.ok(sunday&&sunday.first===1&&sunday.last===2)
   const details=(await tap(sunday.action)).modal
-  assert.ok(all(details.rows).some(x=>x.title==='原课日期'))
+  assert.ok(all(details.rows).some(x=>x.title==='调整前的上课日期'))
   await close()
   const freeChart=(await tap('free')).modal.rows.find(x=>x.type==='freeChart')
   assert.deepEqual(freeChart.choices[6].cells.slice(0,3),[false,false,true])

@@ -72,7 +72,7 @@ final class OutlineText extends OutlineSheet {
         measureColumns();list.setAdapter(adapter);fill(list);
 
         LinearLayout footer=row();footer.setPadding(dp(14),dp(5),dp(8),dp(6));
-        TextView guide=line(doc.images.isEmpty()?"表格可横滑，图示请看原件":"表格可横滑",12,secondary,false);
+        TextView guide=line(doc.images.isEmpty()?"左右滑动查看表格，插图请在完整文档中查看":"表格可横滑",12,secondary,false);
         Glyph.prefix(guide,"book-text",dp(15),dp(5));guide.setMaxLines(2);
         footer.addView(guide,fr(-2));
         if(!word.images.isEmpty()){

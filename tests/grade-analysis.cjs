@@ -46,6 +46,16 @@ test('保留限选、任选、专业方向、通选课类别和未明确归属�
   a.equal(S.gradeCategory({attribute,category,elective}).title,expected)
  }
 })
+test('缺失课号的占位符不让不同课程被误判为重复修读',()=>{
+ for(const code of ['','—','-','－－','/','／','— —','暂无','N/A','\u200b—']){
+  const courses=rows.slice(0,2).map(r=>({...r,code,credit:'2'}))
+  const {all}=S.gradeProfiles(courses)
+  a.equal(all.gpa,4,code)
+  a.equal(all.weighted,95,code)
+  a.equal(all.omitted,0,code)
+ }
+ a.equal(S.gradeProfiles(rows.slice(0,2).map(r=>({...r,code:'AB-101'}))).all.omitted,2)
+})
 test('学期筛选不能让重复课程混入计算，保留学校给出的重修绩点',()=>{
  const before=grade('同课','40','0','2','必修','专业课')
  const after=grade('同课','80','1','2','必修','专业课',second,{flag:'重修'})
@@ -134,6 +144,19 @@ for(const engine of ['chromium','webkit'])test(engine+' · 两端原生成绩筛
  ]}),rows[1])
  a.equal(await value('学分绩点'),'4.5')
  a.deepEqual((await model()).filter(n=>n.type==='part').map(n=>[n.title,n.value]),[['期末','0']])
+ await p.evaluate(()=>emit('back'))
+ await filter('filter',first)
+ await filter('order','绩点从高到低')
+ const refresh=async records=>{
+  await tap('studyRefresh')
+  await p.evaluate(rows=>deliver('study',{term:'全部学期',rows,total:rows.length,more:false}),records)
+  return (await model()).filter(n=>n.type==='filters').flatMap(n=>n.choices).map(f=>f.display)
+ }
+ a.deepEqual(await refresh(rows),[first,'专业选修','绩点降序'])
+ a.equal(await value('平均学分绩点'),'4.5')
+ a.deepEqual(await refresh(rows.slice(2)),['全部学期','全部类别','绩点降序'])
+ a.equal(await value('平均学分绩点'),'0')
+ a.equal((await model()).filter(n=>n.type==='grade').length,rows.length-2)
  a.doesNotMatch(await p.evaluate(()=>JSON.stringify(localStorage)),/例甲|例乙|例丙/)
  a.deepEqual(errors,[])
 })

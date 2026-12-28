@@ -23,7 +23,7 @@ function table(rows,merges=[]){
   })
   if(Object.keys(days).length>=5){cols=days;row=r;break}
  }
- if(row===-1)throw Error('没有找到星期栏。请选「学生个人课表」的原始 Excel 文件。')
+ if(row===-1)throw Error('没有找到星期栏。请选择从教务系统导出的「学生个人课表」Excel 文件。')
  const md=sheetTitle(rows.slice(0,row+1).flat().join(' '))
  if(md){
   const key=md[1]+'-'+md[2]+'-'+('一1'.includes(md[3])?'1':'2')

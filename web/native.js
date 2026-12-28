@@ -132,7 +132,7 @@
      facts.push(['任课教师',course.teacher||'暂未提供'],['上课周次',weekText(course.weeks)])
      if(K.shifted(course)&&course.first<=4&&course.last>=3)facts.push(['作息时间','松山湖 7 号楼错峰'])
     }
-    if(course.makeupFrom)facts.push(['原课日期',pretty(course.makeupFrom)])
+    if(course.makeupFrom)facts.push(['调整前的上课日期',pretty(course.makeupFrom)])
     if(course.school)facts.push(['课程来源',course.extra?'学校补课':'教务系统'])
     if(course.note)facts.push(['我的备注',course.note])
     if(facts.length)out.push({type:'facts',choices:facts.map(([title,value])=>({title,value}))})
@@ -373,7 +373,7 @@
    if(p.android&&!s.precise)rows.push(block('inline','系统可能推迟提醒','','remind:exact','允许准时提醒'))
   }
   if(p.active()||s.error||s.permission==='denied')rows.push(block('inline','系统通知权限','','remind:settings','打开设置'))
-  rows.push(info('按当前学期提醒','只在本机排程，跟随教务同步和手动修改，停课撤销原提醒。假日以实际课表为准。'+(p.android?'省电和勿扰设置可能影响送达。':'最多安排 60 条，优先保留考试，打开应用时续排。')))
+  rows.push(info('按当前学期提醒','同步课表或修改安排后，提醒会随之更新。停课时自动取消提醒，节假日按课表执行。'+(p.android?'省电和勿扰设置可能影响送达。':'最多安排 60 条，优先保留考试，打开应用时续排。')))
   return rows
  }
  let freeDay=0,freeStart=0,freeWeek=0

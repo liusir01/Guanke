@@ -213,7 +213,10 @@ function exclusion(r){
 function gradeEntries(records){
  const counts=new Map()
  const entries=records.map(row=>{
-  const code=normalized(row.code),reason=exclusion(row)
+  // A placeholder is not a course ID shared by every uncoded course.
+  const raw=normalized(row.code)
+  const code=/^(?:[-·–—―‐_\/]+|无|暂无|未填|未提供|null|undefined|n\/a)$/i.test(raw)?'':raw
+  const reason=exclusion(row)
   if(code&&!reason)counts.set(code,(counts.get(code)||0)+1)
   return {row,code,reason,...gradeCategory(row),...gradeValues(row)}
  })

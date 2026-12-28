@@ -194,7 +194,7 @@ static NSArray *GKRow(NSArray *list,NSUInteger index){
 
 @interface GKOutlineItem : NSObject <QLPreviewItem>
 @property(nonatomic,strong) NSURL *previewItemURL;
-@property(nonatomic,copy) NSString *previewItemTitle;
+@property(nonatomic,strong) NSString *previewItemTitle;
 @end
 @implementation GKOutlineItem
 @end

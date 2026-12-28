@@ -31,7 +31,7 @@ function readText(input){
   a.courses.push({id:K.uid(),day,first,last,teacher,room,weeks,name,color:colors.get(name),note:'',bell:'auto'})
  }
  if(!a.courses.length)throw Error('未发现完整的课表文字。请从个人中心复制含教师、节次、周次和星期的课表，或改用 Excel 课表。')
- if(n!==matches.length||a.courses.length!==matches.length)warnings.push('有课程格式不完整或重复，请按原课表核对补充。')
+ if(n!==matches.length||a.courses.length!==matches.length)warnings.push('有些课程信息不全或重复，请对照教务课表核对。')
  warnings.push('文字模式只能识别复制到的课程，请确认已选「全部」周次，逐项检查地点。')
  a.count=Math.max(20,...a.courses.flatMap(c=>c.weeks))
  return {term:K.cleanTerm(a),warnings}

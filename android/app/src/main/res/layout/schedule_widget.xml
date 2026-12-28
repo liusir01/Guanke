@@ -18,6 +18,25 @@
     <TextView android:id="@+id/lesson_time" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="4dp" android:textSize="13sp" android:textColor="@color/widget_muted"
         android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:text="轻点打开莞课"/>
+    <LinearLayout android:id="@+id/featured_info" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:visibility="gone">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
+            android:gravity="center_vertical" android:layout_marginTop="12dp">
+            <ImageView android:layout_width="17dp" android:layout_height="17dp" android:layout_marginEnd="7dp"
+                android:src="@drawable/gk_clock_3" android:tint="@color/widget_accent" android:contentDescription="@null"/>
+            <TextView android:id="@+id/detail_time" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textSize="18sp" android:singleLine="true" android:ellipsize="end" android:includeFontPadding="false"
+                android:textColor="@color/widget_ink"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
+            android:gravity="center_vertical" android:layout_marginTop="9dp">
+            <ImageView android:layout_width="17dp" android:layout_height="17dp" android:layout_marginEnd="7dp"
+                android:src="@drawable/gk_map_pin" android:tint="@color/widget_accent" android:contentDescription="@null"/>
+            <TextView android:id="@+id/detail_place" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textSize="15sp" android:singleLine="true" android:ellipsize="end" android:includeFontPadding="false"
+                android:textColor="@color/widget_muted"/>
+        </LinearLayout>
+    </LinearLayout>
     <LinearLayout android:id="@+id/after_group" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:visibility="gone" android:layout_marginTop="12dp">
         <TextView android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/widget_line"/>
@@ -27,5 +46,12 @@
         <TextView android:id="@+id/after_time" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:singleLine="true" android:includeFontPadding="false" android:ellipsize="end"
             android:layout_marginTop="3dp" android:textSize="13sp" android:textColor="@color/widget_muted"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/date_group" android:orientation="vertical"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:gravity="bottom" android:paddingBottom="8dp" android:visibility="gone">
+        <TextView android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/widget_line"/>
+        <LinearLayout android:id="@+id/date_strip" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="9dp" android:orientation="horizontal" android:gravity="center_vertical"/>
     </LinearLayout>
 </LinearLayout>

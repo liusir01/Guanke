@@ -289,7 +289,7 @@ function agendaItems(stamp=now()){
   if(agendaSection(x)!==agendaFilter)continue
   ;(x.date<stamp.date||x.date===stamp.date&&x.end<=stamp.time?past:upcoming).push(x)
  }
- const history=agendaPast||!upcoming.length
+ const history=past.length>0&&(agendaPast||!upcoming.length)
  return {history,canSwitch:!!(past.length&&upcoming.length),past:past.length,future:upcoming.length,
   rows:history?past.reverse():upcoming}
 }
@@ -368,7 +368,7 @@ function editCourse(id){arrangement(id,'课程')}
 function eventForm(id,kind='考试',initial={}){arrangement(id,kind,initial)}
 function arrangement(id,kind,initial={}){
  const course=kind==='课程'
- if(demo)return editTerm('new',course?'newCourse':kind==='考试'?'addExam':'newEvent')
+ if(demo)return editTerm('new',course?'newCourse':kind==='考试'?'addExam':kind==='作业'?'newTask':'newEvent')
  const saved=id?(course?t.courses:t.events).find(x=>x.id===id):null
  if(id&&!saved)return toast('这条安排已不存在。')
  const base=dateOf(t,w,d)
@@ -473,7 +473,7 @@ function patchCourse(key,f){
 function changes(){
  show('调停课记录',GKLink.preview()+section('本地调整')+(t.overrides.filter(o=>!o.school).length?'<p class="muted">轻点本地记录可以撤销本次调整。</p>':'')+(t.overrides.filter(o=>!o.school).map(o=>{
   let c=t.courses.find(v=>v.id===o.id)
-  return row('undo:'+o.id+':'+o.w,'rotate-ccw',c.name,'原定 '+pretty(dateOf(t,o.w,c.day))+' · '+(o.skip?'已停课':'改为 '+pretty(o.date)+' '+fmtParts(o)),c.color)
+  return row('undo:'+o.id+':'+o.w,'rotate-ccw',c.name,'调整前 '+pretty(dateOf(t,o.w,c.day))+' · '+(o.skip?'已停课':'改为 '+pretty(o.date)+' '+fmtParts(o)),c.color)
  }).join('')||empty('calendar-check','没有本地调整','点开一节课，选择「只调整这一次」。')))
 }
 function saveEvent(f){
@@ -544,7 +544,7 @@ function preview(ts,warnings=[],backup=false){
  const tips=warnings.length?`<div class="note warn">${warnings.map(E).join('<br>')}</div>`:''
  const dup=db.terms.find(v=>v.start===a.start)
  const review=warnings.some(s=>s.includes('合并格'))&&ts.length===1?`<details class="top"><summary class="accent">逐门核对起止节次</summary>${a.courses.map((c,i)=>`<div class="box"><b>${nameOf(c.day)} · ${E(c.name)}</b>${periodFields(c).replaceAll('name="first"','name="first'+i+'"').replaceAll('name="last"','name="last'+i+'"')}</div>`).join('')}</details>`:''
- const mode=dup&&ts.length===1?`<label>已有同期开学的课表<select name="how"><option value="keep">另存一份，保留原课表</option><option value="replace">替换「${E(dup.title)}」及其日程</option></select></label>`:''
+ const mode=dup&&ts.length===1?`<label>已有同期开学的课表<select name="how"><option value="keep">另存一份，保留现有课表</option><option value="replace">替换「${E(dup.title)}」及其日程</option></select></label>`:''
  show('确认导入',details+tips+form('previewForm',review+(ts.length===1?termFields(a):'')+mode+(dup?'<p class="hint">另存一份可在「我的学期」里随时切回。</p>':''),`确认导入${ts.length>1?' '+ts.length+' 个学期':''}`),'preview')
 }
 function savePreview(f){
@@ -552,10 +552,10 @@ function savePreview(f){
  a[0].courses.forEach((c,i)=>{if(f['first'+i]){c.first=+f['first'+i];c.last=+f['last'+i];if(c.last<c.first)throw Error('请检查「'+c.name+'」的起止节次。')}})
  const prior=db.terms.find(x=>x.start===a[0].start)
  if(f.how==='replace'&&prior&&!$('#confirmReplace')){
-  SHEET.querySelector('.error').innerHTML=`<label><input id="confirmReplace" type="checkbox" style="display:inline;width:20px"> 确认移除「${E(prior.title)}」原有的课表、调课和日程</label>`
+  SHEET.querySelector('.error').innerHTML=`<label><input id="confirmReplace" type="checkbox" style="display:inline;width:20px"> 确认移除「${E(prior.title)}」中的课程、调课和日程</label>`
   return
  }
- if(f.how==='replace'&&prior&&!$('#confirmReplace').checked)return toast('请先确认是否替换原数据。')
+ if(f.how==='replace'&&prior&&!$('#confirmReplace').checked)return toast('请先确认是否替换已有的课表和日程。')
  if(!update(s=>{
   if(f.how==='replace'&&prior)s.terms=s.terms.filter(z=>z.id!==prior.id)
   for(let x of a){
@@ -814,6 +814,7 @@ function action(code){
    if(agendaFilter==='exams')return eventForm('','考试')
   }
   return eventForm('','活动')
+ case 'newTask':return eventForm('','作业')
  case 'newEvent':case 'addEvent':return eventForm('','活动')
  case 'addSlot':return addSlot(+v,+j,+code.split(':')[3])
  case 'terms':return termsSheet()

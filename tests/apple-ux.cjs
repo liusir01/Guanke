@@ -62,6 +62,22 @@ test('WebKit follows displayed controls from saved agenda → edit → confirm o
     const submit=()=>tap(buttons(state.modal).find(x=>x.action==='nativeSubmit')?.action)
     const slot=()=>state.rows.find(x=>x.type==='agendaSlot')
     const data=()=>page.evaluate(()=>t.events)
+    // Deleting the last past item must reveal the remaining upcoming items.
+    const afterRemoval=await page.evaluate(()=>{
+      const saved=[items,agendaFilter,agendaPast]
+      try {
+        agendaFilter='plans';agendaPast=true
+        items=['2026-09-08','2026-09-12'].map(date=>({event:true,kind:'活动',date,end:'11:00'}))
+        const at={date:'2026-09-10',time:'12:00'}
+        const before=agendaItems(at)
+        items=items.slice(1)
+        const after=agendaItems(at)
+        return [before.history,before.canSwitch,after.history,after.canSwitch,after.rows[0]?.date]
+      } finally {
+        [items,agendaFilter,agendaPast]=saved
+      }
+    })
+    assert.deepEqual(afterRemoval,[true,true,false,false,'2026-09-12'])
     const screen=await tap('tab:agenda')
     assert.deepEqual(screen.rows[0].choices.map(x=>x.action),['filter:courses','filter:exams','filter:tasks','filter:plans'])
     assert.equal(screen.filter,'courses')

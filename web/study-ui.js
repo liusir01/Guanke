@@ -21,8 +21,9 @@ window.GKStudyUI=(()=>{
  let selectedPart=null,keyword=''
  let gradePick=false,analysisOpen=false,analysisGroup='',analysisTerm='',analysisLimit=20
  let gradeIndex=null,gradeList=[],analysis=null
- function resetAnalysis(){
-  gradePick=false;analysisOpen=false;analysis=null;analysisGroup='';analysisTerm=''
+ function resetAnalysis(keepPicker=false){
+  gradePick=keepPicker;analysisOpen=false;analysis=null;analysisGroup='';analysisTerm=''
+  if(!gradePick&&kind==='grade'){filter='';category='';order=''}
   gradeIndex=null;gradeList=[]
  }
  // Only index complete results. Entries are dropped at a refresh, expiry,
@@ -242,7 +243,9 @@ window.GKStudyUI=(()=>{
    remember(roomWeeks,s.week,s,4)
    wanted=s.week
   }
-  if(k==='grade'){partCache.clear();resetAnalysis()}
+  // Keep active filters visible after a refresh. controls() drops terms
+  // and categories missing from the new snapshot before any totals render.
+  if(k==='grade'){partCache.clear();resetAnalysis(gradePick&&s.rows.length>0)}
   if(k==='list')s.keyword=keyword
   if(k==='comparison'){
    if(s.step!==selection.length||JSON.stringify(s.choices)!==JSON.stringify(selection))return failed(k,'培养方案发生变化，请重新选择。')
@@ -352,7 +355,7 @@ window.GKStudyUI=(()=>{
    if(!terms.includes(filter))filter=''
    const types=[...new Set(a.map(r=>GKStudy.gradeCategory(r).title))]
    if(!types.includes(category))category=''
-   top=select('filter','开课学期',terms,filter,'全部学期')+select('category','课程类别',types,category,'全部类别')+select('order','排序',[['','原始顺序'],['score','成绩从高到低'],['points','绩点从高到低'],['credit','学分从高到低']],order)
+   top=select('filter','开课学期',terms,filter,'全部学期')+select('category','课程类别',types,category,'全部类别')+select('order','排序',[['','教务顺序'],['score','成绩从高到低'],['points','绩点从高到低'],['credit','学分从高到低']],order)
   }else if(kind==='plan'){
    top=select('filter','开课学期',unique(a,'term').sort((x,y)=>x.localeCompare(y,'zh-CN',{numeric:true})),filter,'全部学期')+select('category','课程性质',unique(a,'category'),category,'全部性质')
   }else if(kind==='attendance'){

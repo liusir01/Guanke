@@ -34,9 +34,9 @@ function canAttach(){
 function askIdentity(job,source,term){
  clearTimeout(job.watch);clearTimeout(job.timer)
  job.identity={source,id:term.id,revision:db.revision,current:db.current}
- show('确认本次登录','<p>本机已有这个学期的课表。是否沿用原来的个人设置、日程和调停课？</p>'+
-  row('syncSame:'+job.ticket,'check','登录的是原账号','沿用原课表和个人记录',1)+
-  row('syncOther:'+job.ticket,'folder-sync','这是另一个账号','单独保存新课表，原课表保留在「我的学期」',0)+
+ show('确认本次登录','<p>本机已有这个学期的课表。要继续使用已保存的设置、日程和调课记录吗？</p>'+
+  row('syncSame:'+job.ticket,'check','还是同一个账号','保留已有的日程和个人设置',1)+
+  row('syncOther:'+job.ticket,'folder-sync','这是另一个账号','另存新课表，之前的课表可在「我的学期」查看',0)+
   btn('close','取消本次同步','text block top'),'syncIdentity')
 }
 function cancelIdentity(){
@@ -69,16 +69,16 @@ const stamp=ms=>ms?`${K.md(K.now(ms).date)} ${K.now(ms).time}`:'还没有成功�
 const messages={
  login:'学校登录已失效，点此重新登录。',cancel:'已取消本次同步。',offline:'网络不可用，请联网后重试。',
  timeout:'学校响应较慢，请稍后重试。',network:'未连上教务系统，请检查网络或校园网。',
- tls:'无法验证学校的安全连接，已停止同步。',blocked:'校方登录未完成，已拦截校外跳转。可重新验证，原课表仍保留。',
+ tls:'无法验证学校的安全连接，已停止同步。',blocked:'学校登录页跳转到了校外网站。请重新登录，已保存的课表不受影响。',
  keyword:'请输入更完整的课程名称或编号，将结果限定在 120 条以内。',
  parts:'学校尚未提供这门课的成绩明细。',mismatch:'成绩记录发生变化，请刷新成绩列表后再查看。',
- course:'课表格式有变化，未覆盖原有课程。',weeks:'未能确认全部周次，保留原课表。',
- calendar:'尚未确认这个学期的开学日期。',term:'没能识别当前学期。',short:'校方返回的课程明显减少，暂停覆盖。',changed:'没有匹配到原来的课程，请确认当前登录的账号。',
+ course:'学校的课表格式有变化，本机课程未改动。',weeks:'有些课程的周次不明确，已保留本机课表。',
+ calendar:'尚未确认这个学期的开学日期。',term:'没能识别当前学期。',short:'校方返回的课程明显减少，暂停覆盖。',changed:'查到的课程和本机课表不同，请核对登录账号。',
  'keep-changes':'调停课信息不完整，已保留上次的课表。','local-conflict':'校方变动和本地调整重叠，请先核对调停课记录。',
  incomplete:'调停课记录不完整，已保留上次结果。',storage:'本地空间不足，无法保存。',
  source:'调课来源和课表不一致，请在教务系统核对。',ambiguous:'同名课程无法唯一对应，请在教务系统核对。',
  'different-term':'调停课学期不匹配，已保留上次结果。',full:'本机学期已达上限，请先备份并移除一个旧学期。',
- unknown:'这次同步没有完成，原课表仍可使用。'
+ unknown:'这次同步没有完成，仍可查看已保存的课表。'
 }
 const hint=code=>messages[code]||messages.unknown
 function post(cmd,job=current,extra={}){
@@ -133,7 +133,7 @@ function preview(){
  const e=entry(t.id)
  if(!e?.changes?.length)return ''
  const when=p=>p?(p.date?K.md(p.date)+' 周'+DAYS[K.day(p.date)-1]:p.week?'第 '+p.week+' 周':'')+(p.first?' · '+fmtParts(p):'')+(p.room?' · '+p.room:''):''
- return section('学校调停课')+`<div class="linkedChanges">${e.changes.map((v,i)=>`<article><span class="pill">${E(v.kind)}</span><div><strong>${E(v.name)}</strong>${v.from?`<small>${v.to?'原定 ':'已停 '}${E(when(v.from))}</small>`:''}${v.to?`<small>${v.from?'改至 ':'补课 '}${E(when(v.to))}${v.to.teacher?' · '+E(v.to.teacher):''}</small>`:''}</div>${v.to?.date||v.from?.date?btn('syncJump:'+i,I('chevron-right',20),'icon',v.to?'查看调整后当天':'查看停课当天'):''}</article>`).join('')}</div>`
+ return section('学校调停课')+`<div class="linkedChanges">${e.changes.map((v,i)=>`<article><span class="pill">${E(v.kind)}</span><div><strong>${E(v.name)}</strong>${v.from?`<small>${v.to?'调整前 ':'已停课 '}${E(when(v.from))}</small>`:''}${v.to?`<small>${v.from?'改至 ':'补课 '}${E(when(v.to))}${v.to.teacher?' · '+E(v.to.teacher):''}</small>`:''}</div>${v.to?.date||v.from?.date?btn('syncJump:'+i,I('chevron-right',20),'icon',v.to?'查看调整后当天':'查看停课当天'):''}</article>`).join('')}</div>`
 }
 function panel(){
  const c=db.campus||{},e=entry(t.id)||c.sheets?.[c.lastCode]

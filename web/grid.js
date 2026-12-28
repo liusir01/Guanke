@@ -29,7 +29,7 @@ window.GKGrid=(()=>{
   ['frame','背景边框','layout-grid','square.grid.2x2',[[0,'关闭'],[1,'开启']]],
   ['lines','分隔线','rows-3','line.3.horizontal',[[0,'轻浅'],[1,'加深']]],
   ['font','字号','pencil-ruler','textformat.size',[[-1,'偏小'],[0,'标准'],[1,'偏大'],[2,'大字']]],
-  ['palette','配色','palette','paintpalette',[['standard','课程原色'],['coast','海湾'],['sunset','晚霞'],['grove','青林'],['lavender','紫藤'],['ink','单色']]],
+  ['palette','配色','palette','paintpalette',[['standard','默认配色'],['coast','海湾'],['sunset','晚霞'],['grove','青林'],['lavender','紫藤'],['ink','单色']]],
   ['depth','底色','brush','paintbrush',[[0,'淡雅'],[1,'柔和'],[2,'鲜明']]],
   ['room','教室','map-pin','mappin.and.ellipse',[[1,'显示'],[0,'隐藏']]],
   ['teacher','教师','user-round','person',[[1,'显示'],[2,'隐藏'],[0,'自动']]]
