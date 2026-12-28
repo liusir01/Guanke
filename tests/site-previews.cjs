@@ -9,7 +9,7 @@ const {execFileSync} = require('node:child_process')
 const root = path.resolve(__dirname, '../docs')
 const index = path.join(root, 'index.html')
 const source = fs.readFileSync(index, 'utf8')
-const sizes = {android:480, iphone:480, free:448, grades:448, gpa:448, alerts:448, outline:448, analysis:448, school:448, profile:448, report:448, ipad:1024, widget:480, night:480}
+const sizes = {android:480, iphone:480, style:448, free:448, grades:448, gpa:448, alerts:448, outline:448, analysis:448, school:448, profile:448, report:448, ipad:1024, widget:480, night:480}
 const refresh = process.argv.includes('--refresh')
 const seen = new Set()
 const updated = source.replace(/<img data-preview="(\w+)"(?: data-source="([a-f0-9]+)")? src="([^"]+)"([^>]*)>/g,
@@ -22,7 +22,7 @@ const updated = source.replace(/<img data-preview="(\w+)"(?: data-source="([a-f0
   if (refresh) {
    const bytes = execFileSync('ffmpeg', ['-loglevel','error','-nostdin','-i',file,
     '-vf','scale='+sizes[key]+':-2:flags=lanczos','-frames:v','1','-c:v','libwebp',
-    '-quality',(['night','widget'].includes(key)?'70':'73'),'-compression_level','6','-f','webp','pipe:1'])
+    '-quality',key==='style'?'64':'67','-compression_level','6','-f','webp','pipe:1'])
    src = prefix + bytes.toString('base64')
   } else {
    assert.equal(hash, oldHash, 'Refresh the preview for '+key)
@@ -41,7 +41,15 @@ const updated = source.replace(/<img data-preview="(\w+)"(?: data-source="([a-f0
  })
 assert.deepEqual([...seen],Object.keys(sizes))
 assert.match(updated,/img-src 'self' data:;/)
-assert.ok(Buffer.byteLength(updated)<450000, 'Keep the initial page lightweight')
+assert.ok(Buffer.byteLength(updated)<450000, 'Keep the initial page lightweight '+Buffer.byteLength(updated))
+// The optional video is fetched only after the visitor opens the recording.
+assert.match(updated,/media-src 'self';/)
+assert.match(updated,/href="\.\/previews\/scroll\.mp4" data-film/)
+assert.doesNotMatch(updated,/<video|<link[^>]+as="video"/)
+const demo = fs.readFileSync(path.join(root, 'previews', 'scroll.mp4'))
+assert.equal(demo.toString('ascii',4,8),'ftyp')
+assert.ok(demo.length < 2600000 && demo.indexOf('moov') < demo.indexOf('mdat'))
+assert.ok(demo.includes('avc1') && !demo.includes('soun'))
 if (refresh) fs.writeFileSync(index,updated)
 else assert.equal(updated===source,true)
 console.log('Website previews verified:',seen.size, 'images in', Buffer.byteLength(updated), 'bytes')

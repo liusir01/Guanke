@@ -1,26 +1,26 @@
 {
-  "id": 500704088,
-  "tag_name": "v3.2.4",
+  "id": 501340000,
+  "tag_name": "v3.2.5",
   "draft": false,
   "prerelease": false,
-  "published_at": "2026-12-28T11:25:16Z",
-  "body": "## 本次更新\n\n- 新增个人首页，显示下一节课、上下课倒计时和今日课程时间轴，平板横屏采用双栏布局。\n- 首页同步学校和教务部的公开通知，支持按来源筛选和查看正文摘录。\n- 日程并入首页，在「全部安排」中查看和编辑课程、考试、作业与活动。\n- 首页可查看近期考试、已修学分和平均学分绩点。成绩分析支持按学期、课程类别查看计算明细。\n- 支持桌面小组件。Android 可在应用内发起添加，iPhone 和 iPad 提供三种尺寸。\n- 优化课表切换和分享预览，修复部分苹果设备无法编辑日程的问题。教学大纲支持滑动翻阅 PDF。\n- 优化教务查询与安卓玻璃动效。启动时优先通过 Gitee 检查更新，发现新版时展示更新内容。",
+  "published_at": "2026-12-28T19:08:38Z",
+  "body": "## 本次更新\n\n- 新增整屏壁纸预览和课程配色，点周次即可选周。\n- 优化安卓底栏实时模糊、平板布局和面板高度，返回时保留上一级页面。\n- 精简个人中心，新增全局设置和学期报告。\n- 成绩支持预加载和分类色标，新增绩点试算、学期趋势及学分缺口分析。\n- 改进桌面小组件和应用更新。",
   "assets": [
     {
-      "id": 958041171,
-      "name": "Guanke-3.2.4-android.apk",
+      "id": 960345988,
+      "name": "Guanke-3.2.5-android.apk",
       "state": "uploaded",
-      "size": 1370547,
-      "digest": "sha256:03b1e7ae13d5b3c0f1cfda63b8c483a02fc240c98de211f16740d165ae1a6dcc",
-      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.4/Guanke-3.2.4-android.apk"
+      "size": 1723146,
+      "digest": "sha256:b746c5c77dfc911c5c18b6bfcb674285ceb1d9a6aefa4ac8635bafa1c51e532a",
+      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.5/Guanke-3.2.5-android.apk"
     },
     {
-      "id": 958287384,
-      "name": "Guanke-3.2.4-ios-unsigned.ipa",
+      "id": 960372564,
+      "name": "Guanke-3.2.5-ios-unsigned.ipa",
       "state": "uploaded",
-      "size": 2682959,
-      "digest": "sha256:5fbbd4bcfce7460727583e7a78145631cc106f5fd7ba3b16293219608d086352",
-      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.4/Guanke-3.2.4-ios-unsigned.ipa"
+      "size": 3512487,
+      "digest": "sha256:a0ae57d7c7ffb612abe99a688f8e19656cca89713427ea38e7e022f330b2ea32",
+      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.5/Guanke-3.2.5-ios-unsigned.ipa"
     }
   ]
 }

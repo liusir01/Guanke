@@ -1,6 +1,6 @@
 # 莞课 Guanke
 
-莞课是面向东莞理工学院学生的非官方教务助手，支持 Android、iPhone 和 iPad。打开首页就能看到下一节课的时间、地点和倒计时，也能查考试、看学分进度和平均学分绩点。课表保存在本机，离线也能查看。
+莞课是面向东莞理工学院学生的非官方教务助手，支持 Android、iPhone 和 iPad。首页显示下一节课和今天的安排，课表支持离线查看和单次调整。你可以在教务里查成绩、试算绩点、对照培养方案，在「我的」回顾整个学期。
 
 [**官网与安装指南**](https://spark-official701.github.io/Guanke/) · [**GitHub 下载**](https://github.com/spark-official701/Guanke/releases/latest) · [**Gitee 下载**](https://gitee.com/Liu1Jiahua2/guanke-updates-test/releases) · [安装与登录](#安装与登录) · [使用指南](#使用指南) · [开源许可](#开源许可) · [更新日志](#更新日志) · [反馈问题](https://github.com/spark-official701/Guanke/issues)
 
@@ -12,6 +12,8 @@
 | --- | --- | --- |
 | Android | `Guanke-版本号-android.apk` | Android 8.0 及以上。保持系统 WebView 更新，同签名可覆盖安装 |
 | iPhone 和 iPad | `Guanke-版本号-ios-unsigned.ipa` | iOS 或 iPadOS 16 及以上。通用 ARM64 包，需自行签名后安装 |
+
+已安装 3.2.5 安卓试用版的用户可直接下载正式版（构建 29）覆盖安装。
 
 1. 从[官网](https://spark-official701.github.io/Guanke/#install)、[GitHub Releases](https://github.com/spark-official701/Guanke/releases/latest) 或 [Gitee 发行版](https://gitee.com/Liu1Jiahua2/guanke-updates-test/releases) 下载对应的 APK 或 IPA。使用 iPhone 或 iPad 时，请保留 `.ipa` 后缀，用自己的有效证书和匹配的描述文件签名。升级时保持应用标识和签名身份一致。
 2. 首次打开时，点首页「登录教务」，在学校统一认证页完成登录。认证域名为 `auth.dgut.edu.cn`，教务系统域名为 `jwx.dgut.edu.cn`。
@@ -35,14 +37,15 @@
 | 已修学分 | 学业进度和毕业要求 |
 | 当前绩点 | 课程成绩及计算明细 |
 
-首次进入首页会先显示本机课表。当前学期已连接教务系统时，莞课在页面空闲时读取考试、学业进度和成绩。学分使用学校给出的合计，绩点根据完整成绩计算。缺少数据时显示「—」，点相应入口可以查询。
+首次进入首页会先显示本机课表。当前学期已连接教务系统时，莞课在页面空闲时读取考试、学业进度和成绩。已修学分按已出分且通过的课程统计，毕业要求来自对应的培养方案。查询还没完成或没有可用记录时，缺失项以「—」显示。
 
 ### 课表与安排
 
-点周次跳转，左右滑动翻周。点顶部的视图图标即可在周课表和日课表间切换。iPad 横屏可同时查看整周和当天安排。课表菜单提供「添加安排」「查空闲」「调停课」「分享课表」「课表样式」。
+点课表左上角的「第几周」可查看每周课量、跳转指定周或回到本周。左右滑动可以翻周。点顶部的视图图标即可在周课表和日课表间切换。iPad 横屏可同时查看整周和当天安排。课表菜单提供「添加安排」「查空闲」「调停课」「分享课表」「课表样式」。
 
 - **添加与编辑**　点首页「添加安排」，或在课表中长按空白节次预填时间。首页「全部安排」保留课程、考试、作业和活动四类筛选，点记录旁的编辑图标即可修改或删除。
-- **课表样式**　选择紧凑、标准或舒展，或分别调整横纵间距、内边距、字号、对齐、配色以及教师、地点和时间的显示。
+- **排版与内容**　从「课表样式」预览当前课程。可调行高、横纵间距、内边距和文字位置，分开设置课名和副文字号，选用全名或简称，按需要显示教师、教室、上课或起止时间。
+- **配色与壁纸**　[查看安卓滑动实录](https://spark-official701.github.io/Guanke/previews/scroll.mp4)　可分别调整八个色位，切换圆角、分隔线和已结束课程的显示。点「课表样式 → 壁纸」直接进入全屏编辑，选择内置的「湖畔」、渐变或本机照片。拖动滑杆即可预览遮罩和课程卡片的透明度。收起调节面板可查看整周，点「应用」保存。点「恢复默认」可重置样式，删除照片请在「壁纸」里点「移除」并应用。
 
 ![iPad 横屏周课表和选中日期的课程、空闲节次及课量分布](docs/previews/tablet.jpg)
 
@@ -57,11 +60,13 @@
 
 ![安卓桌面小组件的浅色与深色外观](docs/previews/widgets.jpg)
 
-- **Android**　在「我的 → 桌面小组件」点「添加到桌面」，按系统提示确认。桌面不支持此入口时，长按空白处，在小组件列表查找「莞课 · 下一项」。空间充足时会显示未来七天，有安排的日期下方带圆点。
+- **Android**　在「我的 → 桌面小组件」点「添加到桌面」，按系统提示确认。桌面不支持此入口时，长按空白处，在小组件列表查找「莞课 · 下一项」。课表或提醒变化时，组件会随之刷新。打开组件右上角的刷新按钮也可手动更新。系统省电策略可能延迟课次交替时的刷新。
 - **iPhone 与 iPad**　打开一次应用，在「我的 → 桌面小组件」查看共享状态。长按主屏幕空白处，选择「编辑 → 添加小组件」，搜索「莞课」，选好尺寸后添加。
 - **苹果签名**　保留并分别签名主应用和小组件扩展，二者的描述文件需允许同一个 App Group。项目默认使用 `group.app.guanke.campus`。若更换应用标识，请相应调整共享组。没有共享权限时，组件显示学校常规作息，个人课表仍可在应用内查看。
 
-### 教务查询
+### 教务与学业规划
+
+「教务」会在有数据时显示平均学分绩点、加权均分、学分进度和近期事项。点「学业规划」可以查看学期趋势、试算绩点、核对学分缺口及未通过记录。毕业预检仅供参考，以学校正式审核结果为准。学校未提供的排名、考核方式和报名结果不会自行推算。
 
 教务首页提供「课程成绩」「等级考试」「教学大纲」「学业进度」四个快捷入口。找教室、考试安排和考勤放在常用查询中，课表工具、选课与申请、学籍与毕业等服务按用途分组。
 
@@ -75,9 +80,9 @@
 
 ![分项得分、平均学分绩点和大纲适用班级](docs/previews/reminders.jpg)
 
-在「课程成绩」中点开课程可看分项，明确占比为零的分项自动隐藏，有效占比下的零分正常显示。首次查询会分批展示已读取的成绩。点「筛选试算」可选择统计范围，点「成绩分析」查看计算明细。
+「课程成绩」按类别显示彩色标签，必修用蓝色、专业选修用紫色、公共和通识选修用青绿色、限选用橙色。课程同名时可按学期或考试性质区分。点开一门课查看分项，权重明确为零的分项会隐藏，有效占比下的零分仍显示。首次查询会分批展示已读取的成绩。点「筛选试算」可选择统计范围，点「成绩分析」查看计算明细。
 
-- **平均学分绩点**　各门课的学分乘以教务公布的绩点，合计后除以计入的总学分。零绩点也计入。「优」「良」等等级成绩有对应绩点时参与计算，均分只使用百分制成绩。
+- **平均学分绩点**　各门课的学分乘以教务公布的绩点，合计后除以计入的总学分。有学分且纳入绩点计算的课程会保留有效零绩点。「优」「良」等等级成绩有对应绩点时参与计算。加权均分与算术均分只使用可用的百分制成绩。已撤销、未发布和仍在修读的占位记录不参与统计。
 - **学期与类别**　按开课学期和教务标明的课程类别分别统计。专业选修、公共选修、限选和任选等沿用学校提供的分类。多次修读的课程请核对有效记录。试算仅供参考，正式结果以学校成绩单为准。
 
 「学业对比」按院系、年级、专业逐级选择培养方案。「找教室」可按周次、星期和节次查询，有对应信息时可再按校区、楼栋或类型筛选。「我的 → 校园网站」汇集一网通办、图书馆、教务办事和校历等入口。
@@ -86,13 +91,26 @@
 
 应用内查询为只读。教室占用查询不等同于预约。选退课、申请、评教和个人信息修改等操作由本人在[学校教务系统](https://jwx.dgut.edu.cn/framework/xsMainV.htmlx)办理。
 
+### 个人中心与学期报告
+
+在「我的」查看教务账号与课表的同步状态、学期进度和计划课次。点头像可以选图案和配色，也可在本机补充个人资料。教务账号管理支持重新认证、切换账号和退出登录。
+
+从首页的设置图标或「我的 → 全局设置」进入同一页。可以选择跟随系统、浅色或深色，指定启动页，设置首页通知和动效。首次使用时先显示登录引导。Android 的「底栏沉浸」覆盖四个主页面和壁纸预览，按需开启。从屏幕边缘滑入可临时唤出系统栏，进入学校认证时自动恢复。
+
+点「检查更新」查看可用版本。最近三个版本的更新日志、使用帮助、反馈、隐私政策和开源项目都在「关于莞课」。
+
+「学期报告」按本机课表和已保存的调课记录生成。切换到有数据的历史学期，可以查看每周课量、早八、时段分布和不同学期的课次对比。已过去的课次只按计划结束时间计算，不能代表实际出勤。分享匿名长图时会隐藏个人资料、课程名称和上课地点。
+
+<img src="docs/previews/report.png" width="300" alt="学期报告的课量分布与时段统计">
+
 ## 数据与隐私
 
-- 认证由学校完成。应用使用系统网站数据存储复用有效会话，不保存密码或验证码。学校要求重新认证时需本人登录。换号前请先断开教务同步，遇到同学期资料确认时，选择「这是另一个账号」会另存课表，原有安排保留在「我的学期」。
-- 课表、调停课、偏好和日程保存在本机。成绩和已查看的分项最多在内存中暂存 60 分钟，空闲教室结果最多 90 秒，其他只读查询最多 15 分钟。退出学校登录会清除查询记录，已保存的课表仍可查看。
+- 认证由学校完成。应用使用系统网站数据存储复用有效会话，不保存密码或验证码。学校要求重新认证时需本人登录。切换账号或退出时，会清除查询记录和手动填写的个人资料，已保存的课表和日程仍留在本机。备份课表不包含个人中心资料。
+- 课表、调停课、偏好和日程保存在本机。进入「教务」后，已关联的当前学期会在空闲时预读首批成绩。成绩查全后才会用于汇总。成绩和已查看的分项在内存中最多缓存 60 分钟，其他只读查询最多缓存 15 分钟。找教室时，同一周的查询结果可在 90 秒内复用。退出学校登录会清除查询记录，已保存的课表仍可查看。
+- 课表壁纸仅在本机处理。应用保存一份缩小后的图片，分享课表、桌面小组件和课表备份均不含这张照片。
 - 图片、日历和备份均为明文文件。分享或反馈前请移除个人信息，不要提交账号、凭据、成绩、证书或私钥。仓库截图使用演示数据。
 - 小组件使用本机保存的日期、时间、课程或日程名称与地点。添加前请确认这些内容适合在桌面显示。
-- 应用每次冷启动自动检查一次新版本，优先访问 Gitee，连接失败时尝试 GitHub 和官网。发现新版会显示更新日志，也可在「我的 → 应用更新」手动检查。点下载后，莞课会在应用内下载并校验安装包。Android 还会核对包名和签名，校验通过后打开系统安装确认页。iPhone 和 iPad 通过分享菜单保存或打开未签名 IPA，需自行签名后安装。
+- 应用每次冷启动自动检查一次新版本，优先访问 Gitee，连接失败时尝试 GitHub 和官网。发现新版会显示更新日志，也可在「我的 → 检查更新」手动检查。点下载后，莞课会在应用内下载并校验安装包。Android 还会核对包名和签名，校验通过后打开系统安装确认页。iPhone 和 iPad 通过分享菜单保存或打开未签名 IPA，需自行签名后安装。
 
 ## 构建与测试
 
@@ -100,20 +118,20 @@
 
 **Android**　使用 PowerShell 7、JDK 17、Android SDK Platform 36 和 Build Tools 36，设置 `JAVA_HOME` 与 `ANDROID_SDK_ROOT`，在项目根目录运行 `./build-android.ps1`。本地构建使用独立签名。
 
-**iPhone 和 iPad**　在 Mac 上用 Xcode 26 或更高版本打开 [Guanke.xcodeproj](ios/Guanke.xcodeproj)。`bash ios/smoke.sh` 构建通用 IPA 并执行模拟器检查。可使用 `python3 -B tests/check_ipa.py 文件路径.ipa` 检查未签名包结构。仓库提供[手动构建工作流](.github/workflows/apple.yml)。
+**iPhone 和 iPad**　在 Mac 上用 Xcode 26 或更高版本打开 [Guanke.xcodeproj](ios/Guanke.xcodeproj)。`bash ios/smoke.sh` 构建未签名通用 IPA。需要同时在模拟器上验证时，运行 `bash ios/smoke.sh --verify`。可使用 `python3 -B tests/check_ipa.py 文件路径.ipa` 检查未签名包结构。仓库提供[手动构建工作流](.github/workflows/apple.yml)。模拟器随所选 Mac 使用 arm64 或 x86_64，供安装的 IPA 始终使用 ARM64。
 
 **测试**　需要 Node.js 22 或更新版本、JDK 17 和 Playwright Core 对应的 Chromium、WebKit。用例使用模拟页面与虚构记录，不需要学校账号。
 
 ```sh
-node --test --test-concurrency=1 tests/academic-bridge.cjs tests/academic-progress.cjs tests/academic-ui.cjs tests/android-ux.cjs tests/apple-ux.cjs tests/arrangement.cjs tests/bridge-observation.cjs tests/browser.cjs tests/dashboard.cjs tests/dashboard-ui.cjs tests/dashboard-cache.cjs tests/embedded.cjs tests/grade-analysis.cjs tests/grade-layout.cjs tests/identity.cjs tests/native.cjs tests/native-queries.cjs tests/native-read-channel.cjs tests/notice-parser.cjs tests/notices.cjs tests/outline.cjs tests/planner.cjs tests/profile.cjs tests/queries.cjs tests/query-filters.cjs tests/query-latency.cjs tests/reader.cjs tests/site-previews.cjs tests/sports.cjs tests/study.cjs tests/study-speed.cjs tests/sync.cjs tests/sync-live.cjs tests/updates.cjs tests/verify.cjs tests/widget-timeline.cjs
+node --test --test-concurrency=1 tests/academic-bridge.cjs tests/academic-layout.cjs tests/academic-progress.cjs tests/academic-ui.cjs tests/academics.cjs tests/academics-ui.cjs tests/android-ux.cjs tests/apple-ux.cjs tests/arrangement.cjs tests/bridge-observation.cjs tests/browser.cjs tests/centers.cjs tests/dashboard.cjs tests/dashboard-cache.cjs tests/dashboard-ui.cjs tests/embedded.cjs tests/glass-android.cjs tests/grade-analysis.cjs tests/grade-android.cjs tests/grade-layout.cjs tests/identity.cjs tests/native.cjs tests/native-queries.cjs tests/native-read-channel.cjs tests/notice-parser.cjs tests/notices.cjs tests/outline.cjs tests/planner.cjs tests/profile.cjs tests/profile-layout.cjs tests/queries.cjs tests/query-filters.cjs tests/query-latency.cjs tests/query-pages.cjs tests/reader.cjs tests/semester.cjs tests/site-previews.cjs tests/sports.cjs tests/study.cjs tests/study-speed.cjs tests/sync.cjs tests/sync-live.cjs tests/timetable-android.cjs tests/updates.cjs tests/verify.cjs tests/widget-timeline.cjs
 ```
 
 ## 数据来源与致谢
 
 - [2025–2026 学年校历](https://yjs.dgut.edu.cn/info/1027/12296.htm) · [2026–2027 学年校历](https://yjs.dgut.edu.cn/info/1027/22486.htm) · [作息时间](https://jwdy.dgut.edu.cn/zxsj/) · [教学大纲通知](https://jwb.dgut.edu.cn/info/1101/30541.htm) · [学籍管理规定](https://jwb.dgut.edu.cn/info/1211/33201.htm) · [节假日数据](https://github.com/NateScarlet/holiday-cn)。节假日标记供参考，具体上课安排请以校方通知为准。
-- Android 玻璃交互参考[教务助手](https://github.com/znjhahaha/zhengfang-apk)，在 Android 原生视图中移植了 [Kyant Backdrop 2.0.2](https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.2/backdrop) 的折射和高光效果（[Apache 2.0](android/Kyant-LICENSE.txt)）。
+- Android 的圆角、控件层级与按压动效参考 [Mochi Compose 设计说明](https://github.com/feice11/mochi-compose/blob/main/README.zh-CN.md)，使用原生 View 实现。
+- Android 玻璃交互参考[教务助手](https://github.com/znjhahaha/zhengfang-apk)，在 Android 原生视图中移植了 [Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.0/backdrop) 的折射、高光和弹簧动效（[Apache 2.0](android/Kyant-LICENSE.txt)）。
 - 图标采用 [Lucide](web/Lucide-LICENSE.txt)，表格解析使用 [SheetJS CE](web/SheetJS-LICENSE.txt)。
-
 - 首页的公开信息来自[学校公告](https://www.dgut.edu.cn/index/tzgg.htm)和[教务部通知](https://jwb.dgut.edu.cn/tzgg/jwtz.htm)。标题与日期保存在本机，正文摘录按需加载。
 
 ## 开源许可
@@ -134,73 +152,28 @@ node --test --test-concurrency=1 tests/academic-bridge.cjs tests/academic-progre
 
 ## 更新日志
 
-### 3.2.4
+### 3.2.5
 
-- 新增个人首页，显示下一节课、上下课倒计时和今日课程时间轴，平板横屏采用双栏布局。
-- 首页同步学校和教务部的公开通知，支持按来源筛选和查看正文摘录。
-- 日程并入首页，在「全部安排」中查看和编辑课程、考试、作业与活动。
-- 首页可查看近期考试、已修学分和平均学分绩点。成绩分析支持按学期、课程类别查看计算明细。
-- 支持桌面小组件。Android 可在应用内发起添加，iPhone 和 iPad 提供三种尺寸。
-- 优化课表切换和分享预览，修复部分苹果设备无法编辑日程的问题。教学大纲支持滑动翻阅 PDF。
-- 优化教务查询与安卓玻璃动效。启动时优先通过 Gitee 检查更新，发现新版时展示更新内容。
+- 新增整屏壁纸预览和课程配色，点周次即可选周。
+- 优化安卓底栏实时模糊、平板布局和面板高度，返回时保留上一级页面。
+- 精简个人中心，新增全局设置和学期报告。
+- 成绩支持预加载和分类色标，新增绩点试算、学期趋势及学分缺口分析。
+- 改进桌面小组件和应用更新。
+
+<details>
+<summary>3.2.4</summary>
+
+- 首页整合日程、课程倒计时、近期考试和校园通知。
+- 新增桌面小组件、课表分享预览和教学大纲 PDF 滑动阅读。
+- 优化成绩分析，支持在应用内查看新版内容。
+
+</details>
 
 <details>
 <summary>3.2.3</summary>
 
-- 课表同步完成后即可查看，调停课在后台核对。支持按学年和学期查看校历。
-- 课程、考试与日程共用新增入口。改进手机和平板的课表翻页、日期切换和间距设置。
-- 优化课程成绩分项和绩点统计，成绩分批显示，减少重复加载。
-- 改进学业进度展示，修复学业对比选项联动，查询空闲教室时可快速切回近期查看过的周次。
-- 优化安卓导航栏的实时模糊和切换动画，新增校园网站入口、更新备用线路与换号提示。
-
-</details>
-
-<details>
-<summary>3.2.2</summary>
-
-- 新增学籍与毕业查询、学业对比及个人成绩分析。
-- 支持补课安排、考试提醒、空闲时段查询和课表图片预览。
-- 改进 Android 玻璃动效、教学大纲检索、文档预览和成绩明细。
-- 修复部分设备启动异常、切周后课表不显示及 iPad 翻页卡顿。
-
-</details>
-
-<details>
-<summary>3.2.1</summary>
-
-- 新增上课提醒、校历与节假日标记。
-- 改进登录回跳和应用更新检查，提升安装包兼容性。
-
-</details>
-
-<details>
-<summary>3.2.0</summary>
-
-- 新增课表样式设置、日程分类和教学大纲检索。
-- 改进文档预览与深浅色适配。
-
-</details>
-
-<details>
-<summary>3.1.1</summary>
-
-- 优化平板横屏布局、成绩查询和应用更新。
-- 扩充教学计划、选课结果与考试查询。
-
-</details>
-
-<details>
-<summary>3.0.0</summary>
-
-- 推出原生课表与日程界面，支持手动同步课表和调停课。
-- 新增课程分项成绩查询。
-
-</details>
-
-<details>
-<summary>2.2.0</summary>
-
-- 新增成绩、考试、考勤、学业进度和教室占用查询。
-- 改进学校登录与版本检查。
+- 课表先显示，调停课在后台核对。
+- 统一课程、考试与日程的添加入口，支持按学期查看校历。
+- 改进成绩分项、学业对比与空闲教室查询。
 
 </details>
