@@ -1080,8 +1080,7 @@ final class NativeUI extends FrameLayout {
             JSONObject draft=first==null?null:first.optJSONObject("style");
             paperSelection=draft==null?-1:draft.optInt("wall");
             if(replace||errors!=paperErrors){
-                if(replace)displayMode.beginDraft();
-                else rejectPaper();
+                if(!replace)rejectPaper();
                 paperTarget=paperSelection;paperErrors=errors;
                 wallpaper.beginDraft();
             }
@@ -1201,7 +1200,6 @@ final class NativeUI extends FrameLayout {
     private void finishPaper(boolean acknowledged){
         boolean applied=paperCommit&&acknowledged;
         removeCallbacks(paperDeadline);
-        displayMode.finishDraft(applied);
         if(applied)wallpaper.confirmDraft();else wallpaper.cancelDraft();
         paperSelection=paperTarget=-1;paperErrors=0;paperCommit=false;
     }

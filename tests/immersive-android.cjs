@@ -14,6 +14,7 @@ test('安卓沉浸显示 · 系统栏临时浮出时仍保护三键、横屏和�
   assert.ok(insets.includes('getStableInset'+side[0].toUpperCase()+side.slice(1)+'()'))
  }
  assert.match(insets,/getInsets\(WindowInsets\.Type\.ime\(\)\)\.bottom/)
+ assert.match(insets,/controlBottom\(Math\.max\(m.bottom,nav.bottom\),m.bottom\)/)
  assert.doesNotMatch(insets,/\.hide\(|requestApplyInsets|postDelayed|windowChanged\(/)
  assert.match(base,/setNavigationBarColor\(android\.graphics\.Color\.TRANSPARENT\)/)
  assert.match(base,/setDecorFitsSystemWindows\(false\)/)
@@ -72,11 +73,17 @@ test('安卓 JVM · 实际沉浸状态机合并配置和焦点事件，尊重临
        void postOnAnimation(Runnable r){ok(queued==null);queued=r;}
        void frame(){Runnable r=queued;queued=null;if(r!=null)r.run();ok(queued==null);}
     }
+    static class Scale{float density=2.25f;Scale getDisplayMetrics(){return this;}}
+    Scale getResources(){return new Scale();}
+    ${base.slice(base.indexOf('int controlBottom('),base.indexOf('void attach('))}
     final Screen ui=new Screen();
     boolean requested,hidden,covered;int originalBehavior;
     ${display.slice(display.indexOf('void covered('),display.lastIndexOf('}'))}
     static void ok(boolean value){if(!value)throw new AssertionError();}
     void run(){
+       ok(controlBottom(108,108)==108 && controlBottom(108,0)==27);
+       ok(controlBottom(54,0)==0 && controlBottom(54,45)==45);
+       ok(controlBottom(0,0)==0 && controlBottom(108,92)==92);
        WindowInsetsController bars=ui.bars;
        changed();windowChanged();ui.frame();ok(bars.hides==0&&bars.shows==0);
        requested=true;ui.focus=false;changed();ok(bars.hides==0);
@@ -90,8 +97,9 @@ test('安卓 JVM · 实际沉浸状态机合并配置和焦点事件，尊重临
        covered(true);ok(bars.shows==1&&bars.behavior==7);
        windowChanged();ui.frame();ok(bars.hides==2&&bars.shows==1);
        covered(false);ok(bars.hides==3);
-       ui.sky.paper=null;changed();ok(bars.shows==2&&bars.behavior==7);
-       ui.sky.paper=new Object();ui.bars=null;changed();ok(!hidden);
+       ui.sky.paper=null;changed();ok(hidden&&bars.shows==1&&bars.behavior==2);
+       requested=false;changed();ok(bars.shows==2&&bars.behavior==7);
+       requested=true;ui.bars=null;changed();ok(!hidden);
        ui.bars=bars;windowChanged();ui.frame();ok(hidden&&bars.hides==4);
        requested=false;changed();ok(!hidden&&bars.behavior==7);
        Build.VERSION.SDK_INT=26;requested=true;changed();ok(ui.flags==14);

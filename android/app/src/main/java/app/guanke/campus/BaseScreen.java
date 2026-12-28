@@ -36,6 +36,13 @@ abstract class BaseScreen extends Activity {
             w.getDecorView().setSystemUiVisibility(flags);
         }
     }
+    // Only shrink a hidden navigation strip. Visible controls, cutouts and
+    // the keyboard keep their own insets. A three-button device keeps a small
+    // buffer so the centre of a tab stays above the transient navigation row.
+    int controlBottom(int stable,int visible){
+        int inset=Math.max(0,stable-Math.round(36*getResources().getDisplayMetrics().density));
+        return Math.max(visible,inset);
+    }
     void attach(View root){
         // Both the local UI and the school portal may contain student data.
         // Opt out of task snapshots before attaching content. On older APIs
@@ -67,7 +74,7 @@ abstract class BaseScreen extends Activity {
                 android.graphics.Insets nav=i.getInsetsIgnoringVisibility(
                         WindowInsets.Type.navigationBars()|WindowInsets.Type.tappableElement());
                 layoutSystemSpace(v,Math.max(m.left,nav.left),m.top,Math.max(m.right,nav.right),
-                        Math.max(m.bottom,nav.bottom),i.getInsets(WindowInsets.Type.ime()).bottom);
+                        controlBottom(Math.max(m.bottom,nav.bottom),m.bottom),i.getInsets(WindowInsets.Type.ime()).bottom);
                 return WindowInsets.CONSUMED;
             }
             int bottom=i.getSystemWindowInsetBottom();
@@ -80,7 +87,9 @@ abstract class BaseScreen extends Activity {
                 left=Math.max(left,c.getSafeInsetLeft());top=Math.max(top,c.getSafeInsetTop());
                 right=Math.max(right,c.getSafeInsetRight());bar=Math.max(bar,c.getSafeInsetBottom());
             }
-            layoutSystemSpace(v,left,top,right,bar,bottom>bar?bottom:0);
+            int cutout=Build.VERSION.SDK_INT>=28&&i.getDisplayCutout()!=null?i.getDisplayCutout().getSafeInsetBottom():0;
+            int visible=Math.max(cutout,Math.min(bottom,bar));
+            layoutSystemSpace(v,left,top,right,controlBottom(bar,visible),bottom>bar?bottom:0);
             return i.consumeSystemWindowInsets();
         });
         setContentView(root);

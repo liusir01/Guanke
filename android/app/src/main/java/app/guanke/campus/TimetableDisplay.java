@@ -16,29 +16,24 @@ final class TimetableDisplay {
     private final SharedPreferences preferences;
     // "hidden" records our last request, not the system's current visibility.
     // Android may re-create the bar controller after a configuration change.
-    private boolean requested,hidden,covered,trial;
+    private boolean requested,hidden,covered;
     private int originalBehavior;
 
     TimetableDisplay(NativeUI root){
         ui=root;
         preferences=root.host.getSharedPreferences("timetable-display",Context.MODE_PRIVATE);
-        requested=preferences.getBoolean("immersive",false);
+        requested=preferences.getBoolean("immersive",true);
     }
-    void beginDraft(){trial=requested;}
-    void finishDraft(boolean apply){
-        if(apply&&trial!=requested){
-            requested=trial;
-            preferences.edit().putBoolean("immersive",requested).apply();
-            if(requested)ui.notice("查看课表时从边缘滑入，可唤出系统栏");
-            refresh();
-        }
-        trial=requested;
-    }
-    View setting(){
+    boolean previewImmersive(){return requested;}
+    GlassSwitch setting(){
         HashMap<String,Object> values=new HashMap<>();
-        values.put("title","沉浸显示");values.put("on",trial);values.put("glyph","monitor-smartphone");
+        values.put("title","底栏沉浸");values.put("on",requested);values.put("glyph","monitor-smartphone");
         return new GlassSwitch(ui,new JSONObject(values),true,toggle,enabled->{
-            if(!ui.applyingPaper())trial=enabled;
+            if(enabled==requested)return;
+            requested=enabled;
+            preferences.edit().putBoolean("immersive",requested).apply();
+            if(requested)ui.notice("从屏幕边缘滑入可唤出系统导航栏");
+            refresh();
         });
     }
     void covered(boolean value){
@@ -61,8 +56,7 @@ final class TimetableDisplay {
     private void refresh(){refresh(false);}
     @SuppressWarnings("deprecation")
     private void refresh(boolean force){
-        boolean hide=requested&&!covered&&ui.getBackground() instanceof GlassMaterial.Sky&&
-                ((GlassMaterial.Sky)ui.getBackground()).paper!=null;
+        boolean hide=requested&&!covered;
         if(hide==hidden&&(!force||!hide))return;
         if(hide&&!ui.hasWindowFocus())return;
         if(Build.VERSION.SDK_INT>=30){

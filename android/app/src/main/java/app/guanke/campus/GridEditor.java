@@ -182,7 +182,6 @@ final class GridEditor {
                     .setMessage("点「应用」后移除本机壁纸，相册里的原图会保留。")
                     .setPositiveButton("移除",(d,w)->ui.wallpaper.remove()),true));
         }
-        if(style.optInt("wall")!=0)ui.place(group,ui.displayMode.setting(),14);
         return group;
     }
 }

@@ -46,11 +46,15 @@ test('二级页面 · 方向仅在换页时使用，保留可取消的原生菜�
  assert.match(panels,/menu\.setOnDismissListener\(\(\)->trigger\.removeOnAttachStateChangeListener/)
  assert.match(get('GridEditor'),/GlassRoute\.present\(ui,sheet\)/)
 })
-test('课表沉浸显示 · 只收起本窗口导航栏，离开带壁纸的课表或进认证页自动恢复',()=>{
+test('底栏沉浸 · 默认覆盖四个原生页，保留原设置，进入学校认证自动恢复',()=>{
  const get=name=>fs.readFileSync(path.join(dir,name+'.java'),'utf8')
  const display=get('TimetableDisplay')
- assert.match(display,/getBoolean\("immersive",false\)/)
- assert.match(display,/requested&&!covered[\s\S]*\.paper!=null/)
+ assert.match(display,/getBoolean\("immersive",true\)/)
+ assert.match(display,/boolean hide=requested&&!covered;/)
+ assert.match(display,/preferences\.edit\(\)\.putBoolean\("immersive",requested\)\.apply\(\)/)
+ assert.match(get('SettingsPanel'),/add\(appearance,styleSwitch\(ui\.displayMode\.setting\(\)/)
+ assert.doesNotMatch(get('GridEditor'),/displayMode\.setting\(/)
+ assert.doesNotMatch(display,/\.paper!=null|FLAG_FULLSCREEN/)
  assert.match(display,/BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE/)
  assert.match(display,/bars\.hide\(WindowInsets.Type.navigationBars\(\)\)/)
  assert.match(display,/bars\.show\(WindowInsets.Type.navigationBars\(\)\)[\s\S]*setSystemBarsBehavior\(originalBehavior\)/)

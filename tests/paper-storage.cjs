@@ -11,13 +11,13 @@ test('安卓 · 草稿和课表分别读取照片，桥接消息只含选项',()
  assert.doesNotMatch(wall,/Base64|evaluateJavascript|takePersistableUriPermission/)
 })
 
-test('安卓 · 只有当前申请收到应用成功回执后才提交壁纸和沉浸显示',()=>{
+test('安卓 · 只有当前申请收到应用成功回执后才提交壁纸',()=>{
  const ui=source('NativeUI')
  assert.match(ui,/paperTarget!=paperSelection\|\|paperSelection<0/)
  assert.match(ui,/finishPaper\(key\.startsWith\("gridStyle\|"\)&&panel\.optBoolean\("paperApplied"\)\)/)
- assert.match(ui,/boolean applied=paperCommit&&acknowledged;[\s\S]*displayMode\.finishDraft\(applied\);[\s\S]*if\(applied\)wallpaper\.confirmDraft\(\);else wallpaper\.cancelDraft\(\)/)
+ assert.match(ui,/boolean applied=paperCommit&&acknowledged;[\s\S]*if\(applied\)wallpaper\.confirmDraft\(\);else wallpaper\.cancelDraft\(\)/)
  assert.match(ui,/void hidePanel\(\)\{\s+if\(panelKey\.startsWith\("gridPaper\|"\)\)finishPaper\(false\)/)
- assert.match(ui,/errors!=paperErrors[\s\S]*else rejectPaper\(\)/)
+ assert.match(ui,/errors!=paperErrors[\s\S]*if\(!replace\)rejectPaper\(\)/)
  assert.match(ui,/postDelayed\(paperDeadline,16000\)/)
  assert.match(ui,/postDelayed\(paperDeadline,30000\)/)
  assert.match(ui,/void rejectPaper\(\)\{\s+removeCallbacks\(paperDeadline\);\s+paperCommit=false;\s+wallpaper\.rejectDraft\(\)/)

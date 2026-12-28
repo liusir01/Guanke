@@ -44,3 +44,87 @@ test('壁纸预览 · 缩略图可放大，预览禁用课表操作，关闭和�
  assert.match(code,/getInsetsIgnoringVisibility\(WindowInsets\.Type\.systemBars\(\)\|WindowInsets\.Type\.displayCutout\(\)\)/)
  assert.match(code,/WindowGlass\.enter\(view\.screen,ui\.motion\(\)\)/)
 })
+
+test('放大预览 · 仅独立窗口使用沉浸草稿，保留状态栏、退出路径和系统边缘手势',()=>{
+ assert.match(code,/previewWindow=expanded\?owner\.getWindow\(\):null/)
+ assert.match(code,/immersive=expanded&&ui\.displayMode\.previewImmersive\(\);/)
+ assert.doesNotMatch(code,/ui\.host\.getWindow\(|ui\.displayMode\.(finishDraft|covered)|FLAG_FULLSCREEN\b|hide\(WindowInsets\.Type\.(statusBars|systemBars)/)
+ assert.match(code,/if\(expanded&&focus\)previewBars\(\)/)
+ assert.match(code,/onConfigurationChanged[\s\S]+hasWindowFocus\(\)[\s\S]+previewBars\(\)/)
+ assert.match(code,/setNavigationBarColor\(Color\.TRANSPARENT\)/)
+ assert.match(code,/setNavigationBarContrastEnforced\(false\)/)
+ assert.match(code,/setNavigationBarDividerColor\(Color\.TRANSPARENT\)/)
+ const listener=code.slice(code.indexOf('private WindowInsets previewInsets'),code.indexOf('private void open('))
+ assert.doesNotMatch(listener,/previewBars\(|\.hide\(|requestApplyInsets|postDelayed/)
+})
+
+test('安卓 JVM · 预览只隐藏导航键，兼容三键、手势和横屏开孔',t=>{
+ const {spawnSync}=require('node:child_process')
+ const exe=name=>process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin',name+(process.platform==='win32'?'.exe':'')):name
+ if(spawnSync(exe('javac'),['-version']).error?.code==='ENOENT'){t.skip('需要 JDK 或 JAVA_HOME');return}
+ const temp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'paper-bars-'))
+ try{
+  const check=`public class PaperBars {
+   static class Build{static class VERSION{static int SDK_INT;}}
+   static class WindowInsetsController{
+    static final int APPEARANCE_LIGHT_STATUS_BARS=1,APPEARANCE_LIGHT_NAVIGATION_BARS=2,BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE=3;
+    int hidden,behavior;
+    void hide(int type){hidden|=type;}void show(int type){hidden&=~type;}
+    void setSystemBarsBehavior(int value){behavior=value;}
+    void setSystemBarsAppearance(int value,int mask){}
+   }
+   static class View{
+    static final int SYSTEM_UI_FLAG_LAYOUT_STABLE=1,SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN=2,SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION=4,
+     SYSTEM_UI_FLAG_HIDE_NAVIGATION=8,SYSTEM_UI_FLAG_IMMERSIVE_STICKY=16,SYSTEM_UI_FLAG_LIGHT_STATUS_BAR=32,SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR=64;
+    int flags,left,top,right,bottom;
+    void setSystemUiVisibility(int value){flags=value;} int getWindowSystemUiVisibility(){return flags;}
+    void setPadding(int l,int t,int r,int b){left=l;top=t;right=r;bottom=b;}
+   }
+   static class Insets{int left=0,top=28,right=0,bottom;}
+   static class DisplayCutout{
+    int getSafeInsetLeft(){return 31;}int getSafeInsetRight(){return 0;}
+    int getSafeInsetTop(){return 20;}int getSafeInsetBottom(){return 0;}
+   }
+   static class WindowInsets{
+    static class Type{static int navigationBars(){return 2;}static int systemBars(){return 3;}static int displayCutout(){return 4;}}
+    Insets live=new Insets(),stable=new Insets();
+    Insets getInsets(int type){return live;}Insets getInsetsIgnoringVisibility(int type){return stable;}
+    int getStableInsetBottom(){return stable.bottom;} int getSystemWindowInsetBottom(){return live.bottom;}
+    int getStableInsetTop(){return 28;} int getSystemWindowInsetTop(){return 28;}
+    int getStableInsetLeft(){return 0;} int getSystemWindowInsetLeft(){return 0;}
+    int getStableInsetRight(){return 48;}int getSystemWindowInsetRight(){return 0;}
+    DisplayCutout getDisplayCutout(){return new DisplayCutout();}
+   }
+   boolean immersive;
+   PaperBars ui=this,previewWindow=this;
+   int dp(int size){return size;}boolean night(){return false;}
+   View v=new View();View getDecorView(){return v;}
+   WindowInsetsController bars=new WindowInsetsController();WindowInsetsController getInsetsController(){return bars;}
+   ${code.slice(code.indexOf('private void previewBars()'),code.indexOf('@Override public void onWindowFocusChanged'))}
+   ${code.slice(code.indexOf('private WindowInsets previewInsets'),code.indexOf('private void open('))}
+   static void check(boolean ok){if(!ok)throw new AssertionError();}
+   void verify(int sdk,int nav){
+    Build.VERSION.SDK_INT=sdk;
+    WindowInsets i=new WindowInsets();i.stable.bottom=nav;
+    immersive=true;previewBars();previewInsets(v,i);
+    check(v.top==28&&v.bottom==5&&v.right==0);
+    if(sdk>=30){
+     check(bars.hidden==2&&bars.behavior==3);
+     i.live.bottom=nav;previewInsets(v,i);check(v.bottom==nav);
+    }else{
+     check((v.flags&24)==24);check(v.left==(sdk>=28?31:0));
+    }
+    immersive=false;previewBars();previewInsets(v,i);
+    check(v.top==28&&v.bottom==nav&&bars.hidden==0&&(v.flags&24)==0);
+   }
+   public static void main(String[] args){
+    for(int sdk:new int[]{26,28,29,30,36})for(int nav:new int[]{24,48})new PaperBars().verify(sdk,nav);
+   }
+  }`
+  fs.writeFileSync(path.join(temp,'PaperBars.java'),check)
+  for(const [name,args] of [['javac',['-encoding','UTF-8','PaperBars.java']],['java',['-cp','.','PaperBars']]]){
+   const r=spawnSync(exe(name),args,{cwd:temp,encoding:'utf8',timeout:15000})
+   assert.equal(r.status,0,r.stderr||String(r.error))
+  }
+ }finally{fs.rmSync(temp,{recursive:true,force:true})}
+})

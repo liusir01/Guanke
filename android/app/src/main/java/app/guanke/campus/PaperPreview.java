@@ -15,6 +15,8 @@ final class PaperPreview extends FrameLayout {
     private final NativeUI ui;
     private final JSONObject style;
     private final boolean expanded;
+    private final Window previewWindow;
+    private final boolean immersive;
     private final LinearLayout screen;
     private final WeekPager pager;
     private GridTheme paper;
@@ -26,7 +28,7 @@ final class PaperPreview extends FrameLayout {
         box.setPadding(0,ui.dp(8),0,ui.dp(6));
         // Keep both sliders above the sticky actions on phones. Short
         // windows can still scroll the sheet and open the actual-size view.
-        int space=ui.getHeightLimit()-ui.dp(415);
+        int space=ui.getHeightLimit()-ui.dp(366);
         int h=Math.max(ui.dp(184),Math.min(space,Math.min(ui.dp(320),ui.safeHeight()/3)));
         int small=Math.min(ui.getWidth(),ui.getHeight()),large=Math.max(ui.getWidth(),ui.getHeight());
         float ratio=large>0?Math.max(.44f,Math.min(.57f,small/(float)large)):.48f;
@@ -91,8 +93,10 @@ final class PaperPreview extends FrameLayout {
     private PaperPreview(NativeUI app,JSONObject row,Dialog owner){
         super(app.host);
         ui=app;expanded=owner!=null;
+        previewWindow=expanded?owner.getWindow():null;
         JSONObject week=copy(row.optJSONObject("week"));
         style=copy(row.optJSONObject("style"));
+        immersive=expanded&&ui.displayMode.previewImmersive();
         JSONArray boards=week.optJSONArray("boards"),times=week.optJSONArray("times");
         JSONObject board=boards==null?null:boards.optJSONObject(1);
         try{week.put("style",style);}catch(JSONException e){throw new IllegalArgumentException(e);}
@@ -239,6 +243,67 @@ final class PaperPreview extends FrameLayout {
 
     @Override public boolean onInterceptTouchEvent(MotionEvent e){return !expanded;}
 
+    // All bar requests belong to the independent dialog. Dismissing it returns
+    // control to the settings window without touching the saved preference.
+    @SuppressWarnings("deprecation")
+    private void previewBars(){
+        if(previewWindow==null)return;
+        if(Build.VERSION.SDK_INT>=30){
+            WindowInsetsController bars=previewWindow.getInsetsController();
+            if(bars==null)return;
+            int icons=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            bars.setSystemBarsAppearance(ui.night()?0:icons,icons);
+            if(immersive){
+                bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                bars.hide(WindowInsets.Type.navigationBars());
+            }else bars.show(WindowInsets.Type.navigationBars());
+        }else{
+            int flags=View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                |View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+            if(!ui.night())flags|=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            if(immersive)flags|=View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            previewWindow.getDecorView().setSystemUiVisibility(flags);
+        }
+    }
+
+    @Override public void onWindowFocusChanged(boolean focus){
+        super.onWindowFocusChanged(focus);
+        if(expanded&&focus)previewBars();
+    }
+
+    @Override protected void onConfigurationChanged(android.content.res.Configuration config){
+        super.onConfigurationChanged(config);
+        if(expanded&&hasWindowFocus()){
+            previewBars();
+            requestApplyInsets();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private WindowInsets previewInsets(View view,WindowInsets insets){
+        // The dock is illustrative and cannot receive taps. A hidden or
+        // transient navigation bar need not reserve a permanent three-key gap.
+        int left,top,right,bottom;
+        if(Build.VERSION.SDK_INT>=30){
+            Insets safe=immersive?insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout())
+                :insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            left=safe.left;top=safe.top;right=safe.right;bottom=safe.bottom;
+        }else{
+            boolean hidden=immersive&&(view.getWindowSystemUiVisibility()&View.SYSTEM_UI_FLAG_HIDE_NAVIGATION)!=0;
+            top=Math.max(insets.getSystemWindowInsetTop(),insets.getStableInsetTop());
+            left=hidden?0:Math.max(insets.getSystemWindowInsetLeft(),insets.getStableInsetLeft());
+            right=hidden?0:Math.max(insets.getSystemWindowInsetRight(),insets.getStableInsetRight());
+            bottom=hidden?0:Math.max(insets.getSystemWindowInsetBottom(),insets.getStableInsetBottom());
+            if(Build.VERSION.SDK_INT>=28&&insets.getDisplayCutout()!=null){
+                DisplayCutout cutout=insets.getDisplayCutout();
+                left=Math.max(left,cutout.getSafeInsetLeft());top=Math.max(top,cutout.getSafeInsetTop());
+                right=Math.max(right,cutout.getSafeInsetRight());bottom=Math.max(bottom,cutout.getSafeInsetBottom());
+            }
+        }
+        view.setPadding(left,top,right,immersive?Math.max(bottom,ui.dp(5)):bottom);
+        return insets;
+    }
+
     private void open(JSONObject row){
         if(dialog!=null||ui.host.isFinishing()||ui.host.isDestroyed()||!isAttachedToWindow())return;
         Dialog full=new Dialog(ui.host,ui.night()?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
@@ -251,26 +316,30 @@ final class PaperPreview extends FrameLayout {
         Window window=full.getWindow();
         if(window==null)return;
         window.setWindowAnimations(0);
-        if(Build.VERSION.SDK_INT>=29)window.setNavigationBarContrastEnforced(false);
-        if(Build.VERSION.SDK_INT>=30){
-            window.setDecorFitsSystemWindows(false);
-            window.setStatusBarColor(Color.TRANSPARENT);
-            window.setNavigationBarColor(Color.TRANSPARENT);
-            view.setOnApplyWindowInsetsListener((v,insets)->{
-                Insets safe=insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-                v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
-                return insets;
-            });
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        if(Build.VERSION.SDK_INT>=28){
+            window.setNavigationBarDividerColor(Color.TRANSPARENT);
+            WindowManager.LayoutParams params=window.getAttributes();
+            params.layoutInDisplayCutoutMode=Build.VERSION.SDK_INT>=30?
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS:
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(params);
         }
+        if(Build.VERSION.SDK_INT>=29){
+            window.setNavigationBarContrastEnforced(false);
+            window.setStatusBarContrastEnforced(false);
+        }
+        if(Build.VERSION.SDK_INT>=30)window.setDecorFitsSystemWindows(false);
+        else view.previewBars();
+        view.setOnApplyWindowInsetsListener(view::previewInsets);
         full.setContentView(view);
         full.setOnDismissListener(d->{if(dialog==full)dialog=null;});
         dialog=full;
         full.show();
         window.setLayout(-1,-1);
-        if(Build.VERSION.SDK_INT>=30&&window.getInsetsController()!=null){
-            int icons=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            window.getInsetsController().setSystemBarsAppearance(ui.night()?0:icons,icons);
-        }
+        if(Build.VERSION.SDK_INT>=30)view.previewBars();
         WindowGlass.enter(view.screen,ui.motion());
     }
 

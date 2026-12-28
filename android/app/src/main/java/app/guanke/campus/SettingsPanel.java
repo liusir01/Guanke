@@ -75,6 +75,7 @@ final class SettingsPanel {
         LinearLayout appearance=group("外观与动效",6);
         add(appearance,link(theme,"monitor",0,false));
         add(appearance,toggle(motion,3));
+        add(appearance,styleSwitch(ui.displayMode.setting(),"monitor-smartphone",2));
         LinearLayout home=group("启动与首页",20);
         add(home,link(start,"panels-top-left",1,false));
         add(home,toggle(news,2));
@@ -140,10 +141,12 @@ final class SettingsPanel {
     }
     private View toggle(JSONObject data,int tone){
         // Keep the switch's full-row touch handling, spring and accessibility role.
-        TextView row=(TextView)ui.components.settingSwitch(data);
+        return styleSwitch((TextView)ui.components.settingSwitch(data),data.optString("glyph"),tone);
+    }
+    private View styleSwitch(TextView row,String glyph,int tone){
         row.setBackground(null);row.setMinHeight(ui.dp(58));
         row.setMaxLines(Integer.MAX_VALUE);
-        row.setCompoundDrawablesRelative(icon(data.optString("glyph"),tone),null,null,null);
+        row.setCompoundDrawablesRelative(icon(glyph,tone),null,null,null);
         row.setCompoundDrawablePadding(ui.dp(12));
         return row;
     }
