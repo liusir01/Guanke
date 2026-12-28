@@ -79,6 +79,22 @@ final class GradePair extends ViewGroup {
             }
         }
     }
+    void alignBadges(){
+        // A long category should not leave a hole under the neighbouring
+        // score. Give both labels the same band if either needs a new line.
+        boolean below=false;
+        for(int i=0;i<getChildCount();i++){
+            View v=getChildAt(i);
+            if(v instanceof Card&&((Card)v).lines[TAG]!=null){below=true;break;}
+        }
+        if(!below)return;
+        for(int i=0;i<getChildCount();i++){
+            View v=getChildAt(i);
+            if(!(v instanceof Card))continue;
+            Card card=(Card)v;
+            if(card.badge!=null){card.lines[TAG]=card.badge;card.badge=null;}
+        }
+    }
     void updateChecks(Panels panels,JSONArray rows,int start){
         for(int i=0;i<getChildCount();i++){
             if(!(getChildAt(i) instanceof Card))continue;

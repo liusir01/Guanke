@@ -193,6 +193,7 @@ static BOOL GKPreferMetadata(BOOL upgrade,BOOL currentUpgrade,NSComparisonResult
 @property(nonatomic,copy) GKReleaseReply reply;
 @property(nonatomic,copy) NSDictionary *bestMetadata;
 @property(nonatomic) NSUInteger expected,nextIndex,bestSource;
+@property(nonatomic,strong) NSDate *downloadDeadline;
 @property(nonatomic) BOOL bestUpgrade,comparing;
 - (void)begin:(NSArray<NSString *> *)sources size:(NSUInteger)size digest:(NSString *)digest reply:(GKReleaseReply)reply;
 @end
@@ -247,6 +248,23 @@ static BOOL GKPreferMetadata(BOOL upgrade,BOOL currentUpgrade,NSComparisonResult
     NSURLSessionDataTask *task=[self.session dataTaskWithRequest:[self requestForURL:url]];
     self.active[@(task.taskIdentifier)]=attempt;
     [task resume];
+    // Reserve time for the remaining mirrors if a connection trickles
+    // indefinitely. A fast failure gives its unused share to later routes.
+    // Only didCompleteWithError may start another package download.
+    if(self.expected&&self.nextIndex<self.sources.count){
+        NSUInteger routes=self.sources.count-attempt.index;
+        NSTimeInterval left=MIN(170.0,MAX(0.0,self.downloadDeadline.timeIntervalSinceNow));
+        __weak NSURLSessionDataTask *pending=task;
+        [self after:left/routes perform:^(GKReleaseTransfer *operation){
+            NSURLSessionDataTask *running=pending;
+            if(!running)return;
+            GKReleaseAttempt *live=operation.active[@(running.taskIdentifier)];
+            if(!live||live.reason||live.body.length==operation.expected)return;
+            live.reason=@"timeout";
+            live.accepted=NO;
+            [running cancel];
+        }];
+    }
     if(!self.expected&&self.nextIndex<self.sources.count){
         NSUInteger standby=self.nextIndex;
         [self after:(self.comparing?0.35:(standby==1?1.8:1.15)) perform:^(GKReleaseTransfer *operation){
@@ -257,6 +275,7 @@ static BOOL GKPreferMetadata(BOOL upgrade,BOOL currentUpgrade,NSComparisonResult
 - (void)begin:(NSArray<NSString *> *)sources size:(NSUInteger)size digest:(NSString *)digest reply:(GKReleaseReply)reply{
     self.sources=sources;
     self.expected=size;
+    if(size)self.downloadDeadline=[NSDate dateWithTimeIntervalSinceNow:170];
     self.digest=digest;
     self.reply=reply;
     self.active=[NSMutableDictionary dictionary];

@@ -3475,11 +3475,19 @@ private struct GradeCard:View {
         return [credit.isEmpty ? "":credit+" 学分",point.isEmpty ? "":"绩点 "+point]
             .filter { !$0.isEmpty }.joined(separator:" · ")
     }
-    private var flag:String { item["flag"]==item["value"] ? "":item["flag"] }
+    private var flag:String {
+        let mark=item["flag"]
+        return mark==item["value"] || mark==item["attribute"] ||
+            item["termHint"].components(separatedBy:" · ").contains(mark) ? "":mark
+    }
     private var context:String {
-        let hint=item["termHint"]
-        let term=item["term"]
-        return term.isEmpty ? hint:(hint.isEmpty || term.contains(hint) ? term:term+"，"+hint)
+        let hint=item["termHint"], term=item["term"]
+        if term.isEmpty { return hint }
+        if !hint.isEmpty && hint != term && !hint.hasSuffix("学期") &&
+            hint.contains(" · "), let attempt=hint.components(separatedBy:" · ").last {
+            return term+"，"+attempt
+        }
+        return term
     }
     private var spoken:String {
         let product=item["creditPoint"].isEmpty ? "":"学分绩点 "+item["creditPoint"]

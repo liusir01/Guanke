@@ -47,7 +47,7 @@ window.GKStudyUI=(()=>{
     if(terms.size===1&&records.length===1)continue
     const compact=term.replace(/^(\d{4})-(?:\d{2})(\d{2})-(\d)$/,'$1–$2 · 第 $3 学期')
     for(const r of records){
-     const more=records.length>1?(/补考|重修|缓考/.exec([r.flag,r.examType].join(' '))?.[0]||r.code):''
+     const more=/补考|重修|缓考/.exec([r.flag,r.examType].join(' '))?.[0]||(records.length>1?r.code:'')
      gradeHints.set(r,[compact,more].filter(Boolean).join(' · '))
     }
    }
@@ -654,11 +654,12 @@ window.GKStudyUI=(()=>{
   const entry=gradeIndex?.get(x),{label,kind}=courseBadge(x,entry)
   const value=(entry||GKStudy.gradeValues(x)).creditPoint
   const score=x.score||'待公布'
+  const flag=x.flag||/补考|重修|缓考/.exec(x.examType||'')?.[0]||''
   const meta=[x.credit?x.credit+' 学分':'',x.points?'绩点 '+x.points:'',label].filter(Boolean).join(' · ')
   const heading='<b>'+E(x.name)+'</b><span class="gradeScore"><strong data-signal="'+GKStatus.grade(score,x.flag)+'">'+E(score)+'</strong>'+
    (preview?'查询中':I('chevron-right',16))+'</span><small>'+E(meta)+'</small>'
   const detail=preview?div('gradeDetail',heading):btn('parts:'+i,heading,'gradeDetail',[x.name,x.term,score,meta,'查看分项'].filter(Boolean).join('，'))
-  return '<article class="gradeRow" data-grade-kind="'+kind+'" data-flag="'+E(x.flag||'')+'" data-credit="'+E(x.credit||'')+'" data-point="'+E(x.points||'')+'" data-credit-point="'+(value==null?'':fmt(value,3))+'" data-attr="'+E(label)+'" data-course-attr="'+E(x.attribute||'')+'" data-category="'+E(x.category||'')+'" data-term="'+E(x.term||'')+'" data-term-hint="'+E(gradeHints.get(x)||'')+'">'+
+  return '<article class="gradeRow" data-grade-kind="'+kind+'" data-flag="'+E(flag)+'" data-credit="'+E(x.credit||'')+'" data-point="'+E(x.points||'')+'" data-credit-point="'+(value==null?'':fmt(value,3))+'" data-attr="'+E(label)+'" data-course-attr="'+E(x.attribute||'')+'" data-category="'+E(x.category||'')+'" data-term="'+E(x.term||'')+'" data-term-hint="'+E(gradeHints.get(x)||'')+'">'+
    (!preview&&gradePick?'<label class="studyCheck"><input type="checkbox" data-include="'+i+'" aria-label="计入 '+E(x.name)+'" '+(hidden.has(x)?'':'checked')+'></label>':'')+
    detail+'</article>'
  }

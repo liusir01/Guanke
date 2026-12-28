@@ -192,8 +192,10 @@ function gradeCategory(r){
   const domain=words.find(x=>!elective.test(x))
   const prefix=normalized(r.name).match(/^\((面授公选|网络公选|线上公选|公共选修|混合公选|公选)\)/)?.[1]
   if(domain)title=domain+mode
-  else if(prefix)title=prefix==='公选'?'公共选修':prefix
-  else title=general?'通识选修':mode
+  else if(prefix){
+   const inferred=prefix==='公选'?'公共选修':prefix
+   title=mode==='选修'?inferred:inferred.endsWith('公选')?inferred+'（'+mode+'）':inferred.replace(/选修$/,'')+mode
+  }else title=general?'通识'+mode:mode
  }
  if(!title)title=labels.join(' · ')||(general?'通识选修':'未注明类别')
  if(general&&!title.includes(general))title+=' · '+general

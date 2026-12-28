@@ -363,6 +363,40 @@ test('手动检查显示明确结果、可重试、忽略过时回调，关闭�
   finish({type:'verify'});a.match(g.body,/安装包校验失败/)
  }
 })
+test('跨启动检查 · 上一轮仅有版本号不阻止领取已发布的升级文件，同版文件仍防替换',()=>{
+ for(const android of [true,false]){
+  const saved=new Map(),first=updateSession(android,saved)
+  first.launch()
+  first.app.gkRelease({type:'metadata',id:first.jobs.at(-1).id,origin:'gitee',release:{...release('3.4.0'),assets:[]}})
+  a.match(first.view().title,/正在发布/)
+  const next=updateSession(android,saved)
+  a.equal(next.view().ready,false)
+  next.launch()
+  next.respond('snapshot','3.3.0','## 本次更新\n- 新颜色标签')
+  a.equal(next.view().ready,true)
+  a.match(next.view().title,/发现新版本 3\.3\.0/)
+  a.deepEqual([...next.view().changes],['新颜色标签'])
+  const previous=JSON.parse(saved.get('guanke-updates-v1')).latest
+  const incomplete=updateSession(android,saved)
+  incomplete.launch()
+  incomplete.app.gkRelease({type:'metadata',id:incomplete.jobs.at(-1).id,origin:'gitee',release:{...release('3.4.0'),assets:[]}})
+  a.deepEqual(JSON.parse(saved.get('guanke-updates-v1')).latest,previous)
+  incomplete.action('versionDownload')
+  a.equal(incomplete.jobs.at(-1).v,'3.3.0')
+  a.equal(incomplete.jobs.at(-1).hash,previous.hash)
+  a.equal(incomplete.jobs.at(-1).assetId,android?4567:4568)
+ }
+})
+test('iOS 下载 · 给剩余线路分配时间，释放已结束的任务并沿用串行回调',()=>{
+ const ios=src('ios/Guanke.m').split('@implementation GKReleaseTransfer')[1].split('@end')[0]
+ a.match(ios,/if\(size\)self\.downloadDeadline=\[NSDate dateWithTimeIntervalSinceNow:170\]/)
+ a.match(ios,/routes=self\.sources\.count-attempt\.index;/)
+ a.match(ios,/__weak NSURLSessionDataTask \*pending=task;/)
+ const guard=ios.split('after:left/routes perform:')[1].split('}];')[0]
+ a.match(guard,/live=operation.active\[@\(running.taskIdentifier\)\]/)
+ a.match(guard,/live\.accepted=NO;\s*\[running cancel\]/)
+ a.doesNotMatch(guard,/nextSource/)
+})
 test('备用清单仅传递安全的附件编号，落后的副本不得覆盖新版或已就绪的文件',()=>{
  for(const android of [true,false]){
   const store=new Map(),sent=[]

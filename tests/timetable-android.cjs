@@ -6,6 +6,17 @@ const root=path.resolve(__dirname,'..')
 const source=name=>fs.readFileSync(path.join(root,name),'utf8')
 const android='android/app/src/main/java/app/guanke/campus/'
 const pager=source(android+'WeekPager.java')
+const panels=source(android+'Panels.java')
+
+test('小屏教室 · 只在短地点超宽时调整，换行不减少标题行数并保留读屏全名',()=>{
+ const card=panels.slice(panels.indexOf('LinearLayout course('),panels.indexOf('TextView courseText('))
+ assert.match(card,/shortRoom=place!=null&&!wide&&room.length\(\)<=6/)
+ assert.match(card,/if\(shortRoom\)fitRoom\(place,room,inner\)/)
+ assert.match(card,/int left=cellHeight-reserved-text\.getLineBottom\(lines-1\)-added/)
+ assert.match(card,/if\(left>=0&&place\.getLayout\(\)\.getLineCount\(\)==2/)
+ assert.match(card,/budget=cellHeight-2\*py-reserved-added/)
+ assert.match(card,/String location=c\.optString\("place"\)[\s\S]*card\.setContentDescription\(.*location/)
+})
 
 test('周课表 · 课程、日期、长按与格线共用实测边界，节次栏不扣除课程间距',()=>{
  assert.match(pager,/TimetableMetrics\.dayAt\(e\.getX\(\),boardWidth,side,cols\)/)
@@ -88,8 +99,21 @@ test('安卓 JVM · 五列七列逐像素命中，快速甩动、反向、取消
 import static app.guanke.campus.TimetableMetrics.*;
 public class CheckTable {
     ${pager.slice(pager.indexOf('static float edgePull('),pager.indexOf('void move(float distance)'))}
+    ${panels.slice(panels.indexOf('static float roomScale('),panels.indexOf('private void fitRoom('))}
     static void ok(boolean pass){if(!pass)throw new AssertionError();}
     public static void main(String[] args){
+        // 320dp, seven days, 360dpi, 1.12x. Exercise the fitting bounds with
+        // synthetic advances for 6B203, 体育馆, and a six-character identifier.
+        for(float width:new float[]{73f,75.6f,85f}){
+            float size=roomSize(25.2f,2.25f,width,68);
+            float adjusted=width*size/25.2f,scale=roomScale(adjusted,68);
+            ok(size>=25.2f*.92f&&size<=25.2f&&scale>=.85f&&scale<=1);
+            ok(adjusted*scale<=68);
+        }
+        ok(roomSize(25.2f,2.25f,75,98)==25.2f&&roomScale(75,98)==1);
+        ok(roomSize(22.5f,2.25f,140,30)>=9.5f*2.25f);
+        ok(roomBreak("6B203")==2&&roomBreak("10B203")==3&&roomBreak("体育馆")==2);
+        ok(roomBreak("A")==-1&&roomBreak("超过六个字的场地")==-1);
         ok(returnProgress(0)==0&&returnProgress(1)==1);
         ok(paneScale(0,0)==1&&edgePull(0,0)==0);
         float previous=0;

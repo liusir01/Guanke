@@ -333,6 +333,9 @@ final class Panels {
         if(!hint.isEmpty()){
             TextView termText=ui.label(hint,11.5f,ui.muted,false,Gravity.START);
             termText.setFontFeatureSettings("tnum");
+            termText.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+            // Keep the term number and its label together in narrow columns.
+            termText.setText(hint.replace("第 ","第\u00a0").replace(" 学期","\u00a0学期"));
             card.line(GradePair.TERM,termText);
         }
         TextView value=ui.label(score,26,signal,true,Gravity.START);
@@ -374,7 +377,7 @@ final class Panels {
         }
         StringBuilder description=new StringBuilder(name);
         String total=r.optString("creditPoint");
-        for(String part:new String[]{spokenTerm,"成绩 "+score,remark.isEmpty()||spokenTerm.endsWith("，"+remark)?"":remark,category,detail,
+        for(String part:new String[]{spokenTerm,"成绩 "+score,category,detail,
                 total.isEmpty()?"":"学分绩点 "+total,preview?"正在核对":"查看分项得分"}){
             if(!part.isEmpty())description.append("，").append(part);
         }
@@ -393,6 +396,7 @@ final class Panels {
         int cellWidth=(available()-(columns-1)*dp(10))/columns;
         GradePair pair=new GradePair(ui,columns);
         for(int i=start;i<end;i++)pair.addView(grade(rows.optJSONObject(i),cellWidth));
+        pair.alignBadges();
         return pair;
     }
     void grades(LinearLayout parent,JSONArray rows,int start,int end){
@@ -433,6 +437,45 @@ final class Panels {
         tray.addView(slider,ui.flex(dp(50)));tray.addView(result,ui.lp(dp(34),-2));return tray;
     }
 
+    // Short room identifiers need their final digits. Keep the original
+    // height where possible, with bounded optical compression on narrow cells.
+    static float roomScale(float width,int space){
+        return width<=space||width<=0?1f:Math.max(.85f,(space-1)/width);
+    }
+    static float roomSize(float size,float density,float width,int space){
+        if(width<=space)return size;
+        float floor=Math.max(size*.92f,9.5f*density);
+        return Math.min(size,Math.max(floor,size*(space-1)/(.85f*width)));
+    }
+    static int roomBreak(String label){
+        int length=label.length();
+        if(length<2||length>6)return -1;
+        // Keep the usual building code and three-digit room on separate lines.
+        if(length>=5&&Character.isDigit(label.charAt(length-1))&&
+                Character.isDigit(label.charAt(length-2))&&Character.isDigit(label.charAt(length-3)))
+            return length-3;
+        int split=(length+1)/2;
+        return Character.isLowSurrogate(label.charAt(split))?-1:split;
+    }
+    private void fitRoom(TextView place,String room,int inner){
+        float width=place.getPaint().measureText(room);
+        if(width<=inner)return;
+        if(width*.85f>inner-1){
+            place.setLetterSpacing(-.025f);
+            width=place.getPaint().measureText(room);
+            float size=place.getTextSize();
+            float adjusted=roomSize(size,ui.density,width,inner);
+            if(width*adjusted/size*.85f>inner){
+                // Compression cannot help. Keep the full type for two lines.
+                place.setLetterSpacing(0);return;
+            }
+            if(adjusted<size){
+                place.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,adjusted);
+                width=place.getPaint().measureText(room);
+            }
+        }
+        place.setTextScaleX(roomScale(width,inner));
+    }
     // The sample and the live board use the same layout. Reserve one line
     // for each requested detail before measuring a long course title.
     LinearLayout course(JSONObject c,JSONObject style,boolean wide,boolean thin,
@@ -464,7 +507,14 @@ final class Panels {
         // a narrow screen. The preferred inset still applies on wider cells.
         int two=(int)Math.ceil(heading.getPaint().measureText("课程"));
         px=Math.min(px,Math.max(0,(cellWidth-two)/2));
+        TextView place=showRoom?courseText(room,caption,ink,wide,1,horizontal):null;
+        boolean shortRoom=place!=null&&!wide&&room.length()<=6;
+        if(shortRoom){
+            int desired=(int)Math.ceil(place.getPaint().measureText(room));
+            px=Math.min(px,Math.max(dp(1),(cellWidth-desired)/2));
+        }
         int inner=Math.max(1,cellWidth-2*px);
+        if(shortRoom)fitRoom(place,room,inner);
         if(!wide){
             JSONArray balanced=c.optJSONArray("balanced");
             int limit=(int)(inner/heading.getPaint().measureText("课"));
@@ -489,9 +539,7 @@ final class Panels {
             clock.setFontFeatureSettings("tnum");extra.add(clock);
         }
         if(tutor!=null)extra.add(tutor);
-        if(showRoom){
-            TextView place=courseText(room,caption,ink,wide,1,horizontal);
-            place.setFontFeatureSettings("tnum");
+        if(place!=null){
             if(wide&&!single&&align==0&&place.getPaint().measureText(room)+dp(17)<inner)
                 Glyph.prefix(place,"map-pin",dp(13),dp(3));
             extra.add(place);
@@ -505,6 +553,23 @@ final class Panels {
         py=Math.min(py,Math.max(0,(cellHeight-reserved-text.getLineBottom(0))/2));
         int budget=cellHeight-2*py-reserved;
         while(lines>1&&text.getLineBottom(lines-1)>budget)lines--;
+        if(shortRoom&&(place.getLayout().getEllipsisCount(0)>0||place.getPaint().measureText(room)>inner)){
+            int split=roomBreak(room);
+            if(split>0){
+                int before=place.getMeasuredHeight();
+                place.setMaxLines(2);place.setText(room.substring(0,split)+"\n"+room.substring(split));
+                place.measure(exact,natural);
+                int added=place.getMeasuredHeight()-before;
+                int left=cellHeight-reserved-text.getLineBottom(lines-1)-added;
+                if(left>=0&&place.getLayout().getLineCount()==2&&place.getLayout().getEllipsisCount(1)==0
+                        &&place.getLayout().getLineWidth(0)<=inner&&place.getLayout().getLineWidth(1)<=inner){
+                    py=Math.min(py,left/2);
+                    budget=cellHeight-2*py-reserved-added;
+                }else{
+                    place.setMaxLines(1);place.setText(room);
+                }
+            }
+        }
         if(tutor!=null&&lines==text.getLineCount()&&tutor.getPaint().measureText(teacher)>inner){
             int before=tutor.getMeasuredHeight();tutor.setMaxLines(2);tutor.measure(exact,natural);
             if(tutor.getMeasuredHeight()-before+text.getLineBottom(lines-1)>budget)tutor.setMaxLines(1);

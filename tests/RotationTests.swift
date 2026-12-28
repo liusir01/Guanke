@@ -102,6 +102,15 @@ final class RotationTests: XCTestCase {
         if control.isHittable { control.coordinate(withNormalizedOffset:CGVector(dx:0.92,dy:0.5)).tap() }
     }
 
+    // UIKit can expose either the visible segment or its accessibility label.
+    // A single character must never match a timetable button elsewhere.
+    private func inspectorButton(_ day: String) -> XCUIElement {
+        let title = "星期" + day
+        let labels = NSPredicate(format: "label IN %@", [title, day] as NSArray)
+        let segment = app.segmentedControls.buttons.matching(labels).firstMatch
+        return segment.exists ? segment : app.buttons[title]
+    }
+
     // Five- and seven-day weeks have different cell widths, but their left
     // edges coincide. Wait for the title, selected column and geometry together.
     private func settled(weeks: [Int], weekday: Int, left: CGFloat) -> Bool {
@@ -131,7 +140,7 @@ final class RotationTests: XCTestCase {
         }
         let origin = monday.frame.minX
         let weekday = app.buttons["gk-day-3"].isSelected ? 2 : 3
-        let button = app.buttons[weekday == 2 ? "星期二" : "星期三"]
+        let button = inspectorButton(weekday == 2 ? "二" : "三")
         XCTAssertTrue(button.waitForExistence(timeout:6))
         button.tap()
         XCTAssertTrue(settled(weeks:[week],weekday:weekday,left:origin), "Inspector did not select the same day on the grid")
@@ -191,7 +200,7 @@ final class RotationTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["本周课量"].waitForExistence(timeout: 8))
         XCTAssertGreaterThan(free.frame.midX, landscape.midX)
         checkSwipes()
-        let midweek = app.buttons["星期三"]
+        let midweek = inspectorButton("三")
         XCTAssertTrue(midweek.waitForExistence(timeout: 6))
         midweek.tap()
         XCTAssertTrue(labeled("当日安排").waitForExistence(timeout: 6))

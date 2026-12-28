@@ -159,8 +159,12 @@
     if(response?.type!=='metadata')throw Error('query')
     const candidate=inspect(response.release,android)
     const backup=response.origin==='snapshot'||response.origin==='gitee'
-    // A lagging mirror cannot replace an installer that is already verified.
-    if(backup&&compare(candidate.v,version)<0||latest&&compare(candidate.v,latest.v)<0||
+    // A version announced without a file is not a usable update. If the
+    // native resolver found a complete upgrade, that file wins over an
+    // announcement, even when the latter has a higher version number.
+    const availableUpgrade=latest?.waiting&&candidate.hash&&compare(candidate.v,version)>0
+    if(backup&&compare(candidate.v,version)<0||latest&&compare(candidate.v,latest.v)<0&&!availableUpgrade||
+       latest?.hash&&candidate.waiting||
        latest?.v===candidate.v&&latest.hash&&(candidate.waiting||candidate.hash!==latest.hash||candidate.size!==latest.size)){
      trouble='版本列表正在更新'
      message='稍后再检查。'

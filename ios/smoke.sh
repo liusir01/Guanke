@@ -19,19 +19,24 @@ xcodebuild -version
 xcrun --sdk iphoneos --show-sdk-version
 node --test tests/widget-timeline.cjs
 smoke_checkpoint "Toolchain and widget checks"
-common=(-project "$project" -target Guanke -configuration Release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO)
+common=(-project "$project" -target Guanke -configuration Release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" ONLY_ACTIVE_ARCH=NO)
 for sdk in iphoneos iphonesimulator; do
-    xcodebuild "${common[@]}" -sdk "$sdk" SYMROOT="$tmp/$sdk/products" OBJROOT="$tmp/$sdk/objects" \
+    # Device packages always target Apple silicon. Only the isolated
+    # simulator build follows the architecture of the hosted Mac.
+    arch=arm64
+    if [[ "$sdk" == iphonesimulator ]]; then arch="$(uname -m)"; fi
+    case "$arch" in arm64|x86_64) ;; *) exit 1 ;; esac
+    xcodebuild "${common[@]}" ARCHS="$arch" -sdk "$sdk" SYMROOT="$tmp/$sdk/products" OBJROOT="$tmp/$sdk/objects" \
         CONFIGURATION_BUILD_DIR="$tmp/$sdk/app" -quiet build
     smoke_checkpoint "$sdk release build"
     app="$tmp/$sdk/app/Guanke.app"
     plutil -lint "$app/Info.plist"
     widget="$app/PlugIns/GuankeWidget.appex"
     plutil -lint "$widget/Info.plist"
-    test "$(lipo -archs "$widget/GuankeWidget")" = arm64
+    test "$(lipo -archs "$widget/GuankeWidget")" = "$arch"
     test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$widget/Info.plist")" = "$bundle.widget"
     test "$(/usr/libexec/PlistBuddy -c 'Print NSExtension:NSExtensionPointIdentifier' "$widget/Info.plist")" = "com.apple.widgetkit-extension"
-    test "$(lipo -archs "$app/Guanke")" = arm64
+    test "$(lipo -archs "$app/Guanke")" = "$arch"
     test -s "$app/Assets.car"
     cmp "$app/web/index.html" web/index.html
     cmp "$app/web/native.js" web/native.js

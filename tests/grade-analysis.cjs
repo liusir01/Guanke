@@ -40,11 +40,14 @@ test('保留限选、任选、专业方向、通选课类别和未明确归属�
   ['限选','专业课','','专业限选'],['专业选修','任选','','专业任选'],
   ['选修课','专业方向课程','','专业方向选修'],['选修','公共选修课','','公共选修'],
   ['选修','通识选修','人文艺术','通识选修 · 人文艺术'],['选修','通识选修','自然科学','通识选修 · 自然科学'],
+  ['限选','','美育类','通识限选 · 美育类'],['任选','','美育类','通识任选 · 美育类'],
   ['选修','','','选修'],['专业选修','必修','','专业选修 · 必修']
  ]
  for(const [attribute,category,elective,expected] of cases){
   a.equal(S.gradeCategory({attribute,category,elective}).title,expected)
  }
+ a.equal(S.gradeCategory({name:'（公选）电影',attribute:'任选'}).title,'公共任选')
+ a.equal(S.gradeCategory({name:'(网络公选)历史',attribute:'限选'}).title,'网络公选（限选）')
 })
 test('缺失课号的占位符不让不同课程被误判为重复修读',()=>{
  for(const code of ['','—','-','－－','/','／','— —','暂无','N/A','\u200b—']){
