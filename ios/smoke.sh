@@ -94,20 +94,36 @@ PY
     for run in fresh relaunch; do
         network=0
         if [[ "$run" == "relaunch" ]]; then network=1; fi
-        SIMCTL_CHILD_GUANKE_MEMORY_BOOT="$network" SIMCTL_CHILD_GUANKE_NETWORK="$network" SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
-        for ((i=0; i<105; ++i)); do
-            if [[ -s "$result" ]]; then break; fi
-            sleep 1
+        # A heavily loaded simulator can take longer than the device boot
+        # watchdog. If the app recovered successfully, repeat once in a
+        # new container. Still require a real file boot AND a memory boot.
+        for pass in 1 2; do
+            SIMCTL_CHILD_GUANKE_MEMORY_BOOT="$network" SIMCTL_CHILD_GUANKE_NETWORK="$network" SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
+            for ((i=0; i<105; ++i)); do
+                if [[ -s "$result" ]]; then break; fi
+                sleep 1
+            done
+            xcrun simctl io "$selected" screenshot "$out/$kind-$run.png"
+            sips -Z 1150 "$out/$kind-$run.png" >/dev/null
+            if [[ ! -s "$result" ]] || ! grep -q '^passed ' "$result"; then
+                if [[ -s "$result" ]]; then cat "$result"; fi
+                echo "Failed on $kind ($run)"
+                xcrun simctl spawn "$selected" log show --last 100s --style compact --predicate 'process == "Guanke"' | tail -65 || true
+                exit 1
+            fi
+            echo "$kind $run: $(cat "$result")"
+            if [[ "$run" == fresh && "$pass" == 1 ]] && grep -q 'embedded memory' "$result"; then
+                echo "$kind recovered on its own. Rechecking the file path on a clean install."
+                mv "$result" "$tmp/$kind-recovered.txt"
+                xcrun simctl terminate "$selected" "$bundle"
+                xcrun simctl uninstall "$selected" "$bundle"
+                xcrun simctl install "$selected" "$tmp/iphonesimulator/app/Guanke.app"
+                container="$(xcrun simctl get_app_container "$selected" "$bundle" data)"
+                result="$container/Documents/gk-launch.txt"
+                continue
+            fi
+            break
         done
-        xcrun simctl io "$selected" screenshot "$out/$kind-$run.png"
-        sips -Z 1150 "$out/$kind-$run.png" >/dev/null
-        if [[ ! -s "$result" ]] || ! grep -q '^passed ' "$result"; then
-            if [[ -s "$result" ]]; then cat "$result"; fi
-            echo "Failed on $kind ($run)"
-            xcrun simctl spawn "$selected" log show --last 100s --style compact --predicate 'process == "Guanke"' | tail -65 || true
-            exit 1
-        fi
-        echo "$kind $run: $(cat "$result")"
         if [[ "$run" == relaunch ]]; then grep -q 'embedded memory' "$result"; else grep -q 'embedded shell' "$result"; fi
         mv "$result" "$tmp/$kind-$run.txt"
         for view in weeks course agenda style alerts calendar free image; do

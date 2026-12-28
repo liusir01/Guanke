@@ -626,7 +626,6 @@ private struct ScreenToolbar: ToolbarContent {
                     item("调停课","arrow.left.arrow.right","changes")
                     item("分享课表","square.and.arrow.up","weekImage")
                     item("课表样式","paintpalette","grid:open")
-                    item(week.flag("overview") ? "隐藏下一项安排":"显示下一项安排","clock","overview")
                 } label: { Label("更多课表操作",systemImage:"slider.horizontal.3").font(.body.weight(.semibold)) }
                     .accessibilityLabel("更多课表操作")
             }
