@@ -84,12 +84,57 @@
  if(typeof modal.showModal!=='function')return
  const previews=new Map([...document.querySelectorAll('img[data-preview]')].map(img=>[img.dataset.preview,img]))
  let returnTo,ticket=0
+ // Attach the local recording only on request. Stopping playback also
+ // releases the media buffer when the visitor returns to the gallery.
+ const film=pick('a[data-film]'),exit=modal.querySelector('.close')
+ let video
+ function stopVideo(){
+  if(!video)return
+  const v=video
+  video=null
+  v.pause()
+  v.removeAttribute('src')
+  v.load()
+  v.remove()
+  modal.classList.remove('film')
+  large.hidden=false
+  modal.setAttribute('aria-label','查看应用界面')
+  exit.setAttribute('aria-label','关闭大图')
+ }
+ film?.addEventListener('click',event=>{
+  if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return
+  event.preventDefault()
+  returnTo=film
+  stopVideo()
+  ticket++
+  const v=document.createElement('video')
+  video=v
+  v.controls=true
+  v.playsInline=true
+  v.muted=true
+  v.setAttribute('aria-label','安卓课表滑动实录。日程移进底栏时变为模糊背景，滑出时恢复壁纸。')
+  v.addEventListener('error',()=>{
+   if(video!==v||!modal.open)return
+   stopVideo()
+   modal.close()
+   window.location.assign(film.href)
+  },{once:true})
+  large.hidden=true
+  modal.classList.add('film')
+  modal.setAttribute('aria-label','课表滑动与实时模糊')
+  exit.setAttribute('aria-label','关闭录屏')
+  modal.append(v)
+  v.src=film.href
+  modal.showModal()
+  v.play().catch(()=>{})
+ })
  for(const control of document.querySelectorAll('a[data-zoom]')){
   control.addEventListener('click',event=>{
    if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return
    const preview=previews.get(control.dataset.zoom)
    if(!preview)return
    event.preventDefault()
+   stopVideo()
    returnTo=control
    const id=++ticket
    large.alt=preview.alt
@@ -108,6 +153,7 @@
  modal.addEventListener('close',()=>{
   if(modal.open)return
   ticket++
+  stopVideo()
   large.removeAttribute('src')
   if(document.activeElement===document.body)returnTo?.focus({preventScroll:true})
  })
