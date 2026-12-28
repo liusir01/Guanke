@@ -22,6 +22,18 @@ public final class MainActivity extends BaseScreen {
     private String saving,received,schoolSession;
     private boolean savingImage;
     private boolean ready,showNext;
+    private boolean widgetRequested;
+    void refreshWidget(boolean manual){
+        if(!ready||!trusted()){
+            if(manual&&ui!=null)ui.widgetMessage("课表尚未载入，请稍后重试。");
+            return;
+        }
+        if(manual)widgetRequested=true;
+        web.evaluateJavascript("window.gkRefreshWidget&&window.gkRefreshWidget()",result->{
+            if(!manual||!widgetRequested||"true".equals(result)||ui==null)return;
+            widgetRequested=false;ui.widgetMessage("未能读取本机课表，请稍后重试。");
+        });
+    }
     private boolean schoolCover,priorTouchFocus;
     private int priorAccess,priorDescendants,priorFocusable;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
@@ -128,9 +140,16 @@ public final class MainActivity extends BaseScreen {
             if(command==null||command.length()>1200)return;
             runOnUiThread(()->{if(trusted()&&sync!=null)sync.command(command);});
         }
-        @JavascriptInterface public void preview(String data){
-            if(data==null||data.length()>900000)return;
-            runOnUiThread(()->{if(trusted())ScheduleWidget.publish(MainActivity.this,data);});
+        @JavascriptInterface public boolean preview(String data){
+            boolean valid=data!=null&&data.length()<=900000;
+            runOnUiThread(()->{
+                if(!trusted()||isDestroyed()||isFinishing())return;
+                int result=ScheduleWidget.publish(MainActivity.this,valid?data:null);
+                if(widgetRequested&&ui!=null){
+                    widgetRequested=false;ui.widgetMessage(ScheduleWidget.refreshMessage(result));
+                }
+            });
+            return valid;
         }
         @JavascriptInterface public void shareWeek(String text){
             if(text==null||text.length()>5600000)return;
@@ -358,9 +377,12 @@ public final class MainActivity extends BaseScreen {
     }
     @Override protected void onResume(){
         super.onResume();systemAppearance();
+        if(ui!=null)ui.resumeWidget();
+        if(ready)refreshWidget(false);
         if(ready&&trusted())web.evaluateJavascript("window.gkSyncResume&&window.gkSyncResume();window.gkPlannerWake&&window.gkPlannerWake()",null);
     }
     @Override protected void onPause(){
+        if(ui!=null)ui.pauseWidget();
         if(ready&&trusted())web.evaluateJavascript("window.gkSyncPause&&window.gkSyncPause()",null);
         // The system cookie store owns expiry. Flushing it never exports or
         // rewrites a session cookie or turns it into a permanent credential.

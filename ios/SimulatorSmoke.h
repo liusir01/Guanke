@@ -44,15 +44,57 @@
         [self gkSmokeWelcome];
     }];
 }
+- (BOOL)gkSmokeFresh {
+    NSDictionary *env=NSProcessInfo.processInfo.environment;
+    return [env[@"GUANKE_SMOKE"] isEqualToString:@"1"] && [env[@"GUANKE_NETWORK"] isEqualToString:@"0"] &&
+        ![env[@"GUANKE_ROTATION"] isEqualToString:@"1"];
+}
 - (NSString *)gkSmokeEngine:(NSString *)engine {
     // pack_runtime.py encloses all app state in an IIFE. Install this fixed
     // test hook immediately before its return, only in an empty simulator.
     NSString *tail=@"window.gkBootPart=99;return Boolean(window.gkReady && window.GKNative);})()";
     if(![engine hasSuffix:tail])return engine;
+    // Take synchronous copies of the real native sheet models in the fresh,
+    // offline run only. Do not expose the fixture to the network or UI tests.
+    if([self gkSmokeFresh]){
+        engine=[engine stringByReplacingOccurrencesOfString:@"window.GKNative={schedule,toast,start,"
+            withString:@"window.GKNative={__gkSmokePanel:panel,schedule,toast,start,"];
+    }
     NSString *hook=@";(()=>{if(!demo||broken||db.terms.length||GKPlanner.active())return;"
         "let fixture=null,phase='dashboard';"
-        "window.__gkSmokeTerm=step=>{"
+        "window.__gkSmokeTerm=(step,dark=false)=>{"
         "if(broken||db.terms.length||tab!=='agenda'||GKPlanner.active())return false;"
+        "if(step==='centers'&&phase==='restore'&&demo&&fixture&&GKNative.__gkSmokePanel){"
+        "if(modal||t.title!=='课表示例'||GKLink.active()||GKLink.isBusy()||db.centerProfiles?.length||"
+        "db.centerAvatar||Object.keys(db.campus?.sheets||{}).length)return false;"
+        "const base=t,originalItems=items,originalContext=GKStudyUI.academicContext,query=GKLink.queryStudy;"
+        "const frames=[],picture=(page,model,filter,title='')=>{"
+        "const sheet=GKNative.__gkSmokePanel();"
+        "if((sheet?.title||'')!==title||(title&&!sheet.rows.length))throw Error('sheet '+filter);"
+        "frames.push(JSON.stringify(GKSymbols.screen({version:3,session:'smoke',tab:page,filter,dark,"
+        "theme:dark?'dark':'light',...model,modal:sheet})));};"
+        "try{"
+        "const guest=GKCenters.profile();if(!guest.rows[0].guest)return false;"
+        "picture('me',guest,'guest');"
+        "t=fixture;items=K.slots(t);demo=false;"
+        "const profile=GKCenters.profile();"
+        "if(profile.rows[0].guest||!profile.rows.some(x=>x.rowKey==='profile-report'))return false;"
+        "picture('me',profile,'me');"
+        "GKCenters.openReport();picture('me',profile,'report','学期报告');close();"
+        "const grades=t.courses.map((c,i)=>({name:c.name,code:'TEST'+i,term:i<2?'2025-2026-1':'2025-2026-2',"
+        "category:i%2?'专业选修':'必修',credit:i%2?'2':'3',score:['83','89','92','86'][i],points:['3.3','3.9','4.2','3.6'][i]}));"
+        "const updatedAt=Date.now(),progress=[{name:'合计',got:'10',need:'120'}];"
+        "GKStudyUI.academicContext=()=>({grades,progress,exams:[],updatedAt});"
+        "const offline=k=>k==='grade';GKLink.queryStudy=offline;"
+        "if(GKLink.queryStudy!==offline)return false;"
+        "const school=GKCenters.school();"
+        "if(school.title!=='教务'||!school.rows.some(x=>x.rowKey==='school-major'))return false;"
+        "picture('school',school,'school');"
+        "GKAcademics.action('academic:plans');picture('school',school,'plans','学业规划');close();"
+        "GKStudyUI.openAnalysis();GKStudyUI.loaded('grade',{rows:grades,at:updatedAt,term:'课表示例',more:false});"
+        "picture('school',school,'analysis','成绩分析');return frames;"
+        "}finally{GKLink.queryStudy=query;GKStudyUI.academicContext=originalContext;"
+        "t=base;items=originalItems;demo=true;close();GKStudyUI.forget();delete GKNative.__gkSmokePanel;}}"
         "if(step==='onlyPlan'&&phase==='restore'&&demo&&fixture){"
         "const stamp=K.now(),term={...fixture,courses:[],events:[{id:K.uid(),date:stamp.date,name:'社团例会',"
         "begin:'17:00',end:'18:30',kind:'活动',room:'活动中心',color:1}]};"
@@ -160,7 +202,43 @@
         [self gkSmokeWrite:@"failed home with a personal activity"];return;
     }
     [self gkSmokeCapture:@"gk-plan.png"];
-    [self gkSmokeResumeSchedule];
+    if(![self gkSmokeFresh]){[self gkSmokeResumeSchedule];return;}
+    BOOL pad=UIDevice.currentDevice.userInterfaceIdiom==UIUserInterfaceIdiomPad;
+    if(pad)[self gkSmokeOrientation:UIInterfaceOrientationMaskLandscapeLeft];
+    NSString *script=pad?@"window.__gkSmokeTerm('centers',true)":@"window.__gkSmokeTerm('centers')";
+    [self.local evaluateJavaScript:script completionHandler:^(id frames,NSError *error){
+        if(error||![frames isKindOfClass:NSArray.class]||[(NSArray *)frames count]!=6){
+            [self gkSmokeWrite:@"failed isolated center projections"];return;
+        }
+        // Let the previous MutationObserver and the iPad rotation settle.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)((pad?1.85:0.4)*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+            [self gkSmokeCenters:frames index:0 retry:NO];
+        });
+    }];
+}
+- (void)gkSmokeCenters:(NSArray<NSString *> *)frames index:(NSUInteger)i retry:(BOOL)retry {
+    if(![self gkSmokeFresh]||self.inSync||self.site||![frames[i] isKindOfClass:NSString.class]){
+        [self gkSmokeWrite:@"failed isolated center state"];return;
+    }
+    NSString *name=@[@"guest",@"me",@"report",@"school",@"plans",@"analysis"][i];
+    NSString *title=@[@"",@"",@"学期报告",@"",@"学业规划",@"成绩分析"][i];
+    NSString *tab=i<3?@"me":@"school";
+    [self.nativeUI apply:frames[i]];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1.05*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        BOOL valid=self.nativeUI.ready&&[self.nativeUI.currentTab isEqualToString:tab]&&
+            [self.nativeUI.agendaSelection isEqualToString:name]&&[self.nativeUI.panelTitle isEqualToString:title]&&
+            (title.length?[self gkSmokeHasSheet]:self.view.window.rootViewController.presentedViewController==nil)&&
+            (i<3||self.nativeUI.toolsAvailable);
+        if(!valid&&!retry){[self gkSmokeCenters:frames index:i retry:YES];return;}
+        if(!valid){[self gkSmokeWrite:[@"failed center " stringByAppendingString:name]];return;}
+        [self gkSmokeCapture:[NSString stringWithFormat:@"gk-%@.png",name]];
+        if(i+1<frames.count){[self gkSmokeCenters:frames index:i+1 retry:NO];return;}
+        // Drop synthetic sheets and return to the regular schedule checks.
+        [self.nativeUI apply:frames[3]];
+        BOOL pad=UIDevice.currentDevice.userInterfaceIdiom==UIUserInterfaceIdiomPad;
+        if(pad)[self gkSmokeOrientation:UIInterfaceOrientationMaskPortrait];
+        [self performSelector:@selector(gkSmokeResumeSchedule) withObject:nil afterDelay:pad?1.9:0.85];
+    });
 }
 - (void)gkSmokeResumeSchedule {
     [self.local evaluateJavaScript:@"window.__gkSmokeTerm('restore')" completionHandler:^(id ok,NSError *error){
@@ -240,7 +318,12 @@
     [self performSelector:@selector(gkSmokePicker) withObject:nil afterDelay:1.0];
 }
 - (void)gkSmokeCapture:(NSString *)slug {
-    if(self.site||self.inSync||![@[@"table",@"agenda"] containsObject:self.nativeUI.currentTab])return;
+    if(self.site||self.inSync)return;
+    if(![@[@"table",@"agenda"] containsObject:self.nativeUI.currentTab]){
+        if(![self gkSmokeFresh]||![@[@"me",@"school"] containsObject:self.nativeUI.currentTab]||
+           ![@[@"guest",@"me",@"report",@"school",@"plans",@"analysis"] containsObject:self.nativeUI.agendaSelection]||
+           ![slug isEqualToString:[NSString stringWithFormat:@"gk-%@.png",self.nativeUI.agendaSelection]])return;
+    }
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     UIGraphicsImageRendererFormat *format=[UIGraphicsImageRendererFormat defaultFormat];format.scale=1;
     UIView *target=([self gkSmokeHasSheet]||[slug isEqualToString:@"gk-window-board.png"])?self.view.window:self.view;
@@ -401,15 +484,24 @@
     NSString *mode=wide?@"landscape scene":@"portrait";
     [self gkSmokeWrite:[NSString stringWithFormat:@"passed SwiftUI, native timetable, 11 time pairs, system TabView, Liquid Glass available, four agenda filters, academic tools, panel, school calendar, reminder controls, local notification trigger, grid style, week chooser, first and last week, availability map, preview before save, course details, manual-only sync, embedded %@ and %@ layout %.0fx%.0f",self.inMemory?@"memory":@"shell",mode,size.width,size.height]];
     if([[[NSProcessInfo processInfo] environment][@"GUANKE_NETWORK"] isEqualToString:@"1"])
-        [self performSelector:@selector(gkSmokeProbe) withObject:nil afterDelay:5.0];
+        [self performSelector:@selector(gkSmokeProbe:) withObject:@0 afterDelay:0.3];
 }
-- (void)gkSmokeProbe {
-    if(!self.started || self.inSync || self.site || !self.nativeUI.ready) return;
+- (void)gkSmokeProbe:(NSNumber *)attempt {
+    // Wait for simctl to finish capturing the offline app before allowing
+    // navigation to a public login page. A timeout never opens that page.
+    NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL *ready=[dir URLByAppendingPathComponent:@"gk-probe-ready"];
+    if(![NSFileManager.defaultManager fileExistsAtPath:ready.path]){
+        if(attempt.integerValue<100)[self performSelector:_cmd withObject:@(attempt.integerValue+1) afterDelay:0.3];
+        else [self gkSmokeWrite:@"failed offline screenshot handshake"];
+        return;
+    }
+    if(!self.started||self.inSync||self.site||!self.nativeUI.ready){[self gkSmokeWrite:@"failed update probe state"];return;}
     [self.nativeUI smoke:@"version"];
     [self performSelector:@selector(gkSmokeUpdatePanel) withObject:nil afterDelay:1.0];
 }
 - (void)gkSmokeUpdatePanel {
-    if(![self.nativeUI.panelTitle isEqualToString:@"应用更新"]) {
+    if(![@[@"应用更新",@"检查更新"] containsObject:self.nativeUI.panelTitle]) {
         [self gkSmokeWrite:@"failed native update panel"];
         return;
     }
@@ -417,7 +509,7 @@
     [self performSelector:@selector(gkSmokeOpenLogin) withObject:nil afterDelay:0.85];
 }
 - (void)gkSmokeOpenLogin {
-    if(self.inSync||self.site||!self.nativeUI.ready)return;
+    if(self.inSync||self.site||!self.nativeUI.ready){[self gkSmokeWrite:@"failed login probe state"];return;}
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"gkSmokeLoginRendered"];
     [self.nativeUI smoke:@"syncMain"];
     [self performSelector:@selector(gkSmokeNetwork:) withObject:@0 afterDelay:1.0];
@@ -459,6 +551,10 @@
     }];
     if(self.inSync){[self emit:@"cancel"];[self removeSite];}
 }
+- (void)gkSmokeShareResult:(NSString *)state {
+    NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    [state writeToURL:[dir URLByAppendingPathComponent:@"gk-share.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
 - (void)gkSmokeFetchPublishedIPA:(NSNumber *)attempt {
     // CI supplies only the repository's last public release descriptor.
     // Pass the same fixed-origin transfer through releaseCommand and check
@@ -466,12 +562,13 @@
     if(self.inSync||self.site||self.releaseBusy||self.presentedViewController){
         if(attempt.integerValue<9)
             [self performSelector:_cmd withObject:@(attempt.integerValue+1) afterDelay:1];
+        else [self gkSmokeShareResult:@"public IPA handoff unavailable: busy"];
         return;
     }
     NSData *data=[NSProcessInfo.processInfo.environment[@"GUANKE_ASSET"] dataUsingEncoding:NSUTF8StringEncoding];
     NSDictionary *release=data?GKReleaseMetadata(data):nil;
     NSDictionary *ipa=[release[@"assets"] firstObject];
-    if(!ipa)return;
+    if(!ipa){[self gkSmokeShareResult:@"public IPA handoff unavailable: no release metadata"];return;}
     NSString *version=[str(release[@"tag_name"]) substringFromIndex:1];
     [self.nativeUI smoke:@"version"];
     [self releaseCommand:@{@"cmd":@"download",@"v":version,@"size":ipa[@"size"],
@@ -499,6 +596,5 @@
         self.gkPublicTransfer?:@"pending",(unsigned long)self.gkPublicSize,attached,menu];
     if(!self.site&&!self.inSync&&!self.panel&&!self.schoolNavigation)
         state=[state stringByAppendingString:@", capture safe"];
-    NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
-    [state writeToURL:[dir URLByAppendingPathComponent:@"gk-share.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    [self gkSmokeShareResult:state];
 }

@@ -110,8 +110,17 @@ final class ReleaseUpdate {
         if(stopped||raw==null||raw.length()>600)return;
         try{
             JSONObject cfg=new JSONObject(raw);String cmd=cfg.optString("cmd");
-            if("releases".equals(cmd)){
-                activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(ReleaseSources.REPO+"/releases/latest")));
+            String link=null;
+            switch(cmd){
+                case "releases":link="https://spark-official701.github.io/Guanke/#install";break;
+                case "aboutSite":link="https://spark-official701.github.io/Guanke/";break;
+                case "aboutGitHub":link="https://github.com/spark-official701/Guanke";break;
+                case "aboutGitee":link="https://gitee.com/Liu1Jiahua2/guanke-updates-test/releases";break;
+                case "aboutFeedback":link="https://github.com/spark-official701/Guanke/issues";break;
+                case "aboutLog":link="https://spark-official701.github.io/Guanke/#log";break;
+            }
+            if(link!=null){
+                activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(link)));
                 return;
             }
             if(!("download".equals(cmd)||"check".equals(cmd)))return;

@@ -69,15 +69,20 @@ final class GlassInk {
         for(View slot:slots){
             View parent=(View)slot.getParent();
             float x=parent.getLeft()+slot.getLeft(),y=parent.getTop()+slot.getTop();
-            int save=canvas.save();
-            canvas.translate(x,y);
-            slot.draw(canvas);
-            canvas.restoreToCount(save);
+            // Capture the two ink layers only. A pressed or focused tab may
+            // carry a rectangular system foreground. Recolouring that with
+            // SRC_IN would turn its entire bounds into an opaque blue tile.
             // The bell of the lens should not pick up a reflected copy of
             // a label when the system font or display size has been raised.
             android.view.ViewGroup group=(android.view.ViewGroup)slot;
             for(int i=0;i<group.getChildCount();i++){
                 View v=group.getChildAt(i);
+                int save=canvas.save();
+                // ViewGroup normally translates a child's own scroll offset.
+                // Calling draw() directly must do the same for centred labels.
+                canvas.translate(x+v.getLeft()-v.getScrollX(),y+v.getTop()-v.getScrollY());
+                v.draw(canvas);
+                canvas.restoreToCount(save);
                 outer=Math.max(outer,Math.max(height*.5f-y-v.getTop(),y+v.getBottom()-height*.5f));
             }
         }

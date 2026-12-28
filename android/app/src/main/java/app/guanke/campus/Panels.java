@@ -16,6 +16,9 @@ final class Panels {
     Panels(NativeUI model){ui=model;host=ui.host;}
     int dp(float n){return ui.dp(n);}
     int available(){return Math.min(dp(565),ui.safeWidth()-dp(14))-dp(30);}
+    static String caption(JSONObject item){
+        return "versions".equals(item.optString("action"))?"打开官网":item.optString("title");
+    }
     TextView button(JSONObject r,String label){
         TextView t=ui.pill(label,r.optString("action"),false);
         t.setTextSize(13);ui.pad(t,12,7);
@@ -36,7 +39,7 @@ final class Panels {
                 JSONObject item=items.optJSONObject(i+k);if(item==null)continue;
                 String type=item.optString("type"),code=item.optString("action");
                 boolean primary=type.equals("primary"),danger=type.equals("danger");
-                String title=item.optString("title");
+                String title=caption(item);
                 TextView button=ui.pill(title,code,primary);
                 button.setMinHeight(dp(48));button.setMinWidth(dp(108));button.setMaxWidth(dp(240));
                 if(danger){
@@ -44,6 +47,15 @@ final class Panels {
                     button.setTextColor(red);button.setBackground(ui.round(NativeUI.alpha(red,ui.night()?28:17),24,0));
                 }
                 String glyph=item.optString("glyph","");
+                if("pinWidget".equals(code)||"refreshWidget".equals(code)||"shareSemester".equals(code)){
+                    button.setMaxLines(Integer.MAX_VALUE);button.setEllipsize(null);
+                    button.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+                    button.setContentDescription(title);
+                    if("pinWidget".equals(code))glyph="plus";
+                    else if("refreshWidget".equals(code))glyph="refresh-cw";
+                    else glyph="share-2";
+                }
+                if(code.equals("versions"))glyph="external-link";
                 if(code.equals("cancelDelete"))glyph="x";
                 else if(danger&&glyph.equals("x"))glyph="calendar-minus-2";
                 if(glyph.isEmpty()||glyph.equals("grid-2x2"))glyph=danger?"calendar-minus-2":primary?"check":"x";
@@ -54,6 +66,54 @@ final class Panels {
             }
         }
         return out;
+    }
+    // The calendar supplies an action only for weeks in the current term.
+    // Keep a single accessibility target and make its visible button tappable.
+    View teachingWeek(JSONObject item){
+        String title=item.optString("title"),dates=item.optString("sub"),action=item.optString("action");
+        LinearLayout row=ui.row();
+        row.setBackground(ui.round(ui.card,18,0));ui.pad(row,13,9);
+        LinearLayout text=ui.column();
+        ui.place(text,ui.label(title,15,ui.ink,true,Gravity.START),0);
+        if(!dates.isEmpty())ui.place(text,ui.label(dates,12.5f,ui.muted,false,Gravity.START),5);
+        row.addView(text,ui.flex(-2));
+        TextView button=ui.pill(item.optString("value","看课表"),action,false);
+        Glyph.prefix(button,"calendar-days",dp(16),dp(5));ui.pad(button,10,7);
+        button.setMinHeight(dp(48));button.setMaxWidth(Math.max(dp(88),available()/2-dp(10)));
+        button.setContentDescription(title+"，"+dates+"，"+button.getText());
+        text.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        text.setOnClickListener(v->button.performClick());
+        ui.addSpace(row,button,7);
+        return row;
+    }
+    // Keep both pairs of actions together, including in a tablet sheet.
+    // Links are passed unchanged through the same dispatcher as other tiles.
+    View linkGrid(JSONArray items){
+        LinearLayout group=ui.column();group.setGravity(Gravity.CENTER_HORIZONTAL);
+        int width=Math.min(dp(374),available()),cellWidth=(width-dp(10))/2;
+        for(int start=0;start<items.length();start+=2){
+            LinearLayout pair=ui.row();pair.setBaselineAligned(false);
+            LinearLayout.LayoutParams p=ui.lp(width,-2);if(start>0)p.topMargin=dp(9);
+            group.addView(pair,p);
+            for(int i=0;i<2;i++){
+                LinearLayout.LayoutParams slot=ui.flex(-1);if(i>0)slot.leftMargin=dp(10);
+                JSONObject item=items.optJSONObject(start+i);
+                if(item==null){pair.addView(new Space(host),slot);continue;}
+                String title=caption(item),code=item.optString("action");
+                int tone=item.optInt("tone");
+                String glyph=item.optString("glyph","external-link");
+                TextView label=ui.label(title,14,ui.front(tone),true,Gravity.CENTER);
+                boolean above=label.getPaint().measureText(title)+dp(44)>cellWidth;
+                LinearLayout button=above?ui.column():ui.row();button.setGravity(Gravity.CENTER);
+                button.setMinimumHeight(dp(50));ui.pad(button,8,9);
+                button.setBackground(new GlassMaterial.Shell(ui,22,false));
+                button.addView(Glyph.icon(ui,glyph,ui.front(tone),18),ui.lp(dp(18),dp(18)));
+                if(above)ui.place(button,label,5);else ui.addSpace(button,label,6);
+                button.setContentDescription(title);ui.tap(button,code);
+                pair.addView(button,slot);
+            }
+        }
+        return group;
     }
     View inline(JSONObject r){
         String name=r.optString("title"),action=r.optString("action");
@@ -184,12 +244,32 @@ final class Panels {
         if(!item.optString("action").isEmpty())ui.send(item.optString("action"));
         else ui.field(field.optInt("id"),item.optString("value"));
     }
+    View gradeActions(JSONArray choices){
+        LinearLayout line=ui.row();line.setGravity(Gravity.CENTER);line.setBaselineAligned(false);
+        int max=Math.max(1,(available()-dp(10))/2);
+        float scale=host.getResources().getConfiguration().fontScale;
+        boolean stack=max<dp(50+57*scale);
+        if(stack)line.setOrientation(LinearLayout.VERTICAL);
+        for(int i=0;i<choices.length();i++){
+            JSONObject item=choices.optJSONObject(i);
+            TextView label=ui.label(item.optString("title"),14,ui.blue,true,Gravity.CENTER);
+            label.setMinHeight(dp(48));label.setMinWidth(Math.min(dp(122),max));
+            ui.pad(label,12,8);
+            label.setBackground(ui.round(ui.card,22,0));
+            Glyph.prefix(label,item.optString("glyph",i==0?"chart-column":"list-filter"),dp(18),dp(6));
+            ui.tap(label,item.optString("action"));
+            LinearLayout.LayoutParams p=ui.lp(-2,-2);
+            if(i>0){if(stack)p.topMargin=dp(5);else p.leftMargin=dp(10);}
+            line.addView(label,p);
+        }
+        return line;
+    }
     /** The checkbox only changes the local metric; opening a score never changes it. */
-    View grade(JSONObject r){
+    View grade(JSONObject r,int width){
         String name=r.optString("title"),score=r.optString("value"),credit=r.optString("credit"),point=r.optString("point");
-        int tone=r.optInt("tone",0),signal=ui.statusInk(r,ui.ink);
+        int signal=ui.statusInk(r,ui.ink);
         LinearLayout card=ui.column();
-        card.setBackground(ui.round(ui.night()?0xe624354c:0xefffffff,21,ui.edge));ui.pad(card,12,10);
+        card.setBackground(ui.round(ui.night()?0xec24364e:0xeaffffff,18,0));ui.pad(card,12,11);
         if(r.optBoolean("placeholder")){
             // No example marks or fake buttons in the accessibility tree.
             card.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -197,63 +277,84 @@ final class Panels {
                 final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
                 @Override protected void onDraw(Canvas c){
                     float w=getWidth(),radius=dp(5);
-                    paint.setColor(NativeUI.alpha(ui.muted,ui.night()?56:38));
-                    c.drawRoundRect(0,dp(3),w*.38f,dp(27),radius,radius,paint);
-                    c.drawRoundRect(0,dp(40),w*.92f,dp(53),radius,radius,paint);
-                    c.drawRoundRect(0,dp(61),w*.62f,dp(73),radius,radius,paint);
+                    paint.setColor(NativeUI.alpha(ui.muted,ui.night()?53:34));
+                    c.drawRoundRect(0,dp(3),w*.91f,dp(16),radius,radius,paint);
+                    c.drawRoundRect(0,dp(22),w*.54f,dp(35),radius,radius,paint);
+                    c.drawRoundRect(0,dp(46),w*.35f,dp(69),radius,radius,paint);
                     paint.setAlpha(ui.night()?39:26);
-                    c.drawRoundRect(0,dp(84),w*.82f,dp(95),radius,radius,paint);
-                    c.drawRoundRect(0,dp(107),w,dp(132),dp(13),dp(13),paint);
+                    c.drawRoundRect(0,dp(80),w*.82f,dp(92),radius,radius,paint);
                 }
             };
-            card.addView(placeholder,ui.lp(-1,dp(132)));
+            card.addView(placeholder,ui.lp(-1,dp(95)));
             return card;
         }
-        boolean preview=r.optBoolean("preview");
-        LinearLayout top=ui.row();
-        TextView value=ui.bounded(score,score.length()<=4?27:18,signal,true,2);
-        value.setFontFeatureSettings("tnum");
-        top.addView(value,ui.flex(-2));
-        if(r.optBoolean("selectable")&&r.has("id")){
-            CheckBox pick=new CheckBox(host);pick.setContentDescription("绩点试算计入"+name);pick.setChecked(r.optBoolean("on"));
+        boolean preview=r.optBoolean("preview")||r.optString("action").isEmpty();
+        boolean selectable=!preview&&r.optBoolean("selectable")&&r.has("id");
+        LinearLayout top=ui.row();top.setGravity(Gravity.TOP);
+        TextView title=ui.bounded(name,14.5f,ui.ink,true,3);
+        title.setMinLines(2);title.setGravity(Gravity.TOP);title.setLineSpacing(dp(1),1.03f);
+        title.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+        top.addView(title,ui.flex(-2));
+        if(!preview)ui.addSpace(top,Glyph.icon(ui,"chevron-right",ui.muted,15),2);
+        ui.place(card,top,0);
+        LinearLayout result=ui.row();
+        TextView value=ui.label(score,score.length()<=3?26:19,signal,true,Gravity.START);
+        float reserve=selectable?72:24;
+        if(value.getPaint().measureText(score)+dp(reserve)>width)value.setTextSize(17);
+        value.setFontFeatureSettings("tnum");result.addView(value,ui.flex(-2));
+        if(selectable){
+            CheckBox pick=new CheckBox(host);pick.setContentDescription("绩点试算计入"+name);
+            pick.setChecked(r.optBoolean("on"));pick.setBackground(null);
             pick.setButtonTintList(android.content.res.ColorStateList.valueOf(r.optBoolean("on")?ui.blue:ui.muted));
             pick.setOnCheckedChangeListener((v,on)->ui.field(r.optInt("id"),on?"1":"0"));
-            top.addView(pick,ui.lp(dp(36),dp(38)));
+            result.addView(pick,ui.lp(dp(48),dp(48)));
         }
-        card.addView(top,ui.lp(-1,-2));
-        TextView title=ui.bounded(name,14.5f,ui.ink,true,2);title.setMinLines(2);title.setGravity(Gravity.TOP);
-        title.setLineSpacing(dp(1),1.04f);ui.place(card,title,4);
+        ui.place(card,result,5);
         String remark=r.optString("flag");
-        if(!remark.isEmpty()&&!remark.equals(score))ui.place(card,ui.bounded(remark,11,signal,true,1),2);
-        String detail=(credit.isEmpty()?"":credit+" 学分")+((point.isEmpty()||credit.isEmpty())?"":"   ")+(point.isEmpty()?"":"绩点 "+point);
+        if(remark.equals(score))remark="";
         String category=r.optString("attribute");
         if(category.isEmpty())category=r.optString("category");
         if(category.isEmpty())category=r.optString("courseAttribute");
-        if(!category.isEmpty()){
-            TextView categoryTag=ui.bounded(category,11.5f,ui.front(3),true,2);
-            categoryTag.setBackground(ui.round(ui.pale(3),10,0));ui.pad(categoryTag,7,3);
-            LinearLayout.LayoutParams p=ui.lp(-2,-2);p.topMargin=dp(4);card.addView(categoryTag,p);
+        String tag=preview?"核对中":!remark.isEmpty()?remark:category;
+        String detail=(credit.isEmpty()?"":credit+" 学分")+(point.isEmpty()?"":(credit.isEmpty()?"":" · ")+"绩点 "+point);
+        // Keep the grade intact. A longer course category wraps below it,
+        // never in the space reserved for the independent trial checkbox.
+        if(!tag.isEmpty()){
+            TextView badge=ui.label(tag,11.5f,preview||remark.isEmpty()?ui.muted:signal,false,Gravity.START);
+            float needed=value.getPaint().measureText(score)+badge.getPaint().measureText(tag)+dp(34);
+            if(!selectable&&needed<=width)ui.addSpace(result,badge,5);
+            else ui.place(card,badge,3);
         }
-        if(!detail.isEmpty())ui.place(card,ui.bounded(detail,12,ui.muted,false,2),5);
+        if(!detail.isEmpty()){
+            TextView meta=ui.label(detail,12,ui.muted,false,Gravity.START);
+            meta.setFontFeatureSettings("tnum");ui.place(card,meta,5);
+        }
+        StringBuilder description=new StringBuilder(name);
         String total=r.optString("creditPoint");
-        if(!total.isEmpty())ui.place(card,ui.bounded("学分绩点 "+total,12,ui.muted,false,2),2);
-        TextView parts=ui.bounded(preview?"正在核对":"分项得分",12.5f,preview?ui.muted:ui.front(tone),true,2);
-        Glyph.prefix(parts,preview?"hourglass":"chart-column",dp(15),dp(5));
-        parts.setMinHeight(dp(32));ui.place(card,parts,4);
+        for(String part:new String[]{r.optString("term"),"成绩 "+score,remark,category,detail,
+                total.isEmpty()?"":"学分绩点 "+total,preview?"正在核对":"查看分项得分"}){
+            if(!part.isEmpty())description.append("，").append(part);
+        }
+        card.setContentDescription(description);
+        card.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         if(!preview)ui.tap(card,r.optString("action"));
         return card;
+    }
+    static int gradeColumns(float widthDp,float scale){
+        return widthDp>=Math.max(248f,236f*Math.max(1f,scale))?2:1;
     }
     void grades(LinearLayout parent,JSONArray rows,int start,int end){
         // Measure the final sheet width rather than an unlaid-out child. A
         // 320dp phone has 276dp here. Keep type sizes and wrap long metadata.
         int width=available();
         float scale=host.getResources().getConfiguration().fontScale;
-        int columns=width>0&&(width<dp(256)||scale>1.16f&&width<dp(265*scale))?1:2;
+        int columns=gradeColumns(width/ui.density,scale);
+        int cellWidth=(width-(columns-1)*dp(10))/columns;
         for(int i=start;i<end;i+=columns){
             LinearLayout row=ui.row();row.setBaselineAligned(false);ui.place(parent,row,10);
             for(int col=0;col<columns;col++){
                 LinearLayout.LayoutParams p=ui.flex(-1);if(col>0)p.leftMargin=dp(10);
-                row.addView(i+col<end?grade(rows.optJSONObject(i+col)):new Space(host),p);
+                row.addView(i+col<end?grade(rows.optJSONObject(i+col),cellWidth):new Space(host),p);
             }
         }
     }

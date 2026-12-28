@@ -1,47 +1,114 @@
 package app.guanke.campus;
+import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.appwidget.*;
 import android.content.*;
 import android.widget.RemoteViews;
+import android.widget.Toast;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import org.json.*;
 
 public final class ScheduleWidget extends AppWidgetProvider {
     private static final String KEY="next",REFRESH="app.guanke.campus.REFRESH";
+    private static final String PINNED="app.guanke.campus.PINNED",TICK="app.guanke.campus.WIDGET_CLOCK";
+    private static final int FLAGS=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
     private static SharedPreferences store(Context c){return c.getSharedPreferences("preview",Context.MODE_PRIVATE);}
+    // null means that the launcher could not be queried, not an empty desktop.
+    static int[] installed(Context c){
+        try{
+            AppWidgetManager manager=AppWidgetManager.getInstance(c);
+            return manager.getAppWidgetIds(new ComponentName(c,ScheduleWidget.class));
+        }catch(RuntimeException unavailable){return null;}
+    }
+    static boolean supported(Context c){
+        try{return AppWidgetManager.getInstance(c).isRequestPinAppWidgetSupported();}
+        catch(RuntimeException unavailable){return false;}
+    }
+    static boolean added(int[] before,int[] after){
+        if(before==null||after==null)return false;
+        for(int id:after){
+            boolean existing=false;
+            for(int old:before)if(id==old){existing=true;break;}
+            if(!existing&&id>0)return true;
+        }
+        return false;
+    }
     // A successful request opens the launcher's confirmation. It does not mean
     // that a widget was placed. Only the launcher can make that decision.
     static boolean requestPin(Context c){
         try{
             AppWidgetManager manager=AppWidgetManager.getInstance(c);
-            return manager!=null&&manager.isRequestPinAppWidgetSupported()
-                &&manager.requestPinAppWidget(new ComponentName(c,ScheduleWidget.class),null,null);
+            if(manager==null||!manager.isRequestPinAppWidgetSupported())return false;
+            // The callback does not need mutable extras. Read the authoritative
+            // instance IDs from the system, including any added manually.
+            PendingIntent result=PendingIntent.getBroadcast(c,703,new Intent(c,ScheduleWidget.class)
+                    .setAction(PINNED),FLAGS);
+            return manager.requestPinAppWidget(new ComponentName(c,ScheduleWidget.class),null,result);
         }catch(RuntimeException unsupported){
             // Some OEM launchers advertise the feature but reject requests.
             return false;
         }
     }
-    static void publish(Context c,String data){
-        if(data==null||data.length()>900000)data="";
+    static int publish(Context c,String data){
+        boolean invalid=data==null||data.length()>900000;
+        if(invalid)data="";
         if(!data.equals(store(c).getString(KEY,""))){
             store(c).edit().putString(KEY,data).apply();
         }
-        refresh(c);
+        int result=refresh(c);
+        return invalid?-1:result;
     }
-    private static void refresh(Context c){
-        AppWidgetManager m=AppWidgetManager.getInstance(c);
-        if(m==null)return;
-        int[] ids=m.getAppWidgetIds(new ComponentName(c,ScheduleWidget.class));
-        if(ids.length>0)draw(c,m,ids);
+    static int refresh(Context c){
+        int[] ids=installed(c);
+        if(ids==null)return -1;
+        if(ids.length==0){clock(c,0);return 0;}
+        try{return draw(c,AppWidgetManager.getInstance(c),ids);}
+        catch(RuntimeException unavailable){return -1;}
+    }
+    static String refreshMessage(int result){
+        if(result<0)return "暂时无法刷新，请打开莞课检查本机课表";
+        if(result==0)return "还没有桌面组件，请先添加";
+        return "已按本机课表刷新 "+result+" 个组件";
+    }
+    // A single non-waking alarm is shared by all sizes and copies. No new
+    // exact-alarm or notification permission is requested for the widget.
+    private static void clock(Context c,long at){
+        try{
+            AlarmManager alarms=c.getSystemService(AlarmManager.class);
+            Intent tick=new Intent(c,ScheduleWidget.class).setAction(TICK);
+            if(at<=0){
+                PendingIntent old=PendingIntent.getBroadcast(c,704,tick,
+                        PendingIntent.FLAG_NO_CREATE|PendingIntent.FLAG_IMMUTABLE);
+                if(old!=null)alarms.cancel(old);
+                return;
+            }
+            PendingIntent next=PendingIntent.getBroadcast(c,704,tick,FLAGS);
+            if(android.os.Build.VERSION.SDK_INT<31||alarms.canScheduleExactAlarms()){
+                try{alarms.setExact(AlarmManager.RTC,at,next);return;}
+                catch(SecurityException revoked){/* Permission changed since the check. */}
+            }
+            alarms.set(AlarmManager.RTC,at,next);
+        }catch(RuntimeException unavailable){/* The provider's update interval is the fallback. */}
     }
     @Override public void onReceive(Context c,Intent intent){
+        String action=intent.getAction();
+        if(REFRESH.equals(action)){
+            Toast.makeText(c,refreshMessage(refresh(c)),Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if(PINNED.equals(action)||TICK.equals(action)||Intent.ACTION_BOOT_COMPLETED.equals(action)
+                ||Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)||Intent.ACTION_TIME_CHANGED.equals(action)
+                ||Intent.ACTION_DATE_CHANGED.equals(action)||Intent.ACTION_TIMEZONE_CHANGED.equals(action)
+                ||"android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED".equals(action)){
+            refresh(c);return;
+        }
         super.onReceive(c,intent);
-        if(REFRESH.equals(intent.getAction()))refresh(c);
     }
-    @Override public void onUpdate(Context c, AppWidgetManager m,int[] ids){draw(c,m,ids);}
+    @Override public void onDisabled(Context c){clock(c,0);}
+    @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){refresh(c);}
     @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,android.os.Bundle options){
-        draw(c,m,new int[]{id});
+        refresh(c);
     }
     private static String date(String f,long millis){
         SimpleDateFormat df=new SimpleDateFormat(f,Locale.SIMPLIFIED_CHINESE);df.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
@@ -53,9 +120,11 @@ public final class ScheduleWidget extends AppWidgetProvider {
         final String[] dates=new String[7],labels=new String[7];
         final int[] count=new int[7];
         String time="",place="";
+        long nextChange;
         Week(long now){
             java.time.LocalDate day=java.time.Instant.ofEpochMilli(now)
                 .atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate();
+            nextChange=day.plusDays(1).atStartOfDay(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();
             for(int i=0;i<dates.length;i++,day=day.plusDays(1)){
                 dates[i]=day.toString();
                 labels[i]="一二三四五六日".substring(day.getDayOfWeek().getValue()-1,day.getDayOfWeek().getValue());
@@ -63,6 +132,12 @@ public final class ScheduleWidget extends AppWidgetProvider {
         }
         void count(String d){
             for(int i=0;i<dates.length;i++)if(dates[i].equals(d)){count[i]++;return;}
+        }
+        void boundary(long now,String day,String time){
+            if(!dates[0].equals(day))return;
+            long at=java.time.LocalDate.parse(day).atTime(java.time.LocalTime.parse(time))
+                    .atZone(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();
+            if(at>now)nextChange=Math.min(nextChange,at);
         }
         void bind(Context c,RemoteViews v,float font){
             v.removeAllViews(R.id.date_strip);
@@ -98,6 +173,7 @@ public final class ScheduleWidget extends AppWidgetProvider {
                 String d=entry.getString(0),begin=entry.getString(1),end=entry.getString(2);
                 if(date.compareTo(d)>0||date.equals(d)&&time.compareTo(end)>=0)continue;
                 if(hasSecond&&d.compareTo(week.dates[6])>0)break;
+                week.boundary(now,d,begin);week.boundary(now,d,end);
                 week.count(d);
                 if(hasSecond)continue;
                 boolean live=d.equals(date)&&begin.compareTo(time)<=0;
@@ -119,14 +195,16 @@ public final class ScheduleWidget extends AppWidgetProvider {
         }catch(Exception e){content[1]="查看我的课表";content[2]="轻点打开莞课";}
         return content;
     }
-    private static void draw(Context c,AppWidgetManager m,int[] ids){
+    private static int draw(Context c,AppWidgetManager m,int[] ids){
         long now=System.currentTimeMillis();
         Week week=new Week(now);
         String[] text=upcoming(store(c).getString(KEY,""),now,week);
+        clock(c,week.nextChange);
         int flags=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
         Intent open=new Intent(c,MainActivity.class).putExtra("showNext",true).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         Intent update=new Intent(c,ScheduleWidget.class).setAction(REFRESH);
-        for(int id:ids){
+        int sent=0;
+        for(int id:ids)try{
             RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.schedule_widget);
             v.setTextViewText(R.id.tag,text[0]);v.setTextViewText(R.id.course_title,text[1]);v.setTextViewText(R.id.lesson_time,text[2]);
             android.os.Bundle opt=m.getAppWidgetOptions(id);
@@ -158,7 +236,8 @@ public final class ScheduleWidget extends AppWidgetProvider {
             if(tall){v.setTextViewText(R.id.after_title,text[3]);v.setTextViewText(R.id.after_time,text[4]);}
             v.setOnClickPendingIntent(R.id.tile,PendingIntent.getActivity(c,701,open,flags));
             v.setOnClickPendingIntent(R.id.refresh,PendingIntent.getBroadcast(c,702,update,flags));
-            m.updateAppWidget(id,v);
-        }
+            m.updateAppWidget(id,v);sent++;
+        }catch(RuntimeException removed){/* A disappearing instance must not stop other copies. */}
+        return sent==ids.length?sent:-1;
     }
 }

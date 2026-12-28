@@ -118,6 +118,24 @@ for(const engine of ['chromium','webkit'])test(engine+' · 两端原生成绩筛
  a.equal(await value('加权均分'),'67')
  a.equal(await value('算术均分'),'58.33')
  a.ok((await model()).some(n=>n.rowKey==='analysis-summary'&&n.emphasis))
+ const firstScreen=await model()
+ a.equal(firstScreen.filter(n=>n.type==='stats').length,1)
+ a.deepEqual(firstScreen.find(n=>n.rowKey==='analysis-summary').choices.map(c=>c.title),['平均学分绩点','加权均分','算术均分'])
+ a.equal(firstScreen.find(n=>n.rowKey==='analysis-meta').title,'绩点 3 门 · 4 学分　均分 3 门 · 5 学分')
+ for(const [key,check] of [
+  ['points',async()=>a.equal(await value('最低绩点'),'0')],
+  ['rules',async()=>a.equal(await value('学分绩点和'),'11.5')],
+  ['entries',async()=>a.ok((await model()).some(n=>n.title==='例甲'&&n.value==='7'))],
+  ['categories',async()=>a.ok((await model()).some(n=>n.type==='figure'&&n.title==='各类别平均学分绩点'))]
+ ]){
+  const detail=async()=> (await model()).find(n=>n.rowKey==='analysis-'+key)
+  a.equal((await detail()).open,false)
+  await tap((await detail()).action)
+  a.equal((await detail()).open,true)
+  await check()
+  await tap((await detail()).action)
+  a.equal((await detail()).open,false)
+ }
  a.ok((await model()).some(n=>n.type==='figure'&&n.title==='各学期平均学分绩点'))
  a.doesNotMatch(JSON.stringify(await model()),/排名|原页/)
  await filter('analysisTerm',second)

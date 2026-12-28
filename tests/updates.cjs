@@ -2,6 +2,118 @@
 const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm')
 const U=require('../web/update.js')
 const src=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8')
+// Compile the Android selector and download budgeting code against a local
+// transport. The fixture does not create network requests or touch app data.
+test('Android 多源比较不让旧清单或缺包抢先，下载保留备用线路时间',t=>{
+ const {spawnSync}=require('node:child_process'),os=require('node:os')
+ const bin=name=>process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin',name+(process.platform==='win32'?'.exe':'')):name
+ const probe=spawnSync(bin('javac'),['-version'],{encoding:'utf8'})
+ if(probe.error?.code==='ENOENT'){t.skip('需要 JDK 或 JAVA_HOME');return}
+ a.equal(probe.status,0,probe.stderr)
+ const java=src('android/app/src/main/java/app/guanke/campus/ReleaseSources.java')
+ function part(begin,end){
+  const first=java.indexOf(begin),last=end?java.indexOf(end,first+1):java.length
+  a.ok(first>=0&&last>first,begin)
+  return java.slice(first,last)
+ }
+ const program=`
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import java.util.regex.Pattern;
+import java.util.concurrent.*;
+import javax.net.ssl.HttpsURLConnection;
+${part('final class ReleaseSources','private static long number(')}
+${part('static final class Target','static Target requested(')}
+${part('boolean matches(Target other)','static final class Release {')}
+${part('private void disconnectPending()', 'private static boolean redirect(')}
+    private static final class Release {
+        int source;
+        String v;
+        Target apk;
+        Release(int id,String version,boolean complete)throws Exception {
+            source=id;v=version;
+            if(complete)apk=new Target(v,String.format("%064d",1),50000,9);
+        }
+    }
+    final Release[] replies=new Release[4];
+    final int[] lag=new int[4];
+    final List<Integer> requests=Collections.synchronizedList(new ArrayList<Integer>());
+    long routeEnd;
+    Release readRelease(int source,long end)throws Exception {
+        requests.add(source);
+        if(lag[source]>0)Thread.sleep(lag[source]);
+        if(replies[source]==null)throw new IOException();
+        return replies[source];
+    }
+    void read(String url,OutputStream dst,int size,boolean metadata,long end){routeEnd=end;}
+    static void check(boolean condition){if(!condition)throw new AssertionError();}
+    static ReleaseSources setup(String... versions)throws Exception{
+        ReleaseSources p=new ReleaseSources();
+        for(int i=0;i<versions.length;i++)if(versions[i]!=null){
+            String text=versions[i];
+            p.replies[i]=new Release(i,text.replace("?",""),!text.endsWith("?"));
+        }
+        return p;
+    }
+    Release choose(Target expected)throws Exception{
+        try{return latest(1,expected,"3.2.4");}finally{close();}
+    }
+    public static void main(String[] args)throws Exception{
+        String prior="3.2.3",same="3.2.4",newer="3.2.5",high="3.2.6";
+        ReleaseSources p=setup(high,null,null,newer);
+        check(p.choose(null).source==GITEE);
+        check(p.requests.equals(Arrays.asList(GITEE)));
+        p=setup(same,prior,newer,same);p.lag[2]=420;
+        check(p.choose(null).source==2&&p.requests.size()==4);
+        p=setup(newer,high+"?",same,prior);p.lag[0]=510;
+        check(p.choose(null).source==0);
+        p=setup(same,newer,high,same);p.lag[2]=430;
+        check(p.choose(null).v.equals(high));
+        p=setup(high+"?",null,prior,same);
+        Release waiting=p.choose(null);
+        check(waiting.v.equals(high)&&waiting.apk==null);
+        p=setup(same,same,same,same);
+        check(p.choose(null).source==GITEE);
+        p=setup(newer,null,null,null);
+        check(p.choose(null).source==0);
+        p=setup(same,newer,null,prior);
+        Target wanted=p.replies[1].apk;
+        check(p.choose(wanted).source==1);
+        p=setup(newer,newer,newer,newer);
+        try{p.choose(new Target(newer,String.format("%064d",2),50000,9));throw new AssertionError();}
+        catch(Invalid good){}
+        p=setup(null,null,null,same);
+        Arrays.fill(p.lag,0,3,8000);
+        long start=now();
+        check(p.choose(null).source==GITEE);
+        check(now()-start>=3000&&now()-start<5800);
+        p=setup();
+        try{
+            long end=now()+145000,last=0;
+            for(int route:new int[]{GITEE,0,1,2}){
+                p.fetch(wanted,route,null,end);
+                check(p.routeEnd>last&&p.routeEnd<=end);
+                if(route==GITEE)check(end-p.routeEnd>100000);
+                last=p.routeEnd;
+            }
+            check(last==end);
+            p.fetch(wanted,GITEE,null,end+1);
+            check(end-p.routeEnd>100000);
+        }finally{p.close();}
+    }
+${part('private static boolean upgrade(')}
+`
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'guanke-release-'))
+ try{
+  const file=path.join(dir,'ReleaseSources.java')
+  fs.writeFileSync(file,program)
+  const compile=spawnSync(bin('javac'),['--release','8','-encoding','UTF-8','-d',dir,file],{encoding:'utf8',timeout:30000})
+  a.equal(compile.status,0,compile.error?.message||compile.stderr)
+  const result=spawnSync(bin('java'),['-cp',dir,'ReleaseSources'],{encoding:'utf8',timeout:25000})
+  a.equal(result.status,0,result.error?.message||result.stderr)
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
+})
 function release(v=U.version){
  return {tag_name:'v'+v,draft:false,prerelease:false,assets:['android.apk','ios-unsigned.ipa'].map(ext=>{
   const name='Guanke-'+v+'-'+ext
@@ -154,6 +266,40 @@ test('HTML、图片、Markdown 链接只作为文本展示，不产生可执行�
  a.match(session.panels[0],/<li>学分 &lt; 10 &amp; 提醒<\/li>/)
  a.doesNotMatch(session.panels[0],/<(?:a|img|script)\b|href=|onerror|javascript:|example\.invalid/i)
  a.deepEqual(session.jobs,[{cmd:'check',id:1}])
+})
+test('iOS 同版核对只启用一个短截止时间，旧响应和未上传的 IPA 不抢先结束',()=>{
+ const ios=src('ios/Guanke.m')
+ const transfer=ios.split('@implementation GKReleaseTransfer')[1].split('@end')[0]
+ const consider=transfer.split('- (void)considerMetadata:')[1].split('- (void)URLSession:')[0]
+ a.match(transfer,/if\(!self\.expected&&self\.bestMetadata\)result=self\.bestMetadata/)
+ a.match(transfer,/if\(!self\.active\.count\)\[self finish:/)
+ a.match(transfer,/GKReleaseMetadata\(attempt\.body\)[\s\S]+?considerMetadata:item source:attempt\.index installed:installed/)
+ a.match(consider,/if\(!self\.reply\|\|self\.expected\)return/)
+ a.match(consider,/BOOL upgrade=ready&&relation==NSOrderedDescending/)
+ a.match(consider,/source==1&&relation==NSOrderedAscending/)
+ a.match(consider,/if\(upgrade&&\(source==0\|\|\(!previous&&\(source==1\|\|!self\.active\.count\)\)\)\)/)
+ a.match(consider,/if\(!self\.comparing&&relation!=NSOrderedAscending\)\{\s*self\.comparing=YES;\s*\[self after:3\.3 perform:/)
+ a.match(consider,/\[op finish:op\.bestMetadata verified:nil\][\s\S]*?\[self nextSource\]/)
+ a.equal(consider.match(/\[self finish:/g)?.length,1)
+ // The native ranking function uses only integer comparisons and returns.
+ // Run those exact predicates without Foundation, network I/O or a device.
+ const body=ios.match(/static BOOL GKPreferMetadata\([^{]+\)\{([^{}]+)\}/)[1]
+ a.match(consider,/GKPreferMetadata\(upgrade,self\.bestUpgrade,order,ready,previousReady,source,self\.bestSource\)/)
+ const prefer=vm.runInNewContext('(function(upgrade,currentUpgrade,order,ready,currentReady,source,currentSource){'+body+'})',
+  {NSOrderedSame:0,NSOrderedDescending:1})
+ const item=(v,source,ready=true)=>({v,source,ready,upgrade:ready&&U.compare(v,U.version)>0})
+ const best=list=>list.reduce((x,y)=>prefer(y.upgrade,x.upgrade,Math.sign(U.compare(y.v,x.v)),y.ready,x.ready,y.source,x.source)?y:x)
+ const mirror=item(U.version,0),old=item('2.1.0',1),partial=item('3.12.0',1,false)
+ const ready=item('3.9.0',2),newer=item('3.10.0',3),equal=item(U.version,1)
+ for(const list of [[mirror,old,ready,partial],[partial,mirror,ready],[mirror,partial,old,ready]]){
+  a.equal(best(list),ready)
+ }
+ a.equal(best([mirror,old,partial]),partial)
+ a.equal(best([mirror,partial,newer,ready]),newer)
+ a.equal(best([old,equal,mirror]),mirror)
+ a.equal(best([ready,item(ready.v,0,false)]),ready)
+ a.equal(best([ready,item(ready.v,0)]).source,0)
+ a.deepEqual(U.inspect({...release(partial.v),assets:[]},false),{v:partial.v,waiting:true})
 })
 test('Android 安装器校验应用标识、递增版本、文件摘要及签名，iOS 仅分享未签名文件',()=>{
  const aSrc=src('android/app/src/main/java/app/guanke/campus/ReleaseUpdate.java'),ios=src('ios/Guanke.m')

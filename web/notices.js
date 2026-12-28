@@ -170,5 +170,15 @@
   }
   return true
  }
- root.GKNotices={init,headline,view,action,warm,current:()=>current}
+ function office(){
+  return entries.filter(n=>n.source==='教务'&&!n.indirect).map(n=>({...n}))
+ }
+ function readOffice(key){
+  if(!initialized||ui.modal()!=='academicNotices'||!/^\d{1,8}-\d{1,12}$/.test(key))return false
+  const url='https://jwb.dgut.edu.cn/info/'+key.replace('-','/')+'.htm'
+  const item=entries.find(x=>x.source==='教务'&&x.url===url&&!x.indirect)
+  if(!item)return false
+  filter='教务';detail(item);return true
+ }
+ root.GKNotices={init,headline,view,action,warm,current:()=>current,office,readOffice}
 })(globalThis)

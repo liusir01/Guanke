@@ -28,6 +28,218 @@ test('SwiftUI exposes one view selector, separate edit targets and a WidgetKit g
   assert.doesNotMatch(reader,/原页|goToNextPage|goToPreviousPage/)
 })
 
+test('SwiftUI preserves native tabs and uses the glass contour for touch and lifted previews',()=>{
+  const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
+  const root=swift.slice(swift.indexOf('private struct Home:'),swift.indexOf('private struct WidgetGuide:'))
+  assert.match(root,/TabView\(selection:selected\)/)
+  assert.deepEqual([...root.matchAll(/\.tag\("([^"]+)"\)/g)].map(x=>x[1]),['agenda','table','school','me'])
+  assert.match(root,/\.adaptTabs\(\)\s+\.campusBackdrop\(\)/)
+  assert.doesNotMatch(root,/\.stroke|\.border\(|\.shadow\(|\.toolbar\(\.hidden,for:\.tabBar\)/)
+  assert.match(swift,/controller\.view\.backgroundColor = \.systemGroupedBackground/)
+  assert.match(swift,/contentShape\(\[\.interaction,\.contextMenuPreview,\.dragPreview,\.hoverEffect\],shape\)/)
+  assert.match(swift,/interactionContour\(shape\)\.glassEffect\(\.regular\.interactive\(\),in:shape\)/)
+  assert.match(swift,/interactionContour\(shape\)\.background\(\.regularMaterial,in:shape\)/)
+  assert.doesNotMatch(swift,/\.contentShape\(Rectangle\(\)\)/)
+})
+
+test('SwiftUI uses the profile model and keeps both grade actions independently reachable',()=>{
+  const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
+  const profile=swift.slice(swift.indexOf('private struct ProfileContent {'),swift.indexOf('private struct Landing:'))
+  for(const key of ['profile-account','profile-term','profile-stats'])assert.ok(profile.includes(key))
+  assert.match(profile,/ProfileIdentity\(account:profile.account\)\.privacySensitive\(\)/)
+  assert.match(profile,/CampusAvatar\(account:account\)/)
+  assert.match(profile,/account.flag\("customAvatar"\)/)
+  assert.match(profile,/app\.tap\(account\["editAction"\]\)/)
+  assert.match(profile,/app\.tap\(account\["action"\]\)/)
+  assert.match(profile,/account\["stamp"\]/)
+  assert.match(profile,/account\["status"\]/)
+  assert.match(profile,/app\.input\(field,choice\["value"\]\)/)
+  assert.match(profile,/iconID != "0" \|\| toneID != "0"/)
+  assert.match(swift,/row\["rowKey"\]=="avatar-tone"[\s\S]+?merged\[last\]\["rowKey"\]=="avatar-icon"/)
+  assert.match(swift,/case "avatarEditor": AvatarEditor/)
+  assert.match(profile,/ScreenToolbar\(screen:screen\)/)
+  assert.match(profile,/\.isAccessibilitySize/)
+  assert.doesNotMatch(profile,/UserDefaults|URLSession|WKWebView|studentId|password/)
+  const cards=swift.slice(swift.indexOf('private struct Marks:'),swift.indexOf('private struct SettingSwitch:'))
+  assert.match(cards,/count=typeSize\.isAccessibilitySize \? 1:2/)
+  assert.match(cards,/LazyVGrid\(columns:columns/)
+  assert.doesNotMatch(cards,/\.adaptive\(|ZStack\(/)
+  assert.match(cards,/if grades\[index\]\.flag\("placeholder"\)/)
+  assert.match(cards,/if preview \{[^}]+caption\.accessibilityElement/)
+  assert.match(cards,/!preview && item.flag\("selectable"\) && item.raw\["id"\] != nil/)
+  assert.match(cards,/app\.tap\(item\["action"\]\)/)
+  assert.match(cards,/app\.input\(item,selected \? "0":"1"\)/)
+  assert.match(cards,/\.accessibilityAddTraits\(selected \? \.isSelected:\[\]\)/)
+  assert.match(swift,/row\["rowKey"\]=="analysis-meta"[\s\S]+?merged\[last\]\["rowKey"\]=="analysis-summary"/)
+  assert.match(swift,/Text\(data\["meta"\]\)/)
+  assert.match(swift,/hasPrefix\("analysis-"\)[^\n]+hasPrefix\("nativeExpand:"\):\s+SmallAction/)
+})
+
+test('SwiftUI supports the two centers, metric actions, report axes and accessible heatmaps',()=>{
+  const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
+  const centers=swift.slice(swift.indexOf('private struct ProfileContent {'),swift.indexOf('private struct Landing:'))
+  for(const key of ['profile-tools','profile-report','profile-settings','profile-links','profile-brand',
+                     'school-overview','school-tasks','school-plans','school-major','school-common','school-business']){
+    assert.ok(centers.includes('"'+key+'"'),key)
+  }
+  assert.equal((centers.match(/CenterColumns\(screen:screen\)/g)||[]).length,2)
+  assert.match(centers,/size == \.regular && geo\.size\.width>=810 && !type\.isAccessibilitySize/)
+  assert.match(centers,/CenterMetrics\(entries:stats,fallback:term\["reportAction"\]\)/)
+  assert.match(centers,/按课表计划统计，不代表实际出勤/)
+  assert.match(centers,/if credit && amount>=0 && amount<=1/)
+  assert.match(centers,/Button \{ app.tap\(item\["action"\]\) \} label: \{ content \}/)
+  assert.match(centers,/if rows.isEmpty \{\s+CenterListLine\(item:group,empty:true\)/)
+  assert.match(centers,/if item\["action"\]\.isEmpty \{ content\.accessibilityElement/)
+  const report=swift.slice(swift.indexOf('private struct ReportHeading:'),swift.indexOf('private struct StudyFigure:'))
+  assert.match(swift,/case "figure" where \["report-heat","report-free"\]\.contains/)
+  assert.match(swift,/case "figure" where \["academic-gpa","academic-average"\]\.contains/)
+  assert.match(swift,/\.keyboardType\(kind=="number" \? \.decimalPad:\.default\)/)
+  assert.match(report,/report-weeks","report-days/)
+  assert.match(report,/raw\["load"\] as\? \[Int\]/)
+  assert.match(report,/days=\["一","二","三","四","五","六","日"\]/)
+  assert.match(report,/Text\(description\(rows\[index\],loads\[index\]\)\)/)
+  assert.match(report,/accessibilityLabel\(description\(row,counts\)\)/)
+  assert.doesNotMatch(centers+report,/URLSession|PHPhotoLibrary|UIPasteboard|UserDefaults|random\(/)
+})
+
+test('SwiftUI keeps calendar and compact 2 × 2 sheet actions on the existing command channel',()=>{
+  const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
+  const week=swift.slice(swift.indexOf('private struct TeachingWeekLink:'),swift.indexOf('private struct LineItem:'))
+  assert.match(swift,/case "item" where row\["action"\]\.hasPrefix\("studyWeek:"\):\s+TeachingWeekLink/)
+  assert.match(week,/Button \{ app.tap\(item\["action"\]\) \}/)
+  assert.match(week,/HStackLayout/)
+  assert.match(week,/Label\(item\["value"\],systemImage:item.icon\)/)
+  assert.match(week,/\.frame\(minHeight:44\)\.bubble\(\)/)
+  const options=swift.slice(swift.indexOf('private struct Options:'),swift.indexOf('private struct PanelLayout'))
+  assert.match(options,/\["sync-actions","about-links"\]\.contains\(data\["rowKey"\]\)/)
+  assert.match(options,/if compactTools \{ return typeSize.isAccessibilitySize \? 1:min\(count,2\) \}/)
+  assert.match(options,/func compactTool\([\s\S]*?app\.tap\(action\)[\s\S]*?Image\(systemName:entry\.icon\)[\s\S]*?\.glassCard\(17\)/)
+  const channel=swift.slice(swift.indexOf('func tap(_ key:'),swift.indexOf('func restore(_ url:'))
+  for(const action of ['aboutSite','aboutGitHub','aboutGitee','aboutFeedback','versions']){
+    assert.ok(swift.includes('"'+action+'"'))
+    assert.equal(channel.includes(action),false)
+  }
+  assert.match(channel,/dispatch\("do",key\)/)
+  assert.match(swift,/self\["action"\]=="versions" \? "打开官网"/)
+  assert.match(swift,/Label\(entry.actionTitle,systemImage:entry.icon\)/)
+  assert.match(options,/Text\(entry.actionTitle\)/)
+})
+
+test('Apple expands large course labels and keeps accessible form actions scrollable',()=>{
+  const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
+  const card=swift.slice(swift.indexOf('private struct GradeCard:'),swift.indexOf('private struct SettingSwitch:'))
+  assert.match(card,/if type > \.large \{\s+Text\(item\["title"\]\)[\s\S]*?\.lineLimit\(nil\)\.fixedSize\(horizontal:false,vertical:true\)/)
+  assert.match(card,/\.lineLimit\(2,reservesSpace:true\)/)
+  const actions=swift.slice(swift.indexOf('private struct ActionRow:'),swift.indexOf('private struct TeachingWeekLink:'))
+  assert.match(actions,/type\.isAccessibilitySize \? 1:min\(2,max\(1,entries\.count\)\)/)
+  assert.match(actions,/lineLimit\(type > \.large \? nil:2\)/)
+  const panel=swift.slice(swift.indexOf('private struct FormPanel:'),swift.indexOf('private struct PairedInputs:'))
+  assert.match(panel,/ScrollView \{[\s\S]*?if type\.isAccessibilitySize && !panel\.actions\.isEmpty \{\s+ActionRow/)
+  assert.match(panel,/\.safeAreaInset\(edge:\.bottom[\s\S]*?if !type\.isAccessibilitySize && !panel\.actions\.isEmpty \{\s+ActionRow/)
+})
+
+test('Only backgrounding masks the Apple scene, leaving transient prompts and sharing alone',()=>{
+  const source=readFileSync(path.resolve(__dirname,'../ios/Guanke.m'),'utf8')
+  const scene=source.split('@implementation GKScene')[1].split('@end')[0]
+  const background=scene.split('sceneDidEnterBackground:')[1].split('- (void)removeSnapshotCover')[0]
+  assert.match(background,/window\.windowScene!=scene/)
+  assert.match(background,/cover\.backgroundColor=UIColor\.systemBackgroundColor/)
+  assert.match(background,/cover\.opaque=YES/)
+  assert.match(background,/cover\.userInteractionEnabled=NO/)
+  assert.match(background,/UIViewAutoresizingFlexibleWidth\|UIViewAutoresizingFlexibleHeight/)
+  assert.match(background,/\[window addSubview:cover\]/)
+  assert.match(scene,/sceneWillResignActive:[^{]+\{\[self\.home pause\];\}/)
+  assert.match(scene,/sceneWillEnterForeground:[^{]+\{\[self removeSnapshotCover\];\}/)
+  assert.match(scene,/sceneDidBecomeActive:[^{]+\{\[self removeSnapshotCover\];\[self\.home resume\];\}/)
+  assert.match(scene,/\[self\.snapshotCover removeFromSuperview\];\s+self\.snapshotCover=nil;/)
+  assert.doesNotMatch(background,/dismissViewController|presentViewController|makeKey|resignFirstResponder|endEditing/)
+})
+
+test('iOS acknowledges only the fallback write and keeps the warning after other toasts',async t=>{
+  const source=readFileSync(path.resolve(__dirname,'../ios/Guanke.m'),'utf8')
+  const handler=source.split('if([name isEqualToString:@"cache"]){')[1].split('if([name isEqualToString:@"sync"])')[0]
+  assert.equal(handler.match(/writeToURL:/g)?.length,1)
+  assert.match(handler,/NSDataWritingAtomic\|NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication/)
+  assert.match(handler,/send:@"gkCacheResult" args:@\[revision,@\(written\)\]/)
+  assert.doesNotMatch(handler,/NSLog|removeItem|deleteFile/)
+  const browser=await webkit.launch({headless:true})
+  t.after(()=>browser.close())
+  const page=await browser.newPage({serviceWorkers:'block'})
+  await page.route('**/*',r=>r.request().url().startsWith(home.slice(0,-10))?r.continue():r.abort())
+  await page.addInitScript(()=>{
+    window.writes=[]
+    const messageHandlers={
+      layout:{postMessage:s=>{window.model=JSON.parse(s)}},
+      cache:{postMessage:data=>window.writes.push(data)}
+    }
+    Object.defineProperty(window,'webkit',{value:{messageHandlers}})
+  })
+  await page.goto(home)
+  const result=await page.evaluate(async()=>{
+    const flush=async()=>{await Promise.resolve();await Promise.resolve()}
+    const results={}
+    const term=K.blank()
+    db.terms=[term];db.current=term.id;selectData();render()
+    writes.length=0
+    save()
+    results.normal=writes.length===1&&typeof writes[0]==='string'&&writes[0]===localStorage.getItem(DB)&&!iosSavePending
+    const old=localStorage.getItem(DB),set=Storage.prototype.setItem
+    Storage.prototype.setItem=function(key,value){
+      if(key===DB)throw new Error('no space')
+      return set.call(this,key,value)
+    }
+    save();save()
+    const first=writes[1],last=writes[2]
+    results.single=writes.length===3&&JSON.parse(last.raw).revision===last.revision&&first.revision<last.revision
+    gkCacheResult(first.revision,false)
+    await flush()
+    results.stale=!modal&&iosSavePending.revision===last.revision
+    gkCacheResult(last.revision,true)
+    results.ack=!iosSavePending&&!modal
+    save()
+    gkCacheResult(writes[3].revision,false)
+    toast('保存操作完成')
+    await flush()
+    results.failure=model.modal?.title==='本次改动未保存'&&model.modal.rows.some(x=>x.type==='actions'&&
+      x.choices.some(c=>c.action==='backup')&&x.choices.some(c=>c.action==='close'))&&
+      model.modal.rows.some(x=>x.title.includes('暂时不要重启'))&&localStorage.getItem(DB)===old
+    close()
+    show('编辑测试','<form><input name="title" value="未提交的草稿"></form>','testDraft')
+    save()
+    gkCacheResult(writes[4].revision,false)
+    await flush()
+    results.draft=modal==='testDraft'&&SHEET.querySelector('input')?.value==='未提交的草稿'&&!!SHEET.querySelector('.note.warn')
+    close();await flush()
+    results.afterClose=model.modal?.title==='本次改动未保存'
+    close()
+    const timeout=window.setTimeout
+    let expire
+    window.setTimeout=(fn,ms,...args)=>{if(ms===8000){expire=fn;return 0}return timeout(fn,ms,...args)}
+    save()
+    window.setTimeout=timeout
+    expire();await flush()
+    results.timeout=model.modal?.title==='未能确认保存结果'
+    gkCacheResult(writes[5].revision,true)
+    await flush()
+    results.late=!iosSavePending&&!modal
+    save()
+    Storage.prototype.setItem=set
+    save()
+    gkCacheResult(writes[6].revision,false)
+    await flush()
+    results.recovery=writes.length===8&&typeof writes[7]==='string'&&!modal&&!iosSavePending
+    Storage.prototype.setItem=()=>{throw new Error('no space')}
+    window.webkit.messageHandlers.cache.postMessage=()=>{throw new Error('bridge unavailable')}
+    const prior=db.theme
+    const accepted=update(s=>{s.theme='dark'})
+    await flush()
+    results.rejected=!accepted&&db.theme===prior&&model.modal?.title==='本次改动未保存'
+    Storage.prototype.setItem=set
+    return results
+  })
+  for(const [key,value] of Object.entries(result))assert.equal(value,true,key)
+})
+
 test('WebKit follows displayed controls from saved agenda → edit → confirm or cancel',async()=>{
   const browser=await webkit.launch({headless:true})
   try {
@@ -43,6 +255,30 @@ test('WebKit follows displayed controls from saved agenda → edit → confirm o
     })
     await page.goto(home)
     await require('./fixtures.cjs').enterTable(page,'model')
+    const demoProfile=await page.evaluate(async()=>{
+      window.gkNativeEvent(JSON.stringify(['do','tab:me','']))
+      await Promise.resolve()
+      return window.model
+    })
+    assert.equal(demoProfile.tab,'me')
+    const login=demoProfile.rows.find(row=>row.rowKey==='profile-account')
+    assert.equal(login.action,'syncNow')
+    assert.equal(login.value,'登录教务')
+    assert.equal(demoProfile.rows.find(row=>row.rowKey==='profile-term').action,'terms')
+    assert.equal(demoProfile.rows.some(row=>row.rowKey==='profile-stats'),false)
+    assert.equal(demoProfile.rows.some(row=>row.rowKey==='profile-report'),false)
+    assert.equal(login.editAction,'centerEdit')
+    const editorModel=await page.evaluate(async action=>{
+      window.gkNativeEvent(JSON.stringify(['do',action,'']))
+      await Promise.resolve()
+      return window.model.modal
+    },login.editAction)
+    const avatar=editorModel.rows.filter(x=>x.type==='field')
+    assert.deepEqual(avatar.map(x=>x.rowKey),['avatar-icon','avatar-tone'])
+    assert.ok(avatar[0].choices.length>=2 && avatar[0].choices.every(x=>x.symbol))
+    assert.ok(avatar[1].choices.length>=2 && avatar[1].choices.every(x=>Number.isInteger(x.tone)))
+    await page.evaluate(()=>window.gkNativeEvent(JSON.stringify(['do','close',''])))
+    await page.evaluate(()=>window.gkNativeEvent(JSON.stringify(['do','tab:table',''])))
     await page.evaluate(()=>{
       const term=K.blank()
       term.start='2026-08-31';term.count=18
@@ -143,16 +379,52 @@ test('WebKit follows displayed controls from saved agenda → edit → confirm o
     await tap(choices[1].action)
     assert.deepEqual(await data(),[])
     const school=await tap('tab:school')
-    assert.deepEqual(school.rows[0].choices.map(x=>x.action),['study:grade','study:level','outline','study:completion'])
+    const actions=(model,key)=>model.rows.find(x=>x.rowKey===key).choices.map(x=>x.action)
+    assert.equal(school.title,'教务')
+    assert.equal(school.sub,'东莞理工学院')
+    assert.deepEqual(actions(school,'school-major'),['study:grade','study:level','outline','study:completion'])
+    assert.deepEqual(actions(school,'school-common'),['study:classroom','study:exam','study:attendance','calendarInfo'])
+    assert.deepEqual(actions(school,'school-business'),['schoolGroup:classes','schoolGroup:enrollment','schoolGroup:graduation','schoolGroup:campus'])
+    assert.deepEqual(actions(school,'school-overview'),['academic:analysis','academic:analysis','study:completion'])
+    assert.equal(school.rows.find(x=>x.rowKey==='school-plans').action,'academic:plans')
+    const todo=school.rows.find(x=>x.rowKey==='school-tasks')
+    assert.ok(todo.choices.length>0 || todo.sub)
     assert.equal(school.action,'allServices')
     const outline=await tap('outline')
     assert.equal(buttons(outline).some(x=>x.action==='outline'),false)
     assert.equal(buttons(outline).filter(x=>x.action==='outlineResults').length,1)
     await tap('close')
     const profile=await tap('tab:me')
+    assert.equal(profile.title,'个人中心')
+    assert.equal(profile.action,'')
+    assert.deepEqual(actions(profile,'profile-tools'),['syncPanel','widget','alerts','campusLinks'])
+    assert.deepEqual(actions(profile,'profile-settings'),['settings','bells','dataTools','export','centerPrivacy','centerData'])
+    assert.deepEqual(actions(profile,'profile-links'),['version','aboutLog','aboutFeedback','aboutGitHub','aboutSite','centerPolicy','about'])
+    assert.equal(buttons(profile).filter(x=>x.action==='settings').length,1)
+    assert.equal(profile.rows.filter(row=>row.rowKey==='profile-account').length,1)
+    assert.equal(profile.rows.find(row=>row.rowKey==='profile-term').action,'terms')
+    for(const key of ['alerts','dataTools','export','version','about','campusLinks','syncPanel']){
+      assert.equal(buttons(profile).filter(x=>x.action===key).length,1,key)
+    }
     assert.equal(buttons(profile).filter(x=>x.action==='widget').length,1)
     assert.equal(buttons(profile).some(x=>x.action==='grid:open'),false)
-    const settings=await tap(profile.action)
+    const termRow=profile.rows.find(x=>x.rowKey==='profile-term')
+    assert.equal(termRow.reportAction,'semesterReport')
+    assert.ok(termRow.week && termRow.remaining && termRow.progress>=0 && termRow.progress<=1)
+    const summary=profile.rows.find(x=>x.rowKey==='profile-stats').choices
+    assert.deepEqual(summary.map(x=>x.title),['课程门数','计划课次','已过去','剩余课次'])
+    assert.equal(Number(summary[1].value),Number(summary[2].value)+Number(summary[3].value))
+    const report=await tap(profile.rows.find(x=>x.rowKey==='profile-report').action)
+    assert.equal(report.rows.find(x=>x.rowKey==='report-select').input,'select')
+    assert.equal(report.rows.find(x=>x.rowKey==='report-summary').title,termRow.title)
+    for(const [key,height] of [['report-heat',11],['report-free',3]]){
+      const grid=report.rows.find(x=>x.rowKey===key).choices
+      assert.equal(grid.length,height)
+      assert.ok(grid.every(r=>r.load.length===7&&r.load.every(n=>Number.isInteger(n)&&n>=0)))
+    }
+    assert.equal(buttons(report).filter(x=>x.action==='shareSemester').length,1)
+    await tap('close')
+    const settings=await tap(buttons(profile).find(x=>x.action==='settings').action)
     assert.equal(buttons(settings).filter(x=>x.action==='grid:open').length,1)
     assert.deepEqual(errors,[])
   } finally { await browser.close() }

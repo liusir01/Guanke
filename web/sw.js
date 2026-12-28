@@ -1,6 +1,6 @@
 'use strict'
-const VERSION='guanke-v3-20261228-25'
-const FILES=['./','index.html','app.webmanifest','app.js','native.js','dashboard.js','notice-parser.js','notices.js','outline.js','outline-data.js','symbols.js','grid.js','calendar.js','planner.js','app.css','sync.js','sync-ui.js','study.css','study.js','update.js','study-ui.js','glass.js','glass.css','icons.js','core.js','importer.js','paste.js','official.js','read.worker.js','sheet.js','services.js','week-image.js','icon-192.png','icon-512.png','icon-180.png','lake.svg','logo.svg','Lucide-LICENSE.txt','SheetJS-LICENSE.txt']
+const VERSION='guanke-v3-20261228-26'
+const FILES=['./','index.html','app.webmanifest','app.js','native.js','dashboard.js','notice-parser.js','notices.js','semester.js','academics.js','centers.js','outline.js','outline-data.js','symbols.js','grid.js','calendar.js','planner.js','app.css','sync.js','sync-ui.js','study.css','study.js','update.js','study-ui.js','glass.js','glass.css','icons.js','core.js','importer.js','paste.js','official.js','read.worker.js','sheet.js','services.js','week-image.js','icon-192.png','icon-512.png','icon-180.png','lake.svg','logo.svg','Lucide-LICENSE.txt','SheetJS-LICENSE.txt']
 const allowed=new Set(FILES.map(path=>new URL(path,self.registration.scope).href))
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(VERSION)

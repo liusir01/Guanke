@@ -51,11 +51,13 @@
   if(pair)out.pair=pair
   if(node.name&&node.form)out.name=node.name
   if(input==='date'){out.min=node.min;out.max=node.max}
+  if(input==='number'&&(node.step==='any'||Number(node.step)>0&&Number(node.step)<1||node.inputMode==='decimal'))out.decimal=true
   if(input==='select')out.choices=Array.from(node.options,o=>{
    const choice={title:o.textContent,value:o.value,on:o.selected}
    if(node.name==='kind'&&arrangementIcons[o.value])[choice.glyph,choice.symbol]=arrangementIcons[o.value]
    return choice
   })
+  if(node.form?.id==='centerForm'&&input==='select')GKCenters.avatarField(out)
   return out
  }
  function component(node){
@@ -149,6 +151,21 @@
    out.push({type:'facts',choices:pairs});return
   }
   if(c.contains('creditBox')){creditCard(node,out);return}
+  if(c.contains('actionGrid')){
+   const choices=Array.from(node.querySelectorAll('button'),b=>[txt(b),b.dataset.a,'',Number(b.dataset.tone)])
+   out.push({...tiles(choices),rowKey:node.dataset.grid})
+   return
+  }
+  if(c.contains('teachingWeek')){
+   const link=node.querySelector('[data-a^="studyWeek:"]')
+   const sub=[txt(node.querySelector('small')),txt(node.querySelector('p'))].filter(Boolean).join('\n')
+   out.push({...item(txt(node.querySelector('b')),sub,link?.dataset.a||'',txt(link)),glyph:'calendar-days',symbol:'calendar'})
+   return
+  }
+  if(c.contains('analysisMeta')){
+   out.push({...info(Array.from(node.children,txt).join('　')),rowKey:'analysis-meta'})
+   return
+  }
   if(c.contains('studyStats')||c.contains('tally')){
    const overview=!!node.closest('.progressOverview')
    const choices=Array.from(node.children,x=>{
@@ -171,7 +188,7 @@
    out.push({type:'actions',choices:[...node.children].map(control)});return
   }
   if(c.contains('studyGraph')){
-   const figure=GKStudyUI.figures(node.dataset.graph)
+   const figure=node.dataset.graph.startsWith('academic-')?window.GKAcademics.figure(node.dataset.graph):GKStudyUI.figures(node.dataset.graph)
    if(figure)out.push(figure)
    return
   }
@@ -265,6 +282,12 @@
    const id=fields.push(node)-1,cap=summary?.querySelector('.studyTop')
    const caption=[txt(cap?.querySelector('small')),txt(cap?.querySelector('.tag'))].filter(Boolean).join(' · ')
    out.push({...block(c.contains('studyExplain')?'inline':'item',txt(cap?.querySelector('b'))||txt(summary),caption,'nativeExpand:'+id,node.open?'收起':'展开'),open:node.open})
+   if(c.contains('analysisFold')){
+    const key=node.dataset.analysis
+    const [glyph,symbol]=({terms:['calendar-range','calendar'],categories:['shapes','square.grid.2x2'],
+     points:['chart-column','chart.bar'],rules:['calculator','function'],entries:['list-checks','checklist']})[key]
+    Object.assign(out[out.length-1],{rowKey:'analysis-'+key,glyph,symbol})
+   }
    if(node.dataset.fold){
     const r=out[out.length-1]
     r.glyph=node.dataset.fold==='weeks'?'calendar-days':'settings-2'
@@ -392,7 +415,7 @@
     ctx.drawImage(canvas,0,0,small.width,small.height)
     const png=small.toDataURL('image/png').split(',')[1]
     if(png&&png.length<=810000){
-     const row={type:'weekPreview',title:'第 '+w+' 周课表预览',png,width:small.width,height:small.height}
+     const row={type:'weekPreview',title:canvas.dataset.semester==='1'?'匿名学期报告预览':'第 '+w+' 周课表预览',png,width:small.width,height:small.height}
      previewCache.set(canvas,row)
      return row
     }
@@ -449,7 +472,9 @@
   if(!modal||SHADE.hidden){previousPanel='';return null}
   const nodes=[]
   const title=txt(SHEET.querySelector('#subject'))
-  if(modal==='schoolGroup'&&Object.prototype.hasOwnProperty.call(schoolGroups,groupKey)){
+  if(modal==='semesterReport'){
+   nodes.push({...field($('#reportTerm')),rowKey:'report-select'},...GKCenters.reportRows())
+  }else if(modal==='schoolGroup'&&Object.prototype.hasOwnProperty.call(schoolGroups,groupKey)){
    for(const [group,entries] of schoolGroups[groupKey][1]){
     nodes.push(heading(group),{type:'commands',choices:entries.map(([title,action],i)=>item(title,'',action,'',[0,3,1,2][i%4]))})
    }
@@ -480,16 +505,16 @@
     if(v.detail)nodes.push(block(v.trouble?'warning':'note',v.detail))
     if(v.ready)nodes.push({type:'actions',choices:[item('稍后','','close'),button(v.download,'versionDownload')]})
     nodes.push(block('inline',v.stamp||'检查新版本','','versionCheck',v.check))
-    if(v.ready)nodes.push(tiles([['校验信息','versionHash','',0],['发布页','versions','',3]],true))
-    else nodes.push({type:'actions',choices:[item('查看发布页','','versions')]})
+    if(v.ready)nodes.push(tiles([['校验信息','versionHash','',0],['打开官网','versions','',3]],true))
+    else nodes.push({type:'actions',choices:[item('打开官网','','versions')]})
    }
   }else if(modal==='dataTools'){
    nodes.push(tiles([['备份学期','backup','保存到文件',1],['恢复课表','import','从备份或表格导入',5]]),info('备份含课表、日程和备注，请妥善保管。'))
   }else if(modal==='freeTime')nodes.push(...freeData().rows)
   else if(modal==='weekImage'){
-   const image=imagePreview($('#weekPrint'))
-   if(image)nodes.push(image,tiles([['分享图片','shareImage','',0],android?['保存图片','saveImage','',3]:['关闭','close','',3]],true),info('点图片可放大','已隐藏教师姓名和个人备注。'))
-   else nodes.push(info('未能生成预览','请关闭并重试，或减少本周的附加日程。'))
+   const canvas=$('#weekPrint'),image=imagePreview(canvas),report=canvas?.dataset.semester==='1'
+   if(image)nodes.push(image,tiles([['分享图片','shareImage','',0],android?['保存图片','saveImage','',3]:['关闭','close','',3]],true),info('点图片可放大',report?'报告不包含个人资料、课程名称和上课地点。':'已隐藏教师姓名和个人备注。'))
+   else nodes.push(info('未能生成预览','请关闭并重试。'))
   }
   else if(modal==='holidays')nodes.push(...calendarRows())
   else if(modal==='reminders')nodes.push(...reminderRows())
@@ -538,7 +563,7 @@
    }
   }
   if(modal==='nativeServices'){
-   const services=nodes.filter(r=>r.action?.startsWith('service:'))
+   const services=nodes.filter(r=>r.action&&r.type==='item')
    if(services.length){
     for(const r of services)nodes.splice(nodes.indexOf(r),1)
     nodes.push({type:'commands',choices:services})
@@ -589,7 +614,7 @@
   nextFrame=true
   queueMicrotask(publish)
  }
- function toast(s){toastText=String(s).slice(0,250);schedule()}
+ function toast(s){toastText=GKCenters.limitText(s,250);schedule()}
  function start(){
   new MutationObserver(schedule).observe(SHEET,{childList:true,subtree:true,characterData:true})
   new MutationObserver(schedule).observe(SHADE,{attributes:true,attributeFilter:['hidden']})
@@ -710,45 +735,12 @@
   if(!slice.rows.length)out.rows.push(info('还没有'+kind,agendaFilter==='exams'?'可查询教务考试安排，或点「添加考试」记录。':'点「添加'+kind+'」记录新的安排。'))
   if(slice.rows.length>maxAgenda)out.rows.push(item('查看更多'+kind,'','agendaMore'))
  }
- const schoolGroups={
-  classes:['课表工具',[
-   ['我的课表',[['课程清单','find'],['本周概览','summaryPanel'],['作息时间','bells'],['教学日历','study:cal']]],
-   ['教学安排',[['课表列表','study:list'],['授课安排','study:teach'],['随堂考试','study:inclass'],['教学计划','study:plan']]]
-  ]],
-  enrollment:['选课与申请',[
-   ['选课',[['选课结果','study:result'],['选课中心','live:enroll'],['重修报名','live:repeat'],['免听申请','live:exempt']]],
-   ['考试与成绩',[['缓考申请','live:delay'],['成绩认定','live:identify']]],
-   ['辅修与微专业',[['辅修报名','live:minor'],['辅修计划','live:minorPlan'],['微专业报名','live:micro'],['微专业成绩','live:microScore']]]
-  ]],
-  graduation:['学籍与毕业',[
-   ['学籍',[['学籍卡片','study:record'],['信息核对','study:verify'],['学籍异动','study:status'],['学业对比','study:comparison']]],
-   ['毕业',[['毕业情况','study:progress'],['毕业核对','study:graduation'],['毕业结论','study:conclusion']]]
-  ]],
-  campus:['更多服务',[
-   ['学生服务',[['教务系统','live:home'],['个人信息','live:profile'],['修改密码','live:password'],['文档管理','live:docs']]],
-   ['教学评价',[['学生评教','live:eval'],['过程评价','live:evalNow'],['满意度调查','live:survey']]],
-   ['创新创业',[['项目管理','live:project'],['成员变更','live:members'],['项目变更','live:update'],['提交合同','live:contract']]]
-  ]]
- }
+ const schoolGroups=GKCenters.schoolGroups
  let groupKey=''
- function school(out){
-  out.title='教务';out.sub='东莞理工学院';out.action='allServices';out.actionLabel='搜索'
-  out.rows.push(tiles([['课程成绩','study:grade','成绩与绩点分析',3],['等级考试','study:level','考试成绩与等级',2],
-   ['教学大纲','outline','按课程与班级查找',1],['学业进度','study:completion','已修与未修学分',0]]))
-  out.rows.push(heading('常用查询'),tiles([['找教室','study:classroom','',5],['考试安排','study:exam','',2],['我的考勤','study:attendance','',1],['校历与假期','calendarInfo','',3]],true))
-  out.rows.push(heading('教务办理'),tiles(Object.entries(schoolGroups).map(([key,[name]],i)=>[name,'schoolGroup:'+key,'',i]),true))
- }
- function profile(out){
-  out.title='我的';out.sub=demo?'正在浏览示例':'本学期';out.action='settings';out.actionLabel='设置'
-  out.rows.push(item(demo?'登录教务':t.title,demo?'同步课表和调停课':t.start+' 起  ·  '+t.count+' 周',demo?'syncNow':'terms',demo?'':'切换',0))
-  if(!demo&&t.courses.length){
-   const a=items.filter(x=>!x.event)
-   out.rows.push({type:'stats',choices:[{title:'课程数',value:String(new Set(t.courses.map(v=>v.name)).size)},{title:'上课次数',value:String(a.length)},{title:'总节数',value:String(a.reduce((n,x)=>n+x.last-x.first+1,0))}]})
-  }
-  out.rows.push(heading('常用'),tiles([demo?['我的学期','terms','',5]:['教务同步','syncPanel','',0],
-   ['桌面小组件','widget','',1],['通知设置','alerts','',2],['校园网站','campusLinks','',3]],true))
-  out.rows.push(heading('数据与应用'),tiles([['备份与恢复','dataTools','备份或导入课表',1],['导出日历','export','选择课程与日程',5],
-   ['应用更新','version',GKUpdate.summary(),0],['关于莞课','about','版本 '+GKUpdate.version,3]]))
+ function center(out){
+  const {rows,...header}=tab==='me'?GKCenters.profile():GKCenters.school()
+  Object.assign(out,header)
+  out.rows.push(...rows)
  }
  let sessionCounter=0,previousItems,previousStudy,previousActive
  function publish(){
@@ -766,7 +758,7 @@
    const out={version:3,session:sessionCounter,tab,dark,theme:db.theme||'auto',rows:[],modal:panel(),toast:toastText}
    toastText=''
    if(broken)out.rows.push(block('warning',msg))
-   ;({table:scheduleHome,agenda,school,me:profile})[tab](out,study)
+   ;({table:scheduleHome,agenda,school:center,me:center})[tab](out,study)
    GKPlanner.reconcile(items,demo,broken)
    const raw=JSON.stringify(GKSymbols.screen(out))
    if(raw.length>1700000)throw Error('length')
@@ -790,7 +782,8 @@
   show(group||'全部教务服务','<input type="search" id="allNativeServices" maxlength="64" placeholder="搜索教务功能"><div id="matchingServices"></div>','nativeServices')
   function refill(value){
    const s=plain(value)
-   $('#matchingServices').innerHTML=list.filter(r=>r.slice(1,4).join(' ').includes(s)).map(([id,g,sub,n,ic,c])=>row('service:'+id,ic,n,(GKStudy.kinds.includes(id)||['schedule','reschedule'].includes(id)?'应用内查看':'学校办理')+' · '+g,c)).join('')||'<p>没有对应的教务功能</p>'
+   const personal=group?'':GKCenters.localSearch(s)
+   $('#matchingServices').innerHTML=personal+list.filter(r=>GKCenters.matchesService(r,s)).map(([id,g,sub,n,ic,c])=>row('service:'+id,ic,n,(GKStudy.kinds.includes(id)||['schedule','reschedule'].includes(id)?'应用内查看':'学校办理')+' · '+g,c)).join('')||'<p>没有对应的教务功能</p>'
   }
   $('#allNativeServices').oninput=e=>refill(e.target.value);refill('')
  }
@@ -812,7 +805,7 @@
    const n=fields[Number(code)]
    if(!n||!SHEET.contains(n)||!n.matches('input,textarea,select')||n.type==='hidden')return
    if(n.type==='checkbox')n.checked=value===true||value==='1'
-   else n.value=String(value??'').slice(0,n.maxLength>0?n.maxLength:1000000)
+   else n.value=GKCenters.limitText(value,n.maxLength>0?n.maxLength:1000000)
    n.dispatchEvent(new Event('input',{bubbles:true}))
    if(n.matches('select,input[type=checkbox],input[type=date],input[type=time]')){
     n.dispatchEvent(new Event('change',{bubbles:true}));schedule()

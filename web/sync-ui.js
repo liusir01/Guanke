@@ -10,12 +10,14 @@ const detached=()=>sessionWarning==='cleared'||db.campus?.detached===true
 const needsIdentity=()=>!detached()&&(sessionWarning==='interactive'||db.campus?.identityPending===true)
 const retained=()=>Array.isArray(db.campus?.retained)?db.campus.retained:[]
 const archived=id=>retained().some(row=>row?.id===id)
+function clearProfiles(s){delete s.centerProfiles;delete s.centerAvatar}
 function markSession(state){
  if(!['interactive','cleared'].includes(state))return
  if(state==='interactive'&&(detached()||needsIdentity()||!Object.values(db.campus?.sheets||{}).some(s=>s?.courseAt)))return
  // Keep an in-memory guard even when a storage write fails.
  sessionWarning=state
  if(update(s=>{
+  if(state==='cleared')clearProfiles(s)
   if(state==='cleared')s.campus={...s.campus,active:false,detached:true,identityPending:false,error:''}
   else s.campus={...s.campus,identityPending:true}
  }))sessionWarning=''
@@ -24,7 +26,7 @@ function externalSession(state){
  if(!['interactive','cleared'].includes(state))return
  if(current)end(current)
  window.GKStudyUI?.forget()
- if(modal==='study'||modal==='syncPanel')close()
+ if(/^(study$|syncPanel$|center|semesterReport$|academic)/.test(modal))close()
  markSession(state)
  redraw()
 }
@@ -102,6 +104,27 @@ function brief(){
  if(e.courseAt)return '已同步 '+stamp(e.courseAt)+(e.changes?.length?' · '+e.changes.length+' 条变动':'')
  return '查看同步状态'
 }
+// Timetable sync survives restarts. It is not evidence of a live school session.
+function profileStatus(){
+ if(!available)return '网页版 · 仅本机课表'
+ if(current?.waiting)return '等待学校登录'
+ if(needsIdentity())return '本次登录待确认'
+ if(detached())return '已断开教务同步'
+ if(db.campus?.error==='login')return '登录已失效'
+ const at=active()&&!archived(t.id)&&entry(t.id)?.courseAt
+ if(Number.isFinite(at)&&at>0&&at<=Date.now())return '上次同步 '+stamp(at)
+ return '登录状态未知'
+}
+ function accountState(){
+  const sheet=!demo&&!archived(t.id)&&entry(t.id)
+  const linked=!!(available&&active()&&sheet?.courseAt&&canAttach())
+  const saved=sheet?.courseAt
+  const stampText=Number.isFinite(saved)&&saved>0&&saved<=Date.now()?'上次同步 '+stamp(saved):''
+  const status=needsIdentity()||detached()||current?.waiting||db.campus?.error==='login'||!available?profileStatus():
+   current&&!current.study?'同步中':linked?'同步已开启 · 登录状态未知':archived(t.id)?'本机保留':demo?'未连接教务':'本机课表'
+  return {linked,status,stamp:stampText,editable:!demo&&!broken&&canAttach()&&!detached()&&!needsIdentity()&&
+   (linked||!t.courses.some(c=>c.school))&&db.campus?.error!=='login'}
+ }
 function status(){
  if(!available||demo&&(current||!db.campus?.error))return ''
  const cls=current?'working':db.campus?.error||entry(t.id)?.issue?'partial':!active()?'off':''
@@ -143,9 +166,11 @@ function panel(){
  (!current&&c.error&&c.error!=='cancel'&&c.error!=='blocked'?`<p class="note warn">${E(hint(c.error))}</p>`:'')+
  (e?.issue&&current?.phase!=='changes'?`<p class="note warn">调停课未更新，请到教务系统核对。</p>`:'')+
  `<p class="muted">账号和验证码只在学校登录页输入。同步后可离线查看课表。</p>`+
- (current?btn('syncStop',current.phase==='changes'?'停止核对调停课':'取消本次同步','secondary block'):btn('syncNow',active()&&c.error!=='login'?'立即同步':'登录教务并同步','primary block'))+
- `<div class="group top">${row('changes','calendar-clock','调停课记录','学校变动和本地调整',2)}${row('syncOfficial','graduation-cap','打开校方调停课查询','查看最新变动',1)}</div>`+
- (active()&&!current?btn('syncOff','断开教务同步','text block top'):'')+`</div>`,'syncPanel')
+ actionGrid('sync-actions',[
+  current?['syncStop','x',current.phase==='changes'?'停止核对':'取消同步',2]:['syncNow','refresh-cw',active()&&c.error!=='login'?'立即同步':'登录并同步',0],
+  active()&&!current?['syncOff','lock-keyhole','断开同步',4]:['terms','calendar-range','我的学期',3],
+  ['changes','calendar-clock','调停课记录',2],['syncOfficial','school','校方调停课',1]
+ ])+'</div>','syncPanel')
 }
 function redraw(){
  if(modal==='syncPanel')panel()
@@ -263,6 +288,8 @@ function presentTimetable(job,source,reuse){
     if(row?.id&&s.terms.some(x=>x.id===row.id)&&!saved.some(x=>x?.id===row.id))saved.push(row)
    }
    sheets[code]={id,courseAt,changesAt:previous?.changesAt||0,changes:result.history,issue:'pending'}
+   if(separate)clearProfiles(s)
+   else if(!previous&&Array.isArray(s.centerProfiles))s.centerProfiles=s.centerProfiles.filter(p=>p.id!==id)
    s.campus={active:true,lastCode:code,sheets,error:''}
    if(saved.length)s.campus.retained=saved
   }))return error(job,'storage')
@@ -529,6 +556,7 @@ function warmHome(){
 }
 function skipHome(){
  stopHome()
+ overviewSheet=db.campus?.sheets?.[db.campus.lastCode]||null
  overviewTried=new Set(overviewKinds)
 }
 function queryStudy(kind,week=0,part=0,keyword='',choices=[],homeSheet=null){
@@ -544,6 +572,21 @@ function queryStudy(kind,week=0,part=0,keyword='',choices=[],homeSheet=null){
  return true
 }
 function cancelStudy(){if(current?.study)end(current)}
+// Both native transports finish clearing the old cookies before navigating
+// a following start. Never reuse schedule notes on an explicit account switch.
+function restartLogin(switching){
+ stopHome()
+ if(!available||broken||current)return toast('请先结束正在进行的学校查询或同步。')
+ const reset=switching||detached()||!active()
+ window.GKStudyUI?.forget()
+ if(!update(s=>{
+  if(reset)clearProfiles(s)
+  s.campus={...s.campus,active:!reset,detached:reset,identityPending:!reset,error:''}
+ }))return
+ sessionWarning=''
+ post('logout',{ticket:uid(),phase:'course'})
+ begin()
+}
 // A timetable read can only originate in the explicit sync control.
 function begin(){
  if(!available||broken||current)return
@@ -565,11 +608,11 @@ function handle(k){
   case 'syncNow':if(current?.phase==='changes')end(current);current?panel():begin();break
   case 'syncStop':if(current)error(current,'cancel');close();redraw();break
   case 'syncOfficial':if(current)error(current,'cancel');close();live('reschedule');break
-  case 'syncOff':show('断开教务同步',`<p>退出教务账号后，本机保留课表和日程。</p>${btn('syncDisconnect','断开并退出学校登录','primary block')}${btn('close','取消','text block top')}`);break
+  case 'syncOff':show('断开教务同步',`<p>退出后会清除学校登录状态、查询记录与本机自填资料，保留课表和日程。</p>${btn('syncDisconnect','断开并退出学校登录','primary block')}${btn('close','取消','text block top')}`);break
   case 'syncDisconnect':
    window.GKStudyUI?.forget()
    if(current)error(current,'cancel')
-   if(update(s=>{s.campus={...s.campus,active:false,detached:true,identityPending:false,error:''}})){
+   if(update(s=>{clearProfiles(s);s.campus={...s.campus,active:false,detached:true,identityPending:false,error:''}})){
      sessionWarning=''
     post('logout',{ticket:uid(),phase:'course'})
     finish('已关闭同步，课表保留在本机')
@@ -595,5 +638,5 @@ function init(){
  window.addEventListener('online',()=>{online=true;redraw()})
  window.gkSyncResume()
 }
-return {available,init,handle,queryStudy,cancelStudy,onTermSelection,cancelIdentity,canAttach,archived,status,welcome,preview,weekChanges,brief,entry,active,warmHome,skipHome,homeReading:()=>current?.homeSheet?current.phase:'',isBusy:()=>!!current&&!current.homeSheet}
+return {available,init,handle,queryStudy,cancelStudy,onTermSelection,cancelIdentity,canAttach,archived,status,welcome,preview,weekChanges,brief,profileStatus,accountState,restartLogin,entry,active,warmHome,skipHome,homeReading:()=>current?.homeSheet?current.phase:'',isBusy:()=>!!current&&!current.homeSheet}
 })()

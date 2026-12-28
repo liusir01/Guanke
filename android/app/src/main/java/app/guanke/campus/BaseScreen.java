@@ -35,6 +35,11 @@ abstract class BaseScreen extends Activity {
         }
     }
     void attach(View root){
+        // Both the local UI and the school portal may contain student data.
+        // Opt out of task snapshots before attaching content. On older APIs
+        // the window-level flag would also block normal screenshots, including
+        // while a paused activity remains visible in split screen.
+        if(Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(false);
         root.setBackgroundColor(0xfff4f7fc);
         Window w=getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);

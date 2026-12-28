@@ -434,7 +434,7 @@ async function check(engine){
   const controls=update.rows.find(r=>r.type==='actions').choices
   assert.deepEqual(controls.map(r=>[r.title,r.action]),[['稍后','close'],[ios?'下载未签名 IPA':'下载并安装','versionDownload']])
   const tools=update.rows.find(r=>r.type==='tools').choices
-  assert.deepEqual(tools.map(r=>[r.title,r.action]),[['校验信息','versionHash'],['发布页','versions']])
+  assert.deepEqual(tools.map(r=>[r.title,r.action]),[['校验信息','versionHash'],['打开官网','versions']])
   const later=await tap(controls[0].action)
   assert.equal(later.modal,null)
   const reopen=buttons(later.rows).find(r=>r.action==='version')

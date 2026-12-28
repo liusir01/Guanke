@@ -21,6 +21,8 @@ const badge=(icon,c=0)=>`<span class="badge c${c}">${I(icon)}</span>`
 const row=(act,icon,head,sub='',c=0,meta='',style='')=>btn(act,`<span class="iconBg c${c}">${I(icon,20)}</span><span class="grow"><b>${E(head)}</b>${sub?`<small>${E(sub)}</small>`:''}</span><span class="end small">${meta||I('chevron-right',17)}</span>`,'line '+style)
 const group=x=>`<div class="group">${x}</div>`
 const tile=(a,ic,s,c)=>btn(a,badge(ic,c)+E(s),'')
+const actionGrid=(key,choices)=>'<div class="actionGrid" data-grid="'+key+'">'+choices.map(([act,ic,name,tone])=>
+ btn(act,badge(ic,tone)+'<b>'+E(name)+'</b>','actionTile','',`data-tone="${tone}"`)).join('')+'</div>'
 const empty=(ic,head,sub,action='')=>`<div class="empty">${I(ic,32)}<h3>${E(head)}</h3><small>${E(sub)}</small>${action}</div>`
 const segmented=(a,options,chosen,style='')=>`<div class="segment ${style}">${options.map(([v,l])=>btn(a+':'+v,l,chosen==v?'on':'','',`aria-pressed="${chosen==v}"`)).join('')}</div>`
 const opt=(v,s,cur)=>`<option value="${E(v)}" ${v==cur?'selected':''}>${E(s)}</option>`
@@ -55,16 +57,72 @@ try{
   db={...db,...data,terms:data.terms.map(K.cleanTerm)}
  }
 }catch(_){broken=true;msg='本机存储不可用或数据异常，请先导出并检查浏览器存储。'}
+// A successful localStorage write still uses the original string-only mirror.
+// Track only the newest fallback. Each write is a complete snapshot.
+let iosSavePending=null
+function clearIOSSave(){
+ const request=iosSavePending
+ if(!request)return
+ iosSavePending=null
+ clearTimeout(request.timer)
+ request.wait?.disconnect()
+ request.note?.remove()
+ if(modal==='iosSaveWarning')close()
+}
+function warnIOSSave(request,timeout){
+ if(request!==iosSavePending)return
+ const title=timeout?'未能确认保存结果':'本次改动未保存'
+ const advice='请先备份课表，暂时不要重启莞课。重启后可能恢复为改动前的数据。请检查设备剩余空间，再重新保存。课表备份不含个人资料和设置。'
+ if(modal&&modal!=='iosSaveWarning'){
+  // Keep the draft, ongoing login and confirmation controls intact. A custom
+  // native panel may skip this note, so also show the warning on dismissal.
+  if(!request.note){
+   request.note=document.createElement('p')
+   request.note.className='note warn'
+   SHEET.querySelector('.sheethead')?.after(request.note)
+   request.wait=new MutationObserver(()=>{
+    if(!modal)warnIOSSave(request,request.timeout)
+   })
+   request.wait.observe(SHADE,{attributes:true,attributeFilter:['hidden']})
+  }
+  request.timeout=timeout
+  request.note.textContent=title+'。'+advice
+  window.GKNative?.schedule()
+  return
+ }
+ request.wait?.disconnect()
+ request.wait=null
+ request.note=null
+ show(title,'<p class="note warn">'+advice+'</p>'+
+  (db.terms.length?btn('backup','备份课表','primary block'):'')+btn('close','知道了','text block'),'iosSaveWarning')
+}
+window.gkCacheResult=(revision,ok)=>{
+ const request=iosSavePending
+ if(!request||revision!==request.revision||typeof ok!=='boolean')return
+ clearTimeout(request.timer)
+ if(ok)clearIOSSave()
+ else queueMicrotask(()=>warnIOSSave(request,false))
+}
 function save(){
  if(broken){toast('无法写入，请先检查本机存储。');return false}
  db.revision=(Number(db.revision)||0)+1
  const raw=JSON.stringify(db)
  let saved=false
  try{localStorage.setItem(DB,raw);saved=true}catch(_){}
+ clearIOSSave()
  try{
   if(window.GuankeDevice?.cache)saved=window.GuankeDevice.cache(raw)||saved
-  else if(window.webkit?.messageHandlers?.cache){window.webkit.messageHandlers.cache.postMessage(raw);saved=true}
- }catch(_){}
+  else if(window.webkit?.messageHandlers?.cache){
+   const cache=window.webkit.messageHandlers.cache
+   if(saved)cache.postMessage(raw)
+   else{
+    const request=iosSavePending={revision:db.revision}
+    request.timer=setTimeout(()=>warnIOSSave(request,true),8000)
+    cache.postMessage({raw,revision:request.revision})
+    saved=true
+   }
+  }
+ }catch(_){if(iosSavePending)window.gkCacheResult(iosSavePending.revision,false)}
  if(!saved)toast('本机空间不足，改动未能保存。请先导出备份。')
  return saved
 }
@@ -133,6 +191,7 @@ function releaseWeekCanvas(){
 }
 let deleteDraft=null
 function show(title,content,kind=''){
+ if((modal==='semesterReport'||modal==='centerEdit')&&kind!==modal)GKCenters.dismiss()
  if(kind!=='deleteConfirm')deleteDraft=null
  releaseWeekCanvas()
  if(modal==='syncIdentity'&&kind!==modal)GKLink.cancelIdentity()
@@ -144,6 +203,7 @@ function show(title,content,kind=''){
 }
 function close(){
  if(SHADE.hidden)return
+ if(modal==='semesterReport'||modal==='centerEdit')GKCenters.dismiss()
  if(modal==='deleteConfirm'&&deleteDraft){
   const draft=deleteDraft
   deleteDraft=null;modal='arrangement'
@@ -160,19 +220,57 @@ function finish(s,top=false){close();render(top);if(s)toast(s)}
 function startFull(){overviewOpen=!demo&&db.launch==='expanded';return !demo&&db.launch==='full'}
 function go(a){tab=a;overviewOpen=false;focusMode=a==='table'&&startFull();close();render(true)}
 function moveWeek(x){if(x<1||x>t.count)return;w=x;close();render()}
+// Both transports accept up to 1 MiB of UTF-8 JSON. Keep normal schedules
+// byte-for-byte identical. For larger schedules K.slots supplies date order.
+let limitedWidgetMinute=null
+function widgetPayload(list,stamp){
+ const limit=850*1024
+ const rows=list.map(x=>[x.date,x.begin,x.end,compactName(x),shortRoom(x.room),DAYS[x.day-1]])
+ const all=JSON.stringify(rows)
+ if(all.length*3<limit)return {text:all}
+ const encoder=new TextEncoder()
+ if(encoder.encode(all).length<limit)return {text:all}
+ const selected=[],past=[]
+ let budget=limit-2 // opening bracket plus room to stay strictly below the cap
+ function keep(i){
+  const text=JSON.stringify(rows[i])
+  const cost=encoder.encode(text).length+1 // comma or closing bracket
+  if(cost>budget)return false
+  selected[i]=text
+  budget-=cost
+  return true
+ }
+ for(let i=0;i<list.length;i++){
+  const x=list[i]
+  if(x.date<stamp.date||x.date===stamp.date&&x.end<=stamp.time)past.push(i)
+  else if(!keep(i))break
+ }
+ // Past appointments can be interleaved with longer ongoing events today.
+ for(let i=past.length-1;i>=0;i--)if(!keep(past[i]))break
+ return {text:'['+selected.filter(Boolean).join(',')+']',limited:true}
+}
+function publishWidget(force=false){
+ const appleWidget=window.webkit?.messageHandlers?.widget
+ if(!items||!(window.GuankeDevice?.preview||appleWidget)||force&&appleWidget)return false
+ const minute=Math.floor(Date.now()/60000)
+ if(!force&&items===lastPreview&&(limitedWidgetMinute===null||limitedWidgetMinute===minute))return true
+ try{
+  const {text:compact,limited}=demo||broken?{text:''}:widgetPayload(items,now())
+  if(force||compact!==window.gkPreview){
+   if(appleWidget)appleWidget.postMessage(compact)
+   else if(window.GuankeDevice.preview(compact)===false)return false
+   window.gkPreview=compact
+  }
+  lastPreview=items
+  limitedWidgetMinute=limited?minute:null
+  return true
+ }catch(_){return false}
+}
+if(window.GuankeDevice?.preview&&!window.webkit?.messageHandlers?.widget)window.gkRefreshWidget=()=>publishWidget(true)
 function render(top=false){
  MAIN.classList.toggle("focusMode",focusMode&&tab==="table")
  MAIN.classList.toggle("tableScreen",tab==="table")
- const appleWidget=window.webkit?.messageHandlers?.widget
- if((window.GuankeDevice?.preview||appleWidget)&&items!==lastPreview){
-  lastPreview=items
-  const compact=demo||broken?'':JSON.stringify(items.map(x=>[x.date,x.begin,x.end,compactName(x),shortRoom(x.room),DAYS[x.day-1]]))
-  if(compact!==window.gkPreview){
-   window.gkPreview=compact
-   if(appleWidget)appleWidget.postMessage(compact)
-   else window.GuankeDevice.preview(compact)
-  }
- }
+ publishWidget()
  paint()
  if(window.GKNative){GKNative.schedule();return}
  if(!TABS.childElementCount)TABS.innerHTML='<div class="brand"><img width="42" height="42" src="icon-192.png" alt="">莞课</div>'+[['agenda','house','首页'],['table','calendar-days','课表'],['school','graduation-cap','教务'],['me','user-round','我的']].map(([id,ic,n])=>btn('tab:'+id,I(ic,23)+`<span>${n}</span>`,'','',id===tab?'aria-current="page"':'')).join('')
@@ -607,22 +705,40 @@ function preview(ts,warnings=[],backup=false){
  pending={ts,warnings,backup}
  const details=ts.map(v=>`<div class="box"><h3>${E(v.title)}</h3><div class="tally">${[[new Set(v.courses.map(c=>c.name)).size,'门课程'],[v.courses.length,'条排课'],[K.slots(v).filter(x=>!x.event).length,'次上课'],[v.events.length,'项日程']].map(([n,l])=>`<span><strong>${n}</strong><small>${l}</small></span>`).join('')}</div>${v.notes.length?`<small>课表备注 ${v.notes.length} 条</small>`:''}<details><summary class="text">查看课程明细</summary>${v.courses.map(c=>`<p class="small">${E(c.name)} · ${nameOf(c.day)} ${fmtParts(c)} · ${E(weekText(c.weeks))} · ${E(shortRoom(c.room))}</p>`).join('')}</details></div>`).join('')
  const tips=warnings.length?`<div class="note warn">${warnings.map(E).join('<br>')}</div>`:''
- const dup=db.terms.find(v=>v.start===a.start)
+ const dup=!demo&&t.start===a.start?t:db.terms.find(v=>v.start===a.start)
+ pending.replaceId=ts.length===1?dup?.id:null
  const review=warnings.some(s=>s.includes('合并格'))&&ts.length===1?`<details class="top"><summary class="accent">逐门核对起止节次</summary>${a.courses.map((c,i)=>`<div class="box"><b>${nameOf(c.day)} · ${E(c.name)}</b>${periodFields(c).replaceAll('name="first"','name="first'+i+'"').replaceAll('name="last"','name="last'+i+'"')}</div>`).join('')}</details>`:''
  const mode=dup&&ts.length===1?`<label>已有同期开学的课表<select name="how"><option value="keep">另存一份，保留现有课表</option><option value="replace">替换「${E(dup.title)}」及其日程</option></select></label>`:''
  show('确认导入',details+tips+form('previewForm',review+(ts.length===1?termFields(a):'')+mode+(dup?'<p class="hint">另存一份可在「我的学期」里随时切回。</p>':''),`确认导入${ts.length>1?' '+ts.length+' 个学期':''}`),'preview')
 }
+// A restored backup can carry the same term id. Drop the local login link
+// and profile before accepting it, just as when removing the term directly.
+function removeLocalTerm(state,id){
+ state.terms=state.terms.filter(a=>a.id!==id)
+ if(Array.isArray(state.centerProfiles))state.centerProfiles=state.centerProfiles.filter(p=>p?.id!==id)
+ const campus=state.campus
+ if(Array.isArray(campus?.retained))campus.retained=campus.retained.filter(e=>e?.id!==id)
+ for(const [code,e] of Object.entries(campus?.sheets||{}))if(e?.id===id){
+  delete campus.sheets[code]
+  if(campus.lastCode===code){
+   delete campus.lastCode
+   campus.active=false
+   campus.error=''
+  }
+ }
+}
 function savePreview(f){
  const a=pending.ts.map((x,i)=>pending.ts.length===1?readTerm(f,x):clone(x))
  a[0].courses.forEach((c,i)=>{if(f['first'+i]){c.first=+f['first'+i];c.last=+f['last'+i];if(c.last<c.first)throw Error('请检查「'+c.name+'」的起止节次。')}})
- const prior=db.terms.find(x=>x.start===a[0].start)
+ const prior=db.terms.find(x=>x.id===pending.replaceId)
+ if(f.how==='replace'&&(!prior||prior.start!==a[0].start))throw Error('开学日期已变化，请另存一份或重新选择课表。')
  if(f.how==='replace'&&prior&&!$('#confirmReplace')){
-  SHEET.querySelector('.error').innerHTML=`<label><input id="confirmReplace" type="checkbox" style="display:inline;width:20px"> 确认移除「${E(prior.title)}」中的课程、调课和日程</label>`
+  SHEET.querySelector('.error').innerHTML=`<label><input id="confirmReplace" type="checkbox" style="display:inline;width:20px"> 确认移除「${E(prior.title)}」中的课程、调课、日程与本机个人资料</label>`
   return
  }
  if(f.how==='replace'&&prior&&!$('#confirmReplace').checked)return toast('请先确认是否替换已有的课表和日程。')
  if(!update(s=>{
-  if(f.how==='replace'&&prior)s.terms=s.terms.filter(z=>z.id!==prior.id)
+  if(f.how==='replace'&&prior)removeLocalTerm(s,prior.id)
   for(let x of a){
    if(s.terms.some(v=>v.id===x.id))x.id=uid()
    if(s.terms.some(v=>v.title===x.title)){let name=x.title.slice(0,34),n=2;while(s.terms.some(v=>v.title===name+' ('+n+')'))n++;x.title=name+' ('+n+')'}
@@ -630,6 +746,7 @@ function savePreview(f){
   }
   s.current=a[0].id
  }))return
+ if(f.how==='replace'&&prior)window.GKStudyUI?.forget()
  selectData();tab='table';view='week';focusMode=false;finish('已导入 '+a[0].courses.length+' 条排课'+(a.length>1?'，共 '+a.length+' 个学期':''),true)
 }
 function readOnDevice(bytes){
@@ -693,7 +810,7 @@ function saveImage(share=false){
   const data=$('#weekPrint').toDataURL('image/png').split(',')[1]
   if(!data||data.length>5600000)throw Error()
   if(share&&window.GuankeDevice?.shareWeek)return window.GuankeDevice.shareWeek(data)
-  output('莞课-'+dateOf(t,w,1)+'-第'+w+'周.png','image/png',data)
+  output($('#weekPrint').dataset.semester==='1'?'莞课-学期报告.png':'莞课-'+dateOf(t,w,1)+'-第'+w+'周.png','image/png',data)
  }catch(e){toast('图片过大或设备内存不足，请重试。')}
 }
 async function output(name,mime,data){
@@ -740,38 +857,20 @@ function summaryPanel(){
  show('第 '+w+' 周概览','<div class="studyStats"><div><b>'+map.size+'</b><small>课程数</small></div><div><b>'+hours+'</b><small>上课节数</small></div><div><b>'+perDay.filter(n=>!n).length+'</b><small>无课天数</small></div></div><div class="weekHistogram">'+bar+'</div>'+
   (demo?'<p class="hint">示例课表</p>':'')+conflicts+section('各门课的课时')+(byCourse?group(byCourse):empty('coffee','这周没有课','可以安排一些自己的计划。')))
 }
-function schoolPage(){
- const queryTiles=[['study:grade','chart-column','课程成绩','成绩与绩点分析',3],['study:level','medal','等级考试','考试成绩与等级',2],['outline','library','教学大纲','按课程与班级查找',1],['study:completion','goal','学业进度','已修与未修学分',0]]
- const built=divCards(queryTiles)
- return title('教务','东莞理工学院',ib('live:home','external-link','教务系统','flat'))+
- (GKLink.available?group(row('syncPanel','folder-sync','教务同步',GKLink.brief(),0)):'')+
- '<section id="studyHome">'+section('我的学业')+built+
- '<div class="box quick miniTools">'+[['study:exam','calendar-clock','考试安排',2],['study:attendance','calendar-check','我的考勤',1],['study:classroom','school','找教室',5],['changes','calendar-clock','调停课',2],['summaryPanel','chart-no-axes-column','本周概览',3],['free','clock','查空闲',1],['find','book-open','课程清单',0],['terms','calendar-days','学期管理',5],['addExam','calendar-plus','记考试',4],['bells','alarm-clock','作息时间',0]].map(r=>tile(...r)).join('')+'</div></section>'+
- section('学籍与毕业')+'<div class="box quick miniTools">'+GKServices.filter(([id,g])=>g==='学籍毕业'&&id!=='completion'&&GKStudy.kinds.includes(id)).map(([id,,,name,icon,c])=>tile('study:'+id,icon,GKStudyUI.title(id)||name,c)).join('')+'</div>'+
- section('更多教务服务')+searchBox('serviceSearch','搜索成绩、缓考、评教等功能')+'<div id="serviceList">'+serviceList()+'</div>'
-}
+function schoolPage(){return GKCenters.schoolPage()}
 function divCards(cards){
  return '<div class="studyGrid">'+cards.map(([a,icon,name,sub,c])=>btn(a,badge(icon,c)+'<span><b>'+E(name)+'</b><small>'+E(sub)+'</small></span>','studyTile')).join('')+'</div>'
 }
 function serviceList(q=''){
- const match=s=>s.toLowerCase().includes(q.toLowerCase().trim())
- const filtered=GKServices.filter(x=>match(x.slice(1,4).join(' ')))
- let html=''
- if(!q){
-  const site=GKServices.filter(([id])=>!GKStudy.kinds.includes(id)&&!['list','schedule','reschedule'].includes(id))
-  const headings=[...new Set(site.map(x=>x[1]))]
-  const groups=headings.map(name=>{
-   const children=site.filter(x=>x[1]===name)
-   return '<details class="campusGroup"><summary><b>'+E(name)+'</b><small>'+children.length+' 项 '+I('chevron-down',15)+'</small></summary>'+children.map(([id,g,sub,name,icon,c])=>row('live:'+id,icon,name,sub,c,I('external-link',15))).join('')+'</details>'
-  }).join('')
-  return '<p class="hint">选课、申请和评教请在教务系统确认。</p><div class="studyList">'+groups+'</div>'
- }
+ if(!q.trim())return ''
  const groups=new Map()
- filtered.forEach(x=>{if(!groups.has(x[1]))groups.set(x[1],[]);groups.get(x[1]).push(x)})
- for(let [heading,rows] of groups){
-  html+=section(heading)+group(rows.map(([id,groupName,sub,name,icon,c])=>row('service:'+id,icon,name,sub,c)).join(''))
+ for(const x of GKServices.filter(x=>GKCenters.matchesService(x,q))){
+  if(!groups.has(x[1]))groups.set(x[1],[])
+  groups.get(x[1]).push(x)
  }
- return html?html+'<p class="hint">入口随账号权限和开放时间变化。找不到时可查看完整教务系统。</p>':empty('search','没有匹配的入口','换个关键词，或从学校主页打开。',btn('official:portal','完整教务系统','secondary'))
+ const personal=GKCenters.localSearch(q)
+ const html=(personal?group(personal):'')+[...groups].map(([heading,rows])=>section(heading)+group(rows.map(([id,,sub,name,icon,c])=>row('service:'+id,icon,name,sub,c)).join(''))).join('')
+ return html?html+'<p class="hint">学校办理的项目需在教务系统确认。</p>':empty('search','没有匹配的入口','换个关键词，或查看完整教务系统。',btn('service:home','完整教务系统','secondary'))
 }
 function serviceSheet(id){
  if(GKStudy.kinds.includes(id))return GKStudyUI.open(id)
@@ -810,16 +909,7 @@ function official(key){
  const a=document.createElement('a')
  a.href=link[1];a.target='_blank';a.rel='noopener noreferrer';document.body.append(a);a.click();a.remove()
 }
-function mePage(){
- const data=items.filter(x=>!x.event),total=new Set(t.courses.map(v=>v.name)).size
- return title('我的','课表与本机设置')+
- `<div class="box"><div class="brandHead"><img width="58" height="58" src="icon-192.png" alt=""><div><h2>${demo?'莞课':E(t.title)}</h2><small>${demo?'个人教务助手 · 非官方':t.start+' 起　共 '+t.count+' 周'}</small></div></div>`+
- (demo?(GKLink.available?btn('syncNow','登录教务并同步','primary top block'):btn('import','导入个人课表','primary top block')):`<div class="tally"><span><strong>${total}</strong><small>门课程</small></span><span><strong>${data.length}</strong><small>次上课</small></span><span><strong>${data.reduce((n,x)=>n+x.last-x.first+1,0)}</strong><small>总节次</small></span></div>`)+`</div>`+
- (GKLink.available?group(row('syncPanel','calendar-check','教务同步',GKLink.brief(),0)):'')+
- `<div class="columns"><section>${section('课表管理')}${group(row('terms','calendar-days','我的学期','切换学期、修改开学日期',0)+row('import','file-spreadsheet','恢复备份与其他课表','从文件或文字恢复',1)+row('find','search','课程与日程','浏览、编辑和查找',3)+row('changes','rotate-ccw','调停课记录',(t.overrides.filter(o=>!o.school).length+(GKLink.entry(t.id)?.changes?.length||0))+' 条记录',2)+row('notes','notebook-text','无课表课程','',6))}</section>
- <section>${section('偏好与数据')}${group(row('settings','settings-2','外观与布局','默认全屏、深浅色、周末和行高',3)+(window.GuankeDevice?.preview?row('widget','grid-2x2','桌面小组件','在桌面查看下一项安排',5):'')+row('bells','clock-3','上课时间','',0)+row('export','bell','导出日历','导出 ICS 文件',2)+(demo?'':row('weekImage','calendar-days','分享课表','第 '+w+' 周 · PNG 高清图片',0))+row('backup','file-down','备份全部学期','导出到本机，跨设备导入',1)+(GKUpdate.available?row('version','cloud-download','应用更新',GKUpdate.summary(),0):'')+row('campusLinks','university','校园网站','常用服务与办事指南',3)+row('about','shield-check','关于莞课与数据使用','版本 3.2.4',5))}</section></div>
- <p class="hint central">换手机前记得备份本机课表。</p>`
-}
+function mePage(){return GKCenters.profilePage()}
 function settings(){
  show('外观与布局',`<label>进入课表时</label>${segmented('launch',[['full','收起概览'],['expanded','显示下一项']],db.launch==='expanded'?'expanded':'full','full')}
  <label>显示模式</label>${segmented('theme',[['auto','跟随系统'],['light','浅色'],['dark','深色']],db.theme,'full')}
@@ -829,7 +919,10 @@ function settings(){
  <p class="hint">紧凑模式下，点课程可看完整课名。</p>`)
 }
 function about(){
- show('关于莞课',`<div class="brandHead"><img alt="" width="56" height="56" src="icon-192.png"><div><h2>莞课 3.2.4</h2><small>非官方个人课表与教务助手</small></div></div>
+ show('关于莞课',`<div class="brandHead"><img alt="" width="56" height="56" src="icon-192.png"><div><h2>莞课 3.2.5</h2><small>非官方个人课表与教务助手</small></div></div>
+ ${actionGrid('about-links',[['aboutSite','external-link','莞课官网',0],['aboutGitHub','book-open','GitHub 源码',3],
+  ['aboutGitee','cloud-download','Gitee 发行',1],['aboutFeedback','messages-square','反馈问题',2]])}
+ <p class="hint">反馈前请移除账号、成绩和其他个人信息。</p>
  ${section('你的课程留在这台设备')}<p class="muted">换机、清除数据或卸载前，请先备份课程、备注和日程。导出的 JSON、图片和日历未加密，请妥善保存。</p>
  ${section('课表更新')}<p class="muted">点「同步」更新课表和调停课。时间按北京时间显示，节假日、补课和考试安排以学校通知为准。</p>
  ${section('教务系统')}<p class="muted">莞课不是学校官方应用。账号、密码和验证码只在学校登录页输入。本机修改不影响学校记录。</p>
@@ -845,7 +938,10 @@ function deletion(kind,id){
 function remove(kind,id){
  deleteDraft=null
  if(kind==='delTerm'){
-  if(update(s=>{s.terms=s.terms.filter(a=>a.id!==t.id);s.current=s.terms[0]?.id||'';if(Array.isArray(s.campus?.retained))s.campus.retained=s.campus.retained.filter(e=>e?.id!==t.id);for(const [code,e] of Object.entries(s.campus?.sheets||{}))if(e.id===t.id){delete s.campus.sheets[code];if(s.campus.lastCode===code){s.campus.active=false;s.campus.error=''}}})){selectData();finish('已从本机移除',true)}
+  if(update(s=>{
+   removeLocalTerm(s,t.id)
+   s.current=s.terms[0]?.id||''
+  })){window.GKStudyUI?.forget();selectData();finish('已从本机移除',true)}
  }else if(modify(a=>{
   if(kind==='delCourse'){a.courses=a.courses.filter(o=>o.id!==id);a.overrides=a.overrides.filter(o=>o.id!==id)}
   if(kind==='delEvent')a.events=a.events.filter(o=>o.id!==id)
@@ -853,7 +949,7 @@ function remove(kind,id){
 }
 
 function action(code){
- if(window.GKNotices?.action(code)||GKUpdate.action(code)||GKStudyUI.action(code)||GKLink.handle(code))return
+ if(window.GKNotices?.action(code)||GKUpdate.action(code)||window.GKAcademics?.action(code)||GKCenters.action(code)||GKStudyUI.action(code)||GKLink.handle(code))return
  const [k,v='',j='']=code.split(':')
  switch(k){
  case 'tab':if(!modal&&tab===v){window.scrollTo({top:0,behavior:'instant'});return}return go(v)
@@ -940,7 +1036,14 @@ function action(code){
   if(navigator.clipboard?.writeText)navigator.clipboard.writeText(s).then(()=>toast('已复制「'+s+'」')).catch(()=>toast('可长按标题复制菜单名'))
   else toast('可长按标题复制菜单名')
   break}
- case 'widget':return show('桌面小组件','<p>长按桌面空白处，点「小组件」或「窗口小工具」，找到「莞课 · 下一项」并拖到桌面。</p><p class="note">组件会在桌面显示时间、课程或日程名称与地点，点开可查看详情。</p>'+btn('pinWidget','添加到桌面','primary'),'widgetHelp')
+ case 'widget':return show('桌面小组件',window.GuankeDevice?.preview?
+  '<p>在桌面查看下一项的时间和地点，轻点查看详情。</p>'+
+  btn('pinWidget','添加到桌面','primary')+btn('refreshWidget',I('refresh-cw',17)+'刷新组件','text')+
+  '<p class="note">右上角刷新本机课表。学校调课请先教务同步。</p>'+
+  '<p>没弹窗？长按桌面空白处，在「小组件」或「窗口小工具」找到「莞课 · 下一项」，预留 4×2 空位。</p>':
+  '<p>长按桌面空白处，点「小组件」或「窗口小工具」，找到「莞课 · 下一项」并拖到桌面。</p><p class="note">组件会在桌面显示时间、课程或日程名称与地点，点开可查看详情。</p>'+
+  (window.GKNative?btn('pinWidget','添加到桌面','primary'):''),'widgetHelp')
+ case 'alerts':return show('通知设置','<p>课程与考试提醒可在安装版莞课设置。你也可以导出课表到系统日历。</p>'+row('export','calendar-clock','导出日历'))
  case 'settings':return settings()
  case 'theme':case 'size':case 'days':case 'launch':if(update(s=>s[k]=v)){if(k==='launch')focusMode=startFull();render();settings()}break
  case 'about':return about()
@@ -961,6 +1064,7 @@ document.addEventListener('submit',e=>{
  e.preventDefault()
  const f=Object.fromEntries(new FormData(e.target))
  try{
+  if(window.GKAcademics?.submit?.(e.target.id,f)||GKCenters.submit(e.target.id,f))return
   switch(e.target.getAttribute('id')){
    case 'termForm':return saveTerm(f)
    case 'courseForm':return saveCourse(f)
@@ -974,6 +1078,7 @@ document.addEventListener('submit',e=>{
 })
 document.addEventListener('change',e=>{
  let v=e.target.value
+ if(e.target.id==='reportTerm'&&modal==='semesterReport')return GKCenters.openReport(v)
  if(e.target.id==='termPreset'&&K.TERMS[v]){let f=$('#termForm');f.elements.title.value=termTitle(v);f.elements.start.value=K.TERMS[v];f.elements.count.value='20'}
  if(e.target.name==='first'&&e.target.form?.elements.last&&+v>+e.target.form.elements.last.value)e.target.form.elements.last.value=v
  if(e.target.id==='file')chosenFile(e.target.files?.[0])
@@ -986,7 +1091,7 @@ document.addEventListener('input',e=>{
 window.gkBack=()=>{
  if(modal==='noticeArticle')return GKNotices.action('noticeList')
  if(['reminders','holidays','freeTime'].includes(modal)&&window.GKNative?.tableBack){GKNative.tableBack();return true}
- if(modal==='outline'&&window.GKOutline?.back())return true
+ if(modal==='outline'&&window.GKOutline?.back()){GKCenters.refreshOutline();return true}
  if(modal==='gridStyle'){if(window.GKNative?.gridBack)GKNative.gridBack();else settings();return true}
  if(modal==='study'&&GKStudyUI.partBack())return true
  if(!SHADE.hidden){close();return true}
@@ -1001,6 +1106,7 @@ window.gkBack=()=>{
 }
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape')return window.gkBack()
+ if(e.key==='Enter'&&e.target.id==='outlineQuery'&&!e.isComposing&&!window.GKNative)return action('outlineResults')
  if(e.key==='Tab'&&!SHADE.hidden){
   const el=[...SHEET.querySelectorAll('button:not([disabled]),input:not([type=hidden]),select,textarea,summary')],last=el[el.length-1]
   if(e.shiftKey&&(document.activeElement===el[0]||document.activeElement===SHEET)){e.preventDefault();last?.focus()}

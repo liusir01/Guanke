@@ -3,6 +3,12 @@
 # No login, signing identity, profile or personal school data is used.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+last_checkpoint=$SECONDS
+smoke_checkpoint() {
+    local elapsed=$SECONDS
+    printf '[Apple %ss total, +%ss] %s\n' "$elapsed" "$((elapsed-last_checkpoint))" "$1"
+    last_checkpoint=$elapsed
+}
 tmp="$(mktemp -d)"
 out="$PWD/build"
 mkdir -p "$out" "$tmp/roundtrip"
@@ -12,10 +18,12 @@ version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' ios/Inf
 xcodebuild -version
 xcrun --sdk iphoneos --show-sdk-version
 node --test tests/widget-timeline.cjs
+smoke_checkpoint "Toolchain and widget checks"
 common=(-project "$project" -target Guanke -configuration Release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO)
 for sdk in iphoneos iphonesimulator; do
     xcodebuild "${common[@]}" -sdk "$sdk" SYMROOT="$tmp/$sdk/products" OBJROOT="$tmp/$sdk/objects" \
         CONFIGURATION_BUILD_DIR="$tmp/$sdk/app" -quiet build
+    smoke_checkpoint "$sdk release build"
     app="$tmp/$sdk/app/Guanke.app"
     plutil -lint "$app/Info.plist"
     widget="$app/PlugIns/GuankeWidget.appex"
@@ -36,7 +44,7 @@ for sdk in iphoneos iphonesimulator; do
         test ! -e "$app/_CodeSignature"
         if codesign -dv "$app" 2>/dev/null; then echo "Expected an unsigned device app"; exit 1; fi
         if strings "$app/Guanke" | grep GUANKE_SMOKE >/dev/null; then echo "Unexpected simulator probe"; exit 1; fi
-        if strings "$app/Guanke" | grep __gkSmokeTerm >/dev/null; then echo "Unexpected simulator dashboard fixture"; exit 1; fi
+        if strings "$app/Guanke" | grep -E '__gkSmoke(Term|Panel)' >/dev/null; then echo "Unexpected simulator fixture"; exit 1; fi
         python3 -B ios/package_ipa.py "$app" "$tmp/device.ipa"
         # Verify a real extraction via macOS tools independently of Python.
         python3 -B tests/check_ipa.py "$tmp/device.ipa"
@@ -59,6 +67,7 @@ for sdk in iphoneos iphonesimulator; do
         codesign --force --sign - --timestamp=none "$app"
         codesign --verify --deep "$app"
     fi
+    smoke_checkpoint "$sdk product checks"
 done
 
 selected=""
@@ -66,12 +75,32 @@ shutdown_sim() {
     if [[ -n "$selected" ]]; then xcrun simctl shutdown "$selected" || true; fi
     selected=""
 }
-trap shutdown_sim EXIT
+finish_smoke() {
+    local status=$?
+    # On a failed fresh launch keep only completed, in-app fixture images.
+    # Never copy the container, web content, account windows or logs.
+    if [[ "$status" != 0 && -n "$selected" && "$run" == fresh && -n "$container" ]]; then
+        local view frame
+        for view in welcome dashboard accessible plan board guest me report school plans analysis weeks course agenda style alerts calendar free image; do
+            frame="$container/Documents/gk-$view.png"
+            if [[ -s "$frame" && ! -s "$out/$kind-fresh-$view.png" ]]; then
+                cp "$frame" "$out/$kind-fresh-$view.png" || true
+            fi
+        done
+    fi
+    shutdown_sim
+    return "$status"
+}
+run=""
+container=""
+trap finish_smoke EXIT
 # The simulated app can download the previous public file into its own
 # temporary directory. Never send it to an external share destination.
 sample="$(python3 -c 'import json; d=json.load(open("docs/latest.json")); print(json.dumps({k:d[k] for k in ("draft","prerelease","tag_name","assets")},separators=(",",":")) )')"
 xcrun simctl list devices available -j > "$tmp/devices.json"
 for kind in iPad iPhone; do
+    container=""
+    run=""
     selected="$(python3 - "$kind" "$tmp/devices.json" <<'PY'
 import json, re, sys
 devices=json.load(open(sys.argv[2]))['devices']
@@ -94,6 +123,7 @@ PY
 )"
     xcrun simctl bootstatus "$selected" -b
     xcrun simctl install "$selected" "$tmp/iphonesimulator/app/Guanke.app"
+    smoke_checkpoint "$kind boot and install"
     container="$(xcrun simctl get_app_container "$selected" "$bundle" data)"
     result="$container/Documents/gk-launch.txt"
     for run in fresh relaunch; do
@@ -108,15 +138,16 @@ PY
                 if [[ -s "$result" ]]; then break; fi
                 sleep 1
             done
-            xcrun simctl io "$selected" screenshot "$out/$kind-$run.png"
-            sips -Z 1150 "$out/$kind-$run.png" >/dev/null
             if [[ ! -s "$result" ]] || ! grep -q '^passed ' "$result"; then
                 if [[ -s "$result" ]]; then cat "$result"; fi
                 echo "Failed on $kind ($run)"
                 xcrun simctl spawn "$selected" log show --last 100s --style compact --predicate 'process == "Guanke"' | tail -65 || true
                 exit 1
             fi
+            xcrun simctl io "$selected" screenshot "$out/$kind-$run.png"
+            sips -Z 1150 "$out/$kind-$run.png" >/dev/null
             echo "$kind $run: $(cat "$result")"
+            smoke_checkpoint "$kind $run offline UI"
             if [[ "$run" == fresh && "$pass" == 1 ]] && grep -q 'embedded memory' "$result"; then
                 echo "$kind recovered on its own. Rechecking the file path on a clean install."
                 mv "$result" "$tmp/$kind-recovered.txt"
@@ -131,6 +162,9 @@ PY
         done
         if [[ "$run" == relaunch ]]; then grep -q 'embedded memory' "$result"; else grep -q 'embedded shell' "$result"; fi
         mv "$result" "$tmp/$kind-$run.txt"
+        # The optional public login probe cannot start until the offline
+        # screenshot is complete, even if simctl is unusually slow.
+        if [[ "$network" == 1 ]]; then touch "$container/Documents/gk-probe-ready"; fi
         for view in welcome dashboard weeks course agenda style alerts calendar free image; do
             frame="$container/Documents/gk-$view.png"
             test -s "$frame"
@@ -139,7 +173,7 @@ PY
             fi
         done
         if [[ "$run" == fresh ]]; then
-            for view in accessible plan board; do
+            for view in accessible plan board guest me report school plans analysis; do
                 frame="$container/Documents/gk-$view.png"
                 if [[ "$view" == board && ! -s "$frame" ]]; then continue; fi
                 test -s "$frame"
@@ -147,14 +181,16 @@ PY
             done
         fi
         if [[ "$network" == 1 ]]; then
+            smoke_checkpoint "$kind app screenshots"
             net="$container/Documents/gk-network.txt"
             for ((i=0; i<66; ++i)); do
-                if [[ -s "$net" ]]; then break; fi
+                if [[ -s "$net" || -s "$result" ]]; then break; fi
                 sleep 1
             done
             if [[ -s "$result" ]] && grep -q '^failed ' "$result"; then cat "$result"; exit 1; fi
             if [[ -s "$net" ]]; then
                 echo "$kind: $(cat "$net")"
+                smoke_checkpoint "$kind public page and update probe"
                 handoff="$container/Documents/gk-share.txt"
                 for ((i=0; i<76; ++i)); do
                     if [[ -s "$handoff" ]]; then break; fi
@@ -179,10 +215,14 @@ PY
             if [[ ! -s "$net" ]] || ! grep -q 'login visible, no credentials, public release version verified' "$net"; then
                 # Isolate a runner connectivity problem without logging redirects or page bodies.
                 for probe in 'https://jwx.dgut.edu.cn/framework/xsMainV.htmlx' 'https://gitee.com/Liu1Jiahua2/guanke-updates-test/raw/master/latest.json' 'https://api.github.com/repos/spark-official701/Guanke/releases/latest'; do
-                    status="$(curl -q --silent --proto '=https' --max-time 16 --connect-timeout 8 -o /dev/null -w '%{http_code}' "$probe" || true)"
-                    echo "$kind host connectivity check: $probe HTTP $status"
+                    (
+                        status="$(curl -q --silent --proto '=https' --max-time 16 --connect-timeout 8 -o /dev/null -w '%{http_code}' "$probe" || true)"
+                        echo "$kind host connectivity check: $probe HTTP $status"
+                    ) &
                 done
+                wait
             fi
+            smoke_checkpoint "$kind transfer and diagnostics"
         fi
     done
     if [[ "$kind" == "iPad" ]]; then
@@ -227,8 +267,10 @@ PY
             echo "Missing notification test container"; exit 1
         fi
         echo "XCUITest: iPad rotation passed"
+        smoke_checkpoint "$kind rotation, notification and XCUITest export"
     fi
     shutdown_sim
+    smoke_checkpoint "$kind shutdown"
 done
 cp "$tmp/device.ipa" "$out/Guanke-$version-ios-unsigned.ipa"
 echo 'All four launches and the iPad orientation test passed.'

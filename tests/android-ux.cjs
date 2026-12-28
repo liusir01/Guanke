@@ -13,6 +13,25 @@ test('安卓小组件使用系统固定请求，保留不受支持时的手动�
  assert.match(widget,/isRequestPinAppWidgetSupported\(\)[\s\S]*?requestPinAppWidget\(new ComponentName\(c,ScheduleWidget\.class\)/)
  assert.match(source,/ScheduleWidget\.requestPin\(host\)[\s\S]*?host\.event\("do",action/)
  assert.match(read('web/app.js'),/case 'widget':[\s\S]*?pinWidget/)
+ assert.match(widget,/manager\.requestPinAppWidget\(new ComponentName\(c,ScheduleWidget\.class\),null,result\)/)
+ assert.match(widget,/PendingIntent\.getBroadcast\(c,703,[\s\S]*?setAction\(PINNED\),FLAGS/)
+ assert.match(widget,/PINNED\.equals\(action\)\|\|TICK\.equals\(action\)[\s\S]*?refresh\(c\)/)
+ assert.match(source,/ScheduleWidget\.added\(previousWidgets,after\)[\s\S]*?已添加到桌面/)
+ assert.match(source,/pinDeadline[\s\S]*?尚未确认新组件/)
+ assert.match(source,/widgetHelp\|[\s\S]*?setAccessibilityLiveRegion/)
+ assert.match(source,/widget&&next!=null&&"pinWidget"[\s\S]*?"refreshWidget"[\s\S]*?components\.actions\(new JSONArray\(\)\.put\(r\)\.put\(next\)\)/)
+ assert.match(java('Panels'),/"pinWidget"\.equals\(code\)[\s\S]*?button\.setEllipsize\(null\)[\s\S]*?button\.setContentDescription\(title\)/)
+ assert.match(source,/"refreshWidget"\.equals\(action\)[\s\S]*?host\.refreshWidget\(true\)/)
+ assert.match(java('MainActivity'),/window\.gkRefreshWidget&&window\.gkRefreshWidget\(\)/)
+ assert.match(java('MainActivity'),/if\(ready\)refreshWidget\(false\)/)
+ assert.match(widget,/clock\(c,week\.nextChange\)/)
+ assert.match(widget,/onDisabled\(Context c\)\{clock\(c,0\);\}/)
+ assert.match(widget,/alarms\.set\(AlarmManager\.RTC,at,next\)/)
+ assert.doesNotMatch(widget,/RTC_WAKEUP|setRepeating|setExactAndAllowWhileIdle|requestPermissions/)
+ const receiver=app('AndroidManifest.xml').match(/<receiver android:name="\.ScheduleWidget"[\s\S]*?<\/receiver>/)?.[0]||''
+ assert.match(receiver,/android:exported="false"/)
+ for(const name of ['BOOT_COMPLETED','MY_PACKAGE_REPLACED','TIME_SET','DATE_CHANGED','TIMEZONE_CHANGED'])
+  assert.ok(receiver.includes('android.intent.action.'+name),name)
  assert.match(layout,/<LinearLayout[^>]+android:gravity="top"/)
  for(const file of ['values','values-night']){
   const palette=app('res/'+file+'/widget_colors.xml')
@@ -29,6 +48,9 @@ test('安卓课表分享与保存分离，分享授权只覆盖单张限时、�
  assert.match(tools,/Intent\.FLAG_GRANT_READ_URI_PERMISSION/)
  assert.doesNotMatch(tools,/FLAG_GRANT_(?:WRITE|PERSISTABLE|PREFIX)_URI_PERMISSION/)
  assert.match(tools,/Intent\.createChooser/)
+ assert.match(tools,/Intent\.createChooser\(send,"分享图片"\)/)
+ assert.match(tools,/setContentDescription\("分享图片预览/)
+ assert.doesNotMatch(tools,/分享课表预览/)
  assert.match(file,/MODE_READ_ONLY/)
  assert.match(file,/!name\.matches\(FILE\)/)
  assert.match(file,/age<LIFETIME/)
@@ -69,6 +91,197 @@ test('安卓 PDF 手势区分单指翻页和多指缩放，可通过辅助功能
  assert.match(pdf,/index\+step>=pageCount/)
  assert.match(pdf,/ACTION_SCROLL_FORWARD/)
  assert.match(pdf,/ACTION_SCROLL_BACKWARD/)
+})
+
+test('安卓底栏只重放图标与文字，保留键盘焦点、实时折射和低版本网格',()=>{
+ const dock=java('GlassBar'),ink=java('GlassInk'),page=java('GlassPage')
+ assert.doesNotMatch(dock,/KyantHighlight|RippleDrawable/)
+ assert.match(dock,/slot\.setForeground\(null\);slot\.setDefaultFocusHighlightEnabled\(false\)/)
+ assert.match(dock,/slot\.setFocusable\(true\);slot\.setContentDescription\(titles\[i\]\)/)
+ assert.match(dock,/!isInTouchMode\(\)[\s\S]*slot\.isFocused\(\)[\s\S]*drawRoundRect/)
+ assert.doesNotMatch(ink,/slot\.draw\(/)
+ assert.match(ink,/View v=group\.getChildAt\(i\)[\s\S]*v\.draw\(canvas\)/)
+ assert.match(dock,/labels\[i\]\.setMaxLines\(1\)/)
+ assert.match(ink,/v\.getLeft\(\)-v\.getScrollX\(\),y\+v\.getTop\(\)-v\.getScrollY\(\)/)
+ assert.match(page,/KyantLens\.Filter\.project\(optics[\s\S]*c\.clipPath\(shape\)[\s\S]*c\.drawRenderNode\(chip\)/)
+ assert.match(ink,/clipPath\(cut\)[\s\S]*drawBitmapMesh/)
+})
+
+test('安卓账户只接收展示行，成绩保留分项入口、独立勾选与可收起的分析明细',()=>{
+ const profile=java('ProfilePane'),panels=java('Panels'),study=java('StudyRows'),bridge=read('web/native.js')
+ const centers=read('web/centers.js')
+ assert.match(bridge,/GKCenters\.profile\(\)/)
+ for(const key of ['profile-account','profile-term','profile-stats','analysis-summary','analysis-meta']){
+  assert.ok((key.startsWith('profile-')?centers:bridge).includes(key),key)
+  assert.ok((key.startsWith('profile-')?profile:study).includes(key),key)
+ }
+ assert.match(source,/tab\.equals\("me"\)&&ProfilePane\.supports/)
+ assert.doesNotMatch(profile,/getSharedPreferences|studentId|studentName|CookieManager|CampusSync/)
+ assert.match(profile,/ui\.tap\(line,item\.optString\("action"\)\)/)
+ assert.match(panels,/!preview&&r\.optBoolean\("selectable"\)&&r\.has\("id"\)/)
+ assert.match(panels,/pick\.setOnCheckedChangeListener\(\(v,on\)->ui\.field/)
+ assert.match(panels,/if\(!preview\)ui\.tap\(card,r\.optString\("action"\)\)/)
+ assert.match(study,/id\.startsWith\("analysis-"\).*startsWith\("nativeExpand:"\)/)
+ assert.match(study,/open\?"chevron-up":"chevron-down"/)
+})
+
+test('安卓校历周次、教务同步和关于入口保留原动作、图标与四格布局',()=>{
+ const panels=java('Panels'),bridge=read('web/native.js')
+ const context=vm.createContext({})
+ context.window=context
+ for(const name of ['icons','symbols'])vm.runInContext(read('web/'+name+'.js'),context)
+ for(const actions of [['aboutSite','aboutGitHub','aboutGitee','aboutFeedback'],
+     ['syncNow','syncOff','changes','syncOfficial'],['syncStop','terms','changes','syncOfficial']]){
+  const choices=actions.map(action=>({action}))
+  context.GKSymbols.screen({rows:[{type:'tiles',choices}]})
+  assert.equal(new Set(choices.map(c=>c.glyph)).size,4)
+  assert.deepEqual(actions,choices.map(c=>c.action))
+  for(const c of choices){assert.ok(context.GKIcons[c.glyph]);assert.notEqual(c.glyph,'grid-2x2')}
+ }
+ assert.match(source,/action\.startsWith\("studyWeek:"\).*teachingWeek/)
+ assert.match(panels,/ui\.pill\(item\.optString\("value","看课表"\),action,false\)/)
+ assert.match(source,/"sync-actions".*"about-links".*components\.linkGrid/)
+ assert.match(panels,/View linkGrid[\s\S]*start\+=2[\s\S]*i<2[\s\S]*ui\.tap\(button,code\)/)
+ assert.match(bridge,/打开官网[^\n]*versions/)
+ assert.match(panels,/"versions".*打开官网/)
+})
+
+test('安卓双中心 · 访客、头像选择、课表计划和空学业概览均来自共享展示模型',()=>{
+ const term={id:'local-term',title:'测试学期',count:3,start:'2026-09-07'}
+ const c=vm.createContext({
+  demo:true,broken:false,db:{terms:[term]},t:term,items:[],GKNative:{},
+  GKLink:{available:true,accountState:()=>({status:'等待登录',linked:false,editable:true}),
+   brief:()=> '等待登录',archived:()=>false},
+  GKUpdate:{available:true,summary:()=> '已是新版',version:'0'},
+  GKStudyUI:{academicContext:()=>({})},GKAcademics:{build:()=>({items:[]})},
+  GKSemester:{build:()=>({...term,week:2,end:'2026-09-27',state:'active',progress:.45,
+   remainingDays:12,courses:2,planned:9,past:4,remaining:5})},now:()=>({})
+ })
+ c.window=c
+ for(const file of ['icons','symbols','centers'])vm.runInContext(read('web/'+file+'.js'),c)
+ const rows=name=>Object.fromEntries(c.GKSymbols.screen(c.GKCenters[name]()).rows.map(r=>[r.rowKey,r]))
+ const origin=rows('profile'),school=rows('school')
+ assert.equal(c.GKCenters.school().title,'教务')
+ assert.equal(c.GKCenters.school().sub,'东莞理工学院')
+ assert.equal(c.GKCenters.school().action,'allServices')
+ assert.ok(origin['profile-account'].guest)
+ assert.equal(origin['profile-account'].action,'syncNow')
+ assert.equal(origin['profile-account'].editAction,'centerEdit')
+ assert.equal(origin['profile-account'].customAvatar,false)
+ assert.equal(origin['profile-stats'],undefined)
+ assert.equal(origin['profile-report'],undefined)
+ assert.ok(school['school-overview'].progress<0)
+ assert.ok(school['school-overview'].choices.every(item=>item.action&&!/\d/.test(item.value)))
+ assert.equal(school['school-tasks'].choices.length,0)
+ for(const key of ['school-major','school-common','school-business','profile-tools']){
+  const actions=(school[key]||origin[key]).choices
+  assert.equal(actions.length,4)
+  for(const x of actions)assert.ok(x.action&&x.glyph!=='grid-2x2'&&c.GKIcons[x.glyph])
+ }
+ const picker=(name,count)=>({name,choices:Array.from({length:count},(_,i)=>({value:String(i)}))})
+ const icons=picker('icon',8),tones=picker('tone',6)
+ c.GKCenters.avatarField(icons);c.GKCenters.avatarField(tones)
+ assert.equal(icons.rowKey,'avatar-icon');assert.equal(tones.rowKey,'avatar-tone')
+ assert.ok(icons.choices.every(x=>c.GKIcons[x.glyph]))
+ assert.deepEqual(tones.choices.map(x=>x.tone),[0,1,2,3,4,5])
+ c.demo=false;c.db.centerProfiles=[{id:term.id,linked:false,name:'同学甲',icon:2,tone:4}]
+ const current=rows('profile')
+ assert.equal(current['profile-account'].title,'同学甲')
+ assert.equal(current['profile-account'].glyph,icons.choices[2].glyph)
+ assert.equal(current['profile-account'].tone,4)
+ assert.equal(current['profile-term'].action,'terms')
+ assert.equal(current['profile-term'].reportAction,'semesterReport')
+ assert.deepEqual(Array.from(current['profile-stats'].choices,x=>x.value),['2','9','4','5'])
+ assert.equal(current['profile-report'].action,'semesterReport')
+ c.t={...term,id:'different'}
+ assert.notEqual(rows('profile')['profile-account'].title,'同学甲')
+})
+
+test('安卓学期报告和学业规划 · 原生图表、选项、数值与操作路径',()=>{
+ const charts=java('ReportCharts'),profile=java('ProfilePane'),school=java('SchoolPane')
+ assert.match(source,/tab\.equals\("school"\)&&SchoolPane\.supports/)
+ assert.match(profile,/item\.optBoolean\("customAvatar"\)/)
+ assert.match(profile,/ui\.field\(field\.optInt\("id"\),display\(option,"value"\)\)/)
+ assert.match(profile,/action\.isEmpty\(\)\?report:action/)
+ assert.match(profile,/不代表实际出勤/)
+ assert.match(school,/if\(amount>=0&&!Double\.isInfinite\(amount\)\)/)
+ assert.match(school,/ui\.tap\(group,action\)/)
+ assert.match(school,/ui\.tap\(block,action\)/)
+ assert.match(source,/f\.optBoolean\("decimal"\)\?InputType\.TYPE_NUMBER_FLAG_DECIMAL/)
+ assert.match(charts,/setAccessibilityLiveRegion/)
+ assert.match(charts,/!"—"\.equals\(number\)\)progress\(block,item/)
+ assert.match(charts,/new HeatRow/)
+ assert.match(charts,/Color\.luminance\(fill\[i\]\)/)
+ for(const key of ['report-heat','report-free','report-courses','report-history','report-days','report-weeks','academic-gpa','academic-average'])
+  assert.ok(charts.includes('"'+key+'"'),key)
+})
+
+test('安卓 JVM · 长按阴影不超出图层，窄屏和大字自动换列',t=>{
+ const {spawnSync}=require('node:child_process'),os=require('node:os')
+ const bin=name=>process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin',name+(process.platform==='win32'?'.exe':'')):name
+ const probe=spawnSync(bin('javac'),['-version'],{encoding:'utf8'})
+ if(probe.error?.code==='ENOENT'){t.skip('需要安装 JDK 或设置 JAVA_HOME');return}
+ assert.equal(probe.status,0,probe.stderr)
+ function method(file,signature){
+  const src=java(file),start=src.indexOf('    static '+signature),end=src.indexOf('\n    }',start)
+  assert.ok(start>=0&&end>start,signature)
+  return src.slice(start,end+6)
+ }
+ const program=`public class LayoutFixture {
+    ${method('GlassBar','float shadowUnit(')}
+    ${method('Panels','int gradeColumns(')}
+    ${method('ProfilePane','int columns(')}
+    ${method('CenterViews','boolean split(')}
+    ${method('ReportCharts','int barHeight(')}
+    ${method('ReportCharts','int load(')}
+    ${method('SchoolPane','String spokenValue(')}
+    static void check(boolean ok){if(!ok)throw new AssertionError();}
+    public static void main(String[] args){
+        for(float d:new float[]{1,1.5f,2,2.625f,3,4}){
+            check(shadowUnit(d,10*d,12*d)==d);
+            for(float h:new float[]{.35f*d,d,2*d,4*d,12*d}){
+                for(float w:new float[]{.35f*d,d,3*d,8*d,20*d}){
+                    float unit=shadowUnit(d,w,h);
+                    check(unit>=0&&unit<=d);
+                    if(unit==0)continue;
+                    for(float pressure:new float[]{.2f,.65f,1f}){
+                        float spread=unit*4*(.5f+.48f*pressure);
+                        check(spread+.68f*unit<w);
+                        check(spread+(.42f+1.5f*pressure)*unit<h);
+                    }
+                }
+            }
+        }
+        for(int phone:new int[]{320,360,390,430})check(gradeColumns(phone-44,1)==2);
+        check(gradeColumns(220,1)==1);
+        check(gradeColumns(276,1.4f)==1);
+        check(gradeColumns(535,2)==2);
+        check(columns(360-30,true)==4);
+        check(columns(360-30,false)==2);
+        check(columns((320-30)/1.6f,true)==2);
+        check(columns((320-30)/1.6f,false)==1);
+        check(columns(800-44,false)==4);
+        check(columns(320-30,true)==4);
+        check(!split(390,1));check(split(768-44,1));
+        check(!split(768-44,1.65f));check(split(1090-44,1.8f));
+        check(barHeight(0,180)==0&&barHeight(.35,180)==63&&barHeight(2,180)==180);
+        check(barHeight(Double.NaN,180)==0&&barHeight(Double.POSITIVE_INFINITY,180)==0);
+        check(load(Double.NaN)==-1&&load(-1)==-1&&load(1.5)==-1);
+        check(load(0)==0&&load(30)==30);
+        check(spokenValue("—").equals("待查询"));
+        check(spokenValue("0 / —").equals("0 / 待查询"));
+        check(spokenValue("3.658").equals("3.658"));
+    }
+}`
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'guanke-layout-'))
+ try{
+  const name=path.join(dir,'LayoutFixture.java')
+  fs.writeFileSync(name,program)
+  const compile=spawnSync(bin('javac'),['--release','8','-encoding','UTF-8','-d',dir,name],{encoding:'utf8',timeout:30000})
+  assert.equal(compile.status,0,compile.error?.message||compile.stderr)
+  const run=spawnSync(bin('java'),['-cp',dir,'LayoutFixture'],{encoding:'utf8',timeout:15000})
+  assert.equal(run.status,0,run.error?.message||run.stderr)
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
 })
 
 // Compile the real date, selection, binding and size decisions in a plain JVM.
@@ -149,7 +362,8 @@ public class WidgetFixture {
         JSONArray getJSONArray(int i){return new JSONArray(fixture[i]);}
         String getString(int i){return record[i];}
     }
-    ${extract('private static String date(', 'private static void draw(')}
+    ${extract('static boolean added(', 'static boolean requestPin(')}
+    ${extract('private static String date(', 'private static int draw(')}
     // 2026-12-31 00:30 in Shanghai, still Wednesday in UTC.
     static final long NOW=java.time.Instant.parse("2026-12-30T16:30:00Z").toEpochMilli();
     static RemoteViews render(int width,int height,String[]... rows){
@@ -162,6 +376,36 @@ public class WidgetFixture {
         int id=1;
         ${extract('RemoteViews v=new RemoteViews(', 'v.setOnClickPendingIntent(')}
         return v;
+    }
+    static void placementAndClock(){
+        Week week=new Week(NOW);
+        eq(added(new int[]{12},new int[]{12}),false);
+        eq(added(new int[]{12,13},new int[]{13,12}),false);
+        eq(added(new int[]{12},new int[]{12,13}),true);
+        eq(added(new int[]{12},new int[]{13}),true);
+        eq(added(null,new int[]{13}),false);
+        eq(added(new int[]{13},null),false);
+        eq(added(new int[]{},new int[]{0,-1}),false);
+        eq(week.nextChange,java.time.Instant.parse("2026-12-31T16:00:00Z").toEpochMilli());
+        week.boundary(NOW,"2026-12-30","23:59");
+        week.boundary(NOW,"2027-01-01","00:00");
+        week.boundary(NOW,"2026-12-31","00:30");
+        eq(week.nextChange,java.time.Instant.parse("2026-12-31T16:00:00Z").toEpochMilli());
+        week.boundary(NOW,"2026-12-31","13:00");
+        week.boundary(NOW,"2026-12-31","00:45");
+        eq(week.nextChange,NOW+15*60000);
+        JSONArray.fixture=new String[][]{
+            {"2026-12-31","00:10","00:40","正在进行","甲","四"},
+            {"2026-12-31","00:50","01:10","下节","乙","四"}
+        };
+        week=new Week(NOW);upcoming("fixture",NOW,week);
+        eq(week.nextChange,NOW+10*60000);
+        long end=week.nextChange;
+        week=new Week(end);eq(upcoming("fixture",end,week)[1],"下节");
+        eq(week.nextChange,NOW+20*60000);
+        long start=week.nextChange;
+        week=new Week(start);eq(upcoming("fixture",start,week)[0],"莞课 · 正在进行  周四");
+        eq(week.nextChange,NOW+40*60000);
     }
     static void eq(Object actual,Object expected){
         if(!Objects.equals(actual,expected))throw new AssertionError("expected "+expected+", got "+actual);
@@ -182,6 +426,7 @@ public class WidgetFixture {
     }
     public static void main(String[] args){
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        placementAndClock();
         Week week=new Week(NOW);
         eq(Arrays.toString(week.dates),"[2026-12-31, 2027-01-01, 2027-01-02, 2027-01-03, 2027-01-04, 2027-01-05, 2027-01-06]");
         eq(upcoming("",NOW)[1],"同步你的课表");

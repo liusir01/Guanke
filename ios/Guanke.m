@@ -175,13 +175,25 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
 @implementation GKReleaseAttempt
 @end
 
+// A newer partial release is a useful publication notice only when no
+// installable upgrade has been found. Source indices are in priority order.
+static BOOL GKPreferMetadata(BOOL upgrade,BOOL currentUpgrade,NSComparisonResult order,
+                             BOOL ready,BOOL currentReady,NSUInteger source,NSUInteger currentSource){
+    if(upgrade!=currentUpgrade)return upgrade;
+    if(order!=NSOrderedSame)return order==NSOrderedDescending;
+    if(ready!=currentReady)return ready;
+    return source<currentSource;
+}
+
 @interface GKReleaseTransfer : NSObject <NSURLSessionDataDelegate>
 @property(nonatomic,strong) NSURLSession *session;
 @property(nonatomic,strong) NSMutableDictionary *active;
 @property(nonatomic,copy) NSArray<NSString *> *sources;
 @property(nonatomic,copy) NSString *digest,*failure;
 @property(nonatomic,copy) GKReleaseReply reply;
-@property(nonatomic) NSUInteger expected,nextIndex;
+@property(nonatomic,copy) NSDictionary *bestMetadata;
+@property(nonatomic) NSUInteger expected,nextIndex,bestSource;
+@property(nonatomic) BOOL bestUpgrade,comparing;
 - (void)begin:(NSArray<NSString *> *)sources size:(NSUInteger)size digest:(NSString *)digest reply:(GKReleaseReply)reply;
 @end
 
@@ -189,6 +201,7 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
 - (void)finish:(NSDictionary *)result verified:(NSData *)data{
     GKReleaseReply reply=self.reply;
     if(!reply)return;
+    if(!self.expected&&self.bestMetadata)result=self.bestMetadata;
     self.reply=nil;
     self.active=nil;
     [self.session invalidateAndCancel];
@@ -236,7 +249,7 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     [task resume];
     if(!self.expected&&self.nextIndex<self.sources.count){
         NSUInteger standby=self.nextIndex;
-        [self after:(standby==1?1.8:1.15) perform:^(GKReleaseTransfer *operation){
+        [self after:(self.comparing?0.35:(standby==1?1.8:1.15)) perform:^(GKReleaseTransfer *operation){
             if(operation.nextIndex==standby)[operation nextSource];
         }];
     }
@@ -331,6 +344,40 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     hex[64]=0;
     return [[NSString stringWithUTF8String:hex] isEqualToString:self.digest];
 }
+// GKReleaseMetadata has already filtered assets to at most one verified IPA.
+// Compare all nonterminal replies on the delegate queue, under one deadline.
+- (void)considerMetadata:(NSDictionary *)item source:(NSUInteger)source installed:(NSString *)installed{
+    if(!self.reply||self.expected)return;
+    NSString *tag=str(item[@"tag_name"]);
+    NSComparisonResult relation=[[tag substringFromIndex:1] compare:installed options:NSNumericSearch];
+    BOOL ready=[item[@"assets"] count]>0;
+    BOOL upgrade=ready&&relation==NSOrderedDescending;
+    NSDictionary *previous=self.bestMetadata[@"release"];
+    BOOL prefer=previous==nil;
+    if(previous){
+        NSComparisonResult order=[tag compare:str(previous[@"tag_name"]) options:NSNumericSearch];
+        BOOL previousReady=[previous[@"assets"] count]>0;
+        prefer=GKPreferMetadata(upgrade,self.bestUpgrade,order,ready,previousReady,source,self.bestSource);
+    }
+    // An old API response alone is not confirmation of the installed build.
+    // Stale mirrors have a dedicated "metadata updating" state in the UI.
+    if(prefer&&!(source==1&&relation==NSOrderedAscending)){
+        NSString *origin=source==0?@"gitee":source==1?@"github":@"snapshot";
+        self.bestMetadata=@{@"type":@"metadata",@"origin":origin,@"release":item};
+        self.bestSource=source;
+        self.bestUpgrade=upgrade;
+    }
+    if(upgrade&&(source==0||(!previous&&(source==1||!self.active.count)))){
+        [self finish:self.bestMetadata verified:nil];return;
+    }
+    if(!self.comparing&&relation!=NSOrderedAscending){
+        self.comparing=YES;
+        [self after:3.3 perform:^(GKReleaseTransfer *op){
+            [op finish:op.bestMetadata verified:nil];
+        }];
+    }
+    [self nextSource];
+}
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error{
     NSNumber *key=@(task.taskIdentifier);
     GKReleaseAttempt *attempt=self.active[key];
@@ -359,19 +406,8 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
         }else{
             NSDictionary *item=GKReleaseMetadata(attempt.body);
             if(item){
-                NSString *origin=attempt.index==0?@"gitee":attempt.index==1?@"github":@"snapshot";
-                if(attempt.index==0){
-                    NSString *version=[str(item[@"tag_name"]) substringFromIndex:1];
-                    NSString *installed=str([[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"]);
-                    BOOL ready=NO;
-                    for(NSDictionary *asset in item[@"assets"]){
-                        if([str(asset[@"name"]) isEqualToString:GKReleaseFile(version)]&&[str(asset[@"state"]) isEqualToString:@"uploaded"]){ready=YES;break;}
-                    }
-                    if(!ready||[version compare:installed options:NSNumericSearch]==NSOrderedAscending){
-                        [self nextSource];return;
-                    }
-                }
-                [self finish:@{@"type":@"metadata",@"origin":origin,@"release":item} verified:nil];
+                NSString *installed=str([[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"]);
+                [self considerMetadata:item source:attempt.index installed:installed];
                 return;
             }
         }
@@ -772,9 +808,18 @@ static const NSUInteger GKNoticeLimit=350*1024;
     }
     if([name isEqualToString:@"release"]){[self releaseCommand:object(str(body))];return;}
     if([name isEqualToString:@"cache"]){
-        NSString *s=str(body);
+        // A dictionary requests an acknowledgement for the only available
+        // copy. Keep the existing path, file contents and atomic replacement.
+        NSDictionary *request=[body isKindOfClass:NSDictionary.class]?body:nil;
+        NSNumber *revision=request[@"revision"];
+        if(request&&![revision isKindOfClass:NSNumber.class])return;
+        NSString *s=str(request?request[@"raw"]:body);
         NSURL *u=[self dataFile];
-        if(!u||!s.length||s.length>5000000||![[s dataUsingEncoding:NSUTF8StringEncoding] writeToURL:u options:(NSDataWritingAtomic|NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication) error:0]){
+        BOOL written=u&&s.length&&s.length<=5000000&&[[s dataUsingEncoding:NSUTF8StringEncoding]
+            writeToURL:u options:(NSDataWritingAtomic|NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication) error:0];
+        if(request){
+            [self send:@"gkCacheResult" args:@[revision,@(written)]];
+        }else if(!written){
             [self notice:@"未能保存额外的本机副本，请检查剩余空间。"];
         }
         return;
@@ -1189,8 +1234,17 @@ static const NSUInteger GKNoticeLimit=350*1024;
 // Never accept an arbitrary URL, destination or filename from web content.
 - (void)releaseCommand:(NSDictionary *)cfg{
     NSString *op=str(cfg[@"cmd"]);
-    if([op isEqualToString:@"releases"]){
-        [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://github.com/spark-official701/Guanke/releases/latest"] options:[NSMutableDictionary dictionary] completionHandler:nil];
+    NSDictionary *destinations=@{
+        @"releases":@"https://spark-official701.github.io/Guanke/#install",
+        @"aboutSite":@"https://spark-official701.github.io/Guanke/",
+        @"aboutGitHub":@"https://github.com/spark-official701/Guanke",
+        @"aboutGitee":@"https://gitee.com/Liu1Jiahua2/guanke-updates-test/releases",
+        @"aboutFeedback":@"https://github.com/spark-official701/Guanke/issues",
+        @"aboutLog":@"https://spark-official701.github.io/Guanke/#log"
+    };
+    NSString *destination=destinations[op];
+    if(destination){
+        [[UIApplication sharedApplication] openURL:[NSURL URLWithString:destination] options:@{} completionHandler:nil];
         return;
     }
     BOOL download=[op isEqualToString:@"download"];
@@ -1274,6 +1328,7 @@ static const NSUInteger GKNoticeLimit=350*1024;
 @interface GKScene:UIResponder <UIWindowSceneDelegate>
 @property(nonatomic,strong) UIWindow *window;
 @property(nonatomic,strong) GKHome *home;
+@property(nonatomic,strong) UIView *snapshotCover;
 @end
 @implementation GKScene
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options{
@@ -1282,7 +1337,30 @@ static const NSUInteger GKNoticeLimit=350*1024;
     self.home=[GKHome new];self.window.rootViewController=self.home;
     [self.window makeKeyAndVisible];
 }
-- (void)sceneDidBecomeActive:(UIScene *)scene{[self.home resume];}
+// Cover the whole scene, including presented grade and profile sheets, only
+// on entry to the background. System prompts can make a scene inactive too.
+- (void)sceneDidEnterBackground:(UIScene *)scene{
+    UIWindow *window=self.window;
+    if(!window||window.windowScene!=scene)return;
+    UIView *cover=self.snapshotCover;
+    if(!cover){
+        cover=[[UIView alloc]initWithFrame:window.bounds];
+        cover.backgroundColor=UIColor.systemBackgroundColor;
+        cover.opaque=YES;
+        cover.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+        cover.userInteractionEnabled=NO;
+        cover.accessibilityElementsHidden=YES;
+        self.snapshotCover=cover;
+    }
+    cover.frame=window.bounds;
+    [window addSubview:cover];
+}
+- (void)removeSnapshotCover{
+    [self.snapshotCover removeFromSuperview];
+    self.snapshotCover=nil;
+}
+- (void)sceneWillEnterForeground:(UIScene *)scene{[self removeSnapshotCover];}
+- (void)sceneDidBecomeActive:(UIScene *)scene{[self removeSnapshotCover];[self.home resume];}
 - (void)sceneWillResignActive:(UIScene *)scene{[self.home pause];}
 @end
 @interface GKApp:UIResponder <UIApplicationDelegate,UNUserNotificationCenterDelegate>

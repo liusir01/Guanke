@@ -12,6 +12,10 @@ body{color:var(--ink);background:var(--bg);overscroll-behavior-y:none}
 button,input,textarea,select,a{font:inherit;color:inherit}
 a{text-decoration:none}
 button,a,select{cursor:pointer;touch-action:manipulation}
+/* Suppress touch feedback on controls only. Leave text selection, form
+   controls and keyboard focus to the browser and the focus-visible ring. */
+button,summary,[role=button],a[data-a]{-webkit-tap-highlight-color:transparent}
+:where(button,summary,[role=button],a[data-a]):focus:not(:focus-visible){outline:none}
 button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0;background:none;border:0;transition:transform .14s ease,background .16s ease;line-height:1.35}
 button:not(:disabled):active,a:active{transform:scale(.97);filter:brightness(.945)}
 button:disabled{opacity:.36;cursor:default}
@@ -212,6 +216,76 @@ p{line-height:1.62}
 .tally{display:flex;gap:14px;justify-content:space-around;padding:11px 0}
 .tally strong{display:block;font-size:1.36rem}
 .tally span{text-align:center}
+.profileCard{padding:15px 16px 12px;background-image:radial-gradient(ellipse at 95% 0,#80c4ff32,transparent 72%)}
+.profileAccount,.profileTerm{width:100%;text-align:left;gap:9px;border-radius:16px;min-height:48px}
+.profileAccount{flex:1;min-width:0;padding:4px 0}
+.profileIcon{display:grid;place-items:center;flex:none;width:49px;height:49px;border-radius:50%;background:var(--p,var(--selected));color:var(--q,var(--blue));box-shadow:inset 0 0 0 1px var(--edge)}
+.centerPage .grow{display:grid;gap:3px;color:var(--ink)}
+.centerPage small,.semesterSheet small{font-size:.78rem;color:var(--soft);font-weight:400}
+.centerIdentity{background-image:radial-gradient(ellipse at 0 0,#6fa2f72a,transparent 75%)}
+.centerIdentity img,.avatarEdit{border-radius:50%}
+.avatarEdit{position:relative;flex:none}
+.avatarEdit>svg{position:absolute;right:-1px;bottom:-2px;color:var(--blue);background:var(--surface);box-shadow:var(--liquid);border-radius:50%;width:20px;height:20px;padding:4px}
+.centerStatus,.emptyTasks{display:flex;gap:6px;align-items:center;color:var(--soft);font-size:.8rem}
+.centerStatus{margin-top:11px;padding-top:11px;border-top:1px solid var(--line)}
+.centerStatus svg,.emptyTasks svg{color:var(--blue)}
+.semesterStats{display:block;width:100%;border-radius:12px}
+.centerProgress,.centerProgress progress,.academicCard progress{display:block;width:100%}
+.centerProgress{margin-top:13px}
+.centerProgress>span{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:.86rem}
+.centerProgress progress,.academicCard progress{accent-color:var(--blue);height:9px;margin-top:7px}
+.academicCard{background-image:linear-gradient(155deg,var(--selected),transparent 60%);padding-bottom:7px}
+.academicStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:14px 0}
+.academicStat{display:grid;gap:3px;min-width:0;min-height:54px;border-radius:11px}
+.academicStat:first-child strong{color:var(--blue)}
+.academicStat strong{font-size:1.18rem;overflow-wrap:anywhere}
+.academicCard .line{border-top:1px solid var(--line);margin-top:10px}
+.centerQuick .group,.schoolTools>.group{margin-top:12px}
+.centerPage .studyTile{padding:11px;min-height:86px;gap:8px}
+.centerPage .studyTile .badge{width:30px;height:30px}
+.centerPage .studyTile b{font-size:.92rem}
+.centerPage .studyTile small{font-size:.75rem}
+.reportFacts{display:grid;grid-template-columns:auto 1fr;gap:10px;font-size:.86rem;padding:13px}
+.reportFacts b{text-align:right}
+.reportHeat{width:100%;border-spacing:3px;table-layout:fixed;font-size:.75rem}
+.reportHeat th:first-child{width:48px}
+.reportHeat td{text-align:center;position:relative;padding:4px 0;isolation:isolate}
+.reportHeat td:before{content:"";position:absolute;inset:0;z-index:-1;border-radius:6px;background:var(--blue);opacity:calc(.04 + var(--heat)*.36)}
+.semesterSheet .tally,.profileCard .tally{gap:5px}
+.semesterSheet .tally span,.profileCard .tally span{min-width:0}
+.profileAccount b{font-size:1.08rem;letter-spacing:.01em}
+.profileLink,.profileTerm{color:var(--blue);font-size:.82rem;font-weight:600}
+.profileLink{display:inline-flex;align-items:center;flex:none;gap:2px}
+.profileTerm{padding:10px 11px;background:var(--glass);gap:5px}
+.profileTerm>svg:first-child{margin-right:4px}
+.profileTerm b{font-size:.91rem}
+.profileCard .tally{padding:12px 0 0}
+.profileCard .tally span{flex:1}
+.profileCard .tally strong{font-size:1.22rem}
+.profileTools{padding:6px 0 0}
+.profileTools button{border-radius:16px;font-size:.82rem;min-width:0;padding:4px 0}
+.profileTools .badge{width:42px;height:42px;box-shadow:var(--shadow),inset 0 0 0 1px var(--edge)}
+.centerPage .section{margin-top:17px}
+.centerPage .line{min-height:54px;padding:9px 0}
+.centerPage .line .iconBg{width:32px;height:32px;border-radius:11px}
+.actionGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:16px 0 8px}
+.actionTile{min-width:0;min-height:60px;padding:9px;gap:7px;background:var(--glass);border:1px solid var(--edge);border-radius:17px;box-shadow:var(--liquid);justify-content:flex-start;text-align:left;font-size:.88rem}
+.actionTile .badge{width:32px;height:32px;border-radius:11px}
+.actionTile[data-a="syncOff"]{color:var(--bad)}
+@media(max-width:355px){.actionTile{font-size:.8rem;padding:7px;gap:5px}.actionTile .badge{width:28px;height:28px}}
+@media(max-width:355px){
+ .profileCard{padding:12px}
+ .profileIcon,.avatarEdit img{width:39px;height:39px}
+ .profileAccount b{font-size:.98rem}
+ .profileTools button{font-size:.76rem}
+}
+@media(min-width:650px){
+ .centerPage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:0 18px}
+ .centerPage>.columns,.centerPage>.hint{grid-column:1/-1}
+ .centerPage .profileCard{grid-area:1/2/3/3;align-self:stretch;display:flex;flex-direction:column;justify-content:center}
+ .centerPage .profileTerm{flex:none}
+ .centerPage .studyGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 a.inline{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
 .error{font-size:.92rem;color:var(--bad);margin-top:9px}
 .error:empty{display:none}

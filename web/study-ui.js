@@ -19,7 +19,7 @@ window.GKStudyUI=(()=>{
   if(map.size>max)map.delete(map.keys().next().value)
  }
  let selectedPart=null,keyword=''
- let gradePick=false,analysisOpen=false,analysisGroup='',analysisTerm='',analysisLimit=20
+ let gradePick=false,analysisOpen=false,analysisPending=false,analysisGroup='',analysisTerm='',analysisLimit=20
  let gradeIndex=null,gradeList=[],analysis=null
  function resetAnalysis(keepPicker=false){
   gradePick=keepPicker;analysisOpen=false;analysis=null;analysisGroup='';analysisTerm=''
@@ -197,6 +197,8 @@ window.GKStudyUI=(()=>{
  }
  function forget(redraw=false){
   if(homeKinds.some(k=>cache.has(k)))invalidateHome()
+  if(modal.startsWith('academic'))window.GKAcademics?.invalidate()
+  if(cache.has('record')||cache.has('graduation'))refreshProfile()
   past.clear();roomWeeks.clear();roomDefault=null;resetGroups()
   progressAt=null;cancelAnimationFrame(refreshFrame)
   query='';filter='';category='';order='';locationFilters={};limit=30
@@ -206,6 +208,7 @@ window.GKStudyUI=(()=>{
   clearTimeout(timer)
  }
  function dismiss(){
+  analysisPending=false
   resetGroups();selectedPart=null;resetAnalysis();GKLink.cancelStudy();kind='';loading=false;requestError='';query='';rows=[];hidden.clear()
   selection=[];keyword=''
   cancelAnimationFrame(refreshFrame)
@@ -225,11 +228,12 @@ window.GKStudyUI=(()=>{
      firstPage?.rows?.length&&GKStudy.valid('grade',firstPage)){
    // Preview the first verified page without assigning actions, selection
    // indices or summary values until all pages have been checked.
-   pane.innerHTML=div('studyList',firstPage.rows.slice(0,20).map((x,i)=>gradeCard(x,i,true)).join(''))
+   pane.innerHTML=div('gradeGrid',firstPage.rows.slice(0,20).map((x,i)=>gradeCard(x,i,true)).join(''))
   }
  }
  function failed(k,msg,code){
   if(k!==kind||modal!=='study')return
+  analysisPending=false
   if(code==='login')forget()
   loading=false;requestError=msg;draw()
  }
@@ -261,16 +265,50 @@ window.GKStudyUI=(()=>{
   if(k==='completion'||k==='comparison')resetGroups()
   cache.set(k,s);requestError=''
   if(homeKinds.includes(k))invalidateHome()
+  if(k==='record'||k==='graduation')refreshProfile()
   armExpiry()
+  if(k==='grade'&&analysisPending){
+   analysisPending=false
+   if(s.rows.length)return showAnalysis()
+  }
   draw()
  }
  const lifetime=k=>(k==='grade'?60:15)*60*1000
  const studyScope=()=>JSON.stringify([demo,t.id,t.start])
+ function refreshProfile(){
+  if(tab==='me')queueMicrotask(()=>{if(tab==='me')render()})
+ }
+ // Never copy a school record into the saved, user-authored profile.
+ function schoolSummary(){
+  if(!GKLink.available||!GKLink.canAttach()||scope!==studyScope()||db.campus?.error==='login')return null
+  for(const k of ['record','graduation']){
+   const s=cache.get(k)
+   if(!fresh(s,lifetime(k))||s.more!==false)continue
+   const read=labels=>{
+    const values=new Set(s.rows.filter(r=>labels.includes(r.name)).map(r=>r.value.trim()))
+    const [value]=values
+    return values.size===1&&/^[\u3400-\u9fff（）()·、 A-Za-z0-9-]{1,36}$/.test(value)&&
+     (/[\u3400-\u9fff]/.test(value)||labels[0]==='年级'&&/^20\d{2}$/.test(value))&&
+     !/姓名|学号|账号|证件|身份证|电话|未填|暂无|请选择|未知|[A-Za-z0-9]{12}/.test(value)&&
+     value.replace(/\D/g,'').length<8?value:''
+   }
+   const college=read(['学院','所属院系','所在院系','院系']),major=read(['专业','专业名称'])
+   const year=read(['年级']),classLabel=read(['班级','所在班级'])
+   const group=/班$|\d/.test(classLabel)?classLabel:''
+   if(college||major||year||group)return {college,major,year,group}
+  }
+  return null
+ }
  const homeKinds=['grade','completion','exam','inclass']
  const emptyHome=Object.freeze({gpa:null,pointCredits:null,gradeCount:0,earned:null,required:null,exams:Object.freeze([])})
  let home=null,homePending=false
  function invalidateHome(){
   home=null
+  if(!window.GKNative&&tab==='school'&&!homePending){
+   homePending=true
+   queueMicrotask(()=>{homePending=false;if(tab==='school')window.GKCenters?.refreshSchool()})
+   return
+  }
   if(homePending||!window.GKNative)return
   homePending=true
   queueMicrotask(()=>{homePending=false;window.GKNative?.schedule()})
@@ -322,8 +360,33 @@ window.GKStudyUI=(()=>{
   home={from,until,value}
   return value
  }
+ function academicContext(){
+  const empty={grades:null,progress:null,exams:null,updatedAt:null}
+  if(demo||broken||!GKLink.available||!GKLink.active()||!GKLink.canAttach()||!GKLink.entry(t.id)?.courseAt||
+     db.campus?.error==='login'||scope!==studyScope())return empty
+  const read=k=>{
+   const s=cache.get(k)
+   return fresh(s,lifetime(k))&&s.more===false?s:null
+  }
+  const grades=read('grade'),progress=read('completion')
+  const sheets=db.campus?.sheets||{}
+  const known=Object.keys(sheets).filter(key=>sheets[key]?.id===t.id&&sheets[key]?.courseAt&&GKSchool.parseTerm(key)===key)
+  return {term:known.length===1?known[0]:'',grades:grades?.rows??null,progress:progress?.rows??null,updatedAt:grades?.at??null,
+   exams:read('exam')||read('inclass')?homeSnapshot().exams:null}
+ }
+ function openAnalysis(){
+  open('grade')
+  analysisPending=loading
+  if(!loading)showAnalysis()
+ }
+ const academicParts=row=>academicContext().grades?.includes(row)?GKStudy.visibleParts(partCache.get(row)?.parts||[]):[]
  function removeCached(k){
-  if(cache.delete(k)&&homeKinds.includes(k))invalidateHome()
+  if(!cache.delete(k))return
+  if(homeKinds.includes(k)){
+   invalidateHome()
+   if(modal.startsWith('academic'))window.GKAcademics?.invalidate(k)
+  }
+  if(k==='record'||k==='graduation')refreshProfile()
  }
  function armExpiry(){
   clearTimeout(timer)
@@ -449,7 +512,7 @@ window.GKStudyUI=(()=>{
   // Build the rows before show() focuses the sheet, so a complete response
   // never needs a second DOM write after focus has already triggered layout.
   const body=s?resultList(s):''
-  show(title(kind),'<section class="study">'+finder+intro(s)+academicHeader(s)+tools+'<div id="studyResults"'+pending+'>'+body+'</div>'+emptyState+
+  show(title(kind),'<section class="study'+(kind==='grade'?' gradePage':'')+'">'+finder+intro(s)+academicHeader(s)+tools+'<div id="studyResults"'+pending+'>'+body+'</div>'+emptyState+
    '<p class="hint">退出教务账号后清除查询记录。'+(['exam','inclass'].includes(kind)?'已添加的考试日程会保留。':'')+'</p>'+footer+'</section>','study')
   if(y)SHEET.scrollTop=y
  }
@@ -462,6 +525,13 @@ window.GKStudyUI=(()=>{
   const list=matches(s.rows).filter(x=>(!filter||x.term===filter)&&(!category||(index.get(x)||GKStudy.gradeCategory(x)).title===category))
   if(order)list.sort((a,b)=>(num(b[order])??-1)-(num(a[order])??-1))
   return list
+ }
+ function analysisChart(key,groups){
+  if(groups.length<2)return ''
+  if(window.GKNative)return graph(key)
+  return div('analysisChart',groups.map(g=>'<div><b>'+E(g.title)+'</b><small>'+g.pointRows+' 门 · '+fmt(g.pointCredits)+' 学分</small>'+
+   (g.gpa==null?'':'<progress max="5" value="'+g.gpa+'" aria-label="'+E(g.title)+'平均学分绩点"></progress>')+
+   '<strong>'+fmt(g.gpa,3)+'</strong></div>').join(''))
  }
  function showAnalysis(more=false){
   const current=cache.get('grade')
@@ -479,8 +549,9 @@ window.GKStudyUI=(()=>{
   }
   if(!more)analysisLimit=20
   const {chosen,terms,types}=analysis
-  const filtered=!!(query.trim()||filter||category||hidden.size)
-  let html=div('studyBar',btn('partsBack',I('chevron-left',16)+'课程成绩','text')+'<small>'+(filtered?'已选':'已查')+' '+chosen.length+' 门 · 个人试算</small>')
+  const filtered=!!(query.trim()||filter||category||hidden.size||analysisTerm||analysisGroup)
+  const intro=count=>div('studyBar',btn('partsBack',I('chevron-left',16)+'课程成绩','text')+'<small>'+(filtered?'已选':'已查')+' '+count+' 门 · 个人试算</small>')
+  let html=intro(chosen.length)
   if(!chosen.length)return show('成绩分析','<section class="study">'+html+empty('list-filter','没有选中课程','返回课程成绩，调整筛选或勾选课程。')+'</section>','study')
   const options=types.map((label,i)=>['c'+i,label])
   if(chosen.some(e=>e.family==='major')){
@@ -489,40 +560,48 @@ window.GKStudyUI=(()=>{
   }
   const controls=(terms.length>1?select('analysisTerm','开课学期',terms,analysisTerm,'全部学期'):'')+
    (types.length>1?select('analysisGroup','课程类别',options,analysisGroup,'全部类别'):'')
-  if(controls)html+=div('studyFilter grade',controls)
-  if(terms.length===1||types.length===1)html+='<p class="hint">'+join(terms.length===1?terms[0]:'',types.length===1?types[0]:'')+'</p>'
+  const scopeLabel=join(terms.length===1?terms[0]:'',types.length===1?types[0]:'')
+  const tools=(controls?div('studyFilter grade',controls):'')+(scopeLabel?div('studyCount',scopeLabel):'')
   const subset=chosen.filter(e=>!analysisTerm||e.row.term===analysisTerm)
   const report=GKStudy.analyzeGrades(subset)
   const group=analysisGroup.startsWith('c')?types[Number(analysisGroup.slice(1))]:null
   const g=group?report.categories.find(x=>x.title===group):analysisGroup?report.groups[Number(analysisGroup)]:report.all
-  if(!g?.entries.length)return show('成绩分析','<section class="study">'+html+noMatches()+'</section>','study')
+  if(!g?.entries.length)return show('成绩分析','<section class="study">'+intro(0)+tools+noMatches()+'</section>','study')
   const {entries,pointRows,markRows,omitted}=g
   const points=entries.filter(e=>!e.reason&&e.creditPoint!=null)
   const levels=points.filter(e=>/^(?:优(?:秀)?|良(?:好)?|中(?:等)?|及格|合格|通过|不及格|不合格|未通过|[A-F][+-]?)$/.test(e.row.score?.trim())).length
-  html+=div('studyStats analysisSummary',stat(fmt(g.gpa,3),'平均学分绩点')+stat(fmt(pointRows?g.total:null,3),'学分绩点和')+stat(fmt(g.pointCredits),'计入学分'))
+  html=intro(entries.length)+div('analysisOverview',
+   div('studyStats analysisSummary',stat(fmt(g.gpa,3),'平均学分绩点')+stat(fmt(g.weighted),'加权均分')+stat(fmt(g.average),'算术均分'))+
+   div('analysisMeta','<span>绩点 '+pointRows+' 门 · '+fmt(g.pointCredits)+' 学分</span><span>均分 '+markRows+' 门 · '+fmt(g.markCredits)+' 学分</span>'))+tools
+  const expanded=new Set(Array.from(SHEET.querySelectorAll('details[data-analysis][open]'),n=>n.dataset.analysis))
+  const fold=(key,title,glyph,body)=>'<details class="analysisFold" data-analysis="'+key+'"'+(expanded.has(key)?' open':'')+'><summary>'+
+   I(glyph,18)+'<b>'+E(title)+'</b>'+I('chevron-down',16)+'</summary>'+body+'</details>'
   const calculation=pointRows?fmt(g.total,3)+' ÷ '+fmt(g.pointCredits)+' ≈ '+fmt(g.gpa,3):'暂无可计算的绩点'
-  html+='<p class="hint">'+calculation+'。'+pointRows+' 门计入绩点'+(levels?'，其中 '+levels+' 门为等级成绩':'')+'。'+(omitted?'另有 '+omitted+' 门未计入，原因见下方明细。':'')+'</p>'
-  html+='<h3>百分制成绩 · '+markRows+' 门</h3>'+stats(stat(fmt(g.weighted),'加权均分'),stat(fmt(g.average),'算术均分'),stat(fmt(g.markCredits),'百分制学分'))
   if(!markRows)html+='<p class="hint">没有可计算均分的百分制成绩。</p>'
   const {terms:byTerm,categories:byType}=g===report.all?report:GKStudy.analyzeGrades(entries)
   analysis.plots={byTerm,byType}
-  html+=graph('byTerm')+graph('byType')
-  if(!window.GKNative)for(const [title,list] of [['各学期',byTerm],['各类别',byType]]){
-   if(list.length>1)html+='<h3>'+title+'平均学分绩点</h3>'+div('studyList',list.map(x=>head(x.title,join(x.pointRows+' 门',fmt(x.pointCredits)+' 学分'),chip(fmt(x.gpa,3)))).join(''))
+  if(byTerm.length>1){
+   const chart=analysisChart('byTerm',byTerm)
+   html+=byTerm.length>4?fold('terms','各学期平均学分绩点','calendar-range',chart):(window.GKNative?'':'<h3>各学期平均学分绩点</h3>')+chart
   }
+  if(byType.length>1)html+=fold('categories','各类别平均学分绩点','shapes',analysisChart('byType',byType))
   if(points.length){
    const values=points.map(e=>e.points)
-   html+='<h3>单科绩点 · 不按学分加权</h3>'+stats(stat(fmt(values.reduce((s,v)=>s+v,0)/values.length,3),'平均绩点'),stat(fmt(Math.max(...values),3),'最高绩点'),stat(fmt(Math.min(...values),3),'最低绩点'))
+   html+=fold('points','单科绩点 · 不按学分加权','chart-column',stats(stat(fmt(values.reduce((s,v)=>s+v,0)/values.length,3),'平均绩点'),stat(fmt(Math.max(...values),3),'最高绩点'),stat(fmt(Math.min(...values),3),'最低绩点')))
   }
-  html+='<details class="studyExplain"><summary>计算说明</summary><p>按学校学籍管理规定第 26、27 条，平均学分绩点为各科「学分 × 绩点」之和除以计入学分。零绩点和有绩点的等级成绩均计入。均分只算百分制成绩，按学分加权或按门数平均。</p><p>试算只用已查课程，排除自学、课外学分和无效记录。同一门课有多次成绩时，在「筛选试算」中只选有效记录。正式成绩见学校成绩单。</p></details>'
-  html+='<h3>计算明细 · '+entries.length+' 门</h3>'+div('studyList',entries.slice(0,analysisLimit).map(e=>{
+  html+=fold('rules','计算说明','calculator',
+   stats(stat(fmt(pointRows?g.total:null,3),'学分绩点和'),stat(fmt(g.pointCredits),'计入学分'),stat(fmt(g.markCredits),'百分制学分'))+
+   '<p>'+calculation+'。'+pointRows+' 门计入绩点'+(levels?'，其中 '+levels+' 门为等级成绩':'')+'。'+(omitted?'另有 '+omitted+' 门未计入，原因见计算明细。':'')+'</p>'+
+   '<p>按学校学籍管理规定第 26、27 条，平均学分绩点为各科「学分 × 绩点」之和除以计入学分。零绩点和有绩点的等级成绩均计入。均分只算百分制成绩，按学分加权或按门数平均。</p><p>试算只用已查课程，排除自学、课外学分和无效记录。同一门课有多次成绩时，在「筛选试算」中只选有效记录。正式成绩见学校成绩单。</p>')
+  const list=div('studyList',entries.slice(0,analysisLimit).map(e=>{
    const detail=e.reason||(e.creditPoint==null?'缺少有效绩点':fmt(e.credit)+' 学分 × '+fmt(e.points,3)+' 绩点')
    const sub=join(e.row.term,e.title,e.row.score?'成绩 '+e.row.score:'',detail,!e.reason&&e.mark!=null&&e.creditPoint==null?'仅计均分':'')
    return head(e.row.name,sub,chip(e.reason||e.creditPoint==null?'未计入':fmt(e.creditPoint,3)))
   }).join(''))
-  if(entries.length>analysisLimit)html+=btn('analysisMore','再看 '+Math.min(20,entries.length-analysisLimit)+' 门','secondary block top')
+  html+=fold('entries','计算明细 · '+entries.length+' 门','list-checks',list+
+   (entries.length>analysisLimit?btn('analysisMore','再看 '+Math.min(20,entries.length-analysisLimit)+' 门','secondary block top'):''))
   const y=more?SHEET.scrollTop:0
-  show('成绩分析','<section class="study">'+html+'</section>','study')
+  show('成绩分析','<section class="study analysisPage">'+html+'</section>','study')
   if(more)SHEET.scrollTop=y
  }
  function grades(s){
@@ -534,14 +613,16 @@ window.GKStudyUI=(()=>{
   if(gradePick)top+='<details class="studyExplain"><summary>已选 '+gradeList.length+' 门 · '+g.pointRows+' 门计入绩点</summary><p>等级成绩有教务绩点时按学分计入，均分只计算百分制成绩。同一课程有多次成绩时，只勾选有效记录。</p></details>'
   if(!rows.length)return top+noMatches()
   if(gradePick)top+='<div class="studyTitle"><b>科目明细</b>'+btn('studyReset','全部计入','text')+'</div>'
-  return top+div('studyList',rows.slice(0,limit).map((x,i)=>gradeCard(x,i,false)).join(''))
+  return top+div('gradeGrid',rows.slice(0,limit).map((x,i)=>gradeCard(x,i,false)).join(''))
  }
  function gradeCard(x,i,preview){
   const entry=gradeIndex?.get(x),label=(entry||GKStudy.gradeCategory(x)).title
   const value=(entry||GKStudy.gradeValues(x)).creditPoint
-  const heading=head(x.name,join(x.credit?x.credit+' 学分':'',x.points?'绩点 '+x.points:'',label),'<strong>'+E(x.score||'待公布')+'</strong>')
-  const detail=preview?div('gradeDetail',heading+'<small>查询中</small>'):
-   btn('parts:'+i,heading+'<small>查看分项 '+I('chevron-right',14)+'</small>','gradeDetail')
+  const score=x.score||'待公布'
+  const meta=[x.credit?x.credit+' 学分':'',x.points?'绩点 '+x.points:'',label].filter(Boolean).join(' · ')
+  const heading='<b>'+E(x.name)+'</b><span class="gradeScore"><strong data-signal="'+GKStatus.grade(score,x.flag)+'">'+E(score)+'</strong>'+
+   (preview?'查询中':I('chevron-right',16))+'</span><small>'+E(meta)+'</small>'
+  const detail=preview?div('gradeDetail',heading):btn('parts:'+i,heading,'gradeDetail',[x.name,x.term,score,meta,'查看分项'].filter(Boolean).join('，'))
   return '<article class="gradeRow" data-flag="'+E(x.flag||'')+'" data-credit="'+E(x.credit||'')+'" data-point="'+E(x.points||'')+'" data-credit-point="'+(value==null?'':fmt(value,3))+'" data-attr="'+E(label)+'" data-course-attr="'+E(x.attribute||'')+'" data-category="'+E(x.category||'')+'" data-term="'+E(x.term||'')+'">'+
    (!preview&&gradePick?'<label class="studyCheck"><input type="checkbox" data-include="'+i+'" aria-label="计入 '+E(x.name)+'" '+(hidden.has(x)?'':'checked')+'></label>':'')+
    detail+'</article>'
@@ -695,10 +776,10 @@ window.GKStudyUI=(()=>{
    const same=!demo&&K.TERMS[GKSchool.parseTerm(s.term)]===t.start
    return countLabel(a,'个教学周')+a.map(r=>{
     const dates=join(r.start,r.end)
-    const line=head(r.name,dates,r.remark?chip('有备注'):'')
+    const link=same&&+r.week<=t.count?btn('studyWeek:'+r.week,'看课表'+I('chevron-right',14),'text',r.name+'，查看这一周的课表'):''
+    const line=head(r.name,dates,link)
     const info=r.remark?'<p>'+E(r.remark)+'</p>':''
-    return '<article class="studyCard">'+line+info+
-     (same&&+r.week<=t.count?btn('studyWeek:'+r.week,'查看这一周的课表','text'):'')+'</article>'
+    return '<article class="studyCard teachingWeek">'+line+info+'</article>'
    }).join('')
   }
   const credits=a.filter(r=>num(r.credit)!=null),hours=a.filter(r=>num(r.hours)!=null)
@@ -920,5 +1001,5 @@ window.GKStudyUI=(()=>{
   }
   syncFilterCaptions();limit=30;results()
  })
- return {title,figures,homeSnapshot,homeNeeds,acceptHome,academicStage,canCompareBack,reselectComparison,open,loaded,failed,progress,dismiss,forget,action,partLoaded,partFailed,partBack}
+ return {title,figures,homeSnapshot,homeNeeds,acceptHome,schoolSummary,academicContext,academicParts,openAnalysis,academicStage,canCompareBack,reselectComparison,open,loaded,failed,progress,dismiss,forget,action,partLoaded,partFailed,partBack}
 })()

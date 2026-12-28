@@ -1,6 +1,6 @@
 'use strict'
 ;(function(root){
- const version='3.2.4'
+ const version='3.2.5'
  const repo='https://github.com/spark-official701/Guanke'
  const supported=v=>typeof v==='string'&&/^(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}$/.test(v)
  function compare(a,b){
@@ -100,7 +100,7 @@
  }
  const summary=()=>task||trouble||newer()||current()?title()+' · '+version:'当前版本 '+version
  function post(cmd){
-  if(cmd!=='releases'){
+  if(cmd==='check'||cmd==='download'){
    const active=++id
    clearTimeout(watch)
    watch=setTimeout(()=>{if(id===active&&task===cmd)result({type:'timeout',id:active})},cmd==='check'?21000:190000)
@@ -133,7 +133,7 @@
    list+more+'<div class="columns">'+
    (v.ready?btn('versionDownload',I('download',18)+v.download,'primary'):'')+
    btn('versionCheck',I('refresh-cw',18)+v.check,v.ready?'text':'primary')+
-   btn('versions',I('external-link',16)+'发布页','text')+'</div>'),'version')
+   btn('versions',I('external-link',16)+'打开官网','text')+'</div>'),'version')
   root.GKNative?.schedule()
  }
  function check(manual){
@@ -184,8 +184,8 @@
    trouble=download?'下载未完成':type==='timeout'?'检查超时':type==='limited'?'检查受限':'检查失败'
    message=type==='signature'?'安装包与当前签名或版本不匹配。':
     type==='verify'?'安装包校验失败，请重新下载。':
-    type==='installer'?'请前往发布页下载安装。':
-    type==='limited'?'请稍后再试，或前往发布页。':
+    type==='installer'?'请前往莞课官网下载安装。':
+    type==='limited'?'请稍后再试，或打开莞课官网。':
     type==='timeout'?'请检查网络后重试。':
     type==='missing'?'暂无正式版本。':
     type==='busy'?'稍后再试。':
@@ -196,7 +196,22 @@
   else if(tab==='me'&&!modal){render();root.GKNative?.schedule()}
   if(userCheck&&!download&&!modal)toast(title())
  }
+ const links=Object.freeze({
+  versions:'https://spark-official701.github.io/Guanke/#install',
+  aboutSite:'https://spark-official701.github.io/Guanke/',
+  aboutGitHub:'https://github.com/spark-official701/Guanke',
+  aboutGitee:'https://gitee.com/Liu1Jiahua2/guanke-updates-test/releases',
+  aboutFeedback:'https://github.com/spark-official701/Guanke/issues',
+  aboutLog:'https://spark-official701.github.io/Guanke/#log'
+ })
  function action(code){
+  if(Object.prototype.hasOwnProperty.call(links,code)){
+   try{
+    if(available)post(code==='versions'?'releases':code)
+    else window.open(links[code],'_blank','noopener,noreferrer')
+   }catch(_){toast('未能打开网页，请检查浏览器设置')}
+   return true
+  }
   if(!available)return false
   switch(code){
    case 'version':if(!task&&(!last||Date.now()-last>=DAY)&&!trouble)check(true);else panel();return true
@@ -207,7 +222,6 @@
    case 'versionHash':
     if(pending()&&!task)show('校验信息','<h3>SHA-256</h3><p style="overflow-wrap:anywhere">'+E(latest.hash)+'</p>'+btn('version','返回应用更新','primary'),'versionDigest')
     return true
-   case 'versions':post('releases');return true
   }
   return false
  }

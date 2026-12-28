@@ -25,6 +25,18 @@ window.GKSymbols=(()=>{
   freeDay:'calendar-days calendar',freeSlot:'clock clock',freeMove:'calendar-days calendar',freeOpen:'list list.bullet',freeRoom:'school building.2',freeEvent:'calendar-plus calendar.badge.plus',
   weekImage:'share-2 photo',saveImage:'download square.and.arrow.down',theme:'sun-medium circle.lefthalf.filled',settings:'settings-2 slider.horizontal.3',
   about:'info info.circle',license:'shield-check checkmark.shield',nativeSubmit:'check checkmark',nativeExpand:'info info.circle',
+  centerAccount:'user-round person.crop.circle',centerEdit:'pencil pencil',centerPolicy:'shield doc.text',
+  centerPrivacy:'shield-check checkmark.shield',centerData:'server externaldrive',centerReauth:'refresh-cw arrow.clockwise',
+  centerSwitch:'shuffle arrow.triangle.2.circlepath',centerClearQueries:'rotate-ccw arrow.counterclockwise',centerRemove:'trash-2 trash',
+  semesterReport:'chart-no-axes-column chart.bar.xaxis',shareSemester:'share-2 square.and.arrow.up',aboutLog:'notebook-text clock.arrow.circlepath',
+  'academic:plans':'goal target','academic:analysis':'chart-column chart.bar',
+  'academic:forecast':'calculator function','academic:history':'chart-column chart.bar.xaxis',
+  'academic:review':'graduation-cap graduationcap','academic:risk':'clipboard-list list.clipboard',
+  'academic:assessment':'library books.vertical','academic:notices':'bell bell',
+  'academic:office':'university building.columns','academic:remind':'calendar-plus calendar.badge.plus',
+  'academic:bulletin':'notebook-text doc.text',refreshWidget:'refresh-cw arrow.clockwise',
+  aboutSite:'external-link safari',aboutGitHub:'book-open chevron.left.forwardslash.chevron.right',
+  aboutGitee:'cloud-download arrow.down.circle',aboutFeedback:'messages-square bubble.left.and.bubble.right',
   version:'cloud-download arrow.down.circle',versionHash:'shield-check checkmark.shield',versionCheck:'refresh-cw arrow.clockwise',versionDownload:'download arrow.down.circle',versionAuto:'cog gearshape',versions:'list list.bullet',
   syncMain:'refresh-cw arrow.triangle.2.circlepath',syncNow:'refresh-cw arrow.triangle.2.circlepath',syncPanel:'clock-3 clock.arrow.circlepath',
   syncJump:'calendar-check calendar',syncTimes:'clock clock',syncStop:'x xmark.circle',syncOfficial:'school safari',
@@ -80,7 +92,10 @@ window.GKSymbols=(()=>{
   if(!r||typeof r!=='object')return
   const key=String(r.action||''),[a,b]=key.split(':')
   if((!r.glyph||!r.symbol)&&(key||r.input||['field','facts','stats','meter'].includes(parent)||['part','metric','figure','stats','heading','loading','warning','note'].includes(r.type))){
-   let pair=icons[key]||icons[a==='study'?b:a]
+   let pair=icons[key]||icons[a==='academic'?a+':'+b:a==='study'?b:a]
+   if(r.type==='field'&&r.input==='number'&&r.decimal)pair=r.name==='target'?'goal target':'calculator function'
+   if(r.type==='field'&&r.name==='lead')pair='alarm-clock alarm'
+   if(r.type==='field'&&r.name==='mode')pair=icons.select
    if(r.type==='note')pair='info info.circle'
    if(r.type==='warning')pair='badge-info exclamationmark.triangle.fill'
    if(r.type==='figure')pair='chart-column chart.bar'

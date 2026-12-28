@@ -18,7 +18,6 @@ final class GlassBar extends FrameLayout {
     private KyantLens trackLens;
     private final GlassInk ink;
     private final Matrix tintMotion=new Matrix();
-    private final KyantHighlight trackEdge=new KyantHighlight(true),selectionEdge=new KyantHighlight(false);
     private boolean replay,captureWarning,liveTrack,capturing;
     private float depth,motion;
     final RectF gleam=new RectF();
@@ -47,6 +46,9 @@ final class GlassBar extends FrameLayout {
     LinearGradient veil;
     GlassBar(NativeUI app){
         super(app.getContext());ui=app;setClipChildren(false);setWillNotDraw(false);
+        // Only the lens paints a pressed state. Never let a theme's default
+        // ripple or keyboard focus rectangle become part of this glass layer.
+        setBackground(null);setForeground(null);setDefaultFocusHighlightEnabled(false);
         edgeFade=new GlassMaterial.EdgeFade(ui);
         trackLens=KyantLens.create();ink=new GlassInk(ui.density);
         setOutlineProvider(new ViewOutlineProvider(){
@@ -65,10 +67,16 @@ final class GlassBar extends FrameLayout {
         inner.setPadding(slotInset(),0,slotInset(),0);
         for(int i=0;i<4;i++){
             LinearLayout slot=ui.column();slots[i]=slot;slot.setGravity(Gravity.CENTER);
+            slot.setBackground(null);slot.setForeground(null);slot.setDefaultFocusHighlightEnabled(false);
+            slot.setOnFocusChangeListener((view,focused)->invalidate());
             String code="tab:"+ui.tabs[i];
             glyphs[i]=new IconView(getContext(),code,ui.ink);
             labels[i]=ui.label(titles[i],11,ui.ink,true,Gravity.CENTER);
-            labels[i].setSingleLine(true);
+            // Keep the text inside the real slot instead of a scrollable
+            // single-line layout, including while its ink is being sampled.
+            labels[i].setMaxLines(1);
+            labels[i].setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            glyphs[i].setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             int maxText=Math.max(ui.dp(10),Math.min(ui.dp(14),Math.round(labels[i].getTextSize())));
             labels[i].setAutoSizeTextTypeUniformWithConfiguration(ui.dp(9),maxText,1,android.util.TypedValue.COMPLEX_UNIT_PX);
             slot.addView(glyphs[i],ui.lp(ui.dp(24),ui.dp(24)));
@@ -78,6 +86,8 @@ final class GlassBar extends FrameLayout {
             inner.addView(slot,ui.flex(-1));
         }
         addView(inner,new LayoutParams(-1,-1));setClickable(true);
+        // The four named children are the accessible actions.
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
     void choose(int index,boolean dark){
         if(night!=dark||chosen<0){night=dark;materials();}
@@ -116,7 +126,13 @@ final class GlassBar extends FrameLayout {
     @Override protected void dispatchDraw(Canvas canvas){
         if(replay)ink.draw(canvas,lens,sample,shader,veil,water,depth,motion,liveTrack?ui.pageHost:null);
         else super.dispatchDraw(canvas);
-        if(!lens.isEmpty())selectionEdge.draw(canvas,lens,ui.density,depth);
+        if(!isInTouchMode())for(LinearLayout slot:slots)if(slot.isFocused()){
+            float inset=ui.dp(2),radius=ui.dp(27);
+            gleam.set(slot.getLeft()+inset,getHeight()*.5f-radius,slot.getRight()-inset,getHeight()*.5f+radius);
+            paint.setColor(ui.blue);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(ui.dp(2));
+            canvas.drawRoundRect(gleam,radius,radius,paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
     }
     void slide(int index){
         if(glide!=null&&glide.isRunning()&&glideTo==index)return;
@@ -237,8 +253,9 @@ final class GlassBar extends FrameLayout {
         super.onSizeChanged(w,h,ow,oh);ink.reset();invalidateOutline();materials();requestSample();
     }
     void materials(){
-        int wash=night?0x66121212:0x66fafafa;
-        veil=new LinearGradient(0,0,0,1,wash,wash,Shader.TileMode.CLAMP);
+        // Light varies across the material instead of tracing two hard rims.
+        veil=new LinearGradient(0,0,0,Math.max(1,getHeight()),
+            night?0x5c203149:0x70f4f9ff,night?0x76101726:0x54dceaff,Shader.TileMode.CLAMP);
         // A translated long ramp changes the entire chip from a 10% neutral
         // selection to 3% black without creating a shader on every frame.
         water=new LinearGradient(0,0,0,Math.max(1,getHeight())*256f,
@@ -351,7 +368,12 @@ final class GlassBar extends FrameLayout {
     private void shadow(Canvas c,float radius){
         // Project the contact shadow outside the chip only. Its soft edge
         // lengthens as the chip lifts. Neither letters nor the centre dim.
-        final float d=ui.density;
+        // At maximum lift just 1dp separates the lens from the view edge.
+        // Fit both the penumbra and its offset into that space so the parent
+        // cannot slice a square corner through a shadow on a long press.
+        final float d=shadowUnit(ui.density,Math.min(lens.left,getWidth()-lens.right),
+                Math.min(lens.top,getHeight()-lens.bottom));
+        if(d<=0)return;
         cut.rewind();cut.addRoundRect(lens,radius,radius,Path.Direction.CW);
         int save=c.save();c.clipOutPath(cut);
         for(int i=1;i<=4;i++){
@@ -362,6 +384,10 @@ final class GlassBar extends FrameLayout {
             fill(c,gleam,radius+spread,NativeUI.alpha(night?0xff030817:0xff344569,alpha),null);
         }
         c.restoreToCount(save);
+    }
+    static float shadowUnit(float density,float horizontal,float vertical){
+        // Peak spread is 3.92 units, with at most 0.68x / 1.92y offset.
+        return Math.max(0f,Math.min(density,Math.min((horizontal-1f)/4.6f,(vertical-1f)/5.84f)));
     }
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);
@@ -381,7 +407,6 @@ final class GlassBar extends FrameLayout {
         float r=.5f*rim.height();
         drawTrack(c,r);
         fill(c,rim,r,Color.WHITE,veil);
-        trackEdge.draw(c,rim,d,1f);
 
         float spacing=slotWidth(),cx=slotInset()+(pos+.5f)*spacing;
         float stretch=78f/56f-1f;

@@ -1,6 +1,7 @@
 package app.guanke.campus;
 
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.content.res.ColorStateList;
 import android.view.Gravity;
 import android.view.View;
@@ -40,6 +41,18 @@ final class StudyRows {
             boolean grades=type.equals("grade");
             int start=i;
             String model=item.toString();
+            // The counts describe two different populations. Keep their
+            // bridge text intact, and invalidate the summary if only counts
+            // change (two filters can legitimately result in the same GPA).
+            String meta=null;
+            if(id.equals("analysis-summary")&&i+1<count){
+                JSONObject following=rows.optJSONObject(i+1);
+                if(following!=null&&"analysis-meta".equals(following.optString("rowKey"))){
+                    meta=following.optString("title");
+                    model+="\n"+following;
+                    i++;
+                }
+            }
             if(grades){
                 StringBuilder all=new StringBuilder(model);
                 while(i+1<count&&"grade".equals(rows.optJSONObject(i+1).optString("type"))){
@@ -61,7 +74,10 @@ final class StudyRows {
                     LinearLayout group=ui.column();
                     ui.components.grades(group,rows,start,i+1);
                     v=group;
-                }else v=ui.makeRow(item);
+                }else if(meta!=null)v=summary(item,meta);
+                else if(id.startsWith("analysis-")&&item.optString("action").startsWith("nativeExpand:"))
+                    v=disclosure(item);
+                else v=ui.makeRow(item);
                 if(v==null)continue;
                 LinearLayout.LayoutParams params=ui.lp(-1,-2);
                 params.topMargin=dp(grades?0:type.equals("heading")?18:item.optBoolean("course")?5:8);
@@ -83,6 +99,21 @@ final class StudyRows {
             body.addView(v,i);
         }
         clear();cells.putAll(next);
+    }
+
+    private View disclosure(JSONObject data){
+        boolean open=data.optBoolean("open");
+        String title=data.optString("title");
+        LinearLayout row=ui.row();
+        row.setBackground(ui.round(open?ui.pale(0):ui.card,16,0));
+        ui.pad(row,14,12);row.setMinimumHeight(dp(52));
+        row.addView(Glyph.icon(ui,data.optString("glyph","book-open"),ui.blue,19),ui.lp(dp(19),dp(19)));
+        LinearLayout.LayoutParams heading=ui.flex(-2);heading.leftMargin=dp(10);
+        row.addView(ui.label(title,14.5f,ui.ink,true,Gravity.START),heading);
+        ui.addSpace(row,Glyph.icon(ui,open?"chevron-up":"chevron-down",ui.muted,17),7);
+        row.setContentDescription(title+(open?"，收起":"，展开"));
+        ui.tap(row,data.optString("action"));
+        return row;
     }
 
     View note(JSONObject data){
@@ -110,30 +141,39 @@ final class StudyRows {
     // Keep the main GPA and its two supporting figures together. Label width
     // and value length can both grow when a term includes many courses.
     View summary(JSONObject data){
+        return summary(data,null);
+    }
+    private View summary(JSONObject data,String meta){
         JSONArray items=data.optJSONArray("choices");
         if(items==null||items.length()!=3)return ui.choices(data);
         boolean lead=data.optBoolean("emphasis")||"analysis-summary".equals(data.optString("rowKey"));
-        if(!lead&&!"加权均分".equals(items.optJSONObject(0).optString("title")))return ui.choices(data);
+        String firstKey=items.optJSONObject(0).optString("title");
+        if(!lead&&!firstKey.equals("加权均分")&&!firstKey.equals("平均绩点")&&
+                !firstKey.equals("学分绩点和")&&!firstKey.equals("学分"))return ui.choices(data);
         int width=ui.components.available();
         float scale=ui.getResources().getConfiguration().fontScale;
-        boolean stacked=width<dp(288*scale);
+        boolean stacked=width<dp((lead?268:284)*scale);
         LinearLayout panel=ui.column();
-        panel.setBackground(ui.round(lead?ui.night()?0xff203955:0xffe2efff:ui.card,22,ui.edge));
-        ui.pad(panel,14,12);
+        if(lead){
+            GradientDrawable background=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                ui.night()?new int[]{0xff213f62,0xff21344f}:new int[]{0xffdeecff,0xffeff5ff});
+            background.setCornerRadius(dp(21));panel.setBackground(background);
+        }else panel.setBackground(ui.round(ui.card,18,0));
+        ui.pad(panel,14,14);
         if(!stacked&&lead){
             LinearLayout content=ui.row();
             LinearLayout main=ui.column();
             JSONObject first=items.optJSONObject(0);
             TextView key=ui.label(first.optString("title"),13,ui.blue,true,Gravity.START);
             main.addView(key,ui.lp(-1,-2));
-            TextView value=ui.label(first.optString("value"),27,ui.blue,true,Gravity.START);
+            TextView value=ui.label(first.optString("value"),30,ui.blue,true,Gravity.START);
             value.setFontFeatureSettings("tnum");ui.place(main,value,2);
             main.setContentDescription(first.optString("title")+"，"+first.optString("value"));
-            content.addView(main,new LinearLayout.LayoutParams(0,-2,.41f));
+            content.addView(main,new LinearLayout.LayoutParams(0,-2,.435f));
             View rule=new View(ui.host);rule.setBackgroundColor(NativeUI.alpha(ui.blue,42));
             content.addView(rule,ui.lp(Math.max(1,dp(1)),dp(44)));
             LinearLayout side=ui.column();side.setPadding(dp(11),0,0,0);
-            content.addView(side,new LinearLayout.LayoutParams(0,-2,.59f));
+            content.addView(side,new LinearLayout.LayoutParams(0,-2,.565f));
             for(int i=1;i<3;i++)ui.place(side,metricLine(items.optJSONObject(i),false),i==1?0:8);
             panel.addView(content,ui.lp(-1,-2));
         }else if(stacked){
@@ -151,13 +191,36 @@ final class StudyRows {
             }
             panel.addView(bar,ui.lp(-1,-2));
         }
+        if(meta!=null&&!meta.isEmpty()){
+            View line=new View(ui.host);line.setBackgroundColor(NativeUI.alpha(ui.blue,35));
+            LinearLayout.LayoutParams p=ui.lp(-1,Math.max(1,dp(.6f)));p.topMargin=dp(12);
+            panel.addView(line,p);
+            String[] labels=meta.split("　",2);
+            TextView first=ui.label(labels[0],12,ui.muted,false,Gravity.START);
+            boolean fit=labels.length==2&&first.getPaint().measureText(labels[0])
+                    +first.getPaint().measureText(labels[1])+dp(39)<=width;
+            if(fit){
+                LinearLayout pair=ui.row();
+                pair.addView(first,ui.lp(-2,-2));
+                pair.addView(ui.label(labels[1],12,ui.muted,false,Gravity.END),ui.flex(-2));
+                ui.place(panel,pair,10);
+            }else{
+                first.setText(meta.replace('　','\n'));first.setLineSpacing(dp(3),1);
+                ui.place(panel,first,10);
+            }
+        }
         return panel;
     }
     private View metricLine(JSONObject item,boolean primary){
         LinearLayout line=ui.row();
         String key=item.optString("title"),number=item.optString("value");
-        line.addView(ui.label(key,primary?14:12,primary?ui.blue:ui.muted,primary,Gravity.START),ui.flex(-2));
-        TextView value=ui.label(number,primary?23:15,primary?ui.blue:ui.ink,true,Gravity.END);
+        TextView label=ui.label(key,primary?14:12.5f,primary?ui.blue:ui.muted,primary,Gravity.START);
+        TextView value=ui.label(number,primary?23:16,primary?ui.blue:ui.ink,true,Gravity.END);
+        if(label.getPaint().measureText(key)+value.getPaint().measureText(number)+dp(40)>ui.components.available()){
+            line.setOrientation(LinearLayout.VERTICAL);
+            line.addView(label,ui.lp(-1,-2));
+            value.setGravity(Gravity.START);
+        }else line.addView(label,ui.flex(-2));
         value.setFontFeatureSettings("tnum");ui.addSpace(line,value,5);line.setContentDescription(key+"，"+number);
         return line;
     }

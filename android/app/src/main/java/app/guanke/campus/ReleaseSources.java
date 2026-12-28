@@ -28,10 +28,14 @@ final class ReleaseSources {
     private static final Pattern VERSION=Pattern.compile("(?:0|[1-9][0-9]{0,3})(?:\\.(?:0|[1-9][0-9]{0,3})){2}");
     private static final int MAX_SIZE=33554432,MAX_JSON=262144;
     private static final long CHECK_MS=13500;
+    private static final long COMPARE_MS=3300;
     private final Set<HttpsURLConnection> open=Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final ThreadPoolExecutor readers=new ThreadPoolExecutor(3,3,15,TimeUnit.SECONDS,
         new LinkedBlockingQueue<>(),r->new Thread(r,"GuankeReleaseRead"));
     private volatile boolean closed;
+    // Download attempts share one deadline on ReleaseUpdate's serial worker.
+    private long transferEnd;
+    private int attempts;
 
     ReleaseSources(){readers.allowCoreThreadTimeOut(true);}
     static long now(){return TimeUnit.NANOSECONDS.toMillis(System.nanoTime());}
@@ -228,55 +232,74 @@ final class ReleaseSources {
         read(METADATA[source],bytes,MAX_JSON,true,deadline);
         return new Release(source,new JSONObject(bytes.toString(StandardCharsets.UTF_8.name())));
     }
-    private static boolean newer(Release a,Release b){
+    private static boolean upgrade(Release item,String installed){
+        return item.apk!=null&&(!version(installed)||compare(item.v,installed)>0);
+    }
+    private static boolean preferred(Release a,Release b,String installed){
         if(b==null)return true;
+        // A higher tag still waiting for its APK must not hide an available
+        // upgrade. If there is no upgrade, keep the newest publication state.
+        boolean ready=upgrade(a,installed);
+        if(ready!=upgrade(b,installed))return ready;
         int order=compare(a.v,b.v);
-        return order>0||order==0&&a.apk!=null&&b.apk==null;
+        if(order!=0)return order>0;
+        if((a.apk!=null)!=(b.apk!=null))return a.apk!=null;
+        return a.source==GITEE||a.source==0&&b.source!=GITEE;
     }
     Release latest(int preferredBackup,Target expected,String installed)throws Exception{
         long end=now()+CHECK_MS,next=0;
         int[] order=preferredBackup==2?new int[]{GITEE,0,2,1}:new int[]{GITEE,0,1,2};
         CompletionService<Release> ready=new ExecutorCompletionService<>(readers);
         List<Future<Release>> jobs=new ArrayList<>(order.length);
-        Release backup=null;
+        Release best=null;
         int pending=0;
         boolean mismatch=false;
         Exception failure=null;
         try{
             while(true){
                 long time=now();
-                if(backup!=null&&(pending==0||time>=end))return backup;
+                if(best!=null&&(time>=end||pending==0&&jobs.size()==order.length)){
+                    // The UI identifies a lagging snapshot by its origin. A
+                    // stale API result would otherwise look authoritative.
+                    if(best.source==0&&version(installed)&&compare(best.v,installed)<0)throw new Invalid();
+                    return best;
+                }
                 if(pending==0&&jobs.size()==order.length){
                     if(mismatch)throw new Invalid();
                     throw failure!=null?failure:new IOException("manifest");
                 }
-                if(backup==null)remaining(end);
-                if(backup==null&&jobs.size()<order.length&&(pending==0||time>=next)){
+                if(best==null)remaining(end);
+                if(jobs.size()<order.length&&(pending==0||time>=next)){
                     int source=order[jobs.size()];
                     final long deadline=end;
                     jobs.add(ready.submit(()->readRelease(source,deadline)));
                     pending++;
-                    next=time+(source==GITEE?1800:1150);
+                    next=time+(best!=null?350:source==GITEE?1800:1150);
                     continue;
                 }
                 // No interval timer. Wake only for completion, a slow-route
                 // hedge, or the common deadline (which also bounds slow DNS).
-                long until=backup==null&&jobs.size()<order.length?Math.min(next,end):end;
+                long until=jobs.size()<order.length?Math.min(next,end):end;
                 Future<Release> f=ready.poll(Math.max(1,until-time),TimeUnit.MILLISECONDS);
                 if(f==null)continue;
                 pending--;
                 try{
                     Release result=f.get();
-                    if(expected!=null&&!expected.matches(result.apk)){mismatch=true;next=0;continue;}
-                    if(result.source==GITEE){
-                        if(result.apk!=null&&(!version(installed)||compare(result.v,installed)>=0))return result;
-                        // A lagging or partial mirror should not hide a newer release.
-                        next=0;continue;
+                    if(expected!=null){
+                        if(expected.matches(result.apk))return result;
+                        mismatch=true;next=0;continue;
                     }
-                    if(result.source==0)return result;
-                    if(newer(result,backup))backup=result;
-                    // Give an in-flight official response a brief chance to win.
-                    end=Math.min(end,now()+260);
+                    boolean usable=upgrade(result,installed);
+                    boolean first=best==null;
+                    if(preferred(result,best,installed))best=result;
+                    // Preserve the fast path for an available mirror update or
+                    // a first successful GitHub response after a failed mirror.
+                    if(usable&&(result.source==GITEE||first&&(result.source==0||pending==0)))return best;
+                    // A stale response from any endpoint must not prevent the
+                    // other snapshots from starting. All share one comparison
+                    // window, never a fresh timeout for each response.
+                    if(usable||result.v.equals(installed))end=Math.min(end,now()+COMPARE_MS);
+                    next=0;
                 }catch(ExecutionException failed){
                     Throwable reason=failed.getCause();
                     if(reason instanceof Exception&&(f==jobs.get(0)||failure==null))failure=(Exception)reason;
@@ -290,6 +313,13 @@ final class ReleaseSources {
     }
     void fetch(Target apk,int route,OutputStream dst,long deadline)throws IOException{
         if(apk.assetId<=0)throw new Invalid();
-        read(apk.routes()[route],dst,apk.size,false,deadline);
+        String[] paths=apk.routes();
+        if(deadline!=transferEnd){transferEnd=deadline;attempts=0;}
+        // Reserve time for every untried source. An early failure leaves its
+        // unused time to subsequent attempts, including the entire last slot.
+        long start=now();
+        int remainingRoutes=Math.max(1,paths.length-attempts++);
+        long routeEnd=Math.min(deadline,start+Math.max(1,(deadline-start)/remainingRoutes));
+        read(paths[route],dst,apk.size,false,routeEnd);
     }
 }
