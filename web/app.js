@@ -255,6 +255,12 @@ function publishWidget(force=false){
  const minute=Math.floor(Date.now()/60000)
  if(!force&&items===lastPreview&&(limitedWidgetMinute===null||limitedWidgetMinute===minute))return true
  try{
+  // Android distinguishes a failed read from the empty guest preview.
+  if(broken&&!appleWidget){
+   if(force||window.gkPreview!==null)window.GuankeDevice.preview(null)
+   window.gkPreview=null
+   return false
+  }
   const {text:compact,limited}=demo||broken?{text:''}:widgetPayload(items,now())
   if(force||compact!==window.gkPreview){
    if(appleWidget)appleWidget.postMessage(compact)

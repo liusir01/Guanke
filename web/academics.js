@@ -13,16 +13,15 @@
  const byScreen=new WeakMap()
  function performanceOf(grades){
   if(!ready(grades))return null
-  if(!byScreen.has(grades))byScreen.set(grades,S.gradeProfiles(grades))
+  if(!byScreen.has(grades))byScreen.set(grades,{...S.gradeProfiles(grades),credits:S.creditSummary(grades)})
   return byScreen.get(grades)
  }
- function requirements(progress){
+ function requirements(progress,grades){
   const records=list(progress)
-  // Programme groups can overlap. Only the school's explicit total counts.
-  const totals=records.filter(r=>norm(r.name)==='合计')
-  const row=totals.length===1?totals[0]:null
-  const earned=num(row?.got),required=num(row?.need),specified=num(row?.left)
-  const gap=required!=null&&earned!=null?Math.max(0,required-earned):null
+  const row=S.planTotal(records)
+  const {earned,partial}=performanceOf(grades)?.credits??S.creditSummary(grades)
+  const required=num(row?.need)||null
+  const gap=!partial&&required!=null&&earned!=null?Math.max(0,required-earned):null
   const ratio=required>0&&earned!=null?Math.min(1,earned/required):null
   const groups=[]
   for(const r of records){
@@ -31,7 +30,7 @@
    const missing=left??(need!=null&&got!=null?Math.max(0,need-got):null)
    if(missing>0)groups.push({name:r.name,missing,taking,need,got,specified:left!=null})
   }
-  return {earned,required,ratio,gap,specified,groups}
+  return {earned,required,ratio,gap,partial,groups}
  }
  function retakes(grades){
   const output={failed:[],history:[],delayed:[],unknown:[]}
@@ -79,7 +78,7 @@
  function build({grades,progress,exams,updatedAt,stamp=K.now(),items=[],demo=false,notices}={}){
   if(demo){grades=progress=exams=updatedAt=null;items=[]}
   const summary=performanceOf(grades)?.all
-  const {earned,required,ratio}=requirements(progress)
+  const {earned,required,ratio,partial}=requirements(progress,grades)
   const events=[],seen=new Set()
   const add=(priority,key,title,sub,value,action,tone,glyph,symbol)=>{
    events.push({priority,key,title,sub,value,action,tone,glyph,symbol})
@@ -115,7 +114,7 @@
     add(5,'','课程成绩已查询',at.time+' 读取 · '+grades.length+' 条记录','分析','academic:analysis',3,'chart-column','chart.bar')
   }
   events.sort((a,b)=>a.priority-b.priority||a.key.localeCompare(b.key))
-  return {gpa:summary?.gpa??null,weighted:summary?.weighted??null,earned,required,ratio,
+  return {gpa:summary?.gpa??null,weighted:summary?.weighted??null,earned,required,ratio,partial,
    items:events.slice(0,3).map(({key,priority,...entry})=>entry)}
  }
  function figure(key){
@@ -147,7 +146,7 @@
  const progressPrompt=()=>link('study:completion','goal','查询学业进度','使用学校当前培养方案的学分要求。')
  function plans(){
   const {grades,progress}=GKStudyUI.academicContext()
-  const r=requirements(progress),flags=retakes(grades)
+  const r=requirements(progress,grades),flags=retakes(grades)
   let summary=''
   if(r.gap!=null||ready(grades))summary=metric([['学分差额',fmt(r.gap)],['未通过记录',ready(grades)?String(flags.failed.length):'—']])
   page('plans',summary+
@@ -171,18 +170,23 @@
  }
  function review(){
   const {progress,grades}=GKStudyUI.academicContext()
-  const r=requirements(progress)
-  let body=hint('仅供参考，以学校正式审核结果为准。')
+  const r=requirements(progress,grades)
+  let body=hint('仅供参考，以学校正式审核结果为准。已修学分按已出成绩且通过的课程统计，同一课程编号只计一次。')
+  const earnedLabel=r.partial?'已修学分（已知）':'已修学分'
+  if(ready(progress))body+=metric([[earnedLabel,fmt(r.earned)],['毕业要求',fmt(r.required)],['学分差额',fmt(r.gap)]])
+  else if(r.earned!=null)body+=metric([[earnedLabel,fmt(r.earned)]])
+  if(!Array.isArray(grades))body+=gradePrompt()
+  else if(r.partial)body+=hint('部分成绩或学分无法核实，仅汇总已知通过课程的学分，暂不推算差额。')
+  else if(r.earned==null)body+=hint('暂未取得可核实的成绩。')
   if(!ready(progress))body+=progressPrompt()
   else{
-   body+=metric([['已修学分',fmt(r.earned)],['毕业要求',fmt(r.required)],['学分差额',fmt(r.gap)]])
    if(r.ratio!=null)body+='<progress max="1" value="'+r.ratio+'"></progress>'
-   body+=hint(r.gap==null?'未取得明确的培养方案合计，暂不推算总学分差额。':
-    r.gap>0?'按已修学分计算，还差 '+fmt(r.gap)+' 学分。修读中的课程暂不计入。':'总学分已达到列示要求，还需核对各模块、必修课程和其他毕业条件。')
-   if(r.groups.length)body+=section('仍有差额的模块')+
+   if(r.required==null)body+=hint('未取得唯一的培养方案合计，暂不推算总学分差额。')
+   else if(r.gap!=null)body+=hint(r.gap>0?'按已通过成绩计算，还差 '+fmt(r.gap)+' 学分。修读中的课程暂不计入。':'按已通过成绩计算，总学分已达到列示要求，还需核对各模块、必修课程和其他毕业条件。')
+   if(r.groups.length)body+=section('培养方案中仍有差额的模块')+
     group(r.groups.slice(0,16).map(x=>row('study:completion','book-open',x.name,
      (x.specified?'未修 ':'距要求还差 ')+fmt(x.missing)+' 学分'+(x.taking==null?'':' · 修读中 '+fmt(x.taking)),2)).join(''))+
-    hint('各模块可能重叠，请勿相加。完整明细见学业进度。')
+    hint('各模块按学校培养方案列示，可能重叠，请勿相加。学校原始学分见学业进度。')
    else body+=link('study:completion','goal','核对培养方案','查看各课程模块和修读状态')
   }
   if(ready(grades)){

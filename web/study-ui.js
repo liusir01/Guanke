@@ -339,9 +339,8 @@ window.GKStudyUI=(()=>{
   }
   const grades=read('grade'),progress=read('completion')
   const stats=grades?.length?GKStudy.metrics(grades):null
-  // Programme sections can overlap, so never sum them to infer a total.
-  const totals=progress?.filter(r=>r.name==='合计')
-  const total=totals?.length===1?totals[0]:null
+  const {earned,partial}=GKStudy.creditSummary(grades)
+  const total=GKStudy.planTotal(progress)
   const exams=[],seen=new Set()
   for(const kind of ['exam','inclass']){
    for(const {when,name,room} of read(kind)||[]){
@@ -356,7 +355,7 @@ window.GKStudyUI=(()=>{
   if(!Number.isFinite(until)){home=null;return emptyHome}
   exams.sort((a,b)=>a.date.localeCompare(b.date)||a.begin.localeCompare(b.begin)||a.end.localeCompare(b.end))
   const value=Object.freeze({gpa:stats?.gpa??null,pointCredits:stats?.pointRows?stats.pointCredits:null,
-   gradeCount:stats?.pointRows??0,earned:num(total?.got),required:num(total?.need),exams:Object.freeze(exams)})
+   gradeCount:stats?.pointRows??0,earned,creditPartial:partial,required:num(total?.need)||null,exams:Object.freeze(exams)})
   home={from,until,value}
   return value
  }
@@ -568,11 +567,13 @@ window.GKStudyUI=(()=>{
   const g=group?report.categories.find(x=>x.title===group):analysisGroup?report.groups[Number(analysisGroup)]:report.all
   if(!g?.entries.length)return show('成绩分析','<section class="study">'+intro(0)+tools+noMatches()+'</section>','study')
   const {entries,pointRows,markRows,omitted}=g
+  const {earned,partial}=GKStudy.creditSummary(entries.map(e=>e.row))
+  const earnedLabel=(filtered?'已选 · ':'')+(partial?'已修学分（已知）':'已修学分')+' '+fmt(earned)
   const points=entries.filter(e=>!e.reason&&e.creditPoint!=null)
   const levels=points.filter(e=>/^(?:优(?:秀)?|良(?:好)?|中(?:等)?|及格|合格|通过|不及格|不合格|未通过|[A-F][+-]?)$/.test(e.row.score?.trim())).length
   html=intro(entries.length)+div('analysisOverview',
    div('studyStats analysisSummary',stat(fmt(g.gpa,3),'平均学分绩点')+stat(fmt(g.weighted),'加权均分')+stat(fmt(g.average),'算术均分'))+
-   div('analysisMeta','<span>绩点 '+pointRows+' 门 · '+fmt(g.pointCredits)+' 学分</span><span>均分 '+markRows+' 门 · '+fmt(g.markCredits)+' 学分</span>'))+tools
+   div('analysisMeta','<span>'+earnedLabel+'</span><span>绩点 '+pointRows+' 门 · '+fmt(g.pointCredits)+' 学分</span><span>均分 '+markRows+' 门 · '+fmt(g.markCredits)+' 学分</span>'))+tools
   const expanded=new Set(Array.from(SHEET.querySelectorAll('details[data-analysis][open]'),n=>n.dataset.analysis))
   const fold=(key,title,glyph,body)=>'<details class="analysisFold" data-analysis="'+key+'"'+(expanded.has(key)?' open':'')+'><summary>'+
    I(glyph,18)+'<b>'+E(title)+'</b>'+I('chevron-down',16)+'</summary>'+body+'</details>'
@@ -591,6 +592,8 @@ window.GKStudyUI=(()=>{
   }
   html+=fold('rules','计算说明','calculator',
    stats(stat(fmt(pointRows?g.total:null,3),'学分绩点和'),stat(fmt(g.pointCredits),'计入学分'),stat(fmt(g.markCredits),'百分制学分'))+
+   '<p>已修学分只统计当前范围内已出成绩且通过的课程。同一课程编号只计一次，合格的零绩点课程也计入。首页和教务页使用全部已查成绩。'+
+   (partial?'部分成绩或学分无法核实，仅汇总已知学分。':'')+'</p>'+
    '<p>'+calculation+'。'+pointRows+' 门计入绩点'+(levels?'，其中 '+levels+' 门为等级成绩':'')+'。'+(omitted?'另有 '+omitted+' 门未计入，原因见计算明细。':'')+'</p>'+
    '<p>按学校学籍管理规定第 26、27 条，平均学分绩点为各科「学分 × 绩点」之和除以计入学分。零绩点和有绩点的等级成绩均计入。均分只算百分制成绩，按学分加权或按门数平均。</p><p>试算只用已查课程，排除自学、课外学分和无效记录。同一门课有多次成绩时，在「筛选试算」中只选有效记录。正式成绩见学校成绩单。</p>')
   const list=div('studyList',entries.slice(0,analysisLimit).map(e=>{
@@ -608,7 +611,8 @@ window.GKStudyUI=(()=>{
   rows=gradeRows(s)
   gradeList=rows.map(x=>gradeIndex.get(x)).filter(Boolean)
   const g=GKStudy.gradeSummary('',gradeList)
-  let top=stats(stat(fmt(g.gpa,3),'平均学分绩点'),stat(fmt(g.weighted),'加权均分'),stat(fmt(g.pointCredits),'计入学分'))
+  const credits=GKStudy.creditSummary(gradeList.map(e=>e.row))
+  let top=stats(stat(fmt(g.gpa,3),'平均学分绩点'),stat(fmt(g.weighted),'加权均分'),stat(fmt(gradeList.length?credits.earned:null),credits.partial?'已修学分（已知）':'已修学分'))
   top+=graph('grade')
   if(gradePick)top+='<details class="studyExplain"><summary>已选 '+gradeList.length+' 门 · '+g.pointRows+' 门计入绩点</summary><p>等级成绩有教务绩点时按学分计入，均分只计算百分制成绩。同一课程有多次成绩时，只勾选有效记录。</p></details>'
   if(!rows.length)return top+noMatches()
@@ -736,7 +740,7 @@ window.GKStudyUI=(()=>{
   if(!a.length)return div('progressOverview',stats(stat(0,'课程体系'),stat(0,'未修满的体系'),stat(0,'匹配课程')))+bar+noMatches()
   const sections=a.filter(x=>x.name!=='合计'&&(kind!=='comparison'||[x.got,x.need,x.taking,x.left].some(Boolean)))
   const unfinished=sections.filter(x=>num(x.left)>0)
-  const total=a.find(r=>r.name==='合计')
+  const total=GKStudy.planTotal(a)
   const statsRow=total&&!narrowed?stats(stat(total.need||'—','要求'),stat(total.got||'—','已修'),stat(total.taking||'—','正修读'),stat(total.left||'—','未修')):
    stats(stat(sections.length,'课程体系'),stat(unfinished.length,'未修满的体系'),stat(a.reduce((n,r)=>n+filtered.get(r).length,0),narrowed?'匹配课程':'课程明细'))
   // Bound automatic disclosure on broad searches. The other groups remain
@@ -761,7 +765,7 @@ window.GKStudyUI=(()=>{
     courses.map(c=>'<div class="moduleLine" data-course-id="'+r.courses.indexOf(c)+'">'+head(c.name,join(c.term,c.code,c.credit?c.credit+' 学分':'',c.attr,c.nature,c.degree==='是'?'学位课':'',c.score?'成绩 '+c.score:''),chip(c.status||'待核对','enrollment e'+GKStatus.enrollment(c.status)))+'</div>').join('')+'</details>'
   }).join('')
   return div('progressOverview',statsRow)+bar+cards+(!narrowed&&a.length<=limit?graph('credits'):'')+
-   '<p class="hint">不同体系的学分可能重叠。'+(narrowed?'筛选只影响明细，各体系学分不变。':'')+'毕业资格由学校审核。</p>'
+   '<p class="hint">'+(kind==='completion'?'这里展示学校培养方案原值。首页和教务的已修学分按已出成绩且通过的课程统计。':'')+'不同体系的学分可能重叠。'+(narrowed?'筛选只影响明细，各体系学分不变。':'')+'毕业资格由学校审核。</p>'
  }
 
  // Course-level read-only modules. Settings that would submit academic

@@ -90,10 +90,10 @@
  // Draw the minimum data required for a useful anonymous keepsake. No
  // account fields, free text, course titles, dates of events or locations.
  function poster(canvas,r){
-  const ctx=canvas.getContext('2d')
-  if(!ctx)throw Error('canvas')
   const w=960
   canvas.width=w;canvas.height=1680
+  const ctx=canvas.getContext('2d',{willReadFrequently:true})
+  if(!ctx)throw Error('canvas')
   const ink='#112d49',sub='#476483',blue='#185acc',teal='#138577'
   function rect(x,y,width,height,color,radius=0){
    if(!(width>0&&height>0))return
@@ -147,13 +147,8 @@
  async function share(r){
   if(!r)return
   try{
-   const canvas=document.createElement('canvas')
-   poster(canvas,r)
    show('分享学期报告','<p class="hint">已隐藏个人资料、课程名称和上课地点。</p><canvas id="weekPrint" data-semester="1" aria-label="匿名学期报告" style="width:100%;height:auto;border-radius:16px"></canvas><div class="pictureSave">'+btn('saveImage',I('file-down',19)+'保存报告','primary block')+'</div>','weekImage')
-   const target=document.querySelector('#weekPrint')
-   target.width=canvas.width;target.height=canvas.height
-   target.getContext('2d').drawImage(canvas,0,0)
-   canvas.width=canvas.height=0
+   poster(document.querySelector('#weekPrint'),r)
    root.GKNative?.schedule()
   }catch(_){if(typeof modal!=='undefined'&&modal==='weekImage')close();toast('报告暂时无法生成，请稍后重试')}
  }

@@ -237,7 +237,7 @@ window.GKCenters=(()=>{
   const when=context.updatedAt&&now(context.updatedAt)
   const credit=model.earned==null&&model.required==null?'—':[fmt(model.earned),fmt(model.required)].join(' / ')
   const rows=[{type:'stats',rowKey:'school-overview',title:'学业概览',
-   sub:when?'成绩查询于 '+md(when.date)+' '+when.time:'查询成绩和学业进度后显示',progress:model.ratio??-1,
+   sub:(model.partial?'已修仅计已知通过成绩':when?'已修按通过成绩统计':'查询成绩和学业进度后显示')+(when?' · '+md(when.date)+' '+when.time:''),progress:model.ratio??-1,
    choices:[
     {title:'平均学分绩点',value:fmt(model.gpa,3),action:'academic:analysis',glyph:'chart-column',symbol:'chart.bar'},
     {title:'加权均分',value:fmt(model.weighted),action:'academic:analysis',glyph:'calculator',symbol:'function'},

@@ -57,7 +57,10 @@ final class SchoolPane extends CenterViews {
                     pair.addView(divider,ui.lp(Math.max(1,dp(.65f)),dp(44)));
                 }
                 View view=mark(measure,i==0);
-                LinearLayout.LayoutParams p=stack?ui.lp(-1,-2):ui.flex(-1);
+                // Measure both metrics at their text height. MATCH_PARENT here
+                // lets the 44dp divider determine the height of the whole row.
+                LinearLayout.LayoutParams p=stack?ui.lp(-1,-2):ui.flex(-2);
+                if(!stack)p.gravity=Gravity.TOP;
                 if(i>0){if(stack)p.topMargin=dp(8);else p.leftMargin=dp(16);}
                 pair.addView(view,p);
             }

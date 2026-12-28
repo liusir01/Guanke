@@ -28,7 +28,7 @@ window.drawWeek=function(canvas,opt){
  const height=end+145+(extras.length?extras.length*68+106:0)
  if(canvas.width!==W)canvas.width=W
  if(canvas.height!==height)canvas.height=height
- const ctx=canvas.getContext('2d')
+ const ctx=canvas.getContext('2d',{willReadFrequently:true})
  if(!ctx)throw Error('当前设备不支持生成图片。')
  const round=(x,y,w,h,r,color)=>{
   ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x+r,y)

@@ -1,6 +1,39 @@
 'use strict'
 const test=require('node:test'),a=require('node:assert/strict')
 const S=require('../web/study.js'),K=require('../web/core.js')
+const mark=(name,score,credit='2',extra={})=>({name,score,credit,points:'',term:'2026-2027-1',...extra})
+test('已修学分只认明确通过的已出成绩，全部未出分、无数据和确认零值分开',()=>{
+ for(const records of [null,undefined,[mark('待','')],[mark('迟','待定'),mark('慢','未录入')],[mark('课','—','2',{points:'4'})]]){
+  a.equal(S.creditSummary(records).earned,null)
+ }
+ a.equal(S.creditSummary([]).earned,0)
+ const failed=['59.99','0','不合格','未通过','缺考','不及格','未及格','挂科','F'].map((score,i)=>mark('未过'+i,score))
+ a.deepEqual(S.creditSummary(failed),{earned:0,partial:false})
+ const excluded=['作废','无效','不计学分','原始成绩','缺考','不通过','修读中','待录入','未达标','计划'].map((flag,i)=>mark('无效'+i,'90','5',{flag}))
+ a.equal(S.creditSummary([mark('不算绩点','良好','2',{flag:'不计入平均学分绩点'})]).earned,2)
+ const passed=['优','优秀','良','良好','中','中等','及格','合格','通过','６０','100','60.5'].map((score,i)=>mark('过'+i,score,'０．５'))
+ const more=[mark('补','合格','2',{points:'0',examType:'重修'}),mark('计','90','1',{flag:'不计绩点'}),
+  mark('自','85','1',{attribute:'自学课程'}),mark('外','优','1',{category:'课外学分'})]
+ const records=[...excluded,...failed,...more,...passed,mark('未出','', '4',{points:'5'}),mark('待定','待公布')]
+ const before=JSON.stringify(records)
+ a.deepEqual(S.creditSummary(records),{earned:11,partial:false})
+ a.equal(JSON.stringify(records),before)
+})
+test('已修按课程代码跨学期去重，无代码按同学期同名去重，冲突或缺失学分仅报已知',()=>{
+ const first={code:'Ｐ１',term:'2025-2026-2'}
+ const repeat={code:'p1',points:'0',flag:'重修'}
+ const rows=[mark('旧名','45','3',first),mark('新名','合格','3',repeat),mark('新名','75','3',repeat),
+  mark('无编码','良好','1',{code:'—'}),mark('无 编码','良好','1'),mark('无编码','良','1',{term:'2025-2026-1'}),
+  mark('同名','优','1.5',{code:'A'}),mark('同名','通过','2.5',{code:'B'})]
+ a.deepEqual(S.creditSummary(rows),{earned:9,partial:false})
+ const dup=mark('旧名','65','3',first)
+ a.equal(S.creditSummary([...rows,dup]).earned,9)
+ const mixed=[...rows,mark('已通过但学分冲突','80','2',first),mark('缺学分','优','')]
+ a.deepEqual(S.creditSummary(mixed),{earned:6,partial:true})
+ a.deepEqual(S.creditSummary([...mixed].reverse()),{earned:6,partial:true})
+ a.deepEqual(S.creditSummary([mark('未知','合格','')]),{earned:null,partial:true})
+ a.deepEqual(S.creditSummary([mark('同一门','90','1.5',{code:'A'}),mark('同一门','90','1.5')]),{earned:1.5,partial:false})
+})
 test('绩点、均分采用各自的有效学分，不把空项和等级成绩当成零',()=>{
  const g=S.metrics([{credit:'3',points:'3.6',score:'88'},{credit:'1',points:'0',score:'45'},{credit:'2',points:'',score:'优'},{credit:'1',points:'4',score:'合格'},{credit:'0',points:'3',score:'80'}])
  a.equal(g.credits,7);a.equal(g.pointCredits,5);a.equal(g.markCredits,4)

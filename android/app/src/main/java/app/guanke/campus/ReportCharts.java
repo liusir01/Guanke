@@ -47,18 +47,31 @@ final class ReportCharts extends CenterViews {
     }
     // Conserve column width at large accessibility sizes. The chart can
     // scroll within its own horizontal axis without scrolling the whole sheet.
+    static int chartWidth(int viewport,int minimum,int count){
+        // Start and end on complete columns, even when the text needs a
+        // horizontal viewport. Never shrink a label below its measured width.
+        int visible=Math.max(1,viewport/Math.max(1,minimum));
+        if(visible>=count)return viewport;
+        return Math.max(minimum*count,(int)Math.ceil(viewport*(double)count/visible));
+    }
     private void scrollable(LinearLayout panel,View canvas,int naturalWidth){
-        if(naturalWidth<=width-dp(26)){ui.place(panel,canvas,10);return;}
+        if(naturalWidth<=width-2*dp(13)){ui.place(panel,canvas,10);return;}
         HorizontalScrollView scroll=new HorizontalScrollView(ui.host);
         scroll.setHorizontalScrollBarEnabled(true);scroll.setScrollbarFadingEnabled(false);
         scroll.setPadding(0,0,0,dp(7));
-        scroll.addView(canvas,new FrameLayout.LayoutParams(naturalWidth,-2));ui.place(panel,scroll,10);
+        // HorizontalScrollView gives its child an unspecified width. Let a
+        // wrapper pass an exact width down to weighted bars and the heat map.
+        FrameLayout content=new FrameLayout(ui.host);
+        content.addView(canvas,new FrameLayout.LayoutParams(naturalWidth,-2));
+        scroll.addView(content,new FrameLayout.LayoutParams(-2,-2));ui.place(panel,scroll,10);
     }
     private void bars(LinearLayout panel,JSONArray rows,boolean weeks){
         LinearLayout barRow=ui.row();barRow.setGravity(Gravity.BOTTOM);barRow.setBaselineAligned(false);
         TextView detail=text("",13,ui.blue,true);
         detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        int widthNeeded=dp((weeks?32:34)*scale);
+        int viewport=width-2*dp(13);
+        boolean dense=weeks&&viewport<rows.length()*dp(24*scale);
+        int widthNeeded=dp((weeks?dense?16:23:34)*scale);
         View[] selected=new View[1];
         for(int i=0;i<rows.length();i++){
             JSONObject item=rows.optJSONObject(i);if(item==null)continue;
@@ -69,16 +82,16 @@ final class ReportCharts extends CenterViews {
             LinearLayout column=ui.column();column.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
             column.setMinimumHeight(dp(48));
             ui.pad(column,1,5);
-            TextView number=number(count,12,ui.ink,Gravity.CENTER);
-            TextView name=ui.label(axis,11.5f,ui.muted,false,Gravity.CENTER);
-            widthNeeded=Math.max(widthNeeded,dp(7)+(int)Math.ceil(Math.max(
+            TextView number=number(count,dense?11:12,ui.ink,Gravity.CENTER);
+            TextView name=ui.label(axis,dense?11:11.5f,ui.muted,false,Gravity.CENTER);
+            widthNeeded=Math.max(widthNeeded,(dense?2*dp(1)+1:dp(7))+(int)Math.ceil(Math.max(
                     number.getPaint().measureText(count),name.getPaint().measureText(axis))));
             ui.place(column,number,0);
             double fraction=item.optDouble("progress",Double.NaN);
             int height=barHeight(fraction,dp(90));
             View bar=new View(ui.host);
             bar.setBackground(ui.round(ui.tint(item.optInt("tone")),4,0));
-            LinearLayout.LayoutParams p=ui.lp(dp(15),height);p.topMargin=p.bottomMargin=dp(5);
+            LinearLayout.LayoutParams p=ui.lp(dp(dense?10:15),height);p.topMargin=p.bottomMargin=dp(5);
             column.addView(bar,p);ui.place(column,name,0);
             column.setContentDescription(report);
             column.setOnClickListener(v->{
@@ -93,7 +106,7 @@ final class ReportCharts extends CenterViews {
         View first=barRow.getChildAt(0);
         detail.setText(first.getContentDescription());
         first.setSelected(true);first.setBackground(ui.round(ui.pale(0),12,0));selected[0]=first;
-        scrollable(panel,barRow,widthNeeded*barRow.getChildCount());
+        scrollable(panel,barRow,chartWidth(viewport,widthNeeded,barRow.getChildCount()));
         ui.place(panel,detail,7);
     }
     static int barHeight(double share,int range){

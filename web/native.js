@@ -402,26 +402,29 @@
  let freeDay=0,freeStart=0,freeWeek=0
  const previewCache=new WeakMap()
  function imagePreview(canvas){
+  if(!canvas?.width||!canvas.height)return null
   if(previewCache.has(canvas))return previewCache.get(canvas)
-  if(!canvas.width||!canvas.height)return null
-  const small=document.createElement('canvas')
-  try{
-   // Keep one bounded preview per actual export canvas. Never render from different data on save.
-   let scale=Math.min(1,1050/canvas.width,2250/canvas.height)
-   for(let i=0;i<3;i++){
-    small.width=Math.round(canvas.width*scale);small.height=Math.round(canvas.height*scale)
-    const ctx=small.getContext('2d')
-    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high'
-    ctx.drawImage(canvas,0,0,small.width,small.height)
-    const png=small.toDataURL('image/png').split(',')[1]
+  // Reuse the original for a 1:1 preview. A failed WebKit blit/encode should
+  // only discard that attempt, never the full-size canvas used for sharing.
+  let scale=Math.min(1,1050/canvas.width,2250/canvas.height)
+  for(let i=0;i<3;i++,scale*=.72){
+   const preview=scale===1?canvas:document.createElement('canvas')
+   try{
+    if(preview!==canvas){
+     preview.width=Math.round(canvas.width*scale);preview.height=Math.round(canvas.height*scale)
+     const ctx=preview.getContext('2d',{willReadFrequently:true})
+     if(!ctx)continue
+     ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high'
+     ctx.drawImage(canvas,0,0,preview.width,preview.height)
+    }
+    const png=preview.toDataURL('image/png').split(',')[1]
     if(png&&png.length<=810000){
-     const row={type:'weekPreview',title:canvas.dataset.semester==='1'?'匿名学期报告预览':'第 '+w+' 周课表预览',png,width:small.width,height:small.height}
+     const row={type:'weekPreview',title:canvas.dataset.semester==='1'?'匿名学期报告预览':'第 '+w+' 周课表预览',png,width:preview.width,height:preview.height}
      previewCache.set(canvas,row)
      return row
     }
-    scale*=.72
-   }
-  }catch(_){}finally{small.width=small.height=0}
+   }catch(_){}finally{if(preview!==canvas)preview.width=preview.height=0}
+  }
   return null
  }
  function freeData(){
@@ -742,7 +745,7 @@
   Object.assign(out,header)
   out.rows.push(...rows)
  }
- let sessionCounter=0,previousItems,previousStudy,previousActive
+ let sessionCounter=0,previousItems,previousStudy,previousActive,previousAttach
  function publish(){
   nextFrame=false
   if(!window.gkReady)return
@@ -752,8 +755,10 @@
    fields.length=0
    const dark=document.documentElement.classList.contains('dark')
    const study=GKStudyUI.homeSnapshot(),active=GKLink.active()
-   if(items!==previousItems||study!==previousStudy||active!==previousActive){
-    previousItems=items;previousStudy=study;previousActive=active;sessionCounter++
+   // A school sign-in can invalidate a nickname even before any grades are read.
+   const attach=GKLink.canAttach()
+   if(items!==previousItems||study!==previousStudy||active!==previousActive||attach!==previousAttach){
+    previousItems=items;previousStudy=study;previousActive=active;previousAttach=attach;sessionCounter++
    }
    const out={version:3,session:sessionCounter,tab,dark,theme:db.theme||'auto',rows:[],modal:panel(),toast:toastText}
    toastText=''

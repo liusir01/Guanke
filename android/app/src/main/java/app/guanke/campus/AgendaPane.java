@@ -19,6 +19,7 @@ final class AgendaPane extends LinearLayout {
     private final boolean expanded,compact;
     private final int columnWidth;
     private final HomePane home;
+    private final TabletOverview tablet;
     private ScrollView summary;
     private int dp(float n){return ui.dp(n);}
     private static boolean splitColumns(NativeUI ui){
@@ -27,13 +28,22 @@ final class AgendaPane extends LinearLayout {
     static int pageWidth(NativeUI ui){
         return Math.min(ui.dp(splitColumns(ui)?1230:820),ui.safeWidth());
     }
-    void refresh(JSONObject model){home.refresh(model);}
+    static boolean wideHeader(boolean split,int smallestDp,float heightDp){
+        return split&&(smallestDp>=600||heightDp>=500);
+    }
+    void refresh(JSONObject model){
+        if(tablet!=null)tablet.refresh(model);else home.refresh(model);
+    }
     AgendaPane(NativeUI ui,JSONObject model,int inset,int bottom,AgendaPane old){
         super(ui.host);this.ui=ui;
         boolean split=splitColumns(ui),topBar=ui.landscapeTablet();
-        setOrientation(HORIZONTAL);setPadding(inset,dp(topBar?80:0),inset,0);
+        boolean wide=wideHeader(split,getResources().getConfiguration().smallestScreenWidthDp,
+                ui.safeHeight()/ui.density);
+        int top=dp(topBar?wide?92:80:wide?15:0);
+        setOrientation(wide?VERTICAL:HORIZONTAL);setPadding(inset,top,inset,0);
         int available=pageWidth(ui)-2*inset;
-        columnWidth=split?(available-dp(22))/2:available;
+        int gutter=dp(wide?available>=dp(980)?32:24:22);
+        columnWidth=split?(available-gutter)/2:available;
         compact=columnWidth<dp(278+64*getResources().getConfiguration().fontScale)||getResources().getConfiguration().fontScale>1.25f;
         JSONObject data=model.optJSONObject("home");
         if(data==null)data=new JSONObject();
@@ -47,12 +57,32 @@ final class AgendaPane extends LinearLayout {
         boolean same=old!=null&&old.expanded==expanded&&old.section==section;
         previousSize=same?old.rows.length():0;
         append=same&&expanded&&rows.length()>previousSize;
-        home=new HomePane(ui,model,data,columnWidth,split);
+        LinearLayout columns=wide?ui.row():this;
+        home=wide?null:new HomePane(ui,model,data,columnWidth,split);
+        tablet=wide?new TabletOverview(ui,model,data,columnWidth):null;
+        final View lead=wide?tablet.timeline:home;
+        if(wide){
+            columns.setGravity(Gravity.TOP);columns.setBaselineAligned(false);
+            int room=ui.safeHeight()-top-dp(topBar?16:96);
+            // A very long term name or large text should not force the
+            // dashboard below the fold with no way to reach its controls.
+            ScrollView masthead=new ScrollView(ui.host){
+                @Override protected void onMeasure(int ws,int hs){
+                    int max=Math.max(dp(92),Math.round(room*.43f));
+                    super.onMeasure(ws,MeasureSpec.makeMeasureSpec(Math.min(max,MeasureSpec.getSize(hs)),MeasureSpec.AT_MOST));
+                }
+            };
+            masthead.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);
+            masthead.addView(tablet.header,new ScrollView.LayoutParams(-1,-2));
+            addView(masthead,ui.lp(-1,-2));
+            LinearLayout.LayoutParams area=ui.lp(-1,0);area.weight=1;
+            area.topMargin=dp(room>dp(550)?19:12);addView(columns,area);
+        }
         if(split){
             summary=new ScrollView(ui.host);summary.setVerticalScrollBarEnabled(false);
             summary.setPadding(0,0,0,bottom);summary.setClipToPadding(false);
             if(!topBar)summary.setOnScrollChangeListener((v,x,y,px,py)->ui.bar.requestSample());
-            summary.addView(home.summary,new ScrollView.LayoutParams(-1,-2));
+            summary.addView(wide?tablet.summary:home.summary,new ScrollView.LayoutParams(-1,-2));
             if(old!=null&&old.summary!=null){
                 int offset=old.summary.getScrollY();
                 summary.addOnLayoutChangeListener(new OnLayoutChangeListener(){
@@ -61,22 +91,22 @@ final class AgendaPane extends LinearLayout {
                     }
                 });
             }
-            addView(summary,ui.lp(columnWidth,-1));
-            addView(new Space(ui.host),ui.lp(dp(22),1));
+            columns.addView(summary,ui.lp(columnWidth,-1));
+            columns.addView(new Space(ui.host),ui.lp(gutter,1));
         }
         list=new ListView(ui.host);
         list.setDivider(null);list.setDividerHeight(0);list.setVerticalScrollBarEnabled(false);
         list.setSelector(new ColorDrawable(Color.TRANSPARENT));list.setItemsCanFocus(true);
-        list.setPadding(0,dp(2),0,bottom);list.setClipToPadding(false);
+        list.setPadding(0,wide?0:dp(2),0,bottom);list.setClipToPadding(false);
         list.setOnScrollListener(new AbsListView.OnScrollListener(){
             public void onScrollStateChanged(AbsListView v,int state){}
             public void onScroll(AbsListView v,int first,int count,int total){if(!topBar)ui.bar.requestSample();}
         });
-        list.addHeaderView(home,null,false);
+        list.addHeaderView(lead,null,false);
         if(expanded&&filters!=null&&filters.length()>0)
             list.addHeaderView(header(filters,old==null?section:old.section),null,false);
         list.setAdapter(new Timeline());
-        addView(list,ui.flex(-1));
+        columns.addView(list,ui.flex(-1));
         if(old!=null&&old.list.getChildCount()>0){
             int at=old.list.getFirstVisiblePosition(),y=old.list.getChildAt(0).getTop()-old.list.getPaddingTop();
             if(!same&&at>0){at=expanded?1:0;y=0;}
@@ -87,7 +117,7 @@ final class AgendaPane extends LinearLayout {
         if(expanded&&old!=null&&!old.expanded)list.post(()->{
             if(!list.isAttachedToWindow()||list.getFirstVisiblePosition()!=0)return;
             int target=Math.max(dp(84),(list.getHeight()-bottom)/3);
-            int delta=home.getBottom()-target;
+            int delta=lead.getBottom()-target;
             if(delta>0){
                 if(ui.motion())list.smoothScrollBy(delta,260);
                 else list.scrollListBy(delta);

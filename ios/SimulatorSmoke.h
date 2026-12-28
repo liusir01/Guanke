@@ -326,7 +326,8 @@
     }
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     UIGraphicsImageRendererFormat *format=[UIGraphicsImageRendererFormat defaultFormat];format.scale=1;
-    UIView *target=([self gkSmokeHasSheet]||[slug isEqualToString:@"gk-window-board.png"])?self.view.window:self.view;
+    BOOL board=[slug isEqualToString:@"gk-window-board.png"]||[slug isEqualToString:@"gk-window-board-dark.png"];
+    UIView *target=([self gkSmokeHasSheet]||board)?self.view.window:self.view;
     UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithSize:target.bounds.size format:format];
     UIImage *image=[renderer imageWithActions:^(UIGraphicsImageRendererContext *context){
         [target drawViewHierarchyInRect:target.bounds afterScreenUpdates:YES];
@@ -341,10 +342,8 @@
     if([self.nativeUI.panelKind isEqualToString:@"weekPicker"]&&self.view.window.rootViewController.presentedViewController)
         [self gkSmokeCapture:@"gk-window-weeks.png"];
     else if(self.nativeUI.homeReady&&!self.nativeUI.panelTitle.length){
-        if([self.nativeUI.agendaSelection isEqualToString:@"smokeToday"]){
-            [self gkSmokeCapture:@"gk-window-board.png"];
-            return;
-        }
+        // The fixture owns both captures. Appearance changes also trigger layout.
+        if([self.nativeUI.agendaSelection isEqualToString:@"smokeToday"])return;
         // XCUITest, not app-initiated rotation, controls this landscape scene.
         // Supply the same inert, unsaved fixture used by the phone screenshot.
         [self.local evaluateJavaScript:@"window.__gkSmokeTerm?.('dashboard')" completionHandler:^(id raw,NSError *error){
@@ -361,9 +360,20 @@
     if(!self.nativeUI.homeReady||self.inSync||self.site||self.nativeUI.panelTitle.length||
        self.view.bounds.size.width<=self.view.bounds.size.height)return;
     if([self.nativeUI.agendaSelection isEqualToString:@"smokeToday"]){
+        UIViewController *child=self.nativeUI.controller;
+        UIUserInterfaceStyle previous=child.overrideUserInterfaceStyle;
         [self gkSmokeCapture:@"gk-window-board.png"];
-        // Return to the clean launch model before the navigation checks.
-        [self.local evaluateJavaScript:@"window.__gkSmokeTerm?.('restore');window.GKNative?.schedule()" completionHandler:nil];
+        child.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.55*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+            if(self.nativeUI.homeReady&&!self.inSync&&!self.site&&!self.nativeUI.panelTitle.length&&
+               self.view.window&&self.view.bounds.size.width>self.view.bounds.size.height&&
+               [self.nativeUI.agendaSelection isEqualToString:@"smokeToday"]&&
+               child.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark)
+                [self gkSmokeCapture:@"gk-window-board-dark.png"];
+            // Restore even if a rotation or a presentation interrupted the capture.
+            child.overrideUserInterfaceStyle=previous;
+            [self.local evaluateJavaScript:@"window.__gkSmokeTerm?.('restore');window.GKNative?.schedule()" completionHandler:nil];
+        });
     }
 }
 - (void)gkSmokePicker {
@@ -481,10 +491,19 @@
     CGSize size=self.view.bounds.size;
     BOOL wide=size.width>size.height && size.width>=975;
     if(self.inSync||self.site||self.nativeUI.panelTitle.length){[self gkSmokeWrite:@"failed manual-only sync"];return;}
+    if(!self.nativeUI.ready||![self.nativeUI.currentTab isEqualToString:@"table"]||
+       self.nativeUI.weekNumber<1||![self gkNativeTabsAvailable]){
+        [self gkSmokeWrite:@"failed final offline timetable"];return;
+    }
     NSString *mode=wide?@"landscape scene":@"portrait";
     [self gkSmokeWrite:[NSString stringWithFormat:@"passed SwiftUI, native timetable, 11 time pairs, system TabView, Liquid Glass available, four agenda filters, academic tools, panel, school calendar, reminder controls, local notification trigger, grid style, week chooser, first and last week, availability map, preview before save, course details, manual-only sync, embedded %@ and %@ layout %.0fx%.0f",self.inMemory?@"memory":@"shell",mode,size.width,size.height]];
     if([[[NSProcessInfo processInfo] environment][@"GUANKE_NETWORK"] isEqualToString:@"1"])
         [self performSelector:@selector(gkSmokeProbe:) withObject:@0 afterDelay:0.3];
+}
+// A later probe must never overwrite the offline launch verdict.
+- (void)gkSmokeProbeFailure:(NSString *)message {
+    NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    [message writeToURL:[dir URLByAppendingPathComponent:@"gk-probe-error.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 - (void)gkSmokeProbe:(NSNumber *)attempt {
     // Wait for simctl to finish capturing the offline app before allowing
@@ -492,24 +511,27 @@
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     NSURL *ready=[dir URLByAppendingPathComponent:@"gk-probe-ready"];
     if(![NSFileManager.defaultManager fileExistsAtPath:ready.path]){
-        if(attempt.integerValue<100)[self performSelector:_cmd withObject:@(attempt.integerValue+1) afterDelay:0.3];
-        else [self gkSmokeWrite:@"failed offline screenshot handshake"];
+        // simctl is bounded at 100 seconds on the host. Check quickly in the
+        // common case, but leave room for a slow simulator and PNG validation.
+        if(attempt.integerValue<400)[self performSelector:_cmd withObject:@(attempt.integerValue+1) afterDelay:0.3];
+        else [self gkSmokeProbeFailure:@"failed offline screenshot handshake"];
         return;
     }
-    if(!self.started||self.inSync||self.site||!self.nativeUI.ready){[self gkSmokeWrite:@"failed update probe state"];return;}
+    if(!self.started||self.inSync||self.site||!self.nativeUI.ready||self.nativeUI.panelTitle.length||
+       ![self.nativeUI.currentTab isEqualToString:@"table"]){[self gkSmokeProbeFailure:@"failed update probe state"];return;}
     [self.nativeUI smoke:@"version"];
     [self performSelector:@selector(gkSmokeUpdatePanel) withObject:nil afterDelay:1.0];
 }
 - (void)gkSmokeUpdatePanel {
     if(![@[@"应用更新",@"检查更新"] containsObject:self.nativeUI.panelTitle]) {
-        [self gkSmokeWrite:@"failed native update panel"];
+        [self gkSmokeProbeFailure:@"failed native update panel"];
         return;
     }
     [self.nativeUI smoke:@"close"];
     [self performSelector:@selector(gkSmokeOpenLogin) withObject:nil afterDelay:0.85];
 }
 - (void)gkSmokeOpenLogin {
-    if(self.inSync||self.site||!self.nativeUI.ready){[self gkSmokeWrite:@"failed login probe state"];return;}
+    if(self.inSync||self.site||!self.nativeUI.ready){[self gkSmokeProbeFailure:@"failed login probe state"];return;}
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"gkSmokeLoginRendered"];
     [self.nativeUI smoke:@"syncMain"];
     [self performSelector:@selector(gkSmokeNetwork:) withObject:@0 afterDelay:1.0];

@@ -18,6 +18,11 @@ test('安卓小组件使用系统固定请求，保留不受支持时的手动�
  assert.match(widget,/PINNED\.equals\(action\)\|\|TICK\.equals\(action\)[\s\S]*?refresh\(c\)/)
  assert.match(source,/ScheduleWidget\.added\(previousWidgets,after\)[\s\S]*?已添加到桌面/)
  assert.match(source,/pinDeadline[\s\S]*?尚未确认新组件/)
+ assert.doesNotMatch(source,/if\(before==null\)\{widgetMessage[^\n]*return;/)
+ assert.match(source,/if\(pinDeadline>0\)\{[\s\S]*?checkWidgetPlacement\(\)/)
+ assert.match(source,/if\(after==null\)\{\s*widgetMessage\("[^"]*手动添加/)
+ assert.match(widget,/if\(invalid\)\{\s*store\(c\)\.edit\(\)\.remove\(KEY\)/)
+ assert.match(widget,/return !week\.unreadable&&sent==ids\.length\?sent:-1/)
  assert.match(source,/widgetHelp\|[\s\S]*?setAccessibilityLiveRegion/)
  assert.match(source,/widget&&next!=null&&"pinWidget"[\s\S]*?"refreshWidget"[\s\S]*?components\.actions\(new JSONArray\(\)\.put\(r\)\.put\(next\)\)/)
  assert.match(java('Panels'),/"pinWidget"\.equals\(code\)[\s\S]*?button\.setEllipsize\(null\)[\s\S]*?button\.setContentDescription\(title\)/)
@@ -36,6 +41,24 @@ test('安卓小组件使用系统固定请求，保留不受支持时的手动�
  for(const file of ['values','values-night']){
   const palette=app('res/'+file+'/widget_colors.xml')
   for(const [,color] of layout.matchAll(/@color\/(widget_\w+)/g))assert.ok(palette.includes('name="'+color+'"'))
+ }
+})
+
+test('安卓小组件区分损坏存储与游客，其他平台不发送 Android 失败信号',()=>{
+ const js=read('web/app.js'),code=js.slice(js.indexOf('let limitedWidgetMinute='),js.indexOf('function render(top='))
+ for(const platform of ['android','ios','web']){
+  const posted=[],c={window:{},items:[],broken:true,demo:true,lastPreview:undefined}
+  if(platform==='android')c.window.GuankeDevice={preview:data=>posted.push(data)}
+  if(platform==='ios')c.window.webkit={messageHandlers:{widget:{postMessage:data=>posted.push(data)}}}
+  vm.runInNewContext(code,c)
+  c.publishWidget();c.publishWidget()
+  assert.deepEqual(posted,platform==='android'?[null]:platform==='ios'?['']:[])
+  if(platform==='android'){
+   assert.equal(c.window.gkRefreshWidget(),false)
+   c.broken=false
+   assert.equal(c.window.gkRefreshWidget(),true)
+   assert.deepEqual(posted,[null,null,''])
+  }else assert.equal(c.window.gkRefreshWidget,undefined)
  }
 })
 
@@ -205,6 +228,7 @@ test('安卓学期报告和学业规划 · 原生图表、选项、数值与操�
  assert.match(profile,/action\.isEmpty\(\)\?report:action/)
  assert.match(profile,/不代表实际出勤/)
  assert.match(school,/if\(amount>=0&&!Double\.isInfinite\(amount\)\)/)
+ assert.match(school,/stack\?ui\.lp\(-1,-2\):ui\.flex\(-2\)/,'绩点和加权均分随文字测高，不能被中间 44dp 分隔线限高')
  assert.match(school,/ui\.tap\(group,action\)/)
  assert.match(school,/ui\.tap\(block,action\)/)
  assert.match(source,/f\.optBoolean\("decimal"\)\?InputType\.TYPE_NUMBER_FLAG_DECIMAL/)
@@ -214,6 +238,27 @@ test('安卓学期报告和学业规划 · 原生图表、选项、数值与操�
  assert.match(charts,/Color\.luminance\(fill\[i\]\)/)
  for(const key of ['report-heat','report-free','report-courses','report-history','report-days','report-weeks','academic-gpa','academic-average'])
   assert.ok(charts.includes('"'+key+'"'),key)
+})
+
+test('安卓平板首页保留通栏、双栏滚动和原生控件，手机沿用原首页',()=>{
+ const agenda=java('AgendaPane'),tablet=java('TabletOverview'),report=java('ReportCharts')
+ assert.match(source,/if\(agenda!=null&&!changedTheme&&id\.equals\(signature\)\)agenda\.refresh\(home\)/)
+ assert.match(agenda,/home=wide\?null:new HomePane/)
+ assert.match(agenda,/tablet=wide\?new TabletOverview/)
+ assert.match(agenda,/if\(tablet!=null\)tablet\.refresh\(model\);else home\.refresh\(model\)/)
+ assert.match(agenda,/masthead\.addView\(tablet\.header[\s\S]*?addView\(columns,area\)/)
+ assert.match(agenda,/columns\.addView\(summary[\s\S]*columns\.addView\(list,ui\.flex\(-1\)\)/)
+ assert.match(agenda,/list\.setSelectionFromTop/)
+ const refresh=tablet.slice(tablet.indexOf('void refresh(JSONObject data)'),tablet.indexOf('private View metricGrid()'))
+ assert.match(refresh,/metrics\[i\]\.bind/)
+ assert.match(refresh,/write\(countdown,left\)/)
+ assert.doesNotMatch(refresh,/removeAllViews|new (?:LinearLayout|TextView|TabletOverview)|setAdapter/)
+ assert.match(tablet,/while\(slots\.size\(\)<count\)/)
+ assert.match(tablet,/if\(item!=null\)slot\.bind/)
+ for(const code of ['homeTable','homePlans','homeAdd','settings','syncAction','emptyAction'])
+  assert.ok(tablet.includes('"'+code+'"'),code)
+ assert.match(report,/content\.addView\(canvas,new FrameLayout\.LayoutParams\(naturalWidth,-2\)\)/)
+ assert.match(report,/scrollable\(panel,barRow,chartWidth\(viewport,widthNeeded,barRow\.getChildCount\(\)\)\)/)
 })
 
 test('安卓 JVM · 长按阴影不超出图层，窄屏和大字自动换列',t=>{
@@ -232,6 +277,9 @@ test('安卓 JVM · 长按阴影不超出图层，窄屏和大字自动换列',t
     ${method('Panels','int gradeColumns(')}
     ${method('ProfilePane','int columns(')}
     ${method('CenterViews','boolean split(')}
+    ${method('AgendaPane','boolean wideHeader(')}
+    ${method('TabletOverview','boolean shortPane(')}
+    ${method('ReportCharts','int chartWidth(')}
     ${method('ReportCharts','int barHeight(')}
     ${method('ReportCharts','int load(')}
     ${method('SchoolPane','String spokenValue(')}
@@ -264,6 +312,28 @@ test('安卓 JVM · 长按阴影不超出图层，窄屏和大字自动换列',t
         check(columns(320-30,true)==4);
         check(!split(390,1));check(split(768-44,1));
         check(!split(768-44,1.65f));check(split(1090-44,1.8f));
+        check(!wideHeader(false,800,1100));
+        check(!wideHeader(true,390,355));
+        check(wideHeader(true,600,410));
+        check(wideHeader(true,800,784));
+        check(shortPane(false,682-24-56));
+        check(!shortPane(true,682-24-56));
+        check(!shortPane(false,700));
+        check(!shortPane(true,864-24-56));
+        check(chartWidth(742,36,20)==742);
+        check(chartWidth(509,23,20)==509);
+        for(int count:new int[]{7,16,20,30}){
+            for(int viewport:new int[]{260,288,319,330,509,742,1000}){
+                for(int minimum:new int[]{16,20,23,32,43,68}){
+                    int width=chartWidth(viewport,minimum,count);
+                    check(width>=viewport&&width>=minimum*count);
+                    if(width>viewport){
+                        int visible=viewport/minimum;
+                        check(Math.abs(width*(double)visible/count-viewport)<1);
+                    }
+                }
+            }
+        }
         check(barHeight(0,180)==0&&barHeight(.35,180)==63&&barHeight(2,180)==180);
         check(barHeight(Double.NaN,180)==0&&barHeight(Double.POSITIVE_INFINITY,180)==0);
         check(load(Double.NaN)==-1&&load(-1)==-1&&load(1.5)==-1);
@@ -430,6 +500,12 @@ public class WidgetFixture {
         Week week=new Week(NOW);
         eq(Arrays.toString(week.dates),"[2026-12-31, 2027-01-01, 2027-01-02, 2027-01-03, 2027-01-04, 2027-01-05, 2027-01-06]");
         eq(upcoming("",NOW)[1],"同步你的课表");
+        eq(upcoming(null,NOW)[1],"课表未载入");
+        JSONArray.fixture=new String[][]{{"2026-12-31","08:00","09:00","旧安排","旧地点","四"},{}};
+        Week invalid=new Week(NOW);
+        String[] message=upcoming("fixture",NOW,invalid);
+        eq(message[1],"课表未载入");eq(message[3],"");
+        eq(invalid.unreadable,true);eq(invalid.time,"");eq(invalid.place,"");eq(invalid.count[0],0);
         RemoteViews empty=render(340,300);
         eq(empty.text.get(R.id.course_title),"还没有安排");
         eq(empty.text.get(R.id.after_title),"常规作息");

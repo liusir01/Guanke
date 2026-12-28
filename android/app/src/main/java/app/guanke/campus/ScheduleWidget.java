@@ -50,10 +50,17 @@ public final class ScheduleWidget extends AppWidgetProvider {
             return false;
         }
     }
+    private static String snapshot(Context c){
+        try{return store(c).getString(KEY,null);}
+        catch(ClassCastException invalid){return null;}
+    }
     static int publish(Context c,String data){
-        boolean invalid=data==null||data.length()>900000;
-        if(invalid)data="";
-        if(!data.equals(store(c).getString(KEY,""))){
+        // An absent preview means no readable snapshot. An explicit empty
+        // string remains the guest preview, while [] is a real empty schedule.
+        boolean invalid=data==null||data.length()>900000||"null".equals(data);
+        if(invalid){
+            store(c).edit().remove(KEY).apply();
+        }else if(!data.equals(snapshot(c))){
             store(c).edit().putString(KEY,data).apply();
         }
         int result=refresh(c);
@@ -120,6 +127,7 @@ public final class ScheduleWidget extends AppWidgetProvider {
         final String[] dates=new String[7],labels=new String[7];
         final int[] count=new int[7];
         String time="",place="";
+        boolean unreadable;
         long nextChange;
         Week(long now){
             java.time.LocalDate day=java.time.Instant.ofEpochMilli(now)
@@ -160,9 +168,16 @@ public final class ScheduleWidget extends AppWidgetProvider {
         }
     }
     static String[] upcoming(String source,long now){return upcoming(source,now,new Week(now));}
+    private static String[] unreadable(long now,Week week){
+        // Do not retain a partial lesson or its location on a larger widget.
+        week.unreadable=true;week.time=week.place="";
+        Arrays.fill(week.count,0);
+        return new String[]{"莞课 · "+date("M月d日 E",now),"课表未载入","轻点打开莞课检查课表","",""};
+    }
     private static String[] upcoming(String source,long now,Week week){
+        if(source==null)return unreadable(now,week);
         String[] content={"莞课 · "+date("M月d日 E",now),"同步你的课表","轻点打开莞课，登录教务","常规作息","上午 08:30    下午 14:30    晚上 19:30"};
-        if(source==null||source.length()<2)return content;
+        if("".equals(source))return content;
         try{
             JSONArray entries=new JSONArray(source);
             String date=date("yyyy-MM-dd",now),time=date("HH:mm",now);
@@ -192,13 +207,13 @@ public final class ScheduleWidget extends AppWidgetProvider {
                 content[2]=week.time+"   "+week.place;
                 hasFirst=true;
             }
-        }catch(Exception e){content[1]="查看我的课表";content[2]="轻点打开莞课";}
+        }catch(Exception e){return unreadable(now,week);}
         return content;
     }
     private static int draw(Context c,AppWidgetManager m,int[] ids){
         long now=System.currentTimeMillis();
         Week week=new Week(now);
-        String[] text=upcoming(store(c).getString(KEY,""),now,week);
+        String[] text=upcoming(snapshot(c),now,week);
         clock(c,week.nextChange);
         int flags=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
         Intent open=new Intent(c,MainActivity.class).putExtra("showNext",true).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -238,6 +253,6 @@ public final class ScheduleWidget extends AppWidgetProvider {
             v.setOnClickPendingIntent(R.id.refresh,PendingIntent.getBroadcast(c,702,update,flags));
             m.updateAppWidget(id,v);sent++;
         }catch(RuntimeException removed){/* A disappearing instance must not stop other copies. */}
-        return sent==ids.length?sent:-1;
+        return !week.unreadable&&sent==ids.length?sent:-1;
     }
 }

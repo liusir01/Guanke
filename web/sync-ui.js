@@ -121,7 +121,7 @@ function profileStatus(){
   const saved=sheet?.courseAt
   const stampText=Number.isFinite(saved)&&saved>0&&saved<=Date.now()?'上次同步 '+stamp(saved):''
   const status=needsIdentity()||detached()||current?.waiting||db.campus?.error==='login'||!available?profileStatus():
-   current&&!current.study?'同步中':linked?'同步已开启 · 登录状态未知':archived(t.id)?'本机保留':demo?'未连接教务':'本机课表'
+   current&&!current.study?'同步中':linked?'已关联教务课表':archived(t.id)?'本机保留':demo?'未连接教务':'本机课表'
   return {linked,status,stamp:stampText,editable:!demo&&!broken&&canAttach()&&!detached()&&!needsIdentity()&&
    (linked||!t.courses.some(c=>c.school))&&db.campus?.error!=='login'}
  }
@@ -211,6 +211,9 @@ function onTermSelection(){
  // Switching away then back to the same id must still invalidate old replies.
  if(current&&!current.installing)end(current)
  if(modal==='study')close()
+ // A query can finish under a new login while the previous term is still
+ // selected. Clear its rows before that term can be reopened from the archive.
+ if(t&&t.id!==db.current)window.GKStudyUI?.forget()
 }
 function ownsSheet(job){
  const sheet=db.campus?.sheets?.[job.code]

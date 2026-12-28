@@ -284,8 +284,7 @@ async function check(engine){
    for(const theme of ['light','dark'])for(const days of [5,7])for(const frame of [0,1]){
     window.drawWeek(canvas,{theme,frame,days,dates,week:1,courses:[],events:[]})
     const ctx=canvas.getContext('2d')
-    const sample=ctx.getImageData(52,320,264,677)
-    const pixel=(x,y)=>{const i=((y-320)*sample.width+x-52)*4;return sample.data.slice(i,i+4).join(',')}
+    const pixel=(x,y)=>ctx.getImageData(x,y,1,1).data.join(',')
     const bg=pixel(52,320),y=324+4*168
     samples.push({top:pixel(315,324)===bg,axis:pixel(52,y)===bg,rule:pixel(315,y)!==bg,enabled:!!frame})
    }
@@ -310,6 +309,33 @@ async function check(engine){
   const original=await page.evaluate(()=>document.querySelector('#weekPrint').toDataURL('image/png').split(',')[1])
   await tap('saveImage')
   assert.equal(await page.evaluate(v=>window.saves.length===1&&window.saves[0].data===v,original),true)
+  await close()
+  // WebKit can reject one blit or return an empty PNG under pressure. Keep the
+  // original intact, release each scratch surface, and retry at a smaller size.
+  await page.evaluate(()=>{
+   const proto=CanvasRenderingContext2D.prototype,draw=proto.drawImage
+   const output=HTMLCanvasElement.prototype,url=output.toDataURL
+   const scratch=[]
+   proto.drawImage=function(src,...rest){
+    if(src?.id==='weekPrint'){
+     scratch.push(this.canvas)
+     if(scratch.length===1)throw new DOMException('test','InvalidStateError')
+    }
+    return draw.call(this,src,...rest)
+   }
+   output.toDataURL=function(...args){
+    if(scratch.length===2&&scratch[1]===this)return 'data:,'
+    return url.apply(this,args)
+   }
+   window.finishPreviewTest=()=>{
+    proto.drawImage=draw;output.toDataURL=url
+    const original=document.querySelector('#weekPrint')
+    return [scratch.length,scratch.every(x=>!x.width&&!x.height),original.width,original.toDataURL().startsWith('data:image/png;base64,iVBOR')]
+   }
+  })
+  const reduced=(await tap('weekImage')).modal.rows.find(x=>x.type==='weekPreview')
+  assert.deepEqual(await page.evaluate(()=>{const v=finishPreviewTest();delete window.finishPreviewTest;return v}),[3,true,1260,true])
+  assert.ok(reduced?.width>0&&reduced.width<image.width&&reduced.png.startsWith('iVBOR'))
   await close()
   const setField=async(name,value)=>{
    const x=(await state()).modal.rows.find(el=>el.type==='field'&&el.title===name)

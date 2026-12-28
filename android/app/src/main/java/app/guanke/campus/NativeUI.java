@@ -152,10 +152,11 @@ final class NativeUI extends FrameLayout {
     private long pinDeadline;
     private final Runnable checkPin=()->checkWidgetPlacement();
     private String widgetSummary(){
+        if(pinDeadline>0&&previousWidgets==null)return "已请求桌面确认，请返回桌面检查是否添加。";
         int[] ids=ScheduleWidget.installed(host);
         String count=ids==null?"暂时无法读取组件状态":ids.length==0?"尚未添加组件":"已添加 "+ids.length+" 个组件";
         if(!ScheduleWidget.supported(host))return count+"。当前桌面不支持直接添加，请按下方说明手动添加。";
-        if(previousWidgets!=null)return count+"。请在桌面弹窗中确认添加。";
+        if(pinDeadline>0)return count+"。请在桌面弹窗中确认添加。";
         return count;
     }
     void widgetMessage(String message){
@@ -165,9 +166,9 @@ final class NativeUI extends FrameLayout {
         else notice(message);
     }
     private void pinWidget(){
-        if(previousWidgets!=null){
+        if(pinDeadline>0){
             checkWidgetPlacement();
-            if(previousWidgets!=null)widgetMessage("正在等待桌面确认。若没有弹窗，可按下方说明手动添加。");
+            if(pinDeadline>0)widgetMessage("正在等待桌面确认。若没有弹窗，可按下方说明手动添加。");
             return;
         }
         int[] before=ScheduleWidget.installed(host);
@@ -178,27 +179,31 @@ final class NativeUI extends FrameLayout {
         if(!ScheduleWidget.requestPin(host)){
             widgetMessage("桌面未接受请求。请检查桌面空位，或按下方说明手动添加。");return;
         }
-        if(before==null){widgetMessage("已请求桌面确认，请返回桌面检查是否添加。");return;}
+        // Some launchers allow pinning but hide widget IDs. Keep the timeout
+        // active without treating an unknown set of previous IDs as empty.
         previousWidgets=before;
         pinDeadline=android.os.SystemClock.elapsedRealtime()+10000;
         widgetMessage(widgetSummary());postDelayed(checkPin,1000);
     }
     private void checkWidgetPlacement(){
         removeCallbacks(checkPin);
-        if(previousWidgets==null||destroyed)return;
-        int[] after=ScheduleWidget.installed(host);
+        if(pinDeadline==0||destroyed)return;
+        int[] after=previousWidgets==null?null:ScheduleWidget.installed(host);
         if(ScheduleWidget.added(previousWidgets,after)){
-            previousWidgets=null;
+            pinDeadline=0;previousWidgets=null;
             widgetMessage("已添加到桌面，共 "+after.length+" 个组件。");return;
         }
         long left=pinDeadline-android.os.SystemClock.elapsedRealtime();
         if(left>0){postDelayed(checkPin,Math.min(3000,left));return;}
-        previousWidgets=null;
+        pinDeadline=0;previousWidgets=null;
+        if(after==null){
+            widgetMessage("请先查看桌面。若没有新组件，可重试或按下方说明手动添加。");return;
+        }
         widgetMessage("尚未确认新组件。若已取消，可重新添加。没有弹窗时请按下方说明手动添加。");
     }
     void pauseWidget(){removeCallbacks(checkPin);}
     void resumeWidget(){
-        if(previousWidgets!=null){
+        if(pinDeadline>0){
             // There is no cancellation callback. Once the launcher gives
             // focus back, allow a brief interval for delayed binding before
             // offering a retry. A request that never opens still times out.

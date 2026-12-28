@@ -77,6 +77,23 @@ for(const engine of ['chromium','webkit']){
   await send(grade,'study',{data:{term,more:false,total:1,rows:[{name:'课程示例',credit:'1',term,points:'3.5',score:'良'}]}},'grade')
   assert.ok((await modal()).rows.some(r=>r.type==='grade'))
   await tap('close')
+  // Authentication happened during a manual query, before the user chose
+  // whether this was the same account. These results must not follow the
+  // original term back from the archive after a different account is chosen.
+  await tap('study:record')
+  await send(await last(),'study',{data:{term,more:false,total:1,rows:[{name:'学院',value:'新账号学院'}]}},'record')
+  await tap('close')
+  await tap('study:completion')
+  await send(await last(),'study',{data:{term,more:false,total:1,rows:[{name:'合计',got:'21',need:'132',left:'111',status:'修读中',courses:[]}]}},'completion')
+  await tap('close')
+  const isolated=async()=>{
+   const values=await p.evaluate(()=>{
+    const context=GKStudyUI.academicContext(),home=GKStudyUI.homeSnapshot()
+    return [context.grades,context.progress,home.gpa,home.earned,home.required,GKStudyUI.schoolSummary()]
+   })
+   assert.deepEqual(values,[null,null,null,null,null,null])
+  }
+  await isolated()
   const other=await sync()
   await ask(other);await tap('syncOther:'+other)
   await finish(other)
@@ -84,7 +101,25 @@ for(const engine of ['chromium','webkit']){
   assert.deepEqual(await p.evaluate(()=>[db.terms.length,t.courses[0].note,readyEvents]),[2,'',2])
   await tap('terms')
   assert.ok((await modal()).rows.some(r=>r.action==='use:'+initial&&r.sub.includes('本机保留')))
+  const next=await p.evaluate(()=>t.id)
+  await tap('use:'+initial)
+  await isolated()
+  for(const query of ['grade','record','completion']){
+   const prior=await last()
+   await tap('study:'+query)
+   assert.ok((await modal()).rows.some(r=>r.type==='loading'),query+' must request fresh results after a switch')
+   assert.notEqual(await last(),prior)
+   assert.doesNotMatch(JSON.stringify(await modal()),/课程示例|新账号学院|132/)
+   await tap('close')
+  }
+  await tap('use:'+next)
+  await isolated()
+  await tap('study:grade')
+  await send(await last(),'study',{data:{term,more:false,total:1,rows:[{name:'新课程',credit:'2',term,points:'3',score:'80'}]}},'grade')
   await tap('close')
+  assert.equal(await p.evaluate(()=>GKStudyUI.homeSnapshot().earned),2)
+  await tap('use:'+initial);await tap('use:'+next)
+  await isolated()
   await p.evaluate(()=>window.gkSchoolSession('cleared'))
   await tap('study:grade')
   assert.ok((await modal()).rows.some(r=>r.type==='loading'))

@@ -87,8 +87,13 @@ test('dashboard idle study requests',async t=>{
     assert.equal((await commands()).at(-1).seen,1)
     await reply(job,'study',{term,rows:rows.grade.slice(1),total:2,more:false})
    }else await reply(job)
-   expected[i]=['合成考试','36','3.000'][i]
+   // Programme requirements and completed results arrive separately.
+   if(phase==='exam')expected[0]='合成考试'
+   if(phase==='grade'){expected[1]='3';expected[2]='3.000'}
    assert.deepEqual(await values(),expected)
+   const credits=(await state()).home.metrics.find(x=>x.id==='credits')
+   if(phase!=='exam')assert.match(credits.detail,/144/)
+   assert.equal(credits.progress,phase==='grade'?3/144:-1)
    assert.equal((await starts()).length,i+1)
    await advance(1000)
   }
@@ -134,7 +139,8 @@ test('dashboard idle study requests',async t=>{
   await reply(idle);await advance(3000)
   assert.equal((await starts()).length,2)
   await reply(manual);await back()
-  assert.deepEqual(await values(),['—','—','3.000'])
+  assert.deepEqual(await values(),['—','3','3.000'])
+  assert.equal((await state()).home.metrics.find(x=>x.id==='credits').progress,-1)
  })
 
  await t.test('login expiry is silent and does not loop on return',async()=>{

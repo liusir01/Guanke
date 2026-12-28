@@ -458,20 +458,15 @@ private struct Dashboard: View {
     var body:some View {
         let home=screen.group("home")
         GeometryReader { geo in
-            let split=size == .regular && geo.size.width>=790 && !type.isAccessibilitySize
+            let minimumWidth:CGFloat=type > .large ? 900:790
+            let tablet=UIDevice.current.userInterfaceIdiom == .pad
+            let split=tablet && size == .regular && geo.size.width>=minimumWidth && type < .xxxLarge
             if split {
-                HStack(alignment:.top,spacing:24) {
-                    ScrollView {
-                        TodaySummary(home:home).padding(.vertical,16)
-                    }.frame(width:min(510,(geo.size.width-68)*0.47))
-                    ScrollView {
-                        TodaySchedule(home:home,screen:screen).padding(.vertical,16)
-                    }
-                }.padding(.horizontal,22).frame(maxWidth:1200).frame(maxWidth:.infinity)
+                TabletDashboard(screen:screen,home:home,space:geo.size)
             } else {
                 ScrollView {
                     LazyVStack(alignment:.leading,spacing:18) {
-                        TodaySummary(home:home)
+                        TodaySummary(home:home,tablet:tablet)
                         TodaySchedule(home:home,screen:screen)
                     }.padding(.horizontal,16).padding(.top,10).padding(.bottom,24)
                         .frame(maxWidth:680).frame(maxWidth:.infinity)
@@ -483,11 +478,148 @@ private struct Dashboard: View {
     }
 }
 
+// One scroll surface keeps the two columns aligned as a window is resized.
+// Only spacing depends on the viewport; content owns its natural height.
+private struct TabletDashboard:View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    let screen:Entry
+    let home:Entry
+    let space:CGSize
+    private var gap:CGFloat { min(22,max(15,min(space.width/50,space.height/44))) }
+    private var date:String {
+        [home["dateLabel"],home["term"],home["weekLabel"]].filter { !$0.isEmpty }.joined(separator:" · ")
+    }
+    private var header:some View {
+        VStack(alignment:.leading,spacing:gap) {
+            HStack(alignment:.center,spacing:gap) {
+                VStack(alignment:.leading,spacing:7) {
+                    Text(home["greeting"]).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    if !date.isEmpty {
+                        Text(date).font(.body).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+                .fixedSize(horizontal:false,vertical:true)
+                .frame(maxWidth:.infinity,alignment:.leading)
+                TodayControls(home:home,tablet:true)
+            }
+            let notice=home.group("notice")
+            if notice["action"]=="noticeList", !notice["source"].isEmpty,
+               !notice["title"].trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                TodayNotice(notice:notice,tablet:true).modifier(Arrival())
+            }
+        }
+    }
+    private var overview:some View {
+        let hero=home.group("hero")
+        let metrics=home.items("metrics")
+        let inset=gap*0.8
+        return VStack(alignment:.leading,spacing:gap) {
+            if !hero.empty { TodayFocus(hero:hero,tabletGap:gap) }
+            if !metrics.isEmpty {
+                Grid(alignment:.topLeading,horizontalSpacing:inset,verticalSpacing:inset) {
+                    ForEach(0..<((metrics.count+1)/2),id:\.self) { row in
+                        GridRow {
+                            TodayMetric(metric:metrics[row*2],tabletGap:gap)
+                            if row*2+1<metrics.count {
+                                TodayMetric(metric:metrics[row*2+1],tabletGap:gap)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    var body:some View {
+        let expanded=home.flag("expanded")
+        ScrollView {
+            VStack(alignment:.leading,spacing:gap+4) {
+                header
+                HStack(alignment:.top,spacing:gap+6) {
+                    overview.frame(maxWidth:.infinity,alignment:.topLeading)
+                    TabletTimeline(home:home,screen:screen,gap:gap)
+                        .frame(maxWidth:.infinity,alignment:.topLeading)
+                }
+                if expanded {
+                    AgendaPage(screen:screen)
+                        .transition(reduced ? .identity:.opacity.combined(with:.offset(y:8)))
+                } else {
+                    let warnings=screen.items("rows").filter { $0["type"]=="warning" }
+                    ForEach(warnings.indices,id:\.self) { index in Note(item:warnings[index]) }
+                }
+            }
+            .animation(reduced ? nil:.easeInOut(duration:0.21),value:expanded)
+            .frame(maxWidth:1190).frame(maxWidth:.infinity)
+            .padding(.horizontal,gap+10).padding(.top,gap+6).padding(.bottom,gap+18)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+}
+
+private struct TabletTimeline:View {
+    @EnvironmentObject private var app:Campus
+    let home:Entry
+    let screen:Entry
+    let gap:CGFloat
+    private var heading:some View {
+        HStack(spacing:12) {
+            Text("课程时间轴").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                .frame(maxWidth:.infinity,alignment:.leading)
+            Button { app.tap("homeTable") } label: {
+                HStack(spacing:5) {
+                    Text("完整课表")
+                    Image(systemName:"chevron.right").font(.caption.bold())
+                }.font(.body.weight(.medium)).frame(minHeight:44)
+            }.accessibilityLabel("完整课表")
+        }
+    }
+    private var emptyState:some View {
+        let plan = !home["emptyAction"].isEmpty
+        let tint=plan ? Color.accentColor:Color.orange
+        return VStack(spacing:14) {
+            Image(systemName:plan ? "calendar":"sun.max")
+                .font(.largeTitle.weight(.medium)).foregroundStyle(tint)
+                .padding(18).background(tint.opacity(0.11),in:Circle())
+                .accessibilityHidden(true)
+            Text(home["emptyTitle"]).font(.title3.bold())
+            if !home["emptySub"].isEmpty {
+                Text(home["emptySub"]).font(.body).foregroundStyle(.secondary)
+            }
+            if plan { Label("查看安排",systemImage:"chevron.right").foregroundStyle(tint) }
+        }
+        .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+        .padding(.vertical,gap*2).frame(maxWidth:.infinity).cardContour(20)
+    }
+    var body:some View {
+        let timeline=home.items("timeline")
+        VStack(alignment:.leading,spacing:gap) {
+            VStack(spacing:0) {
+                heading.padding(.bottom,gap*0.5)
+                Divider()
+                if timeline.isEmpty {
+                    if home["emptyAction"].isEmpty { emptyState }
+                    else {
+                        Button { app.tap(home["emptyAction"]) } label: { emptyState }
+                            .buttonStyle(.plain)
+                    }
+                } else {
+                    ForEach(timeline.indices,id:\.self) { index in
+                        TodayLesson(item:timeline[index],first:index==0,last:index==timeline.count-1,tabletGap:gap)
+                    }
+                }
+            }
+            .padding(.horizontal,gap+3).padding(.top,gap-4).padding(.bottom,8)
+            .surface(24)
+            TodayActions(home:home,screen:screen,tablet:true)
+        }
+    }
+}
+
 private struct TodayNotice: View {
     @EnvironmentObject private var app:Campus
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduced
     let notice:Entry
+    var tablet=false
     var body:some View {
         let title=notice["title"]
         let source=notice["source"]
@@ -502,7 +634,7 @@ private struct TodayNotice: View {
                         Image(systemName:"megaphone.fill")
                         Text(source)
                     }.font(.footnote.weight(.semibold)).foregroundStyle(Color.accentColor)
-                        .fixedSize(horizontal:true,vertical:true)
+                        .fixedSize(horizontal:!(tablet && large),vertical:true)
                     ViewThatFits(in:.horizontal) {
                         if !large && !date.isEmpty {
                             HStack(spacing:8) {
@@ -511,12 +643,13 @@ private struct TodayNotice: View {
                                 Text(date).font(.caption).monospacedDigit().foregroundStyle(.secondary).fixedSize()
                             }
                         }
-                        Text(title).lineLimit(large ? 2:1).truncationMode(.tail)
+                        Text(title).lineLimit(tablet ? nil:(large ? 2:1)).truncationMode(.tail)
+                            .fixedSize(horizontal:false,vertical:true)
                             .frame(maxWidth:.infinity,alignment:.leading)
-                    }.font(.subheadline).foregroundStyle(.primary)
+                    }.font(tablet ? .body:.subheadline).foregroundStyle(.primary)
                 }.frame(maxWidth:.infinity,alignment:.leading)
                 Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-            }.multilineTextAlignment(.leading).padding(.horizontal,13).padding(.vertical,6)
+            }.multilineTextAlignment(.leading).padding(.horizontal,tablet ? 18:13).padding(.vertical,tablet ? 14:6)
                 .frame(maxWidth:.infinity,minHeight:44).surface(15).cardContour(15)
                 .contentTransition(reduced ? .identity:.opacity)
                 .animation(reduced ? nil:.easeOut(duration:0.18),value:title)
@@ -526,10 +659,36 @@ private struct TodayNotice: View {
     }
 }
 
-private struct TodaySummary: View {
+private struct TodayControls:View {
     @EnvironmentObject private var app:Campus
+    let home:Entry
+    var tablet=false
+    var body:some View {
+        HStack(spacing:tablet ? 12:8) {
+            if !home["syncAction"].isEmpty {
+                let sync=home["sync"].isEmpty ? "同步":home["sync"]
+                Button { app.tap(home["syncAction"]) } label: {
+                    HStack(spacing:5) {
+                        if home.flag("busy") { ProgressView().controlSize(.small) }
+                        else { Image(systemName:"arrow.triangle.2.circlepath") }
+                        Text(sync).lineLimit(tablet ? nil:2).fixedSize(horizontal:false,vertical:true)
+                    }.font(tablet ? .body.weight(.medium):.subheadline.weight(.medium)).padding(.horizontal,tablet ? 16:12)
+                        .frame(minWidth:44,minHeight:tablet ? 48:44)
+                        .interactionContour(Capsule())
+                }.buttonStyle(.plain).bubble().accessibilityLabel(sync)
+            }
+            Button { app.tap("settings") } label: {
+                Image(systemName:"gearshape").font(.headline).frame(width:tablet ? 48:44,height:tablet ? 48:44)
+                    .interactionContour(Circle())
+            }.buttonStyle(.plain).bubble().accessibilityLabel("设置")
+        }.foregroundStyle(Color.accentColor)
+    }
+}
+
+private struct TodaySummary: View {
     @Environment(\.dynamicTypeSize) private var type
     let home:Entry
+    var tablet=false
     var body:some View {
         let actions=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)) :
             AnyLayout(HStackLayout(alignment:.center,spacing:8))
@@ -541,24 +700,7 @@ private struct TodaySummary: View {
                 actions {
                     Text(home["greeting"]).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                         .frame(maxWidth:.infinity,alignment:.leading)
-                    HStack(spacing:8) {
-                        if !home["syncAction"].isEmpty {
-                            let sync=home["sync"].isEmpty ? "同步":home["sync"]
-                            Button { app.tap(home["syncAction"]) } label: {
-                                HStack(spacing:5) {
-                                    if home.flag("busy") { ProgressView().controlSize(.small) }
-                                    else { Image(systemName:"arrow.triangle.2.circlepath") }
-                                    Text(sync).lineLimit(2).fixedSize(horizontal:false,vertical:true)
-                                }.font(.subheadline.weight(.medium)).padding(.horizontal,12)
-                                    .frame(minWidth:44,minHeight:44)
-                                    .interactionContour(Capsule())
-                            }.buttonStyle(.plain).bubble().accessibilityLabel(sync)
-                        }
-                        Button { app.tap("settings") } label: {
-                            Image(systemName:"gearshape").font(.headline).frame(width:44,height:44)
-                                .interactionContour(Circle())
-                        }.buttonStyle(.plain).bubble().accessibilityLabel("设置")
-                    }.foregroundStyle(Color.accentColor)
+                    TodayControls(home:home,tablet:tablet)
                 }
                 if !date.isEmpty {
                     ViewThatFits(in:.horizontal) {
@@ -572,13 +714,13 @@ private struct TodaySummary: View {
                 let notice=home.group("notice")
                 if notice["action"]=="noticeList", !notice["source"].isEmpty,
                    !notice["title"].trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                    TodayNotice(notice:notice).padding(.top,7).modifier(Arrival())
+                    TodayNotice(notice:notice,tablet:tablet).padding(.top,7).modifier(Arrival())
                 }
             }
             let hero=home.group("hero")
             if !hero.empty { TodayFocus(hero:hero) }
             if !metrics.isEmpty {
-                let count=type.isAccessibilitySize ? 1:2
+                let count=type.isAccessibilitySize || (tablet && type >= .xxxLarge) ? 1:2
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:1),spacing:10),count:count),spacing:10) {
                     ForEach(metrics.indices,id:\.self) { index in
                         TodayMetric(metric:metrics[index])
@@ -594,23 +736,27 @@ private struct TodayFocus: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var type
     let hero:Entry
+    var tabletGap:CGFloat?=nil
     private var card:some View {
+        let tablet=tabletGap != nil
+        let gap=tabletGap ?? 0
+        let bodyFont:Font=tablet ? .body:.subheadline
         let stack=type >= .xxLarge
         let line=stack ? AnyLayout(VStackLayout(alignment:.leading,spacing:6)) :
             AnyLayout(HStackLayout(alignment:.center,spacing:8))
         let place=[hero["room"],hero["campus"]].filter { !$0.isEmpty }.joined(separator:" · ")
         let login=hero["state"]=="login"
         let icon=login ? "building.columns" : "clock"
-        return VStack(alignment:.leading,spacing:10) {
+        return VStack(alignment:.leading,spacing:tablet ? gap-2:10) {
             line {
                 if !hero["label"].isEmpty {
-                    Label(hero["label"],systemImage:icon).font(.subheadline.bold())
-                        .padding(.horizontal,10).padding(.vertical,5)
+                    Label(hero["label"],systemImage:icon).font(bodyFont.bold())
+                        .padding(.horizontal,tablet ? 13:10).padding(.vertical,tablet ? 7:5)
                         .background(Color.white.opacity(0.16),in:Capsule())
                 }
                 if !stack { Spacer(minLength:0) }
                 if !hero["countdown"].isEmpty {
-                    Text(hero["countdown"]).font(.subheadline.weight(.semibold)).monospacedDigit()
+                    Text(hero["countdown"]).font(bodyFont.weight(.semibold)).monospacedDigit()
                         .contentTransition(reduced ? .identity:.opacity)
                         .animation(reduced ? nil:.easeOut(duration:0.18),value:hero["countdown"])
                 }
@@ -619,7 +765,7 @@ private struct TodayFocus: View {
                 }
             }
             if !hero["name"].isEmpty {
-                Text(hero["name"]).font(.title2.bold()).fixedSize(horizontal:false,vertical:true)
+                Text(hero["name"]).font(tablet ? .title.bold():.title2.bold()).fixedSize(horizontal:false,vertical:true)
             }
             if !hero["teacher"].isEmpty { Label(hero["teacher"],systemImage:"person") }
             if !hero["time"].isEmpty && !place.isEmpty {
@@ -641,15 +787,17 @@ private struct TodayFocus: View {
             if !hero["hint"].isEmpty {
                 if login {
                     Label(hero["hint"],systemImage:"arrow.right.circle.fill")
-                        .font(.subheadline.weight(.semibold)).padding(.horizontal,12).padding(.vertical,8)
+                        .font(bodyFont.weight(.semibold)).padding(.horizontal,12).padding(.vertical,8)
                         .background(Color.white.opacity(0.16),in:Capsule())
-                } else { Text(hero["hint"]).font(.subheadline).lineSpacing(3) }
+                } else { Text(hero["hint"]).font(bodyFont).lineSpacing(3) }
             }
-        }.font(.subheadline).foregroundStyle(Color.white).multilineTextAlignment(.leading)
-            .padding(18).frame(maxWidth:.infinity,alignment:.leading)
+        }.font(bodyFont).foregroundStyle(Color.white).multilineTextAlignment(.leading)
+            .fixedSize(horizontal:false,vertical:true)
+            .padding(tablet ? gap+7:18).padding(.vertical,tablet ? 6:0)
+            .frame(maxWidth:.infinity,alignment:.leading)
             .background(alignment:.bottomTrailing) {
                 Image(systemName:login ? "building.columns":"clock")
-                    .font(.system(size:132,weight:.ultraLight)).foregroundStyle(Color.white.opacity(0.11))
+                    .font(.system(size:tablet ? 165:132,weight:.ultraLight)).foregroundStyle(Color.white.opacity(0.11))
                     .offset(x:24,y:29).accessibilityHidden(true)
             }
             .background(LinearGradient(colors:[Color(red:0.06,green:0.35,blue:0.76),
@@ -672,6 +820,7 @@ private struct TodayMetric: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @ScaledMetric(relativeTo:.subheadline) private var diameter:CGFloat=30
     let metric:Entry
+    var tabletGap:CGFloat?=nil
     private var symbol:String {
         if !metric["symbol"].isEmpty { return metric.icon }
         switch metric["id"] {
@@ -684,24 +833,53 @@ private struct TodayMetric: View {
     private var tile:some View {
         let accent=metric.accent
         let progress=metric.number("progress")
-        return VStack(alignment:.leading,spacing:5) {
-            HStack(spacing:6) {
-                Image(systemName:symbol).foregroundStyle(accent).font(.subheadline.weight(.semibold))
-                    .frame(width:diameter,height:diameter).background(accent.opacity(0.12),in:Circle())
-                Text(metric["title"]).font(.subheadline.weight(.medium))
+        let tablet=tabletGap != nil
+        let gap=tabletGap ?? 13
+        let iconSize=tablet ? diameter+6:diameter
+        let bodyFont:Font=tablet ? .body:.subheadline
+        let valueFont:Font=tablet ? (metric["id"]=="exam" ? .title2:.title):.title3
+        return VStack(alignment:.leading,spacing:tablet ? gap*0.45:5) {
+            HStack(spacing:tablet ? 9:6) {
+                Image(systemName:symbol).foregroundStyle(accent).font(bodyFont.weight(.semibold))
+                    .frame(width:iconSize,height:iconSize).background(accent.opacity(0.12),in:Circle())
+                Text(metric["title"]).font(bodyFont.weight(.medium))
             }
-            Text(metric["value"]).font(.title3.bold()).monospacedDigit()
+            Text(metric["value"]).font(valueFont.bold()).monospacedDigit()
                 .contentTransition(reduced ? .identity:.opacity)
                 .animation(reduced ? nil:.easeOut(duration:0.17),value:metric["value"])
-            if !metric["detail"].isEmpty { Text(metric["detail"]).font(.caption).foregroundStyle(.secondary) }
+            if !metric["detail"].isEmpty { Text(metric["detail"]).font(tablet ? .subheadline:.caption).foregroundStyle(.secondary) }
             if progress>=0 { ProgressView(value:min(1,progress)).tint(accent).controlSize(.small) }
-        }.multilineTextAlignment(.leading).padding(13)
+        }.multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true).padding(gap)
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
             .surface(18).cardContour(18).accessibilityElement(children:.combine)
     }
     var body:some View {
         if metric["action"].isEmpty { tile }
         else { Button { app.tap(metric["action"]) } label: { tile }.buttonStyle(.plain) }
+    }
+}
+
+private struct TodayActions:View {
+    @EnvironmentObject private var app:Campus
+    @Environment(\.dynamicTypeSize) private var type
+    let home:Entry
+    let screen:Entry
+    var tablet=false
+    var body:some View {
+        let expanded=home.flag("expanded")
+        let add=expanded && !screen["action"].isEmpty ? screen["action"]:"homeAdd"
+        let title=expanded && !screen["actionLabel"].isEmpty ? screen["actionLabel"]:"添加安排"
+        let line=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:6)) :
+            AnyLayout(HStackLayout(alignment:.center,spacing:tablet ? 14:10))
+        line {
+            Button { app.tap("homePlans") } label: {
+                Label(expanded ? "收起安排":"全部安排",systemImage:expanded ? "chevron.up":"chevron.down")
+                    .frame(maxWidth:.infinity,minHeight:tablet ? 38:34)
+            }.actionMaterial().accessibilityValue(expanded ? "已展开":"已收起")
+            Button { app.tap(add) } label: {
+                Label(title,systemImage:"plus").frame(maxWidth:.infinity,minHeight:tablet ? 38:34)
+            }.actionMaterial(prominent:true)
+        }.font(tablet ? .body.weight(.semibold):.subheadline.weight(.semibold))
     }
 }
 
@@ -733,8 +911,6 @@ private struct TodaySchedule: View {
     var body:some View {
         let timeline=home.items("timeline")
         let expanded=home.flag("expanded")
-        let add=expanded && !screen["action"].isEmpty ? screen["action"]:"homeAdd"
-        let title=expanded && !screen["actionLabel"].isEmpty ? screen["actionLabel"]:"添加安排"
         let line=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:6)) :
             AnyLayout(HStackLayout(alignment:.center,spacing:10))
         LazyVStack(alignment:.leading,spacing:12) {
@@ -761,15 +937,7 @@ private struct TodaySchedule: View {
                     }
                 }.padding(.horizontal,15).padding(.vertical,5).surface()
             }
-            line {
-                Button { app.tap("homePlans") } label: {
-                    Label(expanded ? "收起安排":"全部安排",systemImage:expanded ? "chevron.up":"chevron.down")
-                        .frame(maxWidth:.infinity,minHeight:34)
-                }.actionMaterial().accessibilityValue(expanded ? "已展开":"已收起")
-                Button { app.tap(add) } label: {
-                    Label(title,systemImage:"plus").frame(maxWidth:.infinity,minHeight:34)
-                }.actionMaterial(prominent:true)
-            }.font(.subheadline.weight(.semibold))
+            TodayActions(home:home,screen:screen)
             if expanded {
                 AgendaPage(screen:screen)
                     .transition(reduced ? .identity:.opacity.combined(with:.offset(y:8)))
@@ -786,6 +954,7 @@ private struct TodayLesson: View {
     @Environment(\.dynamicTypeSize) private var type
     let item:Entry
     let first,last:Bool
+    var tabletGap:CGFloat?=nil
     private var color:Color {
         switch item["state"] {
         case "active":return .green
@@ -799,32 +968,39 @@ private struct TodayLesson: View {
         let line=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:5)) :
             AnyLayout(HStackLayout(alignment:.center,spacing:8))
         let tint=color
-        return VStack(alignment:.leading,spacing:5) {
+        let tablet=tabletGap != nil
+        let inset=(tabletGap ?? 16)*0.75
+        let dotTop:CGFloat=tablet ? inset+8:18
+        let center:CGFloat=dotTop+(tablet ? 5.5:5)
+        let dot:CGFloat=tablet ? 11:9
+        let bodyFont:Font=tablet ? .body:.subheadline
+        return VStack(alignment:.leading,spacing:tablet ? 7:5) {
             line {
                 Text([item["begin"],item["end"]].filter{ !$0.isEmpty }.joined(separator:" – "))
-                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                    .font(bodyFont.weight(.semibold)).monospacedDigit()
                 if !type.isAccessibilitySize { Spacer(minLength:0) }
                 if item.flag("changed") && !item["label"].contains("调") && !item["label"].contains("补") {
                     Text("变动").font(.caption.bold()).foregroundStyle(.orange)
                 }
                 if !item["label"].isEmpty {
-                    Text(item["label"]).font(.caption.weight(.semibold)).foregroundStyle(tint)
+                    Text(item["label"]).font(tablet ? .footnote.weight(.semibold):.caption.weight(.semibold)).foregroundStyle(tint)
                         .padding(.horizontal,7).padding(.vertical,3).background(tint.opacity(0.11),in:Capsule())
                 }
             }
-            Text(item["name"]).font(.headline).foregroundStyle(item["state"]=="ended" ? Color.secondary:Color.primary)
-            if !place.isEmpty { Text(place).font(.subheadline).foregroundStyle(.secondary) }
-        }.frame(maxWidth:.infinity,alignment:.leading).multilineTextAlignment(.leading)
-            .padding(.vertical,12).padding(.leading,23)
+            Text(item["name"]).font(tablet ? .title3.weight(.semibold):.headline)
+                .foregroundStyle(item["state"]=="ended" ? Color.secondary:Color.primary)
+            if !place.isEmpty { Text(place).font(bodyFont).foregroundStyle(.secondary) }
+        }.fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading).multilineTextAlignment(.leading)
+            .padding(.vertical,inset).padding(.leading,tablet ? 28:23)
             .background(alignment:.topLeading) {
                 ZStack(alignment:.top) {
                     if !(first && last) {
-                        Rectangle().fill(Color.secondary.opacity(0.21)).frame(width:1,height:last ? 23:nil)
-                            .padding(.top,first ? 23:0)
+                        Rectangle().fill(Color.secondary.opacity(0.21)).frame(width:1,height:last ? center:nil)
+                            .padding(.top,first ? center:0)
                     }
-                    Circle().fill(tint).frame(width:9,height:9)
+                    Circle().fill(tint).frame(width:dot,height:dot)
                         .background(Circle().fill(Color(uiColor:.secondarySystemGroupedBackground)).padding(-3))
-                        .padding(.top,18)
+                        .padding(.top,dotTop)
                 }.accessibilityHidden(true)
             }.cardContour(15).accessibilityElement(children:.combine)
     }
@@ -2478,7 +2654,7 @@ private struct GradeOverview: View {
                             .font(.footnote.weight(.semibold)).fixedSize(horizontal:false,vertical:true)
                         Text(main["value"]).font(.system(.largeTitle,design:.rounded,weight:.bold))
                             .monospacedDigit().foregroundStyle(Color.accentColor)
-                            .lineLimit(1).minimumScaleFactor(0.72)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil:1).minimumScaleFactor(0.72)
                     }
                     .frame(maxWidth:.infinity,alignment:.leading)
                     .accessibilityElement(children:.ignore)
@@ -2515,22 +2691,58 @@ private struct GradeOverview: View {
                 .fixedSize(horizontal:false,vertical:true)
                 .frame(maxWidth:.infinity,alignment:.leading)
             Text(value["value"]).font(.system(.subheadline,design:.rounded,weight:.semibold))
-                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
+                .monospacedDigit().lineLimit(typeSize.isAccessibilitySize ? nil:1)
+                .minimumScaleFactor(0.75).layoutPriority(1)
         }.accessibilityElement(children:.combine)
     }
 }
 
-private struct GradePart: View {
+private struct GradeDetailHeading:View {
+    @Environment(\.dynamicTypeSize) private var type
     let item:Entry
     var body:some View {
-        VStack(alignment:.leading,spacing:10) {
+        let layout=type > .xLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:9)):
+            AnyLayout(HStackLayout(alignment:.center,spacing:10))
+        layout {
             HStack(alignment:.firstTextBaseline,spacing:10) {
-                Text(item["title"]).font(.body.weight(.semibold))
-                Spacer(minLength:0)
+                Image(systemName:item.icon).font(.body.weight(.medium))
+                    .foregroundStyle(item.signal ?? item.accent).accessibilityHidden(true)
+                VStack(alignment:.leading,spacing:5) {
+                    Text(item["title"]).font(.headline)
+                    if !item["sub"].isEmpty {
+                        Text(item["sub"]).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(maxWidth:.infinity,alignment:.leading)
+            if !item["value"].isEmpty {
+                Text(item["value"]).font(.system(.title3,design:.rounded,weight:.semibold))
+                    .monospacedDigit().foregroundStyle(item.signal ?? .blue)
+                    .padding(.horizontal,7).padding(.vertical,4)
+                    .background((item.signal ?? .clear).opacity(0.1),in:RoundedRectangle(cornerRadius:10))
+            }
+        }
+        .fixedSize(horizontal:false,vertical:true).padding(.horizontal,15).padding(.vertical,12)
+        .surface(16).accessibilityElement(children:.combine).privacySensitive()
+    }
+}
+
+private struct GradePart: View {
+    @Environment(\.dynamicTypeSize) private var type
+    let item:Entry
+    var body:some View {
+        let stacked=type > .xLarge
+        let score=stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:5)):
+            AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:10))
+        let weight=stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:6)):
+            AnyLayout(HStackLayout(alignment:.center,spacing:12))
+        VStack(alignment:.leading,spacing:10) {
+            score {
+                Text(item["title"]).font(.body.weight(.semibold)).frame(maxWidth:.infinity,alignment:.leading)
                 Text(item["value"]).font(.system(.title3,design:.rounded,weight:.bold))
                     .monospacedDigit().foregroundStyle(item.signal ?? Color.primary)
             }
-            HStack(spacing:12) {
+            weight {
                 Text(item["sub"]).font(.footnote).foregroundStyle(.secondary)
                 if item.number("progress")>=0 {
                     ProgressView(value:min(1,item.number("progress")))
@@ -2538,7 +2750,7 @@ private struct GradePart: View {
                 }
             }
         }
-        .padding(15).surface(17)
+        .fixedSize(horizontal:false,vertical:true).padding(15).surface(17).privacySensitive()
         .accessibilityElement(children:.combine)
     }
 }
@@ -3549,6 +3761,7 @@ private struct CreditRow: View {
 private struct ListRows: View {
     let rows: [Entry]
     var academic=false
+    var gradePage=false
     private var cells:[Entry] {
         var merged:[Entry]=[], marks:[[String:Any]]=[]
         for row in rows {
@@ -3600,9 +3813,12 @@ private struct ListRows: View {
                 let row=cell.item
                 switch row["type"] {
                 case "avatarEditor": AvatarEditor(icon:row.group("iconField"),tone:row.group("toneField"))
+                case "metric" where gradePage && row["action"].isEmpty && !row.flag("course"):
+                    GradeDetailHeading(item:row)
+                case "figure" where gradePage: ReportChart(data:row)
                 case "figure" where ["academic-gpa","academic-average"].contains(row["rowKey"]):
                     ReportChart(data:row)
-                case "stats" where academic && !row.flag("emphasis"):
+                case "stats" where (academic || gradePage) && !row.flag("emphasis"):
                     CenterMetrics(entries:row.items("choices")).padding(14).surface(19)
                 case "item" where academic && row["editAction"].isEmpty && !row["action"].hasPrefix("nativeExpand:"):
                     CenterListLine(item:row).surface(18)
@@ -3989,6 +4205,7 @@ private struct FormPanel: View {
         let data = app.scene.group("modal")
         let panel = PanelLayout(data)
         let academic=data["key"].hasPrefix("academic")
+        let gradePage=data.flag("query") && ["课程成绩","成绩明细","成绩分析"].contains(data["title"])
         let grouped=academic || data.flag("query") || data["key"].hasPrefix("center") ||
             panel.rows.contains(where:{ $0["rowKey"]=="report-summary" })
         // Query controls animate locally. A result count, disclosure or filter
@@ -3996,7 +4213,7 @@ private struct FormPanel: View {
         let layout = data.flag("query") ? ["query"] : panel.rows.map { $0["type"] }
         NavigationStack {
             ScrollView {
-                ListRows(rows:panel.rows,academic:academic)
+                ListRows(rows:panel.rows,academic:academic,gradePage:gradePage)
                     .frame(maxWidth:panel.arrangement ? 570:790)
                     .frame(maxWidth:.infinity)
                     .padding(.horizontal,16).padding(.top,12).padding(.bottom,28)

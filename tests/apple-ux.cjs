@@ -75,6 +75,89 @@ test('SwiftUI uses the profile model and keeps both grade actions independently 
   assert.match(swift,/hasPrefix\("analysis-"\)[^\n]+hasPrefix\("nativeExpand:"\):\s+SmallAction/)
 })
 
+test('iPad dashboard keeps one scrolling header and aligned columns with a compact and large type fallback',()=>{
+  const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
+  const dashboard=swift.slice(swift.indexOf('private struct Dashboard:'),swift.indexOf('private struct AgendaPage:'))
+  const wide=dashboard.slice(dashboard.indexOf('private struct TabletDashboard:'),dashboard.indexOf('private struct TodayNotice:'))
+  assert.match(dashboard,/tablet=UIDevice\.current\.userInterfaceIdiom == \.pad\s+let split=tablet && size == \.regular/)
+  assert.match(dashboard,/geo\.size\.width>=minimumWidth && type < \.xxxLarge/)
+  assert.match(dashboard,/TodaySummary\(home:home,tablet:tablet\)\s+TodaySchedule\(home:home,screen:screen\)/)
+  assert.equal(wide.match(/\bScrollView\s*\{/g)?.length,1)
+  assert.match(wide,/TodayControls\(home:home,tablet:true\)[\s\S]*TodayNotice\(notice:notice,tablet:true\)/)
+  assert.match(wide,/header\s+HStack\(alignment:\.top,[\s\S]*overview\.frame[\s\S]*TabletTimeline\(home:[\s\S]*if expanded \{\s+AgendaPage/)
+  assert.match(wide,/TodayFocus\(hero:hero,tabletGap:gap\)[\s\S]*GridRow \{[\s\S]*row\*2\+1<metrics\.count/)
+  assert.match(wide,/app\.tap\("homeTable"\)[\s\S]*accessibilityLabel\("完整课表"\)/)
+  assert.match(wide,/TodayLesson\(item:[^\n]*tabletGap:gap\)[\s\S]*\.surface\(24\)\s+TodayActions\(home:home,screen:screen,tablet:true\)/)
+  assert.match(swift,/func surface\([^{]+\{\s+self\.background\(Color\(uiColor:\.secondarySystemGroupedBackground\)/)
+  assert.match(wide,/\.scrollDismissesKeyboard\(\.interactively\)/)
+  assert.match(wide,/\.animation\(reduced \? nil:/)
+  assert.match(dashboard,/Text\(title\)\.lineLimit\(tablet \? nil:/)
+  assert.match(dashboard,/type\.isAccessibilitySize \|\| \(tablet && type >= \.xxxLarge\) \? 1:2/)
+  assert.match(dashboard,/app\.tap\("homePlans"\)[\s\S]*app\.tap\(add\)/)
+})
+
+test('rotated iPad captures both appearances of the same offline fixture before restoring the dashboard',()=>{
+  const smoke=readFileSync(path.resolve(__dirname,'../ios/SimulatorSmoke.h'),'utf8')
+  const script=readFileSync(path.resolve(__dirname,'../ios/smoke.sh'),'utf8')
+  const wide=smoke.slice(smoke.indexOf('- (void)gkCaptureWideScene'),smoke.indexOf('- (void)gkSmokePicker'))
+  assert.match(wide,/GUANKE_ROTATION[\s\S]*__gkSmokeTerm\?\.\('dashboard'\)/)
+  assert.match(wide,/previous=child\.overrideUserInterfaceStyle[\s\S]*gk-window-board\.png[\s\S]*overrideUserInterfaceStyle=UIUserInterfaceStyleDark/)
+  assert.match(wide,/smokeToday"\]&&\s*child\.traitCollection\.userInterfaceStyle==UIUserInterfaceStyleDark\)\s*\[self gkSmokeCapture:@"gk-window-board-dark\.png"\]/)
+  assert.match(wide,/overrideUserInterfaceStyle=previous;[\s\S]*'restore'[\s\S]*GKNative\?\.schedule\(\)/)
+  assert.match(script,/for view in home board board-dark wide weeks;[\s\S]*iPad-window-\$view\.png/)
+})
+
+test('Apple offline capture preserves the launch verdict and only releases a complete nonblank frame',()=>{
+  const smoke=readFileSync(path.resolve(__dirname,'../ios/SimulatorSmoke.h'),'utf8')
+  const script=readFileSync(path.resolve(__dirname,'../ios/smoke.sh'),'utf8').replace(/\r/g,'')
+  const probe=smoke.slice(smoke.indexOf('- (void)gkSmokeProbeFailure:'),smoke.indexOf('- (void)gkSmokeNetwork:'))
+  assert.doesNotMatch(probe,/gkSmokeWrite:|gk-launch\.txt/)
+  assert.match(probe,/gk-probe-error\.txt[\s\S]*gkSmokeProbeFailure:@"failed offline screenshot handshake"/)
+  assert.match(smoke,/failed final offline timetable[\s\S]*passed SwiftUI/)
+  assert.match(script,/grep -q 'embedded memory' "\$result"; else grep -q 'embedded shell' "\$result"; fi\s+mv "\$result"[\s\S]*\n        capture_offline\n[\s\S]*sips -Z 1150 "\$original"/)
+  assert.match(script,/if \[\[ -s "\$probe_error" \]\]; then cat "\$probe_error"; exit 1; fi/)
+  const capture=script.split('capture_offline() {')[1].split("<<'PY'\n")[1].split('\nPY\n')[0]
+  const attempts=Number(probe.match(/attempt.integerValue<(\d+)/)[1])
+  const interval=Number(probe.match(/afterDelay:([\d.]+)/)[1])
+  const timeout=Number(capture.match(/timeout=(\d+)/)[1])
+  assert.ok(timeout>30 && attempts*interval>=timeout+10)
+  // Exercise the shipped host check with an in-memory camera and filesystem.
+  const exercise=String.raw`
+import sys, zlib, struct, subprocess
+from pathlib import Path
+from unittest.mock import patch
+body = compile(sys.stdin.read(), 'capture_offline', 'exec')
+def chunk(t,b):
+    return struct.pack('>I',len(b))+t+b+struct.pack('>I',zlib.crc32(t+b))
+def png(row):
+    return (b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',300,300,8,2,0,0,0))
+            +chunk(b'IDAT',zlib.compress((b'\0'+row)*300))+chunk(b'IEND',b''))
+valid = png(bytes(range(225))*4)
+def camera(cmd,check,timeout):
+    assert check and cmd[1:3]==['simctl','io'] and cmd[-1]=='frame'
+    if mode=='timeout': raise subprocess.TimeoutExpired(cmd,timeout)
+    if mode=='expired': files['error']=b'failed'
+    if mode!='absent': files['frame']=image
+def signal(p,exist_ok):
+    assert not exist_ok and 'frame' in files and str(p)=='ready'
+    signals.append(p)
+for mode in ('fresh','relaunch','blank','absent','corrupt','truncated','expired','stale','timeout'):
+    sys.argv = ['check','device','frame','error','ready','0' if mode=='fresh' else '1']
+    image = {'blank':png(bytes(900)),'corrupt':valid[:32]+b'X'+valid[33:],'truncated':valid[:-12]}.get(mode,valid)
+    files = {'ready':b''} if mode=='stale' else {}
+    signals = []
+    with patch.object(subprocess,'run',camera), patch.object(Path,'exists',lambda p:str(p) in files), \
+         patch.object(Path,'read_bytes',lambda p:files[str(p)]), patch.object(Path,'touch',signal):
+        try: exec(body,{})
+        except (SystemExit,KeyError): assert mode not in ('fresh','relaunch'), mode
+        else: assert mode in ('fresh','relaunch'), mode
+    assert len(signals)==int(mode=='relaunch'), mode
+`
+  const result=require('node:child_process').spawnSync(process.platform==='win32'?'python':'python3',
+    ['-B','-c',exercise],{encoding:'utf8',input:capture,timeout:15000})
+  assert.equal(result.status,0,result.error?.message||result.stderr)
+})
+
 test('SwiftUI supports the two centers, metric actions, report axes and accessible heatmaps',()=>{
   const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
   const centers=swift.slice(swift.indexOf('private struct ProfileContent {'),swift.indexOf('private struct Landing:'))
@@ -127,6 +210,14 @@ test('SwiftUI keeps calendar and compact 2 × 2 sheet actions on the existing co
 
 test('Apple expands large course labels and keeps accessible form actions scrollable',()=>{
   const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
+  const grade=swift.slice(swift.indexOf('private struct GradeDetailHeading:'),swift.indexOf('private struct ReportHeading:'))
+  assert.match(swift,/gradePage=data\.flag\("query"\) && \["课程成绩","成绩明细","成绩分析"\]\.contains\(data\["title"\]\)/)
+  assert.match(swift,/case "metric" where gradePage && row\["action"\]\.isEmpty && !row\.flag\("course"\):\s+GradeDetailHeading/)
+  assert.match(swift,/case "figure" where gradePage: ReportChart\(data:row\)/)
+  assert.match(swift,/case "stats" where \(academic \|\| gradePage\) && !row\.flag\("emphasis"\):\s+CenterMetrics/)
+  assert.doesNotMatch(grade,/\.system\(size:|\.lineLimit\(\d/)
+  assert.match(grade,/type > \.xLarge \? AnyLayout\(VStackLayout/)
+  assert.match(grade,/score=stacked \? AnyLayout\(VStackLayout[\s\S]*weight=stacked \? AnyLayout\(VStackLayout/)
   const card=swift.slice(swift.indexOf('private struct GradeCard:'),swift.indexOf('private struct SettingSwitch:'))
   assert.match(card,/if type > \.large \{\s+Text\(item\["title"\]\)[\s\S]*?\.lineLimit\(nil\)\.fixedSize\(horizontal:false,vertical:true\)/)
   assert.match(card,/\.lineLimit\(2,reservesSpace:true\)/)

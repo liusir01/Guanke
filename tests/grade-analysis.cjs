@@ -111,6 +111,7 @@ for(const engine of ['chromium','webkit'])test(engine+' · 两端原生成绩筛
  await tap('tab:school');await tap('study:grade')
  await p.evaluate(rows=>deliver('study',{term:'全部学期',rows,total:rows.length,more:false}),rows)
  a.equal(await value('平均学分绩点'),'2.875')
+ a.equal(await value('已修学分'),'11')
  const card=(await model()).find(r=>r.type==='grade'&&r.title==='例乙')
  a.deepEqual([card.attribute,card.courseAttribute,card.category,card.creditPoint],['专业选修','选修','专业课','4.5'])
  await tap('gradeAnalysis')
@@ -121,7 +122,7 @@ for(const engine of ['chromium','webkit'])test(engine+' · 两端原生成绩筛
  const firstScreen=await model()
  a.equal(firstScreen.filter(n=>n.type==='stats').length,1)
  a.deepEqual(firstScreen.find(n=>n.rowKey==='analysis-summary').choices.map(c=>c.title),['平均学分绩点','加权均分','算术均分'])
- a.equal(firstScreen.find(n=>n.rowKey==='analysis-meta').title,'绩点 3 门 · 4 学分　均分 3 门 · 5 学分')
+ a.equal(firstScreen.find(n=>n.rowKey==='analysis-meta').title,'已修学分 11　绩点 3 门 · 4 学分　均分 3 门 · 5 学分')
  for(const [key,check] of [
   ['points',async()=>a.equal(await value('最低绩点'),'0')],
   ['rules',async()=>a.equal(await value('学分绩点和'),'11.5')],
@@ -141,9 +142,11 @@ for(const engine of ['chromium','webkit'])test(engine+' · 两端原生成绩筛
  await filter('analysisTerm',second)
  a.equal(await value('平均学分绩点'),'0')
  a.equal(await value('加权均分'),'60')
+ a.match((await model()).find(n=>n.rowKey==='analysis-meta').title,/已选 · 已修学分 8/)
  await filter('analysisGroup','通识选修')
  a.equal(await value('平均学分绩点'),'—')
  a.equal(await value('加权均分'),'80')
+ a.match((await model()).find(n=>n.rowKey==='analysis-meta').title,/已选 · 已修学分 3/)
  await p.evaluate(()=>emit('back'))
  await tap('gradePick')
  const selected=(await model()).find(n=>n.type==='grade'&&n.title==='例甲')

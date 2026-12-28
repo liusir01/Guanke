@@ -94,6 +94,50 @@ finish_smoke() {
 run=""
 container=""
 trap finish_smoke EXIT
+# The app already checked the visible native timetable. Check the actual
+# simulator framebuffer before allowing any navigation to a school page.
+capture_offline() {
+    python3 - "$selected" "$original" "$probe_error" "$probe_ready" "$network" <<'PY'
+from pathlib import Path
+import struct, subprocess, sys, zlib
+device, filename, failure, ready, network = sys.argv[1:]
+target = Path(filename)
+if target.exists() or Path(ready).exists() or Path(failure).exists():
+    sys.exit('Stale offline capture state')
+try:
+    subprocess.run(['xcrun','simctl','io',device,'screenshot','--type=png',filename],check=True,timeout=100)
+except subprocess.TimeoutExpired:
+    sys.exit('Offline screenshot timed out')
+data = target.read_bytes()
+if not data.startswith(b'\x89PNG\r\n\x1a\n') or data[12:16] != b'IHDR':
+    sys.exit('Missing offline PNG header')
+width, height = struct.unpack('>II',data[16:24])
+if min(width,height)<300 or max(width,height)>8192:
+    sys.exit('Invalid offline screenshot dimensions')
+offset, parts = 8, []
+while offset+12<=len(data):
+    size, kind = struct.unpack_from('>I4s',data,offset)
+    end = offset+8+size
+    if end+4>len(data) or zlib.crc32(data[offset+4:end])!=struct.unpack_from('>I',data,end)[0]:
+        sys.exit('Corrupt offline screenshot')
+    if kind==b'IDAT':
+        parts.append(data[offset+8:end])
+    offset = end+4
+    if kind==b'IEND':
+        break
+if not parts or offset!=len(data) or kind!=b'IEND':
+    sys.exit('Incomplete offline screenshot')
+# A blank scene has very few distinct filtered byte values. No OCR, pixel
+# samples or school data are logged. Decompression also verifies the stream.
+pixels = zlib.decompress(b''.join(parts))
+if len(pixels)<width*height or len(set(pixels[::31]))<16:
+    sys.exit('Blank offline screenshot')
+if Path(failure).exists():
+    sys.exit('Offline screenshot handshake expired')
+if network=='1':
+    Path(ready).touch(exist_ok=False)
+PY
+}
 # The simulated app can download the previous public file into its own
 # temporary directory. Never send it to an external share destination.
 sample="$(python3 -c 'import json; d=json.load(open("docs/latest.json")); print(json.dumps({k:d[k] for k in ("draft","prerelease","tag_name","assets")},separators=(",",":")) )')"
@@ -133,6 +177,11 @@ PY
         # watchdog. If the app recovered successfully, repeat once in a
         # new container. Still require a real file boot AND a memory boot.
         for pass in 1 2; do
+            probe_error="$container/Documents/gk-probe-error.txt"
+            probe_ready="$container/Documents/gk-probe-ready"
+            if [[ -e "$result" || -e "$probe_ready" || -e "$probe_error" ]]; then
+                echo "Unexpected stale $kind simulator state"; exit 1
+            fi
             SIMCTL_CHILD_GUANKE_ASSET="$sample" SIMCTL_CHILD_GUANKE_MEMORY_BOOT="$network" SIMCTL_CHILD_GUANKE_NETWORK="$network" SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
             for ((i=0; i<105; ++i)); do
                 if [[ -s "$result" ]]; then break; fi
@@ -144,10 +193,6 @@ PY
                 xcrun simctl spawn "$selected" log show --last 100s --style compact --predicate 'process == "Guanke"' | tail -65 || true
                 exit 1
             fi
-            xcrun simctl io "$selected" screenshot "$out/$kind-$run.png"
-            sips -Z 1150 "$out/$kind-$run.png" >/dev/null
-            echo "$kind $run: $(cat "$result")"
-            smoke_checkpoint "$kind $run offline UI"
             if [[ "$run" == fresh && "$pass" == 1 ]] && grep -q 'embedded memory' "$result"; then
                 echo "$kind recovered on its own. Rechecking the file path on a clean install."
                 mv "$result" "$tmp/$kind-recovered.txt"
@@ -162,9 +207,13 @@ PY
         done
         if [[ "$run" == relaunch ]]; then grep -q 'embedded memory' "$result"; else grep -q 'embedded shell' "$result"; fi
         mv "$result" "$tmp/$kind-$run.txt"
-        # The optional public login probe cannot start until the offline
-        # screenshot is complete, even if simctl is unusually slow.
-        if [[ "$network" == 1 ]]; then touch "$container/Documents/gk-probe-ready"; fi
+        echo "$kind $run: $(cat "$tmp/$kind-$run.txt")"
+        smoke_checkpoint "$kind $run offline UI"
+        original="$tmp/$kind-$run-original.png"
+        capture_offline
+        smoke_checkpoint "$kind $run verified framebuffer"
+        # Resize the immutable, offline image while the probe is running.
+        sips -Z 1150 "$original" --out "$out/$kind-$run.png" >/dev/null
         for view in welcome dashboard weeks course agenda style alerts calendar free image; do
             frame="$container/Documents/gk-$view.png"
             test -s "$frame"
@@ -184,9 +233,10 @@ PY
             smoke_checkpoint "$kind app screenshots"
             net="$container/Documents/gk-network.txt"
             for ((i=0; i<66; ++i)); do
-                if [[ -s "$net" || -s "$result" ]]; then break; fi
+                if [[ -s "$net" || -s "$probe_error" || -s "$result" ]]; then break; fi
                 sleep 1
             done
+            if [[ -s "$probe_error" ]]; then cat "$probe_error"; exit 1; fi
             if [[ -s "$result" ]] && grep -q '^failed ' "$result"; then cat "$result"; exit 1; fi
             if [[ -s "$net" ]]; then
                 echo "$kind: $(cat "$net")"
@@ -258,7 +308,7 @@ PY
         if [[ -d "$rotdata" ]]; then
             grep -qx 'received' "$rotdata/Documents/gk-delivery.txt"
             echo "XCUITest: preview and scheduled iPad notification received"
-            for view in home board wide weeks; do
+            for view in home board board-dark wide weeks; do
                 frame="$rotdata/Documents/gk-window-$view.png"
                 if [[ -s "$frame" ]]; then cp "$frame" "$out/iPad-window-$view.png"; fi
             done

@@ -108,9 +108,15 @@ async function runNative(page){
  assert.equal(metric(m,'exam').value,'合成考试')
  assert.doesNotMatch(JSON.stringify(m.home),/不得外带的座位号/)
  m=await reply('credits','completion',[{name:'合计',got:'36',need:'144',left:'108',status:'修读中',courses:[]}])
- assert.equal(metric(m,'credits').value,'36')
- assert.equal(metric(m,'credits').progress,.25)
+ // The degree plan supplies only the requirement. Wait for a completed
+ // results query before reporting an earned amount or progress.
+ assert.equal(metric(m,'credits').value,'—')
+ assert.equal(metric(m,'credits').progress,-1)
+ assert.match(metric(m,'credits').detail,/144/)
  m=await reply('gpa','grade',[{term,name:'试验甲',credit:'3',score:'90',points:'4'},{term,name:'试验乙',credit:'1',score:'0',points:'0'}])
+ assert.equal(metric(m,'credits').value,'3')
+ assert.equal(metric(m,'credits').progress,3/144)
+ assert.match(metric(m,'credits').detail,/已出分且通过/)
  assert.equal(metric(m,'gpa').value,'3.000')
  assert.equal(metric(m,'gpa').detail,'2 门 · 4 学分')
  assert.deepEqual((await tap('tab:me')).tab,'me')

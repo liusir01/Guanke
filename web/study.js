@@ -208,14 +208,74 @@ function exclusion(r){
  if(!num(r.credit))return '缺少有效学分'
  return ''
 }
+const courseCode=raw=>{
+ const value=normalized(raw)
+ return /^(?:[-·–—―‐_\/]+|无|暂无|未填|未提供|null|undefined|n\/a)$/i.test(value)?'':value
+}
+// Programme modules can overlap. A single explicit total is the only source
+// of the graduation requirement. Its school-reported "got" stays on that page.
+function planTotal(rows){
+ const totals=Array.isArray(rows)?rows.filter(r=>normalized(r?.name)==='合计'):[]
+ return totals.length===1?totals[0]:null
+}
+// Use the published result itself, independent of grade points, course type
+// and the student's selection of rows for a GPA calculation.
+function creditSummary(records){
+ if(!Array.isArray(records))return {earned:null,partial:false}
+ let confirmed=records.length===0,partial=false
+ const passes=[],codesByTitle=new Map(),credits=new Map()
+ for(const r of records){
+  if(!r)continue
+  const mark=normalized(r.score)
+  const meta=[r.flag,r.examType].map(normalized).join(' ')
+   .replace(/不计入(?:平均)?(?:学分)?绩点|不计入(?:加权)?(?:均分|平均分|平均成绩)/g,'')
+  const state=mark+' '+meta
+  if(/原始成绩|无效|作废|已撤销|取消成绩|不计学分|不记学分|不予认定|不计入/.test(state))continue
+  if(/缺考|旷考|作弊|违纪|挂科|不及格|未及格|不合格|未合格|未通过|不通过|未达标|不达标/.test(state)||/^(?:不及|F|FAIL)$/i.test(mark)){
+   confirmed=true;continue
+  }
+  if(!mark||/(?:^| )(?:计划|拟修|在读|预估)(?: |$)|待定|待公布|未公布|未发布|未录入|待录入|未出分|在修|修读中|正修读|未修读|未考试/.test(state)||
+     /^(?:[-—–/]+|暂无(?:成绩)?|缓考|免修|未评|待评|待审核|待确认|无|null|undefined|n\/a)$/i.test(mark))continue
+  const score=num(mark)
+  const passedLevel=/^(?:优(?:秀)?|良(?:好)?|中(?:等)?|及(?:格)?|合格|已?通过|达标|[A-D][+-]?|P|PASS)$/i.test(mark)
+  if(score==null?!passedLevel:score>100){
+   partial=true;continue
+  }
+  confirmed=true
+  if(score!=null&&score<60)continue
+  const code=courseCode(r.code).toUpperCase(),name=normalized(r.name)
+  const title=name?JSON.stringify([normalized(r.term),name]):''
+  if(!code&&!title){partial=true;continue}
+  if(code&&title){
+   if(!codesByTitle.has(title))codesByTitle.set(title,new Set())
+   codesByTitle.get(title).add(code)
+  }
+  passes.push({code,title,credit:num(r.credit)})
+ }
+ // One award per course code, even across terms and retakes. With no code
+ // use the term and title only, so an unrelated semester cannot be merged.
+ for(const {code,title,credit} of passes){
+  const matches=codesByTitle.get(title)
+  if(!code&&matches?.size>1){partial=true;continue}
+  const id=code||matches?.values().next().value
+  const key=id?'code:'+id:'title:'+title
+  if(!credits.has(key))credits.set(key,new Set())
+  if(credit!=null)credits.get(key).add(credit)
+ }
+ let earned=0
+ for(const values of credits.values()){
+  if(values.size!==1){partial=true;continue}
+  earned+=values.values().next().value
+ }
+ return {earned:!confirmed||partial&&!earned?null:Number(earned.toFixed(10)),partial}
+}
 // Resolve duplicate course codes across the entire snapshot before applying
 // a semester/search filter. A deliberate manual exclusion can resolve a tie.
 function gradeEntries(records){
  const counts=new Map()
  const entries=records.map(row=>{
   // A placeholder is not a course ID shared by every uncoded course.
-  const raw=normalized(row.code)
-  const code=/^(?:[-·–—―‐_\/]+|无|暂无|未填|未提供|null|undefined|n\/a)$/i.test(raw)?'':raw
+  const code=courseCode(row.code)
   const reason=exclusion(row)
   if(code&&!reason)counts.set(code,(counts.get(code)||0)+1)
   return {row,code,reason,...gradeCategory(row),...gradeValues(row)}
@@ -248,6 +308,6 @@ function analyzeGrades(entries){
  const terms=gradeGroups(entries,e=>e.row.term||'未注明学期').sort((a,b)=>a.title.localeCompare(b.title,'zh-CN',{numeric:true}))
  return {groups,uncertain,all,omitted:all.omitted,categories,terms}
 }
-const api={gradeProfiles,analyzeGrades,gradeEntries,gradeCategory,gradeValues,gradeSummary,gradeGroups,kinds,academic,validChoices,valid,partsValid,visibleParts,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
+const api={creditSummary,planTotal,gradeProfiles,analyzeGrades,gradeEntries,gradeCategory,gradeValues,gradeSummary,gradeGroups,kinds,academic,validChoices,valid,partsValid,visibleParts,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
 if(typeof module!=='undefined')module.exports=api;else root.GKStudy=api
 })(globalThis)
