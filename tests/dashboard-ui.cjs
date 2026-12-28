@@ -14,7 +14,7 @@ const schedule={id:'local',title:'离线测试学期',start:'2026-08-31',count:2
 ]}
 const stamp=time=>Date.parse('2026-09-'+time+':00+08:00')
 
-async function open(browser,engine,native){
+async function open(browser,engine,native,modelTerm=schedule){
  const context=await browser.newContext({serviceWorkers:'block',locale:'zh-CN',timezoneId:'Asia/Shanghai',viewport:{width:390,height:844}})
  const unexpected=[]
  await context.route('**/*',r=>{
@@ -45,7 +45,7 @@ async function open(browser,engine,native){
    const event={phase,type:'study',data}
    window.gkSyncReport(req.ticket,ios?event:JSON.stringify(event))
   }
- },{native,ios:engine==='webkit',schedule,at:stamp('07T09:48')})
+ },{native,ios:engine==='webkit',schedule:modelTerm,at:stamp('07T09:48')})
  await page.goto(dir+'index.html')
  await page.waitForFunction(native=>window.gkReady&&(!native||window.model?.home),native,{polling:30})
  return {page,unexpected}
@@ -200,6 +200,7 @@ async function runWeb(page){
  await focus.click()
  assert.equal(await page.locator('#subject').innerText(),'合成课堂')
  await page.locator('[data-a="close"]').click()
+ await page.locator('#shade').waitFor({state:'hidden'})
  await page.locator('.homeRow').last().click()
  assert.equal(await page.locator('#subject').innerText(),schedule.courses[0].name)
  await page.locator('[data-a="close"]').click()
@@ -215,6 +216,24 @@ for(const engine of ['chromium','webkit'])test(engine+' · 首页课程、缓存
  for(const native of [true,false]){
   const {page,unexpected}=await open(browser,engine,native)
   await (native?runNative:runWeb)(page)
+  assert.deepEqual(unexpected,[])
+  await page.context().close()
+ }
+ const event={id:'club',kind:'活动',date:'2026-09-07',name:'社团例会',room:'活动中心',begin:'17:30',end:'18:30',color:2}
+ const term={...schedule,events:[event],courses:schedule.courses.filter(c=>c.day===2)}
+ for(const native of [true,false]){
+  const {page,unexpected}=await open(browser,engine,native,term)
+  if(native){
+   const h=await page.evaluate(()=>window.model.home)
+   assert.equal(h.metrics[0].value,'0 节')
+   assert.equal(h.emptyAction,'detail:club')
+   await page.evaluate(action=>dispatchHome(['do',action,'']),h.emptyAction)
+   await page.waitForFunction(()=>window.model.modal?.title==='社团例会')
+  }else{
+   assert.equal(await page.locator('.homeRow').count(),0)
+   await page.locator('.homePlan').click()
+   assert.equal(await page.locator('#subject').innerText(),event.name)
+  }
   assert.deepEqual(unexpected,[])
   await page.context().close()
  }

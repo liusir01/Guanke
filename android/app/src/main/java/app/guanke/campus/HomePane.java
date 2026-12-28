@@ -28,11 +28,11 @@ final class HomePane extends LinearLayout {
         summary=ui.column();
         if(!split)addView(summary,ui.lp(-1,-2));
         intro=ui.column();focus=ui.column();stats=ui.column();day=ui.column();
-        ui.place(summary,intro,split?0:6);
-        ui.place(summary,focus,14);
-        ui.place(summary,stats,13);
-        ui.place(this,day,split?0:11);
-        ui.place(this,arrangements(screen,data.optBoolean("expanded")),14);
+        ui.place(summary,intro,split?0:5);
+        ui.place(summary,focus,split?14:12);
+        ui.place(summary,stats,split?13:11);
+        ui.place(this,day,split?0:8);
+        ui.place(this,arrangements(screen,data.optBoolean("expanded")),split?14:10);
         setPadding(0,0,0,dp(12));
         refresh(data);
     }
@@ -48,8 +48,13 @@ final class HomePane extends LinearLayout {
         LinearLayout.LayoutParams lp=ui.lp(-2,-2);lp.leftMargin=dp(gap);parent.addView(view,lp);
     }
     private void replace(LinearLayout parent,View view){
+        boolean update=parent.isShown()&&parent.getChildCount()>0&&ui.motion();
         parent.removeAllViews();
         parent.addView(view,ui.lp(-1,-2));
+        if(update){
+            view.setAlpha(.62f);
+            view.animate().alpha(1f).setDuration(165).setInterpolator(ui.smooth).start();
+        }
     }
 
     // Do not detach the hero (or any other controls) for the usual minute tick.
@@ -64,9 +69,16 @@ final class HomePane extends LinearLayout {
             +hero.optString("campus")+"|"+hero.optString("action")+"|"+hero.optString("hint");
         if(!key.equals(focusKey)){focusKey=key;replace(focus,heroCard(hero));}
         String remaining=hero.optString("countdown");
-        if(!TextUtils.equals(countdown.getText(),remaining))countdown.setText(remaining);
+        boolean timeChanged=!TextUtils.equals(countdown.getText(),remaining);
+        if(timeChanged){
+            countdown.setText(remaining);
+            if(countdown.isShown()&&ui.motion()){
+                countdown.setAlpha(.68f);
+                countdown.animate().alpha(1f).setDuration(150).start();
+            }
+        }
         countdown.setVisibility(remaining.isEmpty()?GONE:VISIBLE);
-        if(statusLine!=null&&phaseBadge!=null){
+        if(timeChanged&&statusLine!=null&&phaseBadge!=null){
             float required=countdown.getPaint().measureText(remaining)+phaseBadge.getPaint().measureText(phaseBadge.getText().toString())+dp(44);
             boolean wrap=!remaining.isEmpty()&&required>width-dp(narrow?32:40);
             statusLine.setOrientation(wrap?VERTICAL:HORIZONTAL);
@@ -79,7 +91,7 @@ final class HomePane extends LinearLayout {
         }
         key=data.optString("metrics");
         if(!key.equals(statsKey)){statsKey=key;replace(stats,metrics(data.optJSONArray("metrics")));}
-        key=data.optString("timeline")+"|"+data.optString("emptyTitle")+"|"+data.optString("emptySub");
+        key=data.optString("timeline")+"|"+data.optString("emptyTitle")+"|"+data.optString("emptySub")+"|"+data.optString("emptyAction");
         if(!key.equals(dayKey)){dayKey=key;replace(day,today(data));}
     }
 
@@ -115,10 +127,11 @@ final class HomePane extends LinearLayout {
         int[] colors=ui.night()?new int[]{0xff14498e,0xff273e93,0xff473580}:new int[]{0xff1561ca,0xff2653c3,0xff5044b7};
         GradientDrawable gradient=new GradientDrawable(GradientDrawable.Orientation.TL_BR,colors);
         gradient.setCornerRadius(dp(26));shell.setBackground(gradient);shell.setClipToOutline(true);
-        ImageView dial=Glyph.icon(ui,"clock-3",0x18ffffff,154);
+        boolean login="login".equals(hero.optString("state"));
+        ImageView dial=Glyph.icon(ui,login?"graduation-cap":"clock-3",0x18ffffff,154);
         FrameLayout.LayoutParams edge=new FrameLayout.LayoutParams(dp(154),dp(154),Gravity.BOTTOM|Gravity.END);
         edge.rightMargin=-dp(33);edge.bottomMargin=-dp(41);shell.addView(dial,edge);
-        LinearLayout copy=ui.column();ui.pad(copy,narrow?16:20,18);
+        LinearLayout copy=ui.column();ui.pad(copy,narrow?16:20,16);
         LinearLayout status=ui.row();status.setBaselineAligned(false);statusLine=status;phaseBadge=null;
         String label=hero.optString("label");
         if(!label.isEmpty()){
@@ -133,19 +146,36 @@ final class HomePane extends LinearLayout {
         if(!title.isEmpty())ui.place(copy,text(title,narrow?21:23,Color.WHITE,true),11);
         String teacher=hero.optString("teacher"),time=hero.optString("time");
         if(!teacher.isEmpty())heroLine(copy,"user-round",teacher,10);
-        if(!time.isEmpty())heroLine(copy,"clock",time,8);
         String where=join(hero.optString("room"),hero.optString("campus"));
-        if(!where.isEmpty())heroLine(copy,"map-pin",where,8);
+        if(!time.isEmpty()&&!where.isEmpty()){
+            TextView when=heroText("clock",time),place=heroText("map-pin",where);
+            float space=when.getPaint().measureText(time)+place.getPaint().measureText(where)+dp(66);
+            if(!narrow&&space<width-dp(40)){
+                LinearLayout meta=ui.row();meta.setBaselineAligned(false);
+                meta.addView(when,ui.lp(-2,-2));side(meta,place,16);ui.place(copy,meta,10);
+            }else{
+                ui.place(copy,when,8);ui.place(copy,place,8);
+            }
+        }else if(!time.isEmpty())heroLine(copy,"clock",time,8);
+        else if(!where.isEmpty())heroLine(copy,"map-pin",where,8);
         String hint=hero.optString("hint");
-        if(!hint.isEmpty())ui.place(copy,text(hint,14,0xfff2f7ff,false),9);
+        if(!hint.isEmpty()&&login){
+            TextView call=text(hint,14,Color.WHITE,true);
+            Glyph.prefix(call,"chevron-right",dp(16),dp(5));ui.pad(call,12,8);
+            call.setBackground(ui.round(0x28ffffff,22,0));
+            LinearLayout.LayoutParams lp=ui.lp(-2,-2);lp.topMargin=dp(12);copy.addView(call,lp);
+        }else if(!hint.isEmpty())ui.place(copy,text(hint,14,0xfff2f7ff,false),9);
         shell.addView(copy,new FrameLayout.LayoutParams(-1,-2));
         ui.tap(shell,hero.optString("action"));
         return shell;
     }
     private void heroLine(LinearLayout parent,String glyph,String value,int gap){
+        ui.place(parent,heroText(glyph,value),gap);
+    }
+    private TextView heroText(String glyph,String value){
         TextView line=text(value,14,0xfff4f8ff,false);
         Glyph.prefix(line,glyph,dp(16),dp(7));line.setFontFeatureSettings("tnum");
-        ui.place(parent,line,gap);
+        return line;
     }
 
     private View metrics(JSONArray items){
@@ -172,7 +202,7 @@ final class HomePane extends LinearLayout {
     }
     private View metric(JSONObject info){
         LinearLayout box=ui.column();if(info==null)return box;
-        ui.pad(box,narrow?9:13,11);box.setGravity(Gravity.CENTER_VERTICAL);
+        ui.pad(box,narrow?9:13,10);box.setGravity(Gravity.CENTER_VERTICAL);
         int tone=info.optInt("tone"),accent=ui.front(tone);
         LinearLayout label=ui.row();
         ImageView icon=Glyph.icon(ui,info.optString("glyph"),accent,16);
@@ -203,14 +233,18 @@ final class HomePane extends LinearLayout {
         full.setCompoundDrawablesRelative(null,null,Glyph.from(ui.host,"chevron-right",ui.blue,dp(16)),null);
         full.setCompoundDrawablePadding(dp(3));ui.tap(full,"homeTable");side(heading,full,8);
         box.addView(heading,ui.lp(-1,-2));
-        LinearLayout schedule=ui.column();ui.surface(schedule,24);ui.pad(schedule,narrow?12:16,6);
+        LinearLayout schedule=ui.column();ui.surface(schedule,24);ui.pad(schedule,narrow?12:16,5);
         JSONArray timeline=data.optJSONArray("timeline");
         if(timeline==null||timeline.length()==0){
             LinearLayout empty=ui.row();ui.pad(empty,2,16);
-            ImageView icon=Glyph.icon(ui,"coffee",ui.blue,23);
+            String action=data.optString("emptyAction");
+            ImageView icon=Glyph.icon(ui,action.isEmpty()?"coffee":"calendar-days",ui.blue,23);
             ui.pad(icon,11,11);icon.setBackground(ui.round(ui.pale(0),16,0));
             LinearLayout.LayoutParams lp=ui.lp(dp(46),dp(46));lp.rightMargin=dp(13);empty.addView(icon,lp);
             empty.addView(ui.titleBlock(data.optString("emptyTitle"),data.optString("emptySub"),16),ui.flex(-2));
+            if(!action.isEmpty()){
+                side(empty,Glyph.icon(ui,"chevron-right",ui.blue,16),8);ui.tap(empty,action);
+            }
             schedule.addView(empty,ui.lp(-1,-2));
         }else for(int i=0;i<timeline.length();i++){
             JSONObject course=timeline.optJSONObject(i);
@@ -240,7 +274,7 @@ final class HomePane extends LinearLayout {
         rail.addView(before,new LinearLayout.LayoutParams(stroke,0,1));
         point.setBackground(ui.round(dot,6,0));rail.addView(point,ui.lp(dp(9),dp(9)));
         rail.addView(after,new LinearLayout.LayoutParams(stroke,0,1));row.addView(rail,ui.lp(dp(narrow?24:31),-1));
-        LinearLayout copy=ui.column();ui.pad(copy,0,13);
+        LinearLayout copy=ui.column();ui.pad(copy,0,10);
         copy.addView(text(data.optString("name"),16,ended?ui.muted:ui.ink,true),ui.lp(-1,-2));
         String where=join(data.optString("room"),data.optString("campus"));
         if(!where.isEmpty())ui.place(copy,text(where,13,ui.muted,false),4);

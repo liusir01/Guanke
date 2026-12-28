@@ -38,6 +38,12 @@ final class NativeUI extends FrameLayout {
     private View content,mask,sheet;
     Bitmap sheetImage,buttonImage;
     private AgendaPane agenda;
+    // Keep only the small, collapsed dashboard across a trip to another tab.
+    // Never keep its expanded list, or reuse a surface across data revisions.
+    private AgendaPane parkedHome;
+    private View parkedPage;
+    private String parkedKey;
+    private void dropHome(){parkedPage=null;parkedHome=null;parkedKey=null;}
     private String lastView="",lastSection="";
     private int lastDate;
     private WeekPager weekPager;
@@ -60,7 +66,7 @@ final class NativeUI extends FrameLayout {
         bottomSafe=bottom;keyboard=ime;
         setPadding(left,top,right,0);
         if(shape){
-            positionBar();
+            dropHome();positionBar();
             if(mask!=null){FrameLayout.LayoutParams dim=(FrameLayout.LayoutParams)mask.getLayoutParams();dim.setMargins(-left,-top,-right,0);mask.setLayoutParams(dim);}
             if(last!=null){signature="";panelSignature="";post(()->{if(!destroyed)apply(last);});}
         }
@@ -156,6 +162,9 @@ final class NativeUI extends FrameLayout {
     void tap(View v,String action){
         if(action==null||action.isEmpty())return;
         v.setOnClickListener(view->send(action));
+        touchFeedback(v);
+    }
+    void touchFeedback(View v){
         v.setFocusable(true);
         v.setOnTouchListener((view,e)->{
             int type=e.getActionMasked();
@@ -256,20 +265,28 @@ final class NativeUI extends FrameLayout {
         String tab=model.optString("tab","agenda");
         JSONObject modal=model.optJSONObject("modal");
         JSONObject home=model.optJSONObject("home");
-        String id=tab+"|"+model.optString("title")+"|"+model.optString("sub")+"|"+model.optString("action")
-            +"|"+model.optString("actionLabel")+"|"+model.optString("week")+"|"+model.optString("rows");
+        int session=model.optInt("session");
+        boolean sameData=!changedTheme&&session>0&&before!=null&&before.optInt("session")==session;
+        if(!sameData)dropHome();
+        String id;
         if(tab.equals("agenda")&&home!=null){
             // A minute tick must not replace the list or interrupt a scroll.
             id="agenda|"+home.optBoolean("expanded")+"|"+model.optString("action")+"|"+model.optString("actionLabel")
-                +"|"+(home.optBoolean("expanded")?model.optString("rows"):"");
+                +"|"+(home.optBoolean("expanded")||model.optJSONArray("rows")!=null&&model.optJSONArray("rows").length()>0?model.optString("rows"):"");
             if(agenda!=null&&!changedTheme&&id.equals(signature))agenda.refresh(home);
-        }
+        }else id=tab+"|"+model.optString("title")+"|"+model.optString("sub")+"|"+model.optString("action")
+            +"|"+model.optString("actionLabel")+"|"+model.optString("week")+"|"+model.optString("rows");
         if(!changedTheme&&!id.equals(signature)&&updateInspector(before,model))signature=id;
         if(!id.equals(signature)||changedTheme){
             int prev=Arrays.asList(tabs).indexOf(active),now=Arrays.asList(tabs).indexOf(tab);
             boolean turn=!active.isEmpty()&&!active.equals(tab);
             int y=mainScroll!=null&&!turn?mainScroll.getScrollY():0;
-            View old=content;active=tab;signature=id;
+            View old=content;
+            if(turn&&sameData&&agenda!=null&&before.optJSONObject("home")!=null&&
+                    !before.optJSONObject("home").optBoolean("expanded")&&!signature.isEmpty()){
+                parkedHome=agenda;parkedKey=signature;parkedPage=old;
+            }
+            active=tab;signature=id;
             JSONObject nextWeek=model.optJSONObject("week");
             String mode=nextWeek==null?tab:nextWeek.optBoolean("daily")?"day":"week";
             boolean overview=nextWeek!=null&&nextWeek.optBoolean("overview");
@@ -325,6 +342,16 @@ final class NativeUI extends FrameLayout {
         boolean high=landscapeTablet(),split=high&&wk!=null&&!wk.optBoolean("daily");
         if(tab.equals("agenda")){
             mainScroll=null;
+            JSONObject home=model.optJSONObject("home");
+            if(home!=null&&parkedPage!=null&&parkedPage.getParent()==null&&signature.equals(parkedKey)){
+                View page=parkedPage;agenda=parkedHome;dropHome();
+                page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                page.setAlpha(1f);page.setTranslationX(0);page.setTranslationY(0);
+                page.setScaleX(1f);page.setScaleY(1f);
+                agenda.refresh(home);
+                return page;
+            }
+            dropHome();
             agenda=new AgendaPane(this,model,inset,bottomSafe+dp(high?16:96),agenda);
             FrameLayout centered=new FrameLayout(host);
             centered.addView(agenda,new FrameLayout.LayoutParams(AgendaPane.pageWidth(this),-1,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
@@ -952,9 +979,9 @@ final class NativeUI extends FrameLayout {
     }
     @Override protected void onSizeChanged(int w,int h,int ow,int oh){
         super.onSizeChanged(w,h,ow,oh);
-        if(w!=ow||h!=oh&&keyboard==0)sheetImage=buttonImage=null;
+        if(w!=ow||h!=oh&&keyboard==0){dropHome();sheetImage=buttonImage=null;}
         if(w>0&&(w!=ow||h!=oh))positionBar();
         if(last!=null&&w>0&&(w!=ow||h!=oh&&sheet==null)){signature="";panelSignature="";post(()->{if(!destroyed)apply(last);});}
     }
-    void dispose(){destroyed=true;studyRows.clear();bar.release();last=null;sheetImage=buttonImage=null;}
+    void dispose(){destroyed=true;dropHome();studyRows.clear();bar.release();last=null;sheetImage=buttonImage=null;}
 }

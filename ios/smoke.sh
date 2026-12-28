@@ -67,6 +67,9 @@ shutdown_sim() {
     selected=""
 }
 trap shutdown_sim EXIT
+# The simulated app can download the previous public file into its own
+# temporary directory. Never send it to an external share destination.
+sample="$(python3 -c 'import json; d=json.load(open("docs/latest.json")); print(json.dumps({k:d[k] for k in ("draft","prerelease","tag_name","assets")},separators=(",",":")) )')"
 xcrun simctl list devices available -j > "$tmp/devices.json"
 for kind in iPad iPhone; do
     selected="$(python3 - "$kind" "$tmp/devices.json" <<'PY'
@@ -100,7 +103,7 @@ PY
         # watchdog. If the app recovered successfully, repeat once in a
         # new container. Still require a real file boot AND a memory boot.
         for pass in 1 2; do
-            SIMCTL_CHILD_GUANKE_MEMORY_BOOT="$network" SIMCTL_CHILD_GUANKE_NETWORK="$network" SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
+            SIMCTL_CHILD_GUANKE_ASSET="$sample" SIMCTL_CHILD_GUANKE_MEMORY_BOOT="$network" SIMCTL_CHILD_GUANKE_NETWORK="$network" SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
             for ((i=0; i<105; ++i)); do
                 if [[ -s "$result" ]]; then break; fi
                 sleep 1
@@ -135,6 +138,14 @@ PY
                 sips -Z 1050 "$frame" --out "$out/$kind-$run-$view.png" >/dev/null
             fi
         done
+        if [[ "$run" == fresh ]]; then
+            for view in accessible plan board; do
+                frame="$container/Documents/gk-$view.png"
+                if [[ "$view" == board && ! -s "$frame" ]]; then continue; fi
+                test -s "$frame"
+                cp "$frame" "$out/$kind-$run-$view.png"
+            done
+        fi
         if [[ "$network" == 1 ]]; then
             net="$container/Documents/gk-network.txt"
             for ((i=0; i<66; ++i)); do
@@ -144,6 +155,16 @@ PY
             if [[ -s "$result" ]] && grep -q '^failed ' "$result"; then cat "$result"; exit 1; fi
             if [[ -s "$net" ]]; then
                 echo "$kind: $(cat "$net")"
+                handoff="$container/Documents/gk-share.txt"
+                for ((i=0; i<48; ++i)); do
+                    if [[ -s "$handoff" ]]; then break; fi
+                    sleep 1
+                done
+                if [[ -s "$handoff" ]]; then
+                    echo "$kind: $(cat "$handoff")"
+                else
+                    echo "$kind: public IPA share handoff unconfirmed"
+                fi
             else
                 echo "$kind: no school network result"
             fi

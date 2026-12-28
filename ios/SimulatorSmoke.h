@@ -52,7 +52,14 @@
     NSString *hook=@";(()=>{if(!demo||broken||db.terms.length||GKPlanner.active())return;"
         "let fixture=null,phase='dashboard';"
         "window.__gkSmokeTerm=step=>{"
-        "if(step!==phase||broken||db.terms.length||tab!=='agenda'||GKPlanner.active())return false;"
+        "if(broken||db.terms.length||tab!=='agenda'||GKPlanner.active())return false;"
+        "if(step==='onlyPlan'&&phase==='restore'&&demo&&fixture){"
+        "const stamp=K.now(),term={...fixture,courses:[],events:[{id:K.uid(),date:stamp.date,name:'社团例会',"
+        "begin:'17:00',end:'18:30',kind:'活动',room:'活动中心',color:1}]};"
+        "const home=GKDashboard.build({term,items:K.slots(term),study:{},stamp:{date:stamp.date,time:'16:50'},calendar:GKCalendar});"
+        "if(home.timeline.length||home.emptyAction!=='detail:'+term.events[0].id||home.metrics[0].value!=='0 节')return null;"
+        "return JSON.stringify({version:3,tab:'agenda',filter:'smokePlan',home,rows:[],theme:db.theme||'auto'});}"
+        "if(step!==phase)return false;"
         "if(step==='finish'){"
         "if(t!==fixture||demo)return false;"
         "selectData();lastPreview=items;fixture=null;delete window.__gkSmokeTerm;return demo&&!db.terms.length;}"
@@ -98,6 +105,63 @@
         [self gkSmokeWrite:@"failed native dashboard"];return;
     }
     [self gkSmokeCapture:@"gk-dashboard.png"];
+    if([NSProcessInfo.processInfo.environment[@"GUANKE_NETWORK"] isEqualToString:@"1"]){
+        [self gkSmokeResumeSchedule];return;
+    }
+    // Request a real full-scene rotation. A second, independent XCUITest
+    // checks the landscape action and navigation on the clean launch screen.
+    if(UIDevice.currentDevice.userInterfaceIdiom==UIUserInterfaceIdiomPad){
+        [self gkSmokeOrientation:UIInterfaceOrientationMaskLandscapeLeft];
+        [self performSelector:@selector(gkSmokeWideHome) withObject:nil afterDelay:2.1];
+    }else [self gkSmokeAccessibility];
+}
+- (void)gkSmokeOrientation:(UIInterfaceOrientationMask)mask {
+    UIWindowSceneGeometryPreferencesIOS *request=[[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask];
+    [self.view.window.windowScene requestGeometryUpdateWithPreferences:request errorHandler:^(NSError *e){
+        NSLog(@"Dashboard scene rotation was unavailable (%ld)",(long)e.code);
+    }];
+}
+- (void)gkSmokeWideHome {
+    if(self.view.bounds.size.width>self.view.bounds.size.height&&[self.nativeUI.agendaSelection isEqualToString:@"smokeToday"])
+        [self gkSmokeCapture:@"gk-board.png"];
+    [self gkSmokeOrientation:UIInterfaceOrientationMaskPortrait];
+    [self performSelector:@selector(gkSmokeAccessibility) withObject:nil afterDelay:1.8];
+}
+- (void)gkSmokeAccessibility {
+    UIViewController *child=self.nativeUI.controller;
+    child.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+    if(@available(iOS 17.0,*)){
+        child.traitOverrides.preferredContentSizeCategory=UIContentSizeCategoryExtraExtraExtraLarge;
+    }else{
+        [self setOverrideTraitCollection:[UITraitCollection traitCollectionWithPreferredContentSizeCategory:UIContentSizeCategoryExtraExtraExtraLarge] forChildViewController:child];
+    }
+    [self performSelector:@selector(gkSmokeLargeHome) withObject:nil afterDelay:1.15];
+}
+- (void)gkSmokeLargeHome {
+    UIViewController *child=self.nativeUI.controller;
+    if(!self.nativeUI.homeReady||child.traitCollection.userInterfaceStyle!=UIUserInterfaceStyleDark||
+       ![child.traitCollection.preferredContentSizeCategory isEqual:UIContentSizeCategoryExtraExtraExtraLarge]){
+        [self gkSmokeWrite:@"failed home appearance or type change"];return;
+    }
+    [self gkSmokeCapture:@"gk-accessible.png"];
+    child.overrideUserInterfaceStyle=UIUserInterfaceStyleUnspecified;
+    if(@available(iOS 17.0,*)){
+        child.traitOverrides.preferredContentSizeCategory=self.traitCollection.preferredContentSizeCategory;
+    }else [self setOverrideTraitCollection:nil forChildViewController:child];
+    [self.local evaluateJavaScript:@"window.__gkSmokeTerm('onlyPlan')" completionHandler:^(id raw,NSError *error){
+        if(error||![raw isKindOfClass:NSString.class]){[self gkSmokeWrite:@"failed activity day projection"];return;}
+        [self.nativeUI apply:raw];
+        [self performSelector:@selector(gkSmokeOnlyPlan) withObject:nil afterDelay:1.0];
+    }];
+}
+- (void)gkSmokeOnlyPlan {
+    if(!self.nativeUI.homeReady||![self.nativeUI.agendaSelection isEqualToString:@"smokePlan"]){
+        [self gkSmokeWrite:@"failed home with a personal activity"];return;
+    }
+    [self gkSmokeCapture:@"gk-plan.png"];
+    [self gkSmokeResumeSchedule];
+}
+- (void)gkSmokeResumeSchedule {
     [self.local evaluateJavaScript:@"window.__gkSmokeTerm('restore')" completionHandler:^(id ok,NSError *error){
         if(error||![ok boolValue]){[self gkSmokeWrite:@"failed restore after dashboard"];return;}
         [self.nativeUI smoke:@"tab:table"];
@@ -367,6 +431,37 @@
         NSString *updates=code==1?@"public release version verified":code==2?@"release rate limited":code==3?@"release check timed out":code==4?@"release check failed":code==5?@"mirror metadata received, published version behind build":@"public release version not confirmed";
         NSString *result=[NSString stringWithFormat:@"%@, %@",value,updates];
         [result writeToURL:[dir URLByAppendingPathComponent:@"gk-network.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        [self performSelector:@selector(gkSmokeFetchPublishedIPA:) withObject:@0 afterDelay:1];
     }];
     if(self.inSync){[self emit:@"cancel"];[self removeSite];}
+}
+- (void)gkSmokeFetchPublishedIPA:(NSNumber *)attempt {
+    // CI supplies only the repository's last public release descriptor.
+    // Pass the same fixed-origin transfer through releaseCommand and check
+    // for the real system sheet without selecting an app or sending a file.
+    if(self.inSync||self.site||self.releaseBusy||self.presentedViewController){
+        if(attempt.integerValue<9)
+            [self performSelector:_cmd withObject:@(attempt.integerValue+1) afterDelay:1];
+        return;
+    }
+    NSData *data=[NSProcessInfo.processInfo.environment[@"GUANKE_ASSET"] dataUsingEncoding:NSUTF8StringEncoding];
+    NSDictionary *release=data?GKReleaseMetadata(data):nil;
+    NSDictionary *ipa=[release[@"assets"] firstObject];
+    if(!ipa)return;
+    NSString *version=[str(release[@"tag_name"]) substringFromIndex:1];
+    [self releaseCommand:@{@"cmd":@"download",@"v":version,@"size":ipa[@"size"],
+        @"hash":[str(ipa[@"digest"]) substringFromIndex:7],@"assetId":ipa[@"id"]?:@0,@"id":@917364}];
+    [self performSelector:@selector(gkSmokePublicShare:) withObject:@0 afterDelay:1.5];
+}
+- (void)gkSmokePublicShare:(NSNumber *)attempt {
+    UIViewController *owner=self;
+    while(owner.presentedViewController)owner=owner.presentedViewController;
+    BOOL presented=[owner isKindOfClass:UIActivityViewController.class]&&owner.view.window!=nil;
+    if(!presented&&attempt.integerValue<38&&(self.releaseBusy||attempt.integerValue<4)){
+        [self performSelector:_cmd withObject:@(attempt.integerValue+1) afterDelay:1];
+        return;
+    }
+    NSString *status=presented?@"verified public IPA, system share sheet visible, no destination selected":@"public IPA handoff unavailable";
+    NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    [status writeToURL:[dir URLByAppendingPathComponent:@"gk-share.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }

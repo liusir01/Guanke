@@ -21,20 +21,24 @@
  }
  // The term can contain thousands of slots. Find today's first index
  // directly in the sorted projection instead of filtering it on every tick.
- function onDate(items,date){
+ function onDate(items,date,time){
   let low=0,high=items.length
   while(low<high){
    const mid=(low+high)>>>1
    if(items[mid].date<date)low=mid+1;else high=mid
   }
   const courses=[]
+  let plan=null
   for(let i=low;i<items.length;i++){
    const x=items[i]
-   if(x.event)continue
-   if(x.date!==date)return {courses,next:x}
+   if(x.event){
+    if(!plan&&x.date===date&&x.end>time)plan=x
+    continue
+   }
+   if(x.date!==date)return {courses,plan,next:x}
    courses.push(x)
   }
-  return {courses,next:null}
+  return {courses,plan,next:null}
  }
  function nearestExam(term,study,stamp,period){
   let best=null
@@ -61,7 +65,7 @@
   const isExam=within&&period&&period.start===(demo?period.start:term.start)&&date<=period.end&&calendar?.academic?.(date)?.includes('复习考试')
   const dayNote=mark.off?mark.holiday:mark.campus||''
   const weekLabel=[session,dayNote&&dayNote!==session?dayNote:isExam?'复习考试':''].filter(Boolean).join(' · ')
-  const slots=demo?{courses:[],next:null}:onDate(items,date)
+  const slots=demo||!within?{courses:[],next:null}:onDate(items,date,stamp.time)
   let firstUpcoming=true,remaining=0
   const timeline=slots.courses.map(x=>{
    const ended=x.end<=stamp.time,live=!ended&&x.begin<=stamp.time
@@ -73,10 +77,10 @@
     action:'detail:'+x.key,color:x.color,changed:!!(x.change||x.extra)}
   })
   const focus=slots.courses.find(x=>x.end>stamp.time)
-  const hero={state:'free',label:'今日无课',name:'今天没有课',teacher:'',time:'',room:'',campus:'',
-              countdown:'',hint:'',action:'tab:table'}
+  const hero={state:'free',label:'今日无课',name:'查看本周课表',teacher:'',time:'',room:'',campus:'',
+              countdown:'',hint:'',action:'homeTable'}
   if(demo){
-   Object.assign(hero,{state:'login',label:'欢迎使用莞课',name:busy?'正在同步课表':loginAction==='import'?'导入课表，查看今天的课':'登录教务，查看今天的课',
+   Object.assign(hero,{state:'login',label:'欢迎使用莞课',name:busy?'正在同步课表':loginAction==='import'?'从课表备份开始':'查看今天的课与学业进度',
     hint:busy?'查看进度':loginAction==='import'?'导入课表':'登录教务',action:busy?syncAction:loginAction})
   }else{
    if(!within)Object.assign(hero,{state:'outside',label:session,name:n<1?md(term.start,true)+' 开学':'切换到其他学期',action:'terms'})
@@ -85,18 +89,15 @@
     const remainingTime=duration(mins(live?focus.end:focus.begin)-minute)
     Object.assign(hero,{state:live?'active':'next',label:live?'正在上课':'即将上课',
      countdown:(live?'距下课 ':'距上课 ')+remainingTime})
-   }else if(timeline.length)Object.assign(hero,{state:'ended',label:'今日课程结束',name:'今天的课已上完'})
+   }else if(timeline.length)Object.assign(hero,{state:'ended',label:'今日课程结束'})
    else if(!term.courses.length)Object.assign(hero,{state:'manual',label:'我的课表',name:'还没有排课',hint:'添加课程',action:'newCourse'})
-   const target=focus||slots.next
+   const target=focus||slots.next||slots.courses[slots.courses.length-1]
    if(target){
     const when=target.date===date?'':diff(target.date,date)===1?'明天 ':'周'+DAYS[day(target.date)-1]+' '+md(target.date)+' '
     Object.assign(hero,{name:target.name,teacher:target.teacher||'',...location(target),
      time:target.begin+' – '+target.end,action:'detail:'+target.key,
      countdown:when?'下次 · '+when.trim():hero.countdown,
      hint:target.conflict?'时间冲突':target.extra?'补课':target.change?'已调课':''})
-   }else if(hero.state==='ended'){
-    hero.action='detail:'+slots.courses[slots.courses.length-1].key
-    hero.hint='查看最后一节'
    }
   }
   const data=demo?{}:study||{}
@@ -108,7 +109,7 @@
   const progress=credit&&goal&&data.required>0?Math.min(1,Math.max(0,data.earned/data.required)):-1
   const points=Number.isFinite(data.gpa)?data.gpa.toFixed(3):''
   const metrics=[
-   {id:'today',title:'今日课程',value:demo?'—':timeline.length+' 节',detail:demo?'查看课表':remaining?'剩余 '+remaining+' 节':timeline.length?'全部结束':'今天无课',
+   {id:'today',title:'今日课程',value:demo?'—':timeline.length+' 节',detail:demo?'查看课表':remaining?'剩余 '+remaining+' 节':timeline.length?'全部结束':within?'查看日课表':'切换学期',
     action:'homeToday',glyph:'calendar-days',symbol:'calendar',tone:0,progress:-1},
    {id:'exam',title:'最近考试',value:exam?.name||'—',detail:examDetail,action:exam?.action||'study:exam',
     glyph:'clipboard-check',symbol:'doc.text',tone:2,progress:-1},
@@ -118,11 +119,15 @@
     action:'study:grade',glyph:'chart-column',symbol:'chart.bar.fill',tone:3,progress:-1}
   ]
   const fetching=metrics.find(x=>reading&&x.action==='study:'+reading&&x.value==='—')
- if(fetching)fetching.detail='正在查询…'
- const emptyTitle=demo?'等待同步课表':!within?'今天不在所选学期':dayNote?dayNote+' · 今日无课':'今天没有排课'
-  const emptySub=demo?'已有课表备份也可以直接恢复':!within?'可在「我的」切换学期':'空闲时间可以安排作业或活动'
+  if(fetching)fetching.detail='正在查询…'
+  const plan=!timeline.length&&slots.plan
+  const emptyTitle=demo?(loginAction==='import'?'等待导入课表':'等待同步课表'):!within?'今天不在所选学期':
+   plan?plan.name:dayNote||'空闲的一天'
+  const emptySub=demo?'已有课表备份也可以直接恢复':!within?'可在「我的」切换学期':
+   plan?[plan.kind,plan.begin+' – '+plan.end,plan.room].filter(Boolean).join(' · '):'可以添加作业、考试或活动'
+  const emptyAction=plan?'detail:'+plan.key:''
   return {greeting:greeting(minute),dateLabel:md(date,true)+'  星期'+DAYS[day(date)-1],term:termName,weekLabel,
-   sync,syncAction,demo,busy,expanded,hero,metrics,timeline,emptyTitle,emptySub}
+   sync,syncAction,demo,busy,expanded,hero,metrics,timeline,emptyTitle,emptySub,emptyAction}
  }
  const api={build,location,duration}
  if(typeof module!=='undefined')module.exports=api

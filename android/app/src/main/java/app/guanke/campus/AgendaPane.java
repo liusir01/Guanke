@@ -2,6 +2,7 @@ package app.guanke.campus;
 
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.view.*;
 import android.widget.*;
 import org.json.*;
@@ -190,7 +191,12 @@ final class AgendaPane extends LinearLayout {
         final TextView state=ui.bounded("",12,ui.blue,true,2);
         final View dot=new View(ui.host);
         final ImageView edit;
+        final GradientDrawable dotStyle=ui.round(Color.TRANSPARENT,4,0);
+        final GradientDrawable tagStyle=ui.round(Color.TRANSPARENT,12,0);
+        private String detailAction="",editAction="";
         Item(){
+            line.setBaselineAligned(false);
+            dot.setBackground(dotStyle);state.setBackground(tagStyle);
             line.setBackground(ui.round(ui.card,21,0));ui.pad(line,10,13);
             LinearLayout time=ui.column();time.setGravity(Gravity.CENTER);
             start.setFontFeatureSettings("tnum");end.setFontFeatureSettings("tnum");
@@ -203,25 +209,24 @@ final class AgendaPane extends LinearLayout {
             if(compact){tag.topMargin=dp(5);state.setMaxWidth(Integer.MAX_VALUE);content.addView(state,tag);}
             else{tag.leftMargin=dp(6);line.addView(state,tag);}
             edit=ui.editEvent(new JSONObject());ui.addSpace(line,edit,5);
+            line.setOnClickListener(v->ui.send(detailAction));ui.touchFeedback(line);
+            edit.setOnClickListener(v->ui.send(editAction));ui.touchFeedback(edit);
         }
         void bind(JSONObject data){
             int tone=data.optInt("tone"),color=ui.statusInk(data,ui.front(tone));
             start.setText(data.optString("begin"));end.setText(data.optString("end"));
             String room=data.optString("place");title.setText(data.optString("title"));
             place.setText(room);place.setVisibility(room.isEmpty()?GONE:VISIBLE);
-            dot.setBackground(ui.round(ui.tint(tone),4,0));
+            dotStyle.setColor(ui.tint(tone));
             String label=data.optString("value");
             if(data.optBoolean("live")&&data.optInt("signal",-1)<0){label="进行中";color=ui.blue;}
             state.setText(label);state.setTextColor(color);state.setVisibility(label.isEmpty()?GONE:VISIBLE);
-            state.setBackground(ui.round(NativeUI.alpha(color,ui.night()?24:16),12,0));
-            String action=data.optString("editAction");
-            edit.setVisibility(action.isEmpty()?GONE:VISIBLE);
-            if(!action.isEmpty()){
-                edit.setContentDescription("编辑日程，"+data.optString("title"));
-                ui.tap(edit,action);
-            }
+            tagStyle.setColor(NativeUI.alpha(color,ui.night()?24:16));
+            detailAction=data.optString("action");editAction=data.optString("editAction");
+            edit.setVisibility(editAction.isEmpty()?GONE:VISIBLE);
+            if(!editAction.isEmpty())edit.setContentDescription("编辑日程，"+data.optString("title"));
+            edit.animate().cancel();edit.setScaleX(1);edit.setScaleY(1);
             line.animate().cancel();line.setScaleX(1);line.setScaleY(1);
-            ui.tap(line,data.optString("action"));
         }
     }
 }

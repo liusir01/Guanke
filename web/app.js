@@ -338,8 +338,9 @@ function agendaPage(){
   '<b>'+E(m.value)+'</b><small>'+E(m.detail)+'</small>'+(m.progress>=0?'<progress value="'+m.progress+'" max="1" aria-label="学分进度"></progress>':''),'homeMetric c'+m.tone)).join('')+'</div>'
  const courses=h.timeline.map(z=>btn(z.action,'<span class="homeTimes">'+E(z.begin)+'<small>'+E(z.end)+'</small></span>'+
   '<span class="homeLesson"><b>'+E(z.name)+'</b><small>'+E([z.campus,z.room].filter(Boolean).join(' · '))+'</small></span><span class="homeBadge">'+E(z.label)+'</span>','homeRow '+z.state)).join('')
+ const empty=courses?'':'<span><b>'+E(h.emptyTitle)+'</b><small>'+E(h.emptySub)+'</small></span>'
  const today='<section class="homeDay">'+section('课程时间轴',btn('homeTable','完整课表'+I('chevron-right',16)))+
-  (courses?'<div class="homeSteps">'+courses+'</div>':'<div class="homeEmpty">'+I('coffee',28)+'<div><b>'+E(h.emptyTitle)+'</b><small>'+E(h.emptySub)+'</small></div></div>')
+  (courses?'<div class="homeSteps">'+courses+'</div>':h.emptyAction?btn(h.emptyAction,I('calendar-days',26)+empty+I('chevron-right',16),'homeEmpty homePlan'):'<div class="homeEmpty">'+I('coffee',28)+empty+'</div>')
  const actions=btn('homePlans',I('list-checks',18)+(h.expanded?'收起安排':'全部安排'),'homeAll','','aria-expanded="'+h.expanded+'"')+
   btn(h.expanded?'add':'homeAdd',I('plus',17)+'添加'+(h.expanded?agendaSections.find(([k])=>k===agendaFilter)[1]:'安排'),'homeNew')
  return '<div class="homeBoard"><section>'+head+focus+metrics+'</section>'+today+'<div class="homeActions">'+actions+'</div>'+

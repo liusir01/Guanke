@@ -520,9 +520,29 @@ private struct TodayFocus: View {
                 Text(hero["name"]).font(.title2.bold()).fixedSize(horizontal:false,vertical:true)
             }
             if !hero["teacher"].isEmpty { Label(hero["teacher"],systemImage:"person") }
-            if !hero["time"].isEmpty { Label(hero["time"],systemImage:"clock").monospacedDigit() }
-            if !place.isEmpty { Label(place,systemImage:"mappin.and.ellipse") }
-            if !hero["hint"].isEmpty { Text(hero["hint"]).font(.subheadline).lineSpacing(3) }
+            if !hero["time"].isEmpty && !place.isEmpty {
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:14) {
+                        Label(hero["time"],systemImage:"clock").monospacedDigit()
+                        Label(place,systemImage:"mappin.and.ellipse")
+                    }.fixedSize()
+                    VStack(alignment:.leading,spacing:8) {
+                        Label(hero["time"],systemImage:"clock").monospacedDigit()
+                        Label(place,systemImage:"mappin.and.ellipse")
+                    }
+                }
+            } else if !hero["time"].isEmpty {
+                Label(hero["time"],systemImage:"clock").monospacedDigit()
+            } else if !place.isEmpty {
+                Label(place,systemImage:"mappin.and.ellipse")
+            }
+            if !hero["hint"].isEmpty {
+                if login {
+                    Label(hero["hint"],systemImage:"arrow.right.circle.fill")
+                        .font(.subheadline.weight(.semibold)).padding(.horizontal,12).padding(.vertical,8)
+                        .background(Color.white.opacity(0.16),in:Capsule())
+                } else { Text(hero["hint"]).font(.subheadline).lineSpacing(3) }
+            }
         }.font(.subheadline).foregroundStyle(Color.white).multilineTextAlignment(.leading)
             .padding(18).frame(maxWidth:.infinity,alignment:.leading)
             .background(alignment:.bottomTrailing) {
@@ -546,6 +566,7 @@ private struct TodayFocus: View {
 
 private struct TodayMetric: View {
     @EnvironmentObject private var app:Campus
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @ScaledMetric(relativeTo:.subheadline) private var diameter:CGFloat=30
     let metric:Entry
     private var symbol:String {
@@ -567,6 +588,8 @@ private struct TodayMetric: View {
                 Text(metric["title"]).font(.subheadline.weight(.medium))
             }
             Text(metric["value"]).font(.title3.bold()).monospacedDigit()
+                .contentTransition(reduced ? .identity:.opacity)
+                .animation(reduced ? nil:.easeOut(duration:0.17),value:metric["value"])
             if !metric["detail"].isEmpty { Text(metric["detail"]).font(.caption).foregroundStyle(.secondary) }
             if progress>=0 { ProgressView(value:min(1,progress)).tint(accent).controlSize(.small) }
         }.multilineTextAlignment(.leading).padding(13)
@@ -585,6 +608,25 @@ private struct TodaySchedule: View {
     @Environment(\.dynamicTypeSize) private var type
     let home:Entry
     let screen:Entry
+    private var emptyState:some View {
+        let plan = !home["emptyAction"].isEmpty
+        let tint = plan ? Color.accentColor:Color.orange
+        return HStack(spacing:12) {
+            Image(systemName:plan ? "calendar":"sun.max").font(.title).foregroundStyle(tint)
+                .frame(width:48,height:48).background(tint.opacity(0.1),in:Circle())
+                .accessibilityHidden(true)
+            VStack(alignment:.leading,spacing:5) {
+                Text(home["emptyTitle"]).font(.headline)
+                if !home["emptySub"].isEmpty {
+                    Text(home["emptySub"]).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            if plan {
+                Image(systemName:"chevron.right").font(.footnote.bold())
+                    .foregroundStyle(Color.accentColor).accessibilityHidden(true)
+            }
+        }.multilineTextAlignment(.leading).padding(16).surface()
+    }
     var body:some View {
         let timeline=home.items("timeline")
         let expanded=home.flag("expanded")
@@ -604,17 +646,11 @@ private struct TodaySchedule: View {
                 }
             }
             if timeline.isEmpty {
-                HStack(spacing:12) {
-                    Image(systemName:"sun.max").font(.title).foregroundStyle(Color.orange)
-                        .frame(width:48,height:48).background(Color.orange.opacity(0.1),in:Circle())
-                        .accessibilityHidden(true)
-                    VStack(alignment:.leading,spacing:5) {
-                        Text(home["emptyTitle"]).font(.headline)
-                        if !home["emptySub"].isEmpty {
-                            Text(home["emptySub"]).font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }
-                }.frame(maxWidth:.infinity,alignment:.leading).padding(16).surface()
+                if home["emptyAction"].isEmpty { emptyState }
+                else {
+                    Button { app.tap(home["emptyAction"]) } label: { emptyState }
+                        .buttonStyle(.plain)
+                }
             } else {
                 VStack(spacing:0) {
                     ForEach(timeline.indices,id:\.self) { i in

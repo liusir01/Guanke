@@ -358,7 +358,11 @@ a.inline{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
 .homeActions+.full{margin-top:.9rem}
 .homeNew{background:var(--primary);color:#fff}
 .homeEmpty{gap:1rem;padding:1.17rem}
-.homeEmpty svg{color:var(--blue)}
+.homeEmpty svg{color:var(--blue);flex:none}
+.homeEmpty span{display:grid;gap:.25rem;min-width:0;overflow-wrap:anywhere}
+.homeEmpty small{color:var(--soft)}
+.homeEmpty.homePlan{width:100%;text-align:left;color:var(--ink)}
+.homePlan span{flex:1}
 @media(max-width:22rem){
  .homeHead{grid-template-columns:1fr 44px}
  .homeHead>small{grid-column:1/-1}
