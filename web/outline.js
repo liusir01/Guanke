@@ -233,7 +233,10 @@ window.GKOutline=(()=>{
  function back(){
   if(selected>=0||schoolList){selected=-1;schoolList=false;page();return true}
   if(poolQuery){query=poolQuery;poolQuery='';limit=12;page();return true}
-  if(origin){detail(origin);return true}
+  if(origin){
+   if(window.GKPanelTrail?.has())return false
+   detail(origin);return true
+  }
   if(query){open();return true}
   return false
  }

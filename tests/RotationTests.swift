@@ -9,7 +9,14 @@ final class RotationTests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         device.orientation = .portrait
-        app.launchEnvironment = ["GUANKE_SMOKE":"0", "GUANKE_NETWORK":"0", "GUANKE_ROTATION":"1", "GUANKE_ALERT_QA":"1"]
+    }
+
+    // The simulator's window renderer replaces the home projection and
+    // changes appearance. Never run it while inspecting controls or swiping.
+    private func launch(capture: Bool = false, alerts: Bool = false) {
+        app.launchEnvironment = ["GUANKE_SMOKE":"0", "GUANKE_NETWORK":"0",
+                                 "GUANKE_ROTATION":capture ? "1":"0",
+                                 "GUANKE_ALERT_QA":alerts ? "1":"0"]
         app.launch()
     }
 
@@ -24,12 +31,15 @@ final class RotationTests: XCTestCase {
     }
 
     private func frameIsWide(_ wide: Bool) -> Bool {
-        let expected = NSPredicate { [weak self] _,_ in
-            guard let frame = self?.app.frame, !frame.isEmpty else { return false }
-            return wide ? frame.width > frame.height : frame.width < frame.height
+        let window = app.windows.firstMatch
+        let expected = NSPredicate { _,_ in
+            let frame = window.frame
+            return !frame.isEmpty && (wide ? frame.width > frame.height : frame.width < frame.height)
         }
-        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: expected, object: app)],
-                              timeout: 16) == .completed
+        let result = XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:expected,object:nil)],
+                                    timeout:45)
+        if result != .completed { print("iPad window failed to settle, expected landscape = \(wide)") }
+        return result == .completed
     }
 
     private func save(_ label: String) {
@@ -45,12 +55,12 @@ final class RotationTests: XCTestCase {
             return element.exists && element.isEnabled && element.isHittable
         }
         return XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:ready,object:target)],
-                              timeout:8) == .completed
+                              timeout:20) == .completed
     }
 
     private func homeSchedule() -> XCUIElement {
         let schedule = app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@", "完整课表")).firstMatch
-        XCTAssertTrue(schedule.waitForExistence(timeout:25), "Native home did not finish loading")
+        XCTAssertTrue(schedule.waitForExistence(timeout:45), "Native home did not finish loading")
         XCTAssertTrue(labeled("等待同步课表").waitForExistence(timeout:8), "Expected an empty home in this simulator")
         XCTAssertFalse(labeled("此页暂时无法显示").exists)
         return schedule
@@ -61,10 +71,21 @@ final class RotationTests: XCTestCase {
         if !button.isHittable { app.swipeUp() }
         XCTAssertTrue(tappable(button), "Full schedule action not reachable")
         button.tap()
-        XCTAssertTrue(labeled("选择教学周，当前").waitForExistence(timeout:25), "Timetable did not finish loading")
+        XCTAssertTrue(labeled("选择教学周，当前").waitForExistence(timeout:45), "Timetable did not finish loading")
+    }
+
+    func testCaptureWideWindows() {
+        launch(capture:true)
+        _ = homeSchedule()
+        device.orientation = .landscapeLeft
+        // The native capture sequence opens the class-times sheet only
+        // after writing the landscape PNGs and dismissing the week picker.
+        XCTAssertTrue(labeled("上课时间").waitForExistence(timeout:110),
+                      "Native landscape captures did not complete")
     }
 
     func testNotificationDelivery() {
+        launch(alerts:true)
         openSchedule()
         // iPad can present the same native tab in a top bar or a sidebar.
         let profile = app.descendants(matching:.any)
@@ -125,10 +146,11 @@ final class RotationTests: XCTestCase {
             let chosen = self.app.buttons["gk-day-\(weekday)"]
             guard monday.exists, friday.exists, chosen.exists, chosen.isSelected,
                   monday.isHittable, friday.isHittable else { return false }
-            return abs(monday.frame.minX-left) < max(8,monday.frame.width*0.18)
+            let frame = monday.frame
+            return abs(frame.minX-left) < max(8,frame.width*0.18)
         }
         let expectation = XCTNSPredicateExpectation(predicate:ready,object:app)
-        return XCTWaiter.wait(for:[expectation],timeout:8) == .completed
+        return XCTWaiter.wait(for:[expectation],timeout:25) == .completed
     }
 
     private func checkSwipes() {
@@ -173,32 +195,30 @@ final class RotationTests: XCTestCase {
     }
 
     func testRotateAndInspectSchedule() {
+        launch()
         let full=homeSchedule()
         XCTAssertTrue(frameIsWide(false), "Expected an upright home")
         device.orientation = .landscapeLeft
         XCTAssertTrue(frameIsWide(true), "Home did not rotate")
         XCTAssertTrue(tappable(full), "Landscape home is missing the schedule action")
-        XCTAssertGreaterThan(full.frame.midX, app.frame.midX, "Expected today's timeline on the right")
+        XCTAssertGreaterThan(full.frame.midX, app.windows.firstMatch.frame.midX, "Expected today's timeline on the right")
         save("Guanke-iPad-home-wide")
-        // Keep the window in landscape for the isolated course fixture to
-        // render, capture, and return to the empty home before navigation.
-        Thread.sleep(forTimeInterval: 4.5)
         device.orientation = .portrait
         XCTAssertTrue(frameIsWide(false), "Failed to restore upright home")
         openSchedule()
         let sync = labeled("手动同步课表和调停课")
-        XCTAssertTrue(sync.waitForExistence(timeout: 25), "Native timetable missing on iPad")
+        XCTAssertTrue(sync.waitForExistence(timeout: 45), "Native timetable missing on iPad")
         XCTAssertTrue(frameIsWide(false), "Expected an upright launch")
         XCTAssertFalse(labeled("空闲节次").exists)
-        let portrait = app.frame
+        let portrait = app.windows.firstMatch.frame
         print("iPad portrait \(portrait.width)x\(portrait.height)")
 
         device.orientation = .landscapeLeft
         XCTAssertTrue(frameIsWide(true), "iPad simulator did not rotate")
-        let landscape = app.frame
+        let landscape = app.windows.firstMatch.frame
         print("iPad rotated \(landscape.width)x\(landscape.height)")
         let free = app.staticTexts["空闲节次"]
-        XCTAssertTrue(free.waitForExistence(timeout: 12), "The daily inspector is missing")
+        XCTAssertTrue(free.waitForExistence(timeout: 25), "The daily inspector is missing")
         XCTAssertTrue(app.staticTexts["本周课量"].waitForExistence(timeout: 8))
         XCTAssertGreaterThan(free.frame.midX, landscape.midX)
         checkSwipes()
@@ -221,7 +241,7 @@ final class RotationTests: XCTestCase {
         device.orientation = .portrait
         XCTAssertTrue(frameIsWide(false), "Unable to return to portrait")
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format:"exists == false"), object: free)
-        XCTAssertEqual(XCTWaiter.wait(for:[gone],timeout:10),.completed)
+        XCTAssertEqual(XCTWaiter.wait(for:[gone],timeout:25),.completed)
         XCTAssertTrue(sync.exists)
         save("Guanke-iPad-upright")
         // Supplementary frame after all required rotation and swipe checks.

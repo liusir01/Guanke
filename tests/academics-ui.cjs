@@ -39,7 +39,11 @@ for(const engine of ['chromium','webkit'])test(engine+' · 学业概览、试算
  a.match(await view(),/学业概览/);a.deepEqual((await rows())[0].choices.map(c=>c.value),['—','—','—']);a.match(await view(),/暂无可显示的近期事项/)
  await tap('academic:plans');a.match(await view(),/毕业预检/)
  await tap('academic:forecast');a.match(await view(),/查询课程成绩/)
+ a.equal(await p.evaluate(()=>model.modal.back),true)
+ await tap('nativeBack')
+ a.equal(await p.evaluate(()=>model.modal.title),'学业规划')
  await tap('close')
+ a.equal(await p.evaluate(()=>model.modal),null)
  await p.evaluate(()=>{
   const z=K.blank();z.title='测试学期';z.start=K.monday(K.now().date);z.count=15
   z.courses=[{name:'模拟课甲',school:true,id:'abc',day:1,weeks:[1,3,5],teacher:'',room:'',first:1,last:2,color:1,note:''}]

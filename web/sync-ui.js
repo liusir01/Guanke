@@ -14,6 +14,8 @@ function clearProfiles(s){delete s.centerProfiles;delete s.centerAvatar}
 function markSession(state){
  if(!['interactive','cleared'].includes(state))return
  if(state==='interactive'&&(detached()||needsIdentity()||!Object.values(db.campus?.sheets||{}).some(s=>s?.courseAt)))return
+ // Never expose a panel from the previous authentication context on Back.
+ window.GKPanelTrail?.reset()
  // Keep an in-memory guard even when a storage write fails.
  sessionWarning=state
  if(update(s=>{

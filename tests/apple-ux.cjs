@@ -190,7 +190,7 @@ test('Apple fresh simulator checks full-window sunset in both timetable modes an
   assert.match(steps,/grid:wall:3[\s\S]*grid:veil:12[\s\S]*smokePaperDraftReady[\s\S]*gk-wall\.png[\s\S]*grid:paperApply[\s\S]*gkSmokeAwaitPaper:NO reset:NO[\s\S]*smoke:@"close"[\s\S]*gkSmokeAwaitRow:@"" then:@selector\(gkSmokePaperWeek\)/)
   assert.match(steps,/gk-paper\.png[\s\S]*view:day[\s\S]*gkSmokeAwaitPaper:YES reset:NO[\s\S]*gk-paperday\.png[\s\S]*view:week[\s\S]*grid:open[\s\S]*gkSmokeAwaitRow:@"preview"[\s\S]*grid:reset[\s\S]*gkSmokeAwaitPaper:NO reset:YES then:@selector\(gkSmokeDismissGrid\)[\s\S]*@selector\(gkSmokeReminders\)/)
   assert.match(smoke,/BOOL paper=.*gk-paper\.png.*gk-paperday\.png[\s\S]*\|\|board\|\|paper\)\?self.view.window:self.view/)
-  assert.match(script,/for kind in iPad iPhone;[\s\S]*if \[\[ "\$run" == fresh \]\]; then\s+for view in .*wall paper paperday; do[\s\S]*test -s "\$frame"[\s\S]*cp "\$frame" "\$out\/\$kind-\$run-\$view.png"/)
+  assert.match(script,/for kind in iPhone iPad;[\s\S]*if \[\[ "\$run" == fresh \]\]; then\s+for view in .*wall paper paperday; do[\s\S]*test -s "\$frame"[\s\S]*cp "\$frame" "\$out\/\$kind-\$run-\$view.png"/)
   assert.match(script,/finish_smoke\(\)[\s\S]*wall paper paperday weeks course agenda style alerts calendar free image;/)
 })
 
@@ -203,6 +203,52 @@ test('rotated iPad captures both appearances of the same offline fixture before 
   assert.match(wide,/smokeToday"\]&&\s*child\.traitCollection\.userInterfaceStyle==UIUserInterfaceStyleDark\)\s*\[self gkSmokeCapture:@"gk-window-board-dark\.png"\]/)
   assert.match(wide,/overrideUserInterfaceStyle=previous;[\s\S]*'restore'[\s\S]*GKNative\?\.schedule\(\)/)
   assert.match(script,/for view in home board board-dark wide weeks;[\s\S]*iPad-window-\$view\.png/)
+})
+
+test('The iPhone and iPad selectors prefer supported hardware, even with renamed simulators',()=>{
+  const script=readFileSync(path.resolve(__dirname,'../ios/smoke.sh'),'utf8').replace(/\r/g,'')
+  const choose=script.split('for kind in iPhone iPad; do')[1].split("<<'PY'\n")[1].split('\nPY\n')[0]
+  const exercise=String.raw`
+import io, sys, json
+from contextlib import redirect_stdout
+from unittest.mock import mock_open, patch
+body=compile(sys.stdin.read(),'choose-device','exec')
+def simulator(model, name, available=True):
+    return dict(name=name,isAvailable=available,udid=model,deviceTypeIdentifier='com.apple.CoreSimulator.SimDeviceType.'+model)
+def run(kind, available, expected):
+    devices={'com.apple.CoreSimulator.SimRuntime.iOS-26-5':available,
+             'com.apple.CoreSimulator.SimRuntime.iOS-26-4':[simulator('iPhone-18','old'),simulator('iPad-Pro-11-inch-M9','old')],
+             'com.apple.CoreSimulator.SimRuntime.tvOS-26-6':[simulator('iPhone-19','wrong OS')]}
+    sys.argv=['choose',kind,'devices.json']
+    with patch('builtins.open', mock_open(read_data=json.dumps(dict(devices=devices)))), redirect_stdout(io.StringIO()) as out:
+        exec(body,{})
+        assert out.getvalue().strip()==expected, out.getvalue()
+pool=[simulator('iPad-Pro-13-inch-M5','large'),simulator('iPad-Air-11-inch-M3','iPhone misleading name'),
+      simulator('iPhone-17-Pro-Max','iPad fake'),simulator('iPhone-17','short'),simulator('iPhone-18','not available',False)]
+for rows in (pool, list(reversed(pool))):
+    run('iPhone',rows,'iPhone-17')
+    run('iPad',rows,'iPad-Air-11-inch-M3')
+run('iPad',[simulator('iPad-Pro-12.9-inch','renamed')],'iPad-Pro-12.9-inch')
+run('iPhone',[dict(name='iPhone 16',isAvailable=True,udid='fallback')],'fallback')
+`
+  const result=require('node:child_process').spawnSync(process.platform==='win32'?'python':'python3',
+    ['-B','-c',exercise],{encoding:'utf8',input:choose,timeout:15000})
+  assert.equal(result.status,0,result.error?.message||result.stderr)
+})
+
+test('Only the independent iPad screenshot launch injects fixtures or captures native windows',()=>{
+  const rotation=readFileSync(path.resolve(__dirname,'RotationTests.swift'),'utf8')
+  const script=readFileSync(path.resolve(__dirname,'../ios/smoke.sh'),'utf8')
+  const smoke=readFileSync(path.resolve(__dirname,'../ios/SimulatorSmoke.h'),'utf8')
+  assert.match(rotation,/launch\(capture: Bool = false, alerts: Bool = false\)[\s\S]*"GUANKE_ROTATION":capture \? "1":"0"[\s\S]*"GUANKE_ALERT_QA":alerts \? "1":"0"/)
+  assert.match(rotation,/testCaptureWideWindows\(\)[\s\S]*launch\(capture:true\)[\s\S]*labeled\("上课时间"\)[\s\S]*testNotificationDelivery\(\)[\s\S]*launch\(alerts:true\)/)
+  assert.match(rotation,/app.windows.firstMatch[\s\S]*window.frame[\s\S]*timeout:45/)
+  const gestures=rotation.split('func testRotateAndInspectSchedule()')[1]
+  assert.match(gestures,/launch\(\)[\s\S]*checkSwipes\(\)[\s\S]*tappable\(close\)[\s\S]*tappable\(sync\)/)
+  assert.doesNotMatch(gestures,/Thread.sleep|capture:true/)
+  const wide=smoke.split('- (void)gkCaptureWideScene')[1].split('- (void)gkSmokePicker')[0]
+  assert.match(wide,/static BOOL started=NO[\s\S]*started=YES[\s\S]*gk-window-home.png[\s\S]*gk-window-board.png[\s\S]*gk-window-board-dark.png[\s\S]*'restore'[\s\S]*gk-window-wide.png[\s\S]*gk-window-weeks.png[\s\S]*nativeUI smoke:@"bells"/)
+  assert.match(script,/cp "\$frame" "\$out\/iPad-window-\$view.png"[\s\S]*if \[\[ "\$rc" != 0 \]\][\s\S]*Missing iPad window capture/)
 })
 
 test('Apple offline capture preserves the launch verdict and only releases a complete nonblank frame',()=>{

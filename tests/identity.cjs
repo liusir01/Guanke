@@ -71,12 +71,18 @@ for(const engine of ['chromium','webkit']){
   await ask(same);await tap('syncSame:'+same)
   await finish(same)
   assert.deepEqual(await p.evaluate(()=>[t.id,t.courses[0].note,readyEvents]),[initial,'本机备注',1])
+  // An authentication change while a query is in front of the account sheet
+  // must discard the old identity, including its off-screen navigation trail.
+  await tap('centerAccount')
   await tap('study:grade')
+  assert.equal((await modal()).back,true)
   const grade=await last()
   await login(grade,true,'grade')
   await send(grade,'study',{data:{term,more:false,total:1,rows:[{name:'课程示例',credit:'1',term,points:'3.5',score:'良'}]}},'grade')
   assert.ok((await modal()).rows.some(r=>r.type==='grade'))
-  await tap('close')
+  assert.equal((await modal()).back,false)
+  await tap('','back')
+  assert.equal(await modal(),null)
   // Authentication happened during a manual query, before the user chose
   // whether this was the same account. These results must not follow the
   // original term back from the archive after a different account is chosen.

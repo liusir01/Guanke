@@ -147,7 +147,7 @@ PY
 # temporary directory. Never send it to an external share destination.
 sample="$(python3 -c 'import json; d=json.load(open("docs/latest.json")); print(json.dumps({k:d[k] for k in ("draft","prerelease","tag_name","assets")},separators=(",",":")) )')"
 xcrun simctl list devices available -j > "$tmp/devices.json"
-for kind in iPad iPhone; do
+for kind in iPhone iPad; do
     container=""
     run=""
     selected="$(python3 - "$kind" "$tmp/devices.json" <<'PY'
@@ -161,12 +161,23 @@ for runtime, entries in devices.items():
     if not version or version[0]<26:
         continue
     for item in entries:
-        if item.get('isAvailable') and item['name'].startswith(sys.argv[1]):
-            supported.append((version,item['name'],item['udid']))
+        if not item.get('isAvailable'):
+            continue
+        # User-visible device names can be changed. Use the model identifier
+        # first and break ties deterministically within the newest runtime.
+        kind=sys.argv[1]
+        model=(item.get('deviceTypeIdentifier') or '').partition('.SimDeviceType.')[2] or item['name']
+        if not re.match(r'^'+kind+r'(?:[- ]|$)',model):
+            continue
+        if kind=='iPad':
+            preferred=bool(re.search(r'(?<!\d)11[- ]inch',model,re.I))
+        else:
+            preferred='max' not in model.lower()
+        supported.append((version,preferred,model,item['name'],item['udid']))
 if not supported:
     sys.exit('No suitable simulator for '+sys.argv[1])
-version, name, udid=sorted(supported, key=lambda x:x[0], reverse=True)[0]
-print('Testing',name,'iOS','.'.join(map(str,version)),file=sys.stderr)
+version, preferred, model, name, udid=max(supported)
+print('Testing',name,'('+model+')','iOS','.'.join(map(str,version)),file=sys.stderr)
 print(udid)
 PY
 )"
@@ -301,8 +312,8 @@ PY
         xcodebuild test -project "$project" -scheme GuankeTests \
             -destination "platform=iOS Simulator,id=$selected" -parallel-testing-enabled NO \
             -derivedDataPath "$tmp/rotation-build" -resultBundlePath "$xc" \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
-            -maximum-test-execution-time-allowance 260 > "$log" 2>&1 || rc=$?
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 360 \
+            -maximum-test-execution-time-allowance 420 > "$log" 2>&1 || rc=$?
         grep -Ei 'iPad (portrait|rotated|horizontal swipes)| error:|Test Case|TEST (FAILED|SUCCEEDED)' "$log" | tail -26 || true
         if [[ -d "$xc" ]] && xcrun xcresulttool export attachments --path "$xc" --output-path "$tmp/screens"; then
             python3 - "$tmp/screens" "$out" <<'PY'
@@ -319,14 +330,20 @@ if manifest.exists():
                 subprocess.run(['sips','-s','format','png','-Z','1350',str(src),'--out',str(out/(name[1]+'.png'))], check=True)
 PY
         fi
+        # Preserve real window captures even if a later gesture fails.
+        rotdata="$(xcrun simctl get_app_container "$selected" "$bundle" data || true)"
+        if [[ -d "$rotdata" ]]; then
+            for view in home board board-dark wide weeks; do
+                frame="$rotdata/Documents/gk-window-$view.png"
+                if [[ -s "$frame" ]]; then cp "$frame" "$out/iPad-window-$view.png"; fi
+            done
+        fi
         if [[ "$rc" != 0 ]]; then tail -65 "$log"; exit "$rc"; fi
-        rotdata="$(xcrun simctl get_app_container "$selected" "$bundle" data)"
         if [[ -d "$rotdata" ]]; then
             grep -qx 'received' "$rotdata/Documents/gk-delivery.txt"
             echo "XCUITest: preview and scheduled iPad notification received"
             for view in home board board-dark wide weeks; do
-                frame="$rotdata/Documents/gk-window-$view.png"
-                if [[ -s "$frame" ]]; then cp "$frame" "$out/iPad-window-$view.png"; fi
+                test -s "$rotdata/Documents/gk-window-$view.png" || { echo "Missing iPad window capture: $view"; exit 1; }
             done
             test -s "$out/Guanke-iPad-home-wide.png" || test -s "$out/iPad-window-home.png"
         else

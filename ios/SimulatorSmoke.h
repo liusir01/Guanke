@@ -460,7 +460,7 @@
     }
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     UIGraphicsImageRendererFormat *format=[UIGraphicsImageRendererFormat defaultFormat];format.scale=1;
-    BOOL board=[slug isEqualToString:@"gk-window-board.png"]||[slug isEqualToString:@"gk-window-board-dark.png"];
+    BOOL board=[slug hasPrefix:@"gk-window-"];
     BOOL paper=[slug isEqualToString:@"gk-paper.png"]||[slug isEqualToString:@"gk-paperday.png"];
     UIView *target=([self gkSmokeHasSheet]||board||paper)?self.view.window:self.view;
     UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithSize:target.bounds.size format:format];
@@ -469,47 +469,80 @@
     }];
     [UIImagePNGRepresentation(image) writeToURL:[dir URLByAppendingPathComponent:slug] atomically:YES];
 }
-// XCUITest may export a portrait framebuffer for a rotated application.
-// Also capture the actual app window, in points, after layout has settled.
-- (void)gkCaptureWideScene {
-    if(![[NSProcessInfo.processInfo environment][@"GUANKE_ROTATION"] isEqualToString:@"1"]||
-       !self.nativeUI.ready||self.site||self.inSync||!self.view.window||self.view.bounds.size.width<=self.view.bounds.size.height)return;
-    if([self.nativeUI.panelKind isEqualToString:@"weekPicker"]&&self.view.window.rootViewController.presentedViewController)
-        [self gkSmokeCapture:@"gk-window-weeks.png"];
-    else if(self.nativeUI.homeReady&&!self.nativeUI.panelTitle.length){
-        // The fixture owns both captures. Appearance changes also trigger layout.
-        if([self.nativeUI.agendaSelection isEqualToString:@"smokeToday"])return;
-        // XCUITest, not app-initiated rotation, controls this landscape scene.
-        // Supply the same inert, unsaved fixture used by the phone screenshot.
-        [self.local evaluateJavaScript:@"window.__gkSmokeTerm?.('dashboard')" completionHandler:^(id raw,NSError *error){
-            if(error||![raw isKindOfClass:NSString.class]||!self.nativeUI.homeReady||
-               self.inSync||self.site||self.view.bounds.size.width<=self.view.bounds.size.height)return;
-            [self.nativeUI apply:raw];
-            [self performSelector:@selector(gkCaptureRotatedHome) withObject:nil afterDelay:1.6];
-        }];
-    }
-    else if(!self.nativeUI.panelTitle.length)
-        [self gkSmokeCapture:@"gk-window-wide.png"];
+// Only the dedicated capture test enables GUANKE_ROTATION. The normal
+// rotation and notification tests never inject a projection or encode PNGs.
+- (BOOL)gkWideWindowReady {
+    return self.nativeUI.ready && !self.site && !self.inSync && self.view.window &&
+        self.view.bounds.size.width>self.view.bounds.size.height;
 }
-- (void)gkCaptureRotatedHome {
-    if(!self.nativeUI.homeReady||self.inSync||self.site||self.nativeUI.panelTitle.length||
-       self.view.bounds.size.width<=self.view.bounds.size.height)return;
-    if([self.nativeUI.agendaSelection isEqualToString:@"smokeToday"]){
-        UIViewController *child=self.nativeUI.controller;
-        UIUserInterfaceStyle previous=child.overrideUserInterfaceStyle;
-        [self gkSmokeCapture:@"gk-window-board.png"];
-        child.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.55*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
-            if(self.nativeUI.homeReady&&!self.inSync&&!self.site&&!self.nativeUI.panelTitle.length&&
-               self.view.window&&self.view.bounds.size.width>self.view.bounds.size.height&&
+- (void)gkCaptureWideScene {
+    // Both layout callbacks and WebKit deliveries can schedule this method.
+    // The UI test launches a fresh process for each case.
+    static BOOL started=NO;
+    if(started||![NSProcessInfo.processInfo.environment[@"GUANKE_ROTATION"] isEqualToString:@"1"]||
+       ![self gkWideWindowReady]||!self.nativeUI.homeReady||self.nativeUI.panelTitle.length)return;
+    started=YES;
+    [self.local evaluateJavaScript:@"window.__gkSmokeTerm?.('dashboard')" completionHandler:^(id raw,NSError *error){
+        if(error||![raw isKindOfClass:NSString.class]) {
+            NSLog(@"Guanke landscape: empty simulator projection unavailable");
+            return;
+        }
+        if([self gkWideWindowReady]&&self.nativeUI.homeReady&&!self.nativeUI.panelTitle.length) {
+            [self gkSmokeCapture:@"gk-window-home.png"];
+            [self.nativeUI apply:raw];
+        }
+        [self performSelector:@selector(gkCaptureRotatedHome:) withObject:raw afterDelay:0.8];
+    }];
+}
+- (void)gkCaptureRotatedHome:(NSString *)raw {
+    UIViewController *child=self.nativeUI.controller;
+    UIUserInterfaceStyle previous=child.overrideUserInterfaceStyle;
+    if([self gkWideWindowReady]&&self.nativeUI.homeReady&&!self.nativeUI.panelTitle.length) {
+        if(![self.nativeUI.agendaSelection isEqualToString:@"smokeToday"])[self.nativeUI apply:raw];
+        child.overrideUserInterfaceStyle=UIUserInterfaceStyleLight;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.65*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        if([self gkWideWindowReady]&&self.nativeUI.homeReady&&!self.nativeUI.panelTitle.length&&
+           [self.nativeUI.agendaSelection isEqualToString:@"smokeToday"]&&
+           child.traitCollection.userInterfaceStyle==UIUserInterfaceStyleLight) {
+            [self gkSmokeCapture:@"gk-window-board.png"];
+            child.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+        }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.65*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+            if([self gkWideWindowReady]&&self.nativeUI.homeReady&&!self.nativeUI.panelTitle.length&&
                [self.nativeUI.agendaSelection isEqualToString:@"smokeToday"]&&
                child.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark)
                 [self gkSmokeCapture:@"gk-window-board-dark.png"];
-            // Restore even if a rotation or a presentation interrupted the capture.
+            // Always restore, even if a window or trait check above failed.
             child.overrideUserInterfaceStyle=previous;
-            [self.local evaluateJavaScript:@"window.__gkSmokeTerm?.('restore');window.GKNative?.schedule()" completionHandler:nil];
+            [self.local evaluateJavaScript:@"(()=>{const ok=window.__gkSmokeTerm?.('restore');window.GKNative?.schedule();return ok})()"
+                         completionHandler:^(id ok,NSError *error){
+                if(error||![ok boolValue]||![self gkWideWindowReady]||!self.nativeUI.homeReady)return;
+                [self.nativeUI smoke:@"tab:table"];
+                [self gkSmokeAwaitState:^BOOL{
+                    return [self gkWideWindowReady]&&self.nativeUI.weekNumber>0&&
+                        [self.nativeUI.currentTab isEqualToString:@"table"]&&!self.nativeUI.panelTitle.length;
+                } then:@selector(gkCaptureWideTable) object:nil attempt:0];
+            }];
         });
-    }
+    });
+}
+- (void)gkCaptureWideTable {
+    if(![self gkWideWindowReady]||self.nativeUI.panelTitle.length)return;
+    [self gkSmokeCapture:@"gk-window-wide.png"];
+    [self.nativeUI smoke:@"weeks"];
+    [self gkSmokeAwaitRow:@"weekPicker" then:@selector(gkCaptureWideWeeks) attempt:0];
+}
+- (void)gkCaptureWideWeeks {
+    if(![self gkWideWindowReady]||![self gkSmokeHasSheet])return;
+    [self gkSmokeCapture:@"gk-window-weeks.png"];
+    [self.nativeUI smoke:@"close"];
+    [self gkSmokeAwaitRow:@"" then:@selector(gkCaptureWideDone) attempt:0];
+}
+- (void)gkCaptureWideDone {
+    // Use a real sheet as the final observable state. No polling of the app
+    // container and no test-only widgets in the images or production UI.
+    if([self gkWideWindowReady])[self.nativeUI smoke:@"bells"];
 }
 - (void)gkSmokePicker {
     if(![self.nativeUI.panelKind isEqualToString:@"weekPicker"] || ![self gkSmokeHasSheet]){

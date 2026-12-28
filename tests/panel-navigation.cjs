@@ -16,8 +16,8 @@ for(const engine of ['chromium','webkit'])test(engine+' · nested panels restore
    window.starts=[]
    const layout=s=>{window.ui=JSON.parse(s);if(ui.fault)throw Error('model')}
    const sync=s=>{const m=JSON.parse(s);if(m.cmd==='start')starts.push(m)}
-   if(ios)Object.defineProperty(window,'webkit',{value:{messageHandlers:{sync:{postMessage:sync},school:{postMessage(){}},...native?{layout:{postMessage:layout}}:{}}}})
-   else window.GuankeDevice={sync,school(){},...native?{layout}:{}}
+   if(ios)Object.defineProperty(window,'webkit',{value:{messageHandlers:{sync:{postMessage:sync},school:{postMessage(){}},notices:{postMessage(){}},...native?{layout:{postMessage:layout}}:{}}}})
+   else window.GuankeDevice={sync,school(){},notices(){},...native?{layout}:{}}
    window.tap=a=>{
     const msg=['do',a,'']
     if(native)gkNativeEvent(ios?JSON.stringify(msg):msg)
@@ -95,6 +95,42 @@ for(const engine of ['chromium','webkit'])test(engine+' · nested panels restore
  await open('academic:plans','academicPlans',false)
  await open('academic:forecast','academicForecast',true,1)
  await open('BACK','academicPlans',false,-1)
+ await open('BACK','')
+ // Two occurrences of one course have the same title, but are different destinations.
+ const [id,aKey,bKey]=await p.evaluate(()=>{
+  const one=items.find(x=>!x.event&&items.some(y=>x.id===y.id&&x.key!==y.key))
+  const two=items.find(y=>y.id===one.id&&y.key!==one.key)
+  return [one.id,one.key,two.key]
+ })
+ await open('detail:'+aKey,'itemDetail',false)
+ const dates=await open('rule:'+id,'courseDates',true,1)
+ await open('detail:'+bKey,'itemDetail',true,1)
+ const currentKey=()=>p.evaluate(()=>document.querySelector('[data-course-key]')?.dataset.courseKey)
+ a.equal(await currentKey(),bKey)
+ a.deepEqual((await open('BACK','courseDates',true,-1)).rows,dates.rows)
+ await open('BACK','itemDetail',false,-1)
+ a.equal(await currentKey(),aKey)
+ await open('syllabus:'+aKey,'outline')
+ await open('BACK','itemDetail',false,-1)
+ await open('BACK','')
+ await open('academic:plans','academicPlans',false)
+ await open('academic:assessment','academicAssessment')
+ await open('syllabus:'+aKey,'outline')
+ await open('BACK','academicAssessment',true,-1)
+ await open('BACK','academicPlans',false,-1)
+ await open('BACK','')
+ await open('academic:notices','academicNotices',false)
+ await open('academic:office','noticeList')
+ // An incoming article can be opened from a list or the academic front page.
+ await p.evaluate(()=>{show('通知详情','','noticeArticle');GKNative.schedule()})
+ await p.waitForFunction(()=>ui.modal?.title==='通知详情')
+ await open('BACK','noticeList',true,-1)
+ await open('BACK','academicNotices',false,-1)
+ await open('BACK','')
+ await open('academic:notices','academicNotices',false)
+ await p.evaluate(()=>{show('通知详情','','noticeArticle');GKNative.schedule()})
+ await p.waitForFunction(()=>ui.modal?.title==='通知详情')
+ await open('BACK','academicNotices',false,-1)
  await open('BACK','')
  await open('syncPanel','syncPanel',false)
  await open('terms','我的学期',true,1)

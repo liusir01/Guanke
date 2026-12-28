@@ -111,6 +111,10 @@ async function test(engine){
   await panel.locator('.roomRow summary').click();await snap('rooms')
   await tap('studySeat:0');await wait('#eventForm');assert.equal(await panel.locator('#eventForm [name=room]').inputValue(),'西楼 D')
   await tap('close')
+  await wait('.roomRow')
+  assert.match(await visibleText(),/西楼 D/)
+  assert.equal(await panel.locator('[data-study=roomWeek]').inputValue(),'13')
+  await tap('close')
   await panel.evaluate(()=>GKStudyUI.forget());mode='empty'
   await tap('study:exam');await wait('#studyResults .empty')
   assert.match(await visibleText(),/暂未查到记录/)

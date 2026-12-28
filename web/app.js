@@ -203,7 +203,7 @@ function releaseWeekCanvas(){
 // filters and disclosure state survive a drill-down. Never save an editor,
 // login form, query results or a canvas. A term/account boundary ends the trail.
 const panelParents=new Set([
- 'about','aboutCredits','centerPrivacy','centerAccount','centerData','dataTools','tableMenu',
+ 'about','aboutCredits','noticeList','centerPrivacy','centerAccount','centerData','dataTools','tableMenu',
  'freeTime','schoolGroup','nativeServices','itemDetail','courseDates','unscheduled',
  '我的学期','课程与日程','导入课表','调停课记录','syncPanel','version','semesterReport',
  'academicPlans','academicRisk','academicReview','academicForecast','academicHistory',
@@ -220,15 +220,21 @@ function recordPanel(next){
   clearPanelTrail();return
  }
  if(next===modal||next==='deleteConfirm'||['gridStyle','gridPaper'].includes(next))return
- const last=panelTrail.at(-1)
+ const last=panelTrail[panelTrail.length-1]
  if(last&&(last.tab!==tab||last.term!==t?.id)){clearPanelTrail();return}
- if(last?.key===next){panelTrail.pop();returningPanel=true;return}
+ // A date in the same course opens a new occurrence, even when the previous
+ // panel had the same title. Only explicit parent links unwind in place.
+ if(last?.key===next&&modal!=='courseDates'&&modal!=='itemDetail'){
+  panelTrail.pop();returningPanel=true;return
+ }
  // The timetable editor and the catalogue own their own sub-navigation.
  if(['gridStyle','gridPaper'].includes(modal))return
  const fromStudy=modal==='study'&&['arrangement','itemDetail'].includes(next)
  if(!fromStudy&&!panelParents.has(modal)&&!modal.startsWith('当天安排 · '))return
- if(panelTrail.length>=10){clearPanelTrail();return}
- const useModel=fromStudy||modal==='semesterReport'||modal.startsWith('academic')
+ if(panelTrail.length>=10){
+  if(panelTrail.shift().key==='study')window.GKStudyUI?.dismiss()
+ }
+ const useModel=fromStudy||modal==='semesterReport'||modal.startsWith('academic')||modal.startsWith('center')||modal==='syncPanel'
  panelTrail.push({key:modal,tab,term:t?.id,scroll:SHEET.scrollTop,
   report:modal==='semesterReport'?$('#reportTerm')?.value:null,
   nodes:useModel?null:[...SHEET.childNodes]})
@@ -248,7 +254,8 @@ function previousSheet(){
  }else if(parent.key.startsWith('academic')){
   const op=parent.key.slice(8).toLowerCase()
   GKAcademics.action('academic:'+op)
- }else if(parent.key==='syncPanel')GKLink.handle('syncPanel')
+ }else if(parent.key.startsWith('center'))GKCenters.action(parent.key)
+ else if(parent.key==='syncPanel')GKLink.handle('syncPanel')
  else SHEET.replaceChildren(...parent.nodes)
  SHEET.scrollTop=parent.scroll;SHEET.focus({preventScroll:true})
  window.GKNative?.schedule()
@@ -256,7 +263,8 @@ function previousSheet(){
 }
 window.GKPanelTrail={
  has:()=>panelTrail.length>0,
- from:key=>panelTrail.at(-1)?.key===key,
+ from:key=>panelTrail[panelTrail.length-1]?.key===key,
+ reset:clearPanelTrail,
  direction:()=>{const b=returningPanel;returningPanel=false;return b}
 }
 let deleteDraft=null

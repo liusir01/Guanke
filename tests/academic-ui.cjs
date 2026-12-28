@@ -94,6 +94,15 @@ async function test(engine){
    assert.equal((await nodes()).filter(r=>r.type==='loading').length,0)
    assert.ok((await nodes()).some(r=>r.action==='studyRefresh'))
   }
+  async function leaveQuery(){
+   assert.equal((await model()).modal.back,true)
+   await emit('back')
+   const parent=(await model()).modal
+   assert.equal(parent.title,'学籍与毕业')
+   assert.equal(parent.back,false)
+   await tap('close')
+   assert.equal((await model()).modal,null)
+  }
   await tap('tab:school')
   for(const [phase,text] of Object.entries({record:'数字媒体技术',verify:'审核通过',status:'示例乙班',graduation:'毕业生信息核对时间未到',progress:'不在查询时间'})){
    await read('study:'+phase,phase);assert.ok(await visible(text),phase)
@@ -102,14 +111,14 @@ async function test(engine){
     assert.deepEqual(facts.choices.map(x=>[x.title,x.value]),[['院系','测试学院'],['专业','数字媒体技术'],['班级','示例 1 班'],['学制','四年']])
    }
    if(phase==='progress')assert.ok((await nodes()).some(x=>x.type==='warning'&&x.title.includes('不在查询时间')))
-   await tap('close')
+   await leaveQuery()
   }
   await read('study:conclusion','conclusion',{week:1})
   assert.ok(await visible('学校尚未公布'));assert.ok(await visible('数据结构'))
   for(const [n,word] of [[2,'本组暂无课程'],[3,'工程训练'],[4,'模拟电子技术'],[1,'数据结构']]){
    await read('graduateGroup:'+n,'conclusion',{week:n});assert.ok(await visible(word))
   }
-  await tap('close')
+  await leaveQuery()
   await read('study:comparison','comparison',{choices:[]})
   const search=(await nodes()).find(n=>n.input==='search')
   await emit('field',search.id,'创意')
