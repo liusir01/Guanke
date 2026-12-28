@@ -30,6 +30,7 @@ final class NativeUI extends FrameLayout {
     final Interpolator smooth=new PathInterpolator(.2f,.8f,.25f,1);
     final GlassBar bar;
     final Panels components;
+    final TimetableDisplay displayMode;
     final GlassSegments.Transition segments=new GlassSegments.Transition();
     final GridWallpaper wallpaper=new GridWallpaper(this);
     private final StudyRows studyRows=new StudyRows(this);
@@ -80,6 +81,7 @@ final class NativeUI extends FrameLayout {
     int sheetBottom(){return Math.max(keyboard,bottomSafe)+(safeWidth()>dp(660)?0:dp(6));}
     NativeUI(MainActivity activity){
         super(activity);host=activity;components=new Panels(this);density=getResources().getDisplayMetrics().density;
+        displayMode=new TimetableDisplay(this);
         colors((getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
         setClipChildren(true);setClipToPadding(false);setFocusable(true);setFocusableInTouchMode(true);
         pageHost=new GlassPage(this);addView(pageHost,new FrameLayout.LayoutParams(-1,-1));
@@ -103,7 +105,7 @@ final class NativeUI extends FrameLayout {
         fieldBg=night?0xaa293c58:0x99edf4ff;blue=night?0xffabd1ff:0xff084ba8;
         canvasBg=night?0xff0c1526:0xfff1f6fe;
         setBackground(new GlassMaterial.Sky(night));
-        if(bar!=null)bar.edgeFade.invalidate();
+        if(bar!=null){bar.edgeFade.insets(bottomSafe,landscapeTablet());bar.edgeFade.invalidate();}
     }
     private void pageBackground(JSONObject week){
         JSONObject style=week==null?null:week.optJSONObject("style");
@@ -355,6 +357,7 @@ final class NativeUI extends FrameLayout {
         if(changedTheme)colors(!dark);
         String tab=model.optString("tab","agenda");
         pageBackground("table".equals(tab)?model.optJSONObject("week"):null);
+        displayMode.changed();
         JSONObject modal=model.optJSONObject("modal");
         JSONObject home=model.optJSONObject("home");
         int session=model.optInt("session");
@@ -583,9 +586,13 @@ final class NativeUI extends FrameLayout {
         return available>=2*dp(needed*scale);
     }
     void addRows(LinearLayout layout,JSONArray rows){
+        addRows(layout,rows,false);
+    }
+    private void addRows(LinearLayout layout,JSONArray rows,boolean fixedFooter){
         if(rows==null)return;
         boolean widget=layout==body&&layout.findViewWithTag(WIDGET_STATUS)!=null;
-        for(int i=0;i<rows.length();i++){
+        int count=rows.length()-(fixedFooter?1:0);
+        for(int i=0;i<count;i++){
             JSONObject r=rows.optJSONObject(i);if(r==null)continue;
             JSONObject next=rows.optJSONObject(i+1);
             if(widget&&next!=null&&"pinWidget".equals(r.optString("action"))
@@ -622,7 +629,7 @@ final class NativeUI extends FrameLayout {
                 components.grades(layout,rows,first,i+1);continue;
             }
             View v=makeRow(r);if(v==null)continue;
-            place(layout,v,r.optString("type").equals("heading")?18:8);
+            place(layout,v,r.optString("type").equals("heading")?18:fixedFooter?5:8);
         }
     }
     View classHero(JSONObject entry){
@@ -1050,7 +1057,16 @@ final class NativeUI extends FrameLayout {
             mask=backdrop;FrameLayout.LayoutParams dim=new FrameLayout.LayoutParams(-1,-1);
             dim.setMargins(-getPaddingLeft(),-getPaddingTop(),-getPaddingRight(),0);addView(backdrop,dim);
             if(motion()){mask.setAlpha(0);mask.animate().alpha(1).setDuration(230).start();}
-            LinearLayout panelBox=column();sheet=panelBox;panelBox.setElevation(dp(9));panelBox.setClickable(true);
+            LinearLayout panelBox=new LinearLayout(host){
+                @Override public boolean dispatchTouchEvent(MotionEvent e){
+                    // A retiring sheet cannot commit a second action or
+                    // cancel its exit animation through a header drag.
+                    if(this!=sheet&&e.getActionMasked()!=MotionEvent.ACTION_CANCEL)return true;
+                    return super.dispatchTouchEvent(e);
+                }
+            };
+            panelBox.setOrientation(LinearLayout.VERTICAL);panelBox.setBaselineAligned(false);
+            sheet=panelBox;panelBox.setElevation(dp(9));panelBox.setClickable(true);
             // Clip the scroll stretch and animated children to the material's real corners.
             panelBox.setClipChildren(true);panelBox.setClipToPadding(true);
             panelBox.setPadding(0,0,0,dp(11));
@@ -1074,24 +1090,31 @@ final class NativeUI extends FrameLayout {
         TextView title=bounded(panel.optString("title"),20,ink,true,3);pad(title,4,2);title.setLineSpacing(dp(2),1.05f);
         head.addView(title,flex(-2));ImageView close=roundControl("x","close","关闭",19);
         close.setContentDescription("关闭");head.addView(close,lp(dp(44),dp(44)));panelBox.addView(head,lp(-1,-2));
+        JSONArray rows=panel.optJSONArray("rows");
+        View footer=key.startsWith("gridStyle|")?components.gridActions(rows):null;
+        if(footer!=null)footer.measure(MeasureSpec.makeMeasureSpec(measuredWidth,MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
         sheetScroll=new ScrollView(host){
             @Override protected void onMeasure(int ws,int hs){
-                int h=Math.max(dp(35),Math.min(getHeightLimit(),MeasureSpec.getSize(hs)));
+                int reserve=footer==null?0:footer.getMeasuredHeight()+Math.max(0,head.getMeasuredHeight()-dp(62));
+                int h=Math.max(dp(35),Math.min(getHeightLimit()-reserve,MeasureSpec.getSize(hs)));
                 super.onMeasure(ws,MeasureSpec.makeMeasureSpec(h,query?MeasureSpec.EXACTLY:MeasureSpec.AT_MOST));
             }
         };
         sheetScroll.setClipToPadding(true);sheetScroll.setVerticalScrollBarEnabled(false);
         sheetScroll.setVerticalFadingEdgeEnabled(true);sheetScroll.setFadingEdgeLength(dp(9));
-        body=column();body.setPadding(dp(15),0,dp(15),dp(13));
+        body=column();body.setPadding(dp(15),0,dp(15),dp(footer==null?13:5));
         if(key.startsWith("widgetHelp|")){
             TextView status=label(widgetSummary(),14,blue,true,Gravity.START);
             status.setTag(WIDGET_STATUS);status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
             status.setBackground(round(pale(0),16,0));pad(status,13,11);place(body,status,6);
         }
         if(query)studyRows.update(body,panel.optJSONArray("rows"),true);
+        else if(footer!=null)addRows(body,rows,true);
         else addRows(body,panel.optJSONArray("rows"));
         sheetScroll.addView(body,new ScrollView.LayoutParams(-1,-2));
         panelBox.addView(sheetScroll,lp(-1,-2));
+        if(footer!=null)panelBox.addView(footer,lp(-1,-2));
         if(previous>0){ScrollView scroll=sheetScroll;scroll.post(()->scroll.scrollTo(0,previous));}
         if(focus!=null&&!replace){
             View edit=body.findViewWithTag(focus);
@@ -1134,6 +1157,10 @@ final class NativeUI extends FrameLayout {
             old.animate().cancel();
             old.animate().translationY(Math.max(dp(130),old.getTranslationY()+dp(88))).alpha(0).scaleX(.96f).scaleY(.96f).setInterpolator(smooth).setDuration(178).withEndAction(()->removeView(old)).start();
             shade.animate().alpha(0).setDuration(170).withEndAction(()->removeView(shade)).start();
+            postDelayed(()->{
+                if(old.getParent()==this&&sheet!=old)removeView(old);
+                if(shade.getParent()==this&&mask!=shade)removeView(shade);
+            },Math.round(245*Math.max(1f,ValueAnimator.getDurationScale())));
         }else{removeView(old);removeView(shade);}
         requestFocus();
     }
@@ -1155,5 +1182,5 @@ final class NativeUI extends FrameLayout {
         if(w>0&&(w!=ow||h!=oh))positionBar();
         if(last!=null&&w>0&&(w!=ow||h!=oh&&sheet==null)){signature="";panelSignature="";post(()->{if(!destroyed)apply(last);});}
     }
-    void dispose(){destroyed=true;wallpaper.dispose();pauseWidget();dropHome();studyRows.clear();bar.release();last=null;sheetImage=buttonImage=null;}
+    void dispose(){destroyed=true;displayMode.covered(true);wallpaper.dispose();pauseWidget();dropHome();studyRows.clear();bar.release();last=null;sheetImage=buttonImage=null;}
 }

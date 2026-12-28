@@ -186,19 +186,27 @@ final class WeekTools {
     private void enlarge(Bitmap data){
         if(ui.host.isFinishing()||ui.host.isDestroyed())return;
         Dialog dialog=new Dialog(ui.host,android.R.style.Theme_Material_NoActionBar);
+        Window w=dialog.getWindow();
+        if(w!=null){w.setBackgroundDrawable(new ColorDrawable(0xff0e1421));w.setWindowAnimations(0);}
         FrameLayout root=new FrameLayout(ui.host);
         root.setBackgroundColor(0xff0e1421);
         root.setOnApplyWindowInsetsListener((v,insets)->{
             v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;
         });
-        root.addView(new ZoomImage(data),new FrameLayout.LayoutParams(-1,-1));
+        ZoomImage image=new ZoomImage(data);
+        root.addView(image,new FrameLayout.LayoutParams(-1,-1));
         TextView done=ui.label("完成",15,Color.WHITE,true,Gravity.CENTER);
-        done.setBackground(ui.round(0xd7293952,23,0));done.setOnClickListener(v->dialog.dismiss());
-        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(78),dp(46),Gravity.TOP|Gravity.END);
+        done.setBackground(new WindowGlass(done,true,23));done.setOnClickListener(v->dialog.dismiss());
+        ui.touchFeedback(done);done.setMinWidth(dp(78));done.setMinHeight(dp(46));ui.pad(done,13,7);
+        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);
         p.topMargin=dp(14);p.rightMargin=dp(14);root.addView(done,p);
         dialog.setContentView(root);dialog.show();
-        Window w=dialog.getWindow();
-        if(w!=null){w.setBackgroundDrawable(new ColorDrawable(0xff0e1421));w.setLayout(-1,-1);}
+        if(w!=null)w.setLayout(-1,-1);
+        WindowGlass.enter(done,ui.motion());
+        if(ui.motion()){
+            image.setAlpha(.6f);
+            image.animate().alpha(1f).setDuration(200).setInterpolator(SheetHeader.OPEN).start();
+        }
     }
     private final class ZoomImage extends ImageView {
         final Bitmap data;

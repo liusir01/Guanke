@@ -194,6 +194,7 @@ final class GlassSegments extends ViewGroup {
         return (v.getTop()+v.getBottom())*.5f;
     }
     private int itemAt(float x,float y){
+        if(x<0||y<0||x>=getWidth()||y>=getHeight()||rowHeight<=0)return -1;
         int width=getWidth()-2*inset;
         int pixel=(int)Math.floor(x)-inset;
         if(getLayoutDirection()==LAYOUT_DIRECTION_RTL)pixel=width-1-pixel;
@@ -267,8 +268,10 @@ final class GlassSegments extends ViewGroup {
         }
         if(cancelled)return true;
         int mode=GlassBar.gesture(x-downX,y-downY,y,getHeight(),slop,event.getPointerCount(),drag);
-        if(mode<0||action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN||
-                action==MotionEvent.ACTION_UP&&(x<0||x>=getWidth())){
+        int hit=itemAt(x,y);
+        boolean outside=(drag||mode==1||action==MotionEvent.ACTION_UP)&&
+            (hit<0||hit/cols!=downIndex/cols);
+        if(mode<0||action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN||outside){
             cancelled=true;drag=false;restore();return true;
         }
         if(mode==1&&cols>1){
@@ -291,7 +294,7 @@ final class GlassSegments extends ViewGroup {
             cx=motion?next:centerX(hover);cy=centerY(hover);invalidate();
         }
         if(action==MotionEvent.ACTION_UP){
-            boolean click=drag?hover!=checked:itemAt(x,y)==downIndex;
+            boolean click=drag?hover!=checked&&hit==hover:hit==downIndex;
             drag=false;
             if(click)getChildAt(hover).performClick();else restore();
         }

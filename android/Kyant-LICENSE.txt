@@ -1,9 +1,11 @@
-Kyant Backdrop 2.0.2 · AGSL refraction shader
+Kyant Backdrop 2.0.x · AGSL refraction, highlights and motion
 Copyright 2025 Kyant
+https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.0/backdrop
 https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.2/backdrop
 
-Adapted for Android Views in Guanke. Local coordinates, bounded refraction
-and a non-dispersive fast path are used in KyantLens.java.
+Adapted for Android Views in Guanke. KyantLens uses local coordinates,
+bounded refraction and a non-dispersive fast path. KyantHighlight and
+KyantMotion adapt lighting and spring behavior for native controls.
 
                                  Apache License
                            Version 2.0, January 2004

@@ -36,6 +36,15 @@ final class OutlineReader {
         if(c!=null)new Thread(c::disconnect,"Close outline").start();
     }
     private void dismiss(){if(dialog!=null){dialog.dismiss();dialog=null;}}
+    private AlertDialog.Builder alert(){
+        return new AlertDialog.Builder(host,host.windowUI().night()?
+                android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert);
+    }
+    private void present(AlertDialog.Builder builder){
+        AlertDialog sheet=builder.create();dialog=sheet;
+        sheet.setOnDismissListener(d->{if(dialog==d)dialog=null;});
+        GlassRoute.present(host.windowUI(),sheet);
+    }
     void open(String message){
         if(message==null || message.length()>128 || host.isFinishing() || host.isDestroyed())return;
         final String cmd;final int id;
@@ -52,8 +61,8 @@ final class OutlineReader {
         int seq=generation;
         if(cmd.equals("read")){
             ProgressBar wait=new ProgressBar(host);wait.setPadding(40,40,40,40);
-            dialog=new AlertDialog.Builder(host).setTitle("正在读取学院资料").setView(wait)
-                .setNegativeButton("取消",(d,i)->stop()).setOnCancelListener(d->stop()).show();
+            present(alert().setTitle("正在读取学院资料").setView(wait)
+                .setNegativeButton("取消",(d,i)->stop()).setOnCancelListener(d->stop()));
         }
         queue.execute(()->{
             try{fetch(seq,cmd,id);}
@@ -179,7 +188,7 @@ final class OutlineReader {
         dismiss();
         if(host.isDestroyed()||host.isFinishing())return;
         String msg=original==null?"请检查网络，或到学院网站查看附件。":"暂时无法预览这份文档，可以用其他应用打开。";
-        AlertDialog.Builder b=new AlertDialog.Builder(host).setTitle("暂时无法预览").setMessage(msg)
+        AlertDialog.Builder b=alert().setTitle("暂时无法预览").setMessage(msg)
             .setNegativeButton("关闭",null);
         if(original!=null)b.setPositiveButton("其他应用打开",(d,i)->external(original));
         else b.setPositiveButton("重试",(d,i)->open(cmd,id));
@@ -190,8 +199,7 @@ final class OutlineReader {
                 b.setNeutralButton("学院网站",(d,i)->open("page",page));
             }catch(JSONException ignored){}
         }
-        dialog=b.show();
-        dialog.setOnDismissListener(d->{if(dialog==d)dialog=null;});
+        present(b);
     }
     // The system viewer is offered only when the user explicitly requests it.
     private void external(File out){

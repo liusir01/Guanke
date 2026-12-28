@@ -210,32 +210,71 @@ final class Panels {
             for(int j=0;j<items.length()&&popup;j++)
                 popup=measure.measureText(items.optJSONObject(j).optString("title"))<=safe;
         }
-        if(popup){
-            PopupMenu menu=new PopupMenu(new ContextThemeWrapper(host,mode),trigger);
-            menu.setForceShowIcon(true);
-            for(int i=0;i<items.length();i++){
-                JSONObject row=items.optJSONObject(i);boolean picked=row.optBoolean("on");
-                MenuItem item=menu.getMenu().add(0,i+1,i,row.optString("title"));
-                item.setIcon(Glyph.from(host,picked?"check":row.optString("glyph","list"),picked?ui.blue:ui.muted,dp(20)));
+        BaseAdapter adapter=new BaseAdapter(){
+            public int getCount(){return items.length();}
+            public long getItemId(int position){return position;}
+            public JSONObject getItem(int position){return items.optJSONObject(position);}
+            public View getView(int position,View old,ViewGroup parent){
+                JSONObject r=getItem(position);boolean on=r.optBoolean("on");
+                TextView text=ui.label(r.optString("title"),15,on?ui.blue:ui.ink,on,Gravity.CENTER_VERTICAL);
+                ui.pad(text,14,11);text.setMinHeight(dp(48));
+                text.setSelected(on);
+                if(on)text.setBackground(ui.round(NativeUI.alpha(ui.blue,ui.night()?39:22),15,0));
+                Glyph.prefix(text,on?"check":r.optString("glyph","list"),dp(19),dp(10));
+                return text;
             }
-            menu.setOnMenuItemClickListener(item->{choose(f,items.optJSONObject(item.getItemId()-1));return true;});
+        };
+        if(popup){
+            // Let the platform place, scroll and dismiss the list. Its actual
+            // backdrop follows the same optical surface as larger selectors.
+            ListPopupWindow menu=new ListPopupWindow(new ContextThemeWrapper(host,mode));
+            menu.setAnchorView(trigger);menu.setModal(true);
+            menu.setAdapter(adapter);
+            menu.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            menu.setAnimationStyle(0);
+            Paint metric=new Paint(Paint.ANTI_ALIAS_FLAG);
+            metric.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,15,host.getResources().getDisplayMetrics()));
+            int width=dp(172),selected=0;
+            for(int i=0;i<items.length();i++){
+                JSONObject item=items.optJSONObject(i);
+                if(item.optBoolean("on"))selected=i;
+                width=Math.max(width,(int)Math.ceil(metric.measureText(item.optString("title")))+dp(84));
+            }
+            width=Math.max(1,Math.min(width,Math.min(dp(324),ui.safeWidth()-dp(20))));
+            menu.setWidth(width);
+            menu.setHorizontalOffset((trigger.getWidth()-width)/2);
+            menu.setVerticalOffset(dp(3));
+            menu.setOnItemClickListener((parent,v,index,id)->{
+                menu.dismiss();choose(f,items.optJSONObject(index));
+            });
+            View.OnAttachStateChangeListener anchorLife=new View.OnAttachStateChangeListener(){
+                public void onViewAttachedToWindow(View v){}
+                public void onViewDetachedFromWindow(View v){menu.dismiss();}
+            };
+            trigger.addOnAttachStateChangeListener(anchorLife);
+            menu.setOnDismissListener(()->trigger.removeOnAttachStateChangeListener(anchorLife));
             menu.show();
+            ListView list=menu.getListView();
+            if(list!=null){
+                list.setDivider(null);list.setDividerHeight(0);
+                list.setSelector(ui.round(NativeUI.alpha(ui.blue,35),15,0));
+                list.setPadding(dp(6),dp(5),dp(6),dp(5));
+                list.setBackground(new GlassMaterial.Shell(ui,22,true));
+                list.setClipToOutline(true);list.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+                if(selected>0)menu.setSelection(selected);
+                if(ui.motion()){
+                    list.setAlpha(.4f);list.setScaleX(.95f);list.setScaleY(.93f);
+                    list.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                            .setDuration(238).setInterpolator(SheetHeader.OPEN).start();
+                    GlassRoute.move(list,0);
+                }
+            }
         }else{
             ListView list=new ListView(host);
-            list.setAdapter(new BaseAdapter(){
-                public int getCount(){return items.length();}
-                public long getItemId(int position){return position;}
-                public JSONObject getItem(int position){return items.optJSONObject(position);}
-                public View getView(int position,View old,ViewGroup parent){
-                    JSONObject r=getItem(position);boolean on=r.optBoolean("on");
-                    TextView text=ui.label(r.optString("title"),15,on?ui.blue:ui.ink,on,Gravity.CENTER_VERTICAL);
-                    ui.pad(text,18,14);text.setMinHeight(dp(48));
-                    Glyph.prefix(text,on?"check":r.optString("glyph","list"),dp(20),dp(10));return text;
-                }
-            });
+            list.setAdapter(adapter);
             AlertDialog sheet=new AlertDialog.Builder(host,ui.night()?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert)
                 .setTitle(f.optString("title")).setView(list).create();
-            list.setOnItemClickListener((parent,v,index,id)->{choose(f,items.optJSONObject(index));sheet.dismiss();});
+            list.setOnItemClickListener((parent,v,index,id)->{sheet.dismiss();choose(f,items.optJSONObject(index));});
             GlassRoute.present(ui,sheet);
         }
     }
@@ -243,6 +282,31 @@ final class Panels {
         if(item==null||item.optBoolean("on"))return;
         if(!item.optString("action").isEmpty())ui.send(item.optString("action"));
         else ui.field(field.optInt("id"),item.optString("value"));
+    }
+    /** Keep reset and completion reachable while long style options scroll. */
+    View gridActions(JSONArray rows){
+        JSONObject tail=rows==null?null:rows.optJSONObject(rows.length()-1);
+        JSONArray pair=tail==null?null:tail.optJSONArray("choices");
+        if(pair==null||pair.length()!=2||pair.optJSONObject(0)==null||pair.optJSONObject(1)==null||
+                !"grid:reset".equals(pair.optJSONObject(0).optString("action"))||
+                !"close".equals(pair.optJSONObject(1).optString("action")))return null;
+        LinearLayout line=ui.row();line.setBaselineAligned(false);line.setGravity(Gravity.CENTER);
+        line.setPadding(dp(15),dp(5),dp(15),dp(1));
+        for(int i=0;i<2;i++){
+            JSONObject item=pair.optJSONObject(i);
+            boolean primary=i==1;
+            int ink=primary?Color.WHITE:ui.blue;
+            LinearLayout control=ui.row();control.setGravity(Gravity.CENTER);control.setMinimumHeight(dp(48));
+            control.setBackground(primary?ui.round(0xff155ccb,24,0):new GlassMaterial.Shell(ui,24,false));
+            ui.pad(control,7,7);
+            control.addView(Glyph.icon(ui,item.optString("glyph"),ink,18),ui.lp(dp(18),dp(18)));
+            TextView caption=ui.label(caption(item),14,ink,true,Gravity.CENTER);
+            LinearLayout.LayoutParams label=ui.lp(-2,-2);label.setMarginStart(dp(6));control.addView(caption,label);
+            control.setContentDescription(caption(item));ui.tap(control,item.optString("action"));
+            LinearLayout.LayoutParams p=ui.flex(-1);if(primary)p.setMarginStart(dp(10));
+            line.addView(control,p);
+        }
+        return line;
     }
     View gradeActions(JSONArray choices){
         LinearLayout line=ui.row();line.setGravity(Gravity.CENTER);line.setBaselineAligned(false);

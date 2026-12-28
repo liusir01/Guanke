@@ -15,6 +15,7 @@ final class OutlinePdf extends OutlineSheet {
     private final OutlineWord gallery;
     private final Zoom image;
     private final TextView progress;
+    private final LinearLayout footer;
     private final Runnable failed;
     private int serial,index,pageCount;
     private boolean closed,loading;
@@ -27,7 +28,8 @@ final class OutlinePdf extends OutlineSheet {
         queue=work;source=file;failed=failure;
         action(bar,"external-link","用其他应用打开文件",v->original.run());
         image=new Zoom();fill(image);
-        LinearLayout footer=row();footer.setPadding(dp(10),dp(7),dp(10),dp(7));
+        footer=row();footer.setPadding(dp(10),dp(7),dp(10),dp(7));
+        footer.setBackground(new GlassMaterial.Shell(host.windowUI(),20,true));
         progress=line("正在读取",14,secondary,true);progress.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
         progress.setPadding(dp(10),0,0,0);
         progress.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -72,9 +74,13 @@ final class OutlinePdf extends OutlineSheet {
                     progress.setText(label);image.setContentDescription(label);image.bmp=out;image.reset();
                     image.animate().cancel();
                     if(direction!=0&&host.allowMotion()){
+                        GlassRoute.move(footer,direction);
                         image.setTranslationX(direction*dp(34));image.setAlpha(.78f);
                         image.animate().translationX(0).alpha(1).setDuration(170).start();
-                    }else{image.setTranslationX(0);image.setAlpha(1f);}
+                    }else{
+                        image.setTranslationX(0);image.setAlpha(1f);
+                        if(direction==0&&host.allowMotion())GlassRoute.move(footer,0);
+                    }
                 });
             }catch(Exception e){
                 host.runOnUiThread(()->{if(!closed&&isShowing()&&ticket==serial)failed.run();});

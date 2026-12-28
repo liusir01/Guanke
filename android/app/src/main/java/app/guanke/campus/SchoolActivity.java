@@ -1,7 +1,6 @@
 package app.guanke.campus;
 import android.app.AlertDialog;
 import android.content.*;
-import android.graphics.Color;
 import android.net.Uri;
 import android.os.*;
 import android.view.*;
@@ -30,17 +29,17 @@ public final class SchoolActivity extends BaseScreen {
     private Button action;
     private ValueCallback<Uri[]> chosen;
     private final int PICK=111;
-    private static final int INK=0xff193151, BLUE=0xff1559d5;
+    private boolean night,reduceMotion;
     private int dp(int d){return Math.round(getResources().getDisplayMetrics().density*d);}
     private Button control(String name,Runnable task){
         Button b=new Button(this,null,android.R.attr.borderlessButtonStyle);
-        b.setText(name);b.setTextSize(14);b.setTextColor(BLUE);
+        b.setText(name);b.setTextSize(14);b.setTextColor(night?0xffabd1ff:0xff1559d5);
         b.setAllCaps(false);b.setPadding(dp(5),0,dp(5),0);b.setMinWidth(0);b.setMinimumWidth(dp(44));
         b.setOnClickListener(v->task.run());return b;
     }
     private LinearLayout row(){
         LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);
-        l.setGravity(Gravity.CENTER_VERTICAL);l.setBackgroundColor(Color.WHITE);
+        l.setGravity(Gravity.CENTER_VERTICAL);l.setBackground(new WindowGlass(l,night,17));
         l.setPadding(dp(6),0,dp(6),0);return l;
     }
     private boolean isCourse(){return "schedule".equals(id);}
@@ -115,26 +114,35 @@ public final class SchoolActivity extends BaseScreen {
             }
         });
     }
+    private AlertDialog.Builder alert(){
+        return new AlertDialog.Builder(this,night?android.R.style.Theme_Material_Dialog_Alert:
+                android.R.style.Theme_Material_Light_Dialog_Alert);
+    }
+    private void present(AlertDialog.Builder dialog){
+        if(!isFinishing()&&!isDestroyed())WindowGlass.present(dialog,night,!reduceMotion);
+    }
     private void options(){
         String[] opts={"重新加载","学校学生端首页","打开学期理论课表","在系统浏览器打开","清除校内浏览器会话"};
-        new AlertDialog.Builder(this).setTitle("教务窗口").setItems(opts,(dlg,i)->{
+        present(alert().setTitle("教务窗口").setItems(opts,(dlg,i)->{
             if(i==0)web.reload();
             if(i==1)web.loadUrl(PORTAL);
             if(i==2){id="schedule";group="培养服务";sub="我的课表";title="学期理论课表";located=false;action.setText("定位课表");web.loadUrl(PORTAL);}
             if(i==3)external(Uri.parse(target()));
-            if(i==4)new AlertDialog.Builder(this).setTitle("清除教务会话？").setMessage("清除应用内的学校登录 Cookie 和网页缓存。已导入的个人课表会保留。").setNegativeButton("取消",null).setPositiveButton("清除",(a,b)->{
+            if(i==4)present(alert().setTitle("清除教务会话？").setMessage("清除应用内的学校登录 Cookie 和网页缓存。已导入的个人课表会保留。").setNegativeButton("取消",null).setPositiveButton("清除",(a,b)->{
                 web.stopLoading();web.clearCache(true);web.clearHistory();
                 CookieManager.getInstance().removeAllCookies(ok->{CookieManager.getInstance().flush();noteSession("cleared");finish();});
-            }).show();
-        }).show();
+            }));
+        }));
     }
     private void error(){
         if(isFinishing()||isDestroyed())return;
-        new AlertDialog.Builder(this).setTitle("学校页面暂时无法打开").setMessage("请检查网络，或用浏览器打开学校网站。").setNeutralButton("关闭",null)
-                .setNegativeButton("重试",(d,i)->web.loadUrl(target())).setPositiveButton("系统浏览器",(d,i)->external(Uri.parse(target()))).show();
+        present(alert().setTitle("学校页面暂时无法打开").setMessage("请检查网络，或用浏览器打开学校网站。").setNeutralButton("关闭",null)
+                .setNegativeButton("重试",(d,i)->web.loadUrl(target())).setPositiveButton("系统浏览器",(d,i)->external(Uri.parse(target()))));
     }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
+        night=getIntent().getBooleanExtra("dark",false);
+        reduceMotion=getIntent().getBooleanExtra("reduceMotion",false);
         id=getIntent().getStringExtra("id");
         try{
             JSONArray menus=new JSONArray(asset("menus.json"));
@@ -151,9 +159,9 @@ public final class SchoolActivity extends BaseScreen {
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         LinearLayout tools=row();
         tools.addView(control("完成",this::finish));
-        host=new TextView(this);host.setGravity(Gravity.CENTER);host.setTextColor(INK);host.setTextSize(13);host.setMaxLines(2);
+        host=new TextView(this);host.setGravity(Gravity.CENTER);host.setTextColor(night?0xffeff4ff:0xff193151);host.setTextSize(13);host.setMaxLines(2);
         tools.addView(host,new LinearLayout.LayoutParams(0,-2,1));
-        tools.addView(control("更多",this::options));body.addView(tools,-1,dp(48));
+        tools.addView(control("更多",this::options));tools.setMinimumHeight(dp(48));body.addView(tools,-1,-2);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);body.addView(progress,-1,dp(3));
         web=new WebView(this);body.addView(web,new LinearLayout.LayoutParams(-1,0,1));configure(web,false);
         web.setOnTouchListener((v,e)->{
@@ -173,7 +181,12 @@ public final class SchoolActivity extends BaseScreen {
         actions.addView(control("缩小",()->web.zoomOut()));actions.addView(control("放大",()->web.zoomIn()));
         action=control(isCourse()?"定位课表":("home".equals(id)?"教务首页":"定位菜单"),this::locate);
         actions.addView(action,new LinearLayout.LayoutParams(0,-2,1));
-        body.addView(actions,-1,dp(50));attach(body);
+        actions.setMinimumHeight(dp(50));body.addView(actions,-1,-2);attach(body);
+        body.setBackgroundColor(night?0xff101929:0xfff4f7fc);systemInk(night);
+        body.post(()->{
+            if(isDestroyed()||isFinishing())return;
+            WindowGlass.enter(tools,!reduceMotion);WindowGlass.enter(actions,!reduceMotion);
+        });
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){
                 Uri u=req.getUrl();

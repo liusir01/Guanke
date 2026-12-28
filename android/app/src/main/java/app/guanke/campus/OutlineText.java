@@ -35,6 +35,7 @@ final class OutlineText extends OutlineSheet {
         action(bar,"external-link","用其他应用打开文件",v->original.run());
 
         finder=row();finder.setPadding(dp(12),0,dp(8),dp(6));
+        finder.setBackground(new GlassMaterial.Shell(host.windowUI(),19,true));
         query=new EditText(app);query.setHint("查找正文");query.setSingleLine(true);
         query.setTextColor(ink);query.setHintTextColor(secondary);query.setTextSize(15);
         query.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -72,13 +73,15 @@ final class OutlineText extends OutlineSheet {
         measureColumns();list.setAdapter(adapter);fill(list);
 
         LinearLayout footer=row();footer.setPadding(dp(14),dp(5),dp(8),dp(6));
+        footer.setBackground(new GlassMaterial.Shell(host.windowUI(),20,true));
         TextView guide=line(doc.images.isEmpty()?"左右滑动查看表格，插图请在完整文档中查看":"表格可横滑",12,secondary,false);
         Glyph.prefix(guide,"book-text",dp(15),dp(5));guide.setMaxLines(2);
         footer.addView(guide,fr(-2));
         if(!word.images.isEmpty()){
             TextView photos=line("插图 "+doc.images.size(),13,blue,true);
             photos.setGravity(Gravity.CENTER);photos.setPadding(dp(10),0,dp(10),0);
-            photos.setBackground(surface(wash,22));
+            photos.setBackground(new GlassMaterial.Shell(host.windowUI(),21,false));
+            host.windowUI().touchFeedback(photos);
             Glyph.prefix(photos,"scan-line",dp(18),dp(5));
             photos.setOnClickListener(v->{
                 if(gallery!=null&&gallery.isShowing())return;
@@ -99,8 +102,9 @@ final class OutlineText extends OutlineSheet {
     private void toggleSearch(){
         boolean open=finder.getVisibility()!=View.VISIBLE;
         finder.setVisibility(open?View.VISIBLE:View.GONE);
-        toggle.setBackground(surface(open?accent:wash,24));
+        toggle.setBackground(open?surface(accent,24):new GlassMaterial.Shell(host.windowUI(),21,false));
         if(open){
+            WindowGlass.enter(finder,host.allowMotion());
             query.requestFocus();query.post(()->{if(isShowing())host.getSystemService(InputMethodManager.class).showSoftInput(query,InputMethodManager.SHOW_IMPLICIT);});
         }else{
             hideKeyboard();query.setText("");query.removeCallbacks(findLater);find();list.requestFocus();

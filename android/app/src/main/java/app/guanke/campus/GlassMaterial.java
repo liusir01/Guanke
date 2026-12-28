@@ -182,9 +182,9 @@ final class GlassMaterial {
             // In wallpaper mode the space around the floating dock should
             // show the original image, not the corner of the next card.
             // The active lens still samples the unmasked page beneath it.
-            boolean paper=!topDock&&ui.getBackground() instanceof Sky&&((Sky)ui.getBackground()).paper!=null;
-            int height=ui.dp(topDock?17:paper?95:76)+Math.max(0,inset);
-            int falloff=paper?ui.dp(18):Math.max(1,height-inset-(topDock?0:ui.dp(10)));
+            boolean paper=ui.getBackground() instanceof Sky&&((Sky)ui.getBackground()).paper!=null;
+            int height=ui.dp(topDock?(paper?21:17):paper?95:76)+Math.max(0,inset);
+            int falloff=paper?ui.dp(topDock?12:18):Math.max(1,height-inset-(topDock?0:ui.dp(10)));
             android.view.ViewGroup.LayoutParams lp=getLayoutParams();
             if(lp!=null&&lp.height!=height){lp.height=height;setLayoutParams(lp);}
             if(end!=falloff){last=null;end=falloff;invalidate();}

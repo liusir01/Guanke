@@ -3,11 +3,13 @@ Copyright 2026 Guanke contributors
 
 This distribution includes the following third-party components.
 
-Kyant Backdrop 2.0.2, AGSL refraction and highlight effects
+Kyant Backdrop 2.0.x, AGSL refraction, highlights and motion
 Copyright 2025 Kyant
+https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.0/backdrop
 https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.2/backdrop
-Apache License 2.0. Adapted for Android Views, local coordinates and
-bounded sampling in Guanke. See android/Kyant-LICENSE.txt.
+Apache License 2.0. Adapted for Android Views, local coordinates,
+bounded sampling and the Guanke navigation controls.
+See android/Kyant-LICENSE.txt.
 
 SheetJS Community Edition
 Copyright (C) 2012-present SheetJS LLC

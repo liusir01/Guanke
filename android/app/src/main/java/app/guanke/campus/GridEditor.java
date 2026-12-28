@@ -182,6 +182,7 @@ final class GridEditor {
                     .setMessage("将删除莞课保存的壁纸并恢复默认背景。相册原图会保留。")
                     .setPositiveButton("移除",(d,w)->ui.wallpaper.remove()),true));
         }
+        if(style.optInt("wall")!=0)ui.place(group,ui.displayMode.setting(),7);
         return group;
     }
 }

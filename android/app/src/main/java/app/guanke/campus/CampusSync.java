@@ -28,7 +28,7 @@ final class CampusSync {
     private final Listener listener;
     private final FrameLayout root;
     private WebView page;
-    private LinearLayout layer;
+    private LinearLayout layer,toolbar;
     private TextView domain;
     private ProgressBar progress;
     private String ticket="", phase="", javascript;
@@ -103,7 +103,8 @@ final class CampusSync {
         layer=new LinearLayout(host);systemSpace();
         layer.setOrientation(LinearLayout.VERTICAL);
         layer.setBackgroundColor(0xfff3f6fd);
-        LinearLayout bar=new LinearLayout(host);
+        LinearLayout bar=toolbar=new LinearLayout(host);
+        bar.setBackground(new WindowGlass(bar,false,18));
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(9),0,dp(9),0);
         Button close=new Button(host,null,android.R.attr.borderlessButtonStyle);
@@ -211,6 +212,7 @@ final class CampusSync {
             layer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
             layer.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
             layer.bringToFront();page.requestFocus();
+            WindowGlass.enter(toolbar,host.allowMotion());
         }else{
             InputMethodManager im=(InputMethodManager)host.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
             if(im!=null)im.hideSoftInputFromWindow(page.getWindowToken(),0);
@@ -328,6 +330,6 @@ final class CampusSync {
         WebView v=page;page=null;
         v.stopLoading();v.setWebViewClient(new WebViewClient());v.setWebChromeClient(null);
         layer.removeView(v);root.removeView(layer);v.destroy();
-        layer=null;host.schoolInk(false);domain=null;progress=null;ticket="";visible=false;ready=false;leaving=false;
+        layer=toolbar=null;host.schoolInk(false);domain=null;progress=null;ticket="";visible=false;ready=false;leaving=false;
     }
 }

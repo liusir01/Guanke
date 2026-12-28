@@ -23,6 +23,7 @@ public final class MainActivity extends BaseScreen {
     private boolean savingImage;
     private boolean ready,showNext;
     boolean allowMotion(){return ui!=null&&ui.motion();}
+    NativeUI windowUI(){return ui;}
     boolean wallpaperReady(){return ready&&trusted()&&!isFinishing()&&!isDestroyed();}
     private boolean widgetRequested;
     void refreshWidget(boolean manual){
@@ -188,6 +189,7 @@ public final class MainActivity extends BaseScreen {
                 if(!trusted()||isFinishing()||isDestroyed())return;
                 if(sync!=null&&sync.clearingSession()){note("正在退出学校登录，请稍后重试。");return;}
                 startActivityForResult(new Intent(MainActivity.this,SchoolActivity.class)
+                        .putExtra("dark",ui!=null&&ui.night()).putExtra("reduceMotion",!allowMotion())
                         .putExtra("id","home").putExtra("page",page),SCHOOL);
             });
         }
@@ -196,7 +198,9 @@ public final class MainActivity extends BaseScreen {
             runOnUiThread(()->{
                 if(!trusted())return;
                 if(sync!=null&&sync.clearingSession()){note("正在退出学校登录，请稍后重试。");return;}
-                startActivityForResult(new Intent(MainActivity.this,SchoolActivity.class).putExtra("id",id),SCHOOL);
+                startActivityForResult(new Intent(MainActivity.this,SchoolActivity.class)
+                        .putExtra("dark",ui!=null&&ui.night()).putExtra("reduceMotion",!allowMotion())
+                        .putExtra("id",id),SCHOOL);
             });
         }
         @JavascriptInterface public void theme(boolean dark){
@@ -215,6 +219,7 @@ public final class MainActivity extends BaseScreen {
         systemInk(!shown && ui!=null && ui.night());
         if(ui==null||shown==schoolCover)return;
         schoolCover=shown;
+        ui.displayMode.covered(shown);
         // Only gate the native root. A query sheet may change its own
         // accessibility state behind the school's sign-in screen.
         if(shown){

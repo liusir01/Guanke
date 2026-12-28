@@ -8,7 +8,6 @@ import android.os.Build;
 import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
-import android.content.res.ColorStateList;
 
 /** Full-window, inset-aware reading surface shared by the three native viewers. */
 class OutlineSheet extends Dialog {
@@ -25,6 +24,7 @@ class OutlineSheet extends Dialog {
         wash=dark?0xff1e2635:0xffeef2f8;accent=dark?0xff213858:0xffe0ecff;
         setTitle(title);setCanceledOnTouchOutside(false);
         Window window=getWindow();
+        window.setWindowAnimations(0);
         window.setBackgroundDrawable(new ColorDrawable(paper));
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         if(Build.VERSION.SDK_INT>=30){
@@ -38,6 +38,7 @@ class OutlineSheet extends Dialog {
             return insets;
         });
         bar=row();bar.setPadding(dp(6),dp(7),dp(6),dp(7));
+        bar.setBackground(new GlassMaterial.Shell(host.windowUI(),20,true));
         root.addView(bar,lp(-1,-2));
         action(bar,"x","关闭阅读",v->dismiss());
         LinearLayout titles=column();titles.setPadding(dp(6),0,dp(2),0);
@@ -52,6 +53,7 @@ class OutlineSheet extends Dialog {
     // can throw while obtaining its insets controller before attachment.
     @Override public void onAttachedToWindow(){
         super.onAttachedToWindow();
+        bar.post(()->{if(bar.isAttachedToWindow())WindowGlass.enter(bar,host.allowMotion());});
         if(Build.VERSION.SDK_INT>=30){
             WindowInsetsController ctl=getWindow().getDecorView().getWindowInsetsController();
             int flags=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -63,6 +65,7 @@ class OutlineSheet extends Dialog {
         super.onStart();getWindow().setLayout(-1,-1);root.requestApplyInsets();
     }
     private static boolean night(MainActivity app){
+        if(app.windowUI()!=null)return app.windowUI().night();
         Window w=app.getWindow();
         if(Build.VERSION.SDK_INT>=30){
             WindowInsetsController ctl=w.getDecorView().getWindowInsetsController();
@@ -92,8 +95,9 @@ class OutlineSheet extends Dialog {
         ImageButton b=new ImageButton(host);
         b.setContentDescription(name);b.setTooltipText(name);b.setImageDrawable(Glyph.from(host,icon,blue,dp(20)));
         b.setPadding(dp(10),dp(10),dp(10),dp(10));b.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x303f8af0),surface(wash,24),null));
+        b.setBackground(new GlassMaterial.Shell(host.windowUI(),21,false));
         b.setOnClickListener(fn);
+        host.windowUI().touchFeedback(b);
         LinearLayout.LayoutParams p=lp(dp(42),dp(42));p.setMargins(dp(2),dp(1),dp(2),dp(1));
         parent.addView(b,p);return b;
     }
