@@ -313,6 +313,12 @@ a.inline{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
 /* Home uses the same local snapshot and actions as the native views. */
 .homeBoard{margin-inline:auto;max-width:43rem}
 .homeBoard section{min-width:0}
+.homeNotice{display:flex;align-items:center;gap:.45rem;text-align:start;min-height:44px;width:100%;border-radius:16px;background:var(--surface);color:var(--blue);font-size:.87rem;margin:.65rem 0 -.31rem;padding:.52rem .8rem}
+.homeNotice>span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.homeNotice>small,.homeNotice>svg:last-child{color:var(--soft);flex:none}
+.homeNotice>b{font-size:.8rem}
+.bulletinText{line-height:1.75;overflow-wrap:anywhere}
+@media(max-width:350px){.homeNotice>small{display:none}}
 .homeHead{display:grid;grid-template-columns:1fr auto auto;gap:.25rem .45rem;align-items:center;font-size:.86rem;color:var(--soft)}
 .homeHead h1{font-size:1.42rem;line-height:1.35;color:var(--ink);letter-spacing:.015em}
 .homeHead>.icon{background:var(--surface);color:var(--ink)}

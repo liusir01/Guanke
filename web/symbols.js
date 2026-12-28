@@ -3,6 +3,7 @@
 // its own controls, using a supported fallback on earlier system versions.
 window.GKSymbols=(()=>{
  const icons={
+  noticeList:'bell bell',noticeSource:'external-link safari',noticeRetry:'refresh-cw arrow.clockwise',noticeRefresh:'refresh-cw arrow.clockwise',noticeFilter:'list list.bullet',noticeRead:'notebook-text doc.text',
   remind:'bell bell',alerts:'bell bell',calendarInfo:'calendar-days calendar',calendarYear:'calendar-range calendar',semester:'calendar-days calendar.badge.clock',calendarUpdate:'refresh-cw arrow.clockwise',
   'remind:settings':'settings-2 gearshape','remind:exact':'alarm-clock alarm','remind:preview':'bell bell.badge','grid:open':'palette paintpalette',
   grid:'settings-2 slider.horizontal.3',weeks:'calendar-days calendar',week:'calendar-check calendar.badge.checkmark',today:'calendar-clock calendar.badge.clock',

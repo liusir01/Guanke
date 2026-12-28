@@ -453,6 +453,23 @@
    for(const [group,entries] of schoolGroups[groupKey][1]){
     nodes.push(heading(group),{type:'commands',choices:entries.map(([title,action],i)=>item(title,'',action,'',[0,3,1,2][i%4]))})
    }
+  }else if(modal==='noticeList'||modal==='noticeArticle'){
+   const page=GKNotices.view(),a=page.article
+   if(a){
+    nodes.push({...info(a.title,(a.source==='学校'?'东莞理工学院':'教务部')+' · '+a.date),glyph:'bell',symbol:'bell'})
+    nodes.push({type:'actions',choices:[item('返回列表','','noticeList'),button(a.indirect?'学校公告栏':'查看官网','noticeSource')]})
+    if(a.loading)nodes.push(block('loading','读取公告…'))
+    else if(a.indirect)nodes.push(info('这条通知由学校在微信发布','在学校公告栏中选择同名通知，即可查看全文。'))
+    else if(a.lines.length)nodes.push({...info('正文摘录',a.lines.join('\n\n')),glyph:'notebook-text',symbol:'doc.text'})
+    else nodes.push(block('inline','正文或附件请查看官网','','noticeRetry','重试'))
+   }else{
+    nodes.push(options(['全部','教务','学校'].map(s=>[s,'noticeFilter:'+s,s===page.filter])))
+    nodes.push(page.loading?block('loading',page.status):block('inline',page.status,'','noticeRefresh','刷新'))
+    for(const [i,n] of page.items.entries()){
+     nodes.push({...item(n.title,n.source+' · '+n.date,'noticeRead:'+page.revision+':'+i,'',n.source==='学校'?1:0),glyph:n.source==='学校'?'landmark':'graduation-cap',symbol:n.source==='学校'?'building.columns':'graduationcap'})
+    }
+    if(!page.loading&&!page.items.length)nodes.push(info('暂无可显示的通知','联网后可再试一次。'))
+   }
   }else if(modal==='version'){
    const v=GKUpdate.view()
    const badge=v.ready?v.size:!v.trouble&&!v.task&&v.title==='已是最新版'?'✓':''
@@ -565,7 +582,7 @@
   const key=modal+'|'+title+(modal==='outline'?'|'+GKOutline.stage():modal==='study'?'|'+GKStudyUI.academicStage():'')
   if(previousPanel!==key)serial++
   previousPanel=key
-  return {key:key+'|'+serial,title,rows:nodes,query:modal==='study',form:!!SHEET.querySelector('form'),back:['成绩明细','成绩分析'].includes(title)||modal==='study'&&GKStudyUI.canCompareBack()||utilityFromMenu&&['reminders','holidays','freeTime'].includes(modal)||modal==='gridStyle'&&!!gridFrom||modal==='outline'&&GKOutline.canBack()}
+  return {key:key+'|'+serial,title,rows:nodes,query:modal==='study',form:!!SHEET.querySelector('form'),back:modal==='noticeArticle'||['成绩明细','成绩分析'].includes(title)||modal==='study'&&GKStudyUI.canCompareBack()||utilityFromMenu&&['reminders','holidays','freeTime'].includes(modal)||modal==='gridStyle'&&!!gridFrom||modal==='outline'&&GKOutline.canBack()}
  }
  function schedule(){
   if(nextFrame)return

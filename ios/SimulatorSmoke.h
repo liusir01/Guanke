@@ -75,6 +75,7 @@
         "const lessons=K.slots(term);"
         "if(lessons.length!==4||lessons.some(x=>x.date!==date||x.conflict||!x.name))return null;"
         "const home=GKDashboard.build({term,items:lessons,study:{},stamp,calendar:GKCalendar,sync:'同步'});"
+        "if(window.GKNotices)home.notice=window.GKNotices.headline();"
         "if(home.demo||home.expanded||home.metrics.length!==4||home.timeline.length!==4||"
         "!['active','next','ended'].includes(home.hero.state)||home.timeline.some((x,i)=>"
         "x.name!==lessons[i].name||x.begin!==lessons[i].begin||x.end!==lessons[i].end||!x.action))return null;"
@@ -447,10 +448,12 @@
     if(!shown&&[[NSUserDefaults standardUserDefaults] boolForKey:@"gkSmokeLoginRendered"])
         value=@"school HTTPS login controls rendered, page load incomplete, no credentials";
     // Only emit fixed statuses. Never include a web address, page content, or identifiers.
-    [self.local evaluateJavaScript:@"(()=>{const s=window.GKUpdate?.summary()||'';return s.includes('已是最新版')?1:s.includes('检查受限')?2:s.includes('检查超时')?3:s.includes('检查失败')?4:s.includes('版本列表正在更新')?5:0})()" completionHandler:^(id ok,NSError *error) {
-        NSInteger code=!error&&[ok isKindOfClass:NSNumber.class]?[ok integerValue]:0;
+    [self.local evaluateJavaScript:@"(()=>{const s=window.GKUpdate?.summary()||'';return [window.GKNotices?.view(true).items.length||0,s.includes('已是最新版')?1:s.includes('检查受限')?2:s.includes('检查超时')?3:s.includes('检查失败')?4:s.includes('版本列表正在更新')?5:0]})()" completionHandler:^(id ok,NSError *error) {
+        BOOL valid=!error&&[ok isKindOfClass:NSArray.class]&&[(NSArray *)ok count]==2;
+        NSInteger code=valid?[[(NSArray *)ok lastObject] integerValue]:0;
+        NSInteger count=valid?[[(NSArray *)ok firstObject] integerValue]:0;
         NSString *updates=code==1?@"public release version verified":code==2?@"release rate limited":code==3?@"release check timed out":code==4?@"release check failed":code==5?@"mirror metadata received, published version behind build":@"public release version not confirmed";
-        NSString *result=[NSString stringWithFormat:@"%@, %@",value,updates];
+        NSString *result=[NSString stringWithFormat:@"%@, %@, public notice count %ld",value,updates,(long)count];
         [result writeToURL:[dir URLByAppendingPathComponent:@"gk-network.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
         [self performSelector:@selector(gkSmokeFetchPublishedIPA:) withObject:@0 afterDelay:1];
     }];

@@ -296,6 +296,25 @@ function agendaItems(stamp=now()){
  return {history,canSwitch:!!(past.length&&upcoming.length),past:past.length,future:upcoming.length,
   rows:history?past.reverse():upcoming}
 }
+function presentNotices(title,kind){
+ // Native sheets consume the same model, without constructing a hidden article.
+ if(window.GKNative)return show(title,'',kind)
+ let body=''
+ if(kind==='noticeArticle'){
+  const a=GKNotices.current()
+  if(!a)return
+  body='<h3>'+E(a.title)+'</h3><p class="muted">'+E(a.source+' · '+a.date)+'</p>'+
+   '<div class="btns">'+btn('noticeList',I('list',16)+'返回列表','secondary')+btn('noticeSource',I('external-link',16)+(a.indirect?'学校公告栏':'查看官网'),'primary')+'</div>'+
+   (a.loading?'<p>读取公告…</p>':a.indirect?'<p>这条通知由学校在微信发布，可在学校公告栏中选择同名通知。</p>':
+    a.lines.length?'<h3>正文摘录</h3>'+a.lines.map(s=>'<p class="bulletinText">'+E(s)+'</p>').join(''):btn('noticeRetry','重试','secondary'))
+ }else{
+  const v=GKNotices.view(true)
+  body=segmented('noticeFilter',['全部','教务','学校'].map(s=>[s,s]),v.filter,'full')+
+    '<div class="spread top"><small>'+E(v.status)+'</small>'+(v.loading?'':btn('noticeRefresh',I('refresh-cw',16)+'刷新'))+'</div>'+
+    '<div class="group">'+v.items.map((n,i)=>row('noticeRead:'+v.revision+':'+i,'bell',n.title,n.source+' · '+n.date)).join('')+'</div>'
+ }
+ show(title,body,kind)
+}
 function dashboardData(stamp=now(),study=GKStudyUI.homeSnapshot()){
  const busy=GKLink.isBusy(),connected=GKLink.available
  const last=connected?GKLink.brief().split(' · ')[0]:''
@@ -311,9 +330,12 @@ function dashboardData(stamp=now(),study=GKStudyUI.homeSnapshot()){
    }
   }
  }else if(demo)sync='导入课表'
- return GKDashboard.build({term:t,items,study,stamp,calendar:GKCalendar,demo:demo||broken,
+ const model=GKDashboard.build({term:t,items,study,stamp,calendar:GKCalendar,demo:demo||broken,
   expanded:homeExpanded,sync,busy,reading:GKLink.homeReading?.(),syncAction:connected?'syncPanel':demo?'import':'terms',
   loginAction:connected?'syncNow':'import'})
+ const headline=window.GKNotices?.headline()
+ if(headline)model.notice=headline
+ return model
 }
 function agendaBody(){
  const {rows,history,canSwitch,past}=agendaItems()
@@ -331,6 +353,7 @@ function agendaPage(){
  const head='<header class="homeHead"><div><h1>'+E(h.greeting)+'</h1><div>'+E(h.dateLabel)+'</div></div>'+
   btn(h.syncAction,I('refresh-cw',15)+E(h.sync),'homeSync')+ib('settings','settings','设置')+
   '<small>'+E([h.term,h.weekLabel].filter(Boolean).join(' · '))+'</small></header>'
+ const news=h.notice?btn(h.notice.action,I('bell',16)+'<b>'+E(h.notice.source)+'</b><span>'+E(h.notice.title)+'</span><small>'+E(h.notice.date)+'</small>'+I('chevron-right',14),'homeNotice'):''
  const focus=btn(x.action,'<span class="homeStatus">'+E(x.label)+(x.countdown?'<b>'+E(x.countdown)+'</b>':'')+'</span>'+
   '<strong>'+E(x.name)+'</strong><span class="homeInfo">'+info('user-round',x.teacher)+info('clock',x.time)+info('map-pin',[x.campus,x.room].filter(Boolean).join(' · '))+
   '</span><span class="homeMore'+(x.hint?'':' arrowOnly')+'">'+E(x.hint)+I('chevron-right',17)+'</span>','homeFocus '+x.state)
@@ -343,7 +366,7 @@ function agendaPage(){
   (courses?'<div class="homeSteps">'+courses+'</div>':h.emptyAction?btn(h.emptyAction,I('calendar-days',26)+empty+I('chevron-right',16),'homeEmpty homePlan'):'<div class="homeEmpty">'+I('coffee',28)+empty+'</div>')
  const actions=btn('homePlans',I('list-checks',18)+(h.expanded?'收起安排':'全部安排'),'homeAll','','aria-expanded="'+h.expanded+'"')+
   btn(h.expanded?'add':'homeAdd',I('plus',17)+'添加'+(h.expanded?agendaSections.find(([k])=>k===agendaFilter)[1]:'安排'),'homeNew')
- return '<div class="homeBoard"><section>'+head+focus+metrics+'</section>'+today+'<div class="homeActions">'+actions+'</div>'+
+ return '<div class="homeBoard"><section>'+head+news+focus+metrics+'</section>'+today+'<div class="homeActions">'+actions+'</div>'+
   (h.expanded?agendaBody():'')+'</section></div>'
 }
 function freeSheet(){
@@ -830,7 +853,7 @@ function remove(kind,id){
 }
 
 function action(code){
- if(GKUpdate.action(code)||GKStudyUI.action(code)||GKLink.handle(code))return
+ if(window.GKNotices?.action(code)||GKUpdate.action(code)||GKStudyUI.action(code)||GKLink.handle(code))return
  const [k,v='',j='']=code.split(':')
  switch(k){
  case 'tab':if(!modal&&tab===v){window.scrollTo({top:0,behavior:'instant'});return}return go(v)
@@ -961,6 +984,7 @@ document.addEventListener('input',e=>{
  if(e.target.id==='serviceSearch'){$('#studyHome').hidden=!!e.target.value.trim();$('#serviceList').innerHTML=serviceList(e.target.value.trim())}
 })
 window.gkBack=()=>{
+ if(modal==='noticeArticle')return GKNotices.action('noticeList')
  if(['reminders','holidays','freeTime'].includes(modal)&&window.GKNative?.tableBack){GKNative.tableBack();return true}
  if(modal==='outline'&&window.GKOutline?.back())return true
  if(modal==='gridStyle'){if(window.GKNative?.gridBack)GKNative.gridBack();else settings();return true}
@@ -1024,6 +1048,8 @@ window.gkOpenNext=()=>{
  if(next)detail(next.key)
  else if(demo)GKLink.available?GKLink.handle('syncPanel'):importSheet()
 }
+window.GKNotices?.init({now,md,modal:()=>modal,present:presentNotices,error:toast,
+ visible:()=>tab==='agenda'&&!document.hidden&&!broken&&!GKLink.isBusy(),repaint:()=>render()})
 selectData();focusMode=tab==='table'&&startFull();render();GKLink.init();window.gkReady=true;GKUpdate.init();window.GKNative?.start()
 window.gkPlannerWake=()=>{
  lastMinute='';tick();window.GKPlanner?.refresh()

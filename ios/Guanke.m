@@ -384,6 +384,71 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
 }
 @end
 
+// Public notices never share a session, credentials or WebView with the portal.
+// Match the complete original string before NSURL can normalize any component.
+static NSURL *GKNoticeURL(NSString *raw){
+    if(!raw.length||raw.length>90)return nil;
+    if([raw isEqualToString:@"https://www.dgut.edu.cn/index/tzgg.htm"]||
+       [raw isEqualToString:@"https://jwb.dgut.edu.cn/tzgg/jwtz.htm"])return [NSURL URLWithString:raw];
+    NSString *pattern=@"\\Ahttps://(?:www|jwb)\\.dgut\\.edu\\.cn/info/[0-9]{1,8}/[0-9]{1,12}\\.htm\\z";
+    if([raw rangeOfString:pattern options:NSRegularExpressionSearch].length!=raw.length)return nil;
+    return [NSURL URLWithString:raw];
+}
+
+static const NSUInteger GKNoticeLimit=350*1024;
+@interface GKNoticeDownload : NSObject <NSURLSessionDataDelegate>
+@property(nonatomic,strong) NSURLSession *session;
+@property(nonatomic,strong) NSMutableData *body;
+@property(nonatomic,copy) void (^reply)(NSString *);
+@end
+@implementation GKNoticeDownload
+- (void)start:(NSURL *)url reply:(void (^)(NSString *))reply{
+    self.reply=reply;
+    NSURLSessionConfiguration *config=[NSURLSessionConfiguration ephemeralSessionConfiguration];
+    config.HTTPShouldSetCookies=NO;
+    config.HTTPCookieStorage=nil;
+    config.URLCredentialStorage=nil;
+    config.URLCache=nil;
+    config.waitsForConnectivity=NO;
+    config.timeoutIntervalForRequest=6;
+    config.timeoutIntervalForResource=9;
+    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod=@"GET";
+    request.HTTPShouldHandleCookies=NO;
+    [request setValue:@"text/html" forHTTPHeaderField:@"Accept"];
+    [request setValue:@"Mozilla/5.0" forHTTPHeaderField:@"User-Agent"];
+    self.session=[NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:nil];
+    [[self.session dataTaskWithRequest:request] resume];
+}
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest *))completion{
+    completion(nil);
+}
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition,NSURLCredential *))completion{
+    BOOL tls=[challenge.protectionSpace.authenticationMethod isEqualToString:NSURLAuthenticationMethodServerTrust];
+    completion(tls?NSURLSessionAuthChallengePerformDefaultHandling:NSURLSessionAuthChallengeCancelAuthenticationChallenge,nil);
+}
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completion{
+    BOOL ok=[response isKindOfClass:NSHTTPURLResponse.class]&&[(NSHTTPURLResponse *)response statusCode]==200&&
+        [response.URL.absoluteString isEqualToString:task.originalRequest.URL.absoluteString]&&
+        [response.MIMEType.lowercaseString isEqualToString:@"text/html"]&&response.expectedContentLength<=(long long)GKNoticeLimit;
+    self.body=ok?[NSMutableData data]:nil;
+    completion(ok?NSURLSessionResponseAllow:NSURLSessionResponseCancel);
+}
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data{
+    // Enforce the decoded size too, including compressed and chunked responses.
+    if(!self.body||data.length>GKNoticeLimit-self.body.length){
+        self.body=nil;[task cancel];return;
+    }
+    [self.body appendData:data];
+}
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error{
+    [session finishTasksAndInvalidate];
+    NSString *html=(!error&&self.body.length)?[[NSString alloc] initWithData:self.body encoding:NSUTF8StringEncoding]:nil;
+    self.body=nil;
+    dispatch_async(dispatch_get_main_queue(),^{self.reply(html);});
+}
+@end
+
 @class GKHome;
 @interface GKChannel : NSObject <WKScriptMessageHandler>
 @property(nonatomic,weak) GKHome *owner;
@@ -397,6 +462,7 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
 @property(nonatomic,strong) GKNative *nativeUI;
 @property(nonatomic,strong) GKOutlineReader *outlines;
 @property(nonatomic,strong) GKPlannerService *planner;
+@property(nonatomic,strong) NSMutableDictionary<NSNumber *,GKNoticeDownload *> *noticeJobs;
 @property(nonatomic,strong) WKUserContentController *content;
 @property(nonatomic,strong) UIView *panel;
 @property(nonatomic,strong) UINavigationController *schoolNavigation;
@@ -433,6 +499,10 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
 #if TARGET_OS_SIMULATOR
 #include "SimulatorSmoke.h"
 #endif
+- (void)dealloc{
+    [_content removeScriptMessageHandlerForName:@"notices"];
+    for(GKNoticeDownload *job in _noticeJobs.allValues)[job.session invalidateAndCancel];
+}
 - (void)viewDidLoad{
     [super viewDidLoad];
     self.view.backgroundColor=[UIColor systemBackgroundColor];
@@ -469,6 +539,7 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
 - (void)retryBoot{
     self.glassDisabled=YES;self.compatibility=YES;
     self.retryLocal.hidden=YES;self.bootLabel.text=@"正在重新加载本机课表";
+    [self.content removeScriptMessageHandlerForName:@"notices"];
     [self removeSite];
     self.local.navigationDelegate=nil;self.local.UIDelegate=nil;
     [self.local stopLoading];[self.local removeFromSuperview];
@@ -485,7 +556,7 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     WKWebViewConfiguration *config=[WKWebViewConfiguration new];
     GKChannel *channel=[GKChannel new];channel.owner=self;
     self.content=config.userContentController;
-    NSArray *names=@[@"school",@"sync",@"save",@"license",@"cache",@"release",@"layout",@"outline",@"planner",@"widget"];
+    NSArray *names=@[@"school",@"sync",@"save",@"license",@"cache",@"release",@"layout",@"outline",@"planner",@"widget",@"notices"];
     for(NSUInteger i=0;i<names.count;i++)[config.userContentController addScriptMessageHandler:channel name:names[i]];
     self.local=[[WKWebView alloc]initWithFrame:self.view.bounds configuration:config];
     self.local.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
@@ -533,6 +604,8 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     // Boot from an empty, local-only DOM. All rules ship in the executable.
     // No personal information or script is injected into the school WebView.
     NSInteger generation=++self.bootGeneration;
+    for(GKNoticeDownload *job in self.noticeJobs.allValues)[job.session invalidateAndCancel];
+    self.noticeJobs=[NSMutableDictionary dictionary];
     self.engineLaunched=NO;
     self.localNavigation=nil;
     self.retryLocal.hidden=YES;
@@ -617,9 +690,52 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
 }
 - (void)resume{[self systemAppearance];[self send:@"gkSyncResume" args:[NSArray array]];[self send:@"gkPlannerWake" args:@[]];}
 - (void)pause{[self send:@"gkSyncPause" args:[NSArray array]];}
+- (void)noticeReply:(NSNumber *)identifier html:(NSString *)html generation:(NSInteger)generation{
+    if(generation!=self.bootGeneration||!self.engineLaunched||![self ourDocument:self.local.URL])return;
+    NSDictionary *packet=html?@{@"id":identifier,@"html":html}:@{@"id":identifier,@"error":@YES};
+    // HTML is an argument only. Never concatenate remote text into JS source.
+    [self.local callAsyncJavaScript:@"if (typeof window.gkNotices === 'function') window.gkNotices(packet)"
+                          arguments:@{@"packet":packet} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
+}
+- (void)noticeCommand:(NSDictionary *)request{
+    NSNumber *identifier=request[@"id"];
+    if(![identifier isKindOfClass:NSNumber.class]||[identifier isKindOfClass:[@YES class]])return;
+    double value=identifier.doubleValue;
+    if(!(value>0&&value<=9007199254740991.0&&value==floor(value)))return;
+    NSInteger generation=self.bootGeneration;
+    NSURL *url=GKNoticeURL(str(request[@"url"]));
+    id open=request[@"open"];
+    if(!url||(open&&![open isKindOfClass:[@YES class]])||self.noticeJobs[identifier]){
+        [self noticeReply:identifier html:nil generation:generation];return;
+    }
+    __weak GKHome *weakOwner=self;
+    if([open boolValue]){
+        UIWindowScene *scene=self.view.window.windowScene;
+        if(![self.nativeUI consumeNoticeOpen]||!scene||scene.activationState!=UISceneActivationStateForegroundActive){
+            [self noticeReply:identifier html:nil generation:generation];return;
+        }
+        [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL opened){
+            [weakOwner noticeReply:identifier html:opened?@"":nil generation:generation];
+        }];
+        return;
+    }
+    if(self.noticeJobs.count>=2){[self noticeReply:identifier html:nil generation:generation];return;}
+    GKNoticeDownload *job=[GKNoticeDownload new];
+    self.noticeJobs[identifier]=job;
+    [job start:url reply:^(NSString *html){
+        GKHome *owner=weakOwner;
+        if(!owner||generation!=owner.bootGeneration)return;
+        [owner.noticeJobs removeObjectForKey:identifier];
+        [owner noticeReply:identifier html:html generation:generation];
+    }];
+}
 - (void)handle:(WKScriptMessage *)m{
     if(m.webView!=self.local||!m.frameInfo.isMainFrame||![self ourDocument:self.local.URL])return;
     NSString *name=m.name;id body=m.body;
+    if([name isEqualToString:@"notices"]){
+        if(self.engineLaunched)[self noticeCommand:object(str(body))];
+        return;
+    }
     if([name isEqualToString:@"widget"]){
         [GKWidgetSink publish:str(body)];
         return;

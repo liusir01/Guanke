@@ -113,6 +113,7 @@ struct Entry {
     @Published var widgetGuide = false
     var handler: (String) -> Void
     var dismissTask: DispatchWorkItem?
+    fileprivate var noticeOpenUntil: ContinuousClock.Instant?
     init(handler: @escaping (String) -> Void) { self.handler = handler }
     func dispatch(_ action: String, _ key: String, _ value: String = "") {
         guard let bytes = try? JSONSerialization.data(withJSONObject:[action,key,value]),
@@ -120,6 +121,8 @@ struct Entry {
         handler(command)
     }
     func tap(_ key: String) {
+        // A background refresh may never hand a link off to another app.
+        noticeOpenUntil = key == "noticeSource" ? ContinuousClock().now.advanced(by:.seconds(2)) : nil
         if key == "widget" { widgetGuide = true; return }
         if key == "pick" { picking = true; return }
         if !key.isEmpty { dispatch("do",key) }
@@ -176,6 +179,11 @@ struct Entry {
     }
     @objc public var followsSystem: Bool { campus.scene["theme"] == "auto" }
     @objc public var prefersNight: Bool { campus.scene.flag("dark") }
+    @objc public func consumeNoticeOpen() -> Bool {
+        guard let deadline=campus.noticeOpenUntil else { return false }
+        campus.noticeOpenUntil=nil
+        return ContinuousClock().now < deadline
+    }
     @objc public var homeReady: Bool {
         campus.scene["tab"]=="agenda" && !campus.scene.flag("fault") && !campus.scene.group("home").empty
     }
@@ -431,6 +439,49 @@ private struct Dashboard: View {
     }
 }
 
+private struct TodayNotice: View {
+    @EnvironmentObject private var app:Campus
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    let notice:Entry
+    var body:some View {
+        let title=notice["title"]
+        let source=notice["source"]
+        let date=notice["date"]
+        let large=type.isAccessibilitySize
+        let layout=large ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) :
+            AnyLayout(HStackLayout(alignment:.center,spacing:10))
+        Button { app.tap(notice["action"]) } label: {
+            HStack(spacing:8) {
+                layout {
+                    HStack(spacing:5) {
+                        Image(systemName:"megaphone.fill")
+                        Text(source)
+                    }.font(.footnote.weight(.semibold)).foregroundStyle(Color.accentColor)
+                        .fixedSize(horizontal:true,vertical:true)
+                    ViewThatFits(in:.horizontal) {
+                        if !large && !date.isEmpty {
+                            HStack(spacing:8) {
+                                Text(title).fixedSize()
+                                Spacer(minLength:0)
+                                Text(date).font(.caption).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                            }
+                        }
+                        Text(title).lineLimit(large ? 2:1).truncationMode(.tail)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                    }.font(.subheadline).foregroundStyle(.primary)
+                }.frame(maxWidth:.infinity,alignment:.leading)
+                Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+            }.multilineTextAlignment(.leading).padding(.horizontal,13).padding(.vertical,6)
+                .frame(maxWidth:.infinity,minHeight:44).surface(15).contentShape(Rectangle())
+                .contentTransition(reduced ? .identity:.opacity)
+                .animation(reduced ? nil:.easeOut(duration:0.18),value:title)
+        }.buttonStyle(.plain)
+            .accessibilityLabel([source+"通知",title,date].filter{ !$0.isEmpty }.joined(separator:"，"))
+            .accessibilityHint("查看学校和教务通知列表")
+    }
+}
+
 private struct TodaySummary: View {
     @EnvironmentObject private var app:Campus
     @Environment(\.dynamicTypeSize) private var type
@@ -471,6 +522,11 @@ private struct TodaySummary: View {
                             if !term.isEmpty { Text(term) }
                         }
                     }.font(.subheadline).foregroundStyle(.secondary)
+                }
+                let notice=home.group("notice")
+                if notice["action"]=="noticeList", !notice["source"].isEmpty,
+                   !notice["title"].trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                    TodayNotice(notice:notice).padding(.top,7).modifier(Arrival())
                 }
             }
             let hero=home.group("hero")

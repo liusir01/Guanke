@@ -14,10 +14,10 @@ final class HomePane extends LinearLayout {
     private final int width;
     private final float scale;
     private final boolean narrow;
-    private final LinearLayout intro,focus,stats,day;
+    private final LinearLayout intro,notice,focus,stats,day;
     private TextView countdown,phaseBadge;
     private LinearLayout statusLine;
-    private String introKey,focusKey,statsKey,dayKey;
+    private String introKey,noticeKey,focusKey,statsKey,dayKey;
 
     HomePane(NativeUI ui,JSONObject screen,JSONObject data,int width,boolean split){
         super(ui.host);
@@ -27,8 +27,9 @@ final class HomePane extends LinearLayout {
         setOrientation(VERTICAL);
         summary=ui.column();
         if(!split)addView(summary,ui.lp(-1,-2));
-        intro=ui.column();focus=ui.column();stats=ui.column();day=ui.column();
+        intro=ui.column();notice=ui.column();focus=ui.column();stats=ui.column();day=ui.column();
         ui.place(summary,intro,split?0:5);
+        ui.place(summary,notice,8);
         ui.place(summary,focus,split?14:12);
         ui.place(summary,stats,split?13:11);
         ui.place(this,day,split?0:8);
@@ -62,6 +63,16 @@ final class HomePane extends LinearLayout {
         String key=data.optString("greeting")+"|"+data.optString("dateLabel")+"|"+data.optString("term")+"|"
             +data.optString("weekLabel")+"|"+data.optString("sync")+"|"+data.optString("syncAction")+"|"+data.optBoolean("busy");
         if(!key.equals(introKey)){introKey=key;replace(intro,heading(data));}
+        key=data.optString("notice");
+        if(!key.equals(noticeKey)){
+            noticeKey=key;
+            JSONObject item=data.optJSONObject("notice");
+            if(item==null||item.optString("title").trim().isEmpty()||item.optString("action").isEmpty()){
+                notice.removeAllViews();notice.setVisibility(GONE);
+            }else{
+                replace(notice,noticeRow(item));notice.setVisibility(VISIBLE);
+            }
+        }
         JSONObject hero=data.optJSONObject("hero");
         if(hero==null)hero=new JSONObject();
         key=hero.optString("state")+"|"+hero.optString("label")+"|"+hero.optString("name")+"|"
@@ -120,6 +131,27 @@ final class HomePane extends LinearLayout {
             ui.place(box,state,5);
         }
         return box;
+    }
+
+    private View noticeRow(JSONObject item){
+        String source=item.optString("source"),date=item.optString("date"),title=item.optString("title");
+        LinearLayout row=ui.row();row.setBaselineAligned(false);
+        ui.surface(row,16);ui.pad(row,narrow?9:12,6);row.setMinimumHeight(dp(44));
+        TextView badge=ui.bounded(source,12,ui.blue,true,1);
+        Glyph.prefix(badge,"bell",dp(16),dp(5));
+        row.addView(badge,ui.lp(-2,-2));
+        TextView headline=ui.bounded(title,14,ui.ink,false,1);
+        LinearLayout.LayoutParams fill=ui.flex(-2);fill.leftMargin=dp(9);row.addView(headline,fill);
+        if(!date.isEmpty()&&width>=dp(352*scale)){
+            TextView stamp=ui.bounded(date,12,ui.muted,false,1);
+            stamp.setFontFeatureSettings("tnum");side(row,stamp,8);
+        }
+        LinearLayout.LayoutParams arrow=ui.lp(dp(15),dp(15));arrow.leftMargin=dp(5);
+        row.addView(Glyph.icon(ui,"chevron-right",ui.muted,15),arrow);
+        row.setContentDescription(join(source+"通知",join(title,date))+"，查看全部通知");
+        for(int i=0;i<row.getChildCount();i++)row.getChildAt(i).setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ui.tap(row,item.optString("action"));
+        return row;
     }
 
     private View heroCard(JSONObject hero){

@@ -29,6 +29,14 @@ public final class MainActivity extends BaseScreen {
     private CampusSync sync;
     private ReleaseUpdate releases;
     private OutlineReader outlines;
+    private NoticeSource notices;
+    void noticeResult(String payload){
+        if(!isFinishing()&&!isDestroyed()&&trusted())
+            web.evaluateJavascript("window.gkNotices&&window.gkNotices("+payload+")",null);
+    }
+    private void clearNotices(){
+        if(notices!=null){notices.dispose();notices=null;}
+    }
     void plannerResult(JSONObject data){
         runOnUiThread(()->{
             // The planner can read its permission before the page's finish event.
@@ -104,6 +112,17 @@ public final class MainActivity extends BaseScreen {
         }
         @JavascriptInterface public void release(String command){
             runOnUiThread(()->{if(trusted()&&releases!=null)releases.command(command);});
+        }
+        @JavascriptInterface public void notices(String raw){
+            if(raw==null||raw.length()>512)return;
+            try{
+                JSONObject request=new JSONObject(raw);
+                runOnUiThread(()->{
+                    if(!trusted()||isFinishing()||isDestroyed())return;
+                    if(notices==null)notices=new NoticeSource(MainActivity.this);
+                    notices.command(request);
+                });
+            }catch(org.json.JSONException ignored){}
         }
         @JavascriptInterface public void sync(String command){
             if(command==null||command.length()>1200)return;
@@ -237,6 +256,9 @@ public final class MainActivity extends BaseScreen {
         releases=new ReleaseUpdate(this);
         web.addJavascriptInterface(new Device(),"GuankeDevice");
         web.setWebViewClient(new WebViewClient(){
+            @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap icon){
+                clearNotices();
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){
                 Uri u=req.getUrl();
                 if(req.isForMainFrame()&&campus(u))external(u);
@@ -346,6 +368,7 @@ public final class MainActivity extends BaseScreen {
         super.onPause();
     }
     @Override protected void onDestroy(){
+        clearNotices();
         if(outlines!=null)outlines.dispose();
         if(releases!=null){releases.dispose();releases=null;}
         if(sync!=null){sync.dispose();sync=null;}
