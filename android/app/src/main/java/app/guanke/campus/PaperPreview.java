@@ -19,7 +19,8 @@ final class PaperPreview extends FrameLayout {
     private final Window previewWindow;
     private final boolean immersive,night;
     private final FrameLayout screen;
-    private final LinearLayout page;
+    private final GlassPage page;
+    private final LinearLayout boardLayer;
     private final ScrollView scroll,tools;
     private final GlassBar dock;
     private final WeekPager pager;
@@ -114,7 +115,7 @@ final class PaperPreview extends FrameLayout {
                 if(!"strip".equals(type)&&!"wallpaper".equals(type)&&!"slider".equals(type))continue;
                 ui.place(controls,ui.makeRow(data),i==1?0:3);
             }
-            page.setBackground(wall==0?new GlassMaterial.Sky(night):ui.round(ui.canvasBg,0,0));
+            boardLayer.setBackground(wall==0?new GlassMaterial.Sky(night):ui.round(ui.canvasBg,0,0));
         }
         adjust(this,"veil",next.optInt("veil",50));
         adjust(this,"fill",next.optInt("fill",100));
@@ -151,7 +152,7 @@ final class PaperPreview extends FrameLayout {
             // Reuse the decoded image, crop and shaders for the entire drag.
             if(sample.paper!=null){
                 sample.paper.setVeil(amount);
-                sample.page.invalidate();sample.dock.requestSample();sample.tray.refresh();
+                sample.boardLayer.invalidate();sample.dock.requestSample();sample.tray.refresh();
             }else sample.updatePaper();
         }else if(sample.pager!=null){
             // Pane assigns [column, period, span] to every cell. Leave text and live borders intact.
@@ -171,7 +172,7 @@ final class PaperPreview extends FrameLayout {
 
     private void updatePaper(){
         paper=new GridTheme(ui,style,ui.wallpaper.preview());
-        page.invalidate();
+        boardLayer.invalidate();
         dock.requestSample();tray.refresh();
     }
 
@@ -202,17 +203,19 @@ final class PaperPreview extends FrameLayout {
         setTag(TAG);
         setClipToPadding(false);
         screen=new FrameLayout(ui.host);
-        page=new LinearLayout(ui.host){
+        page=new GlassPage(ui);
+        boardLayer=new LinearLayout(ui.host){
             @Override protected void onDraw(Canvas canvas){
                 super.onDraw(canvas);
                 if(paper!=null)paper.background(canvas,getWidth(),getHeight(),true);
             }
         };
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setWillNotDraw(false);
+        boardLayer.setOrientation(LinearLayout.VERTICAL);
+        boardLayer.setWillNotDraw(false);
+        page.addView(boardLayer,new LayoutParams(-1,-1));
         fold=command("收起","chevron-down",false);
         apply=command("应用","check",true);
-        page.addView(header(board),ui.lp(-1,ui.dp(ui.landscapeTablet()?80:58)));
+        boardLayer.addView(header(board),ui.lp(-1,ui.dp(ui.landscapeTablet()?80:58)));
         // Let the week scroll through the glass without opening an item or
         // changing the selected page in the user's real timetable.
         scroll=new ScrollView(ui.host){
@@ -227,9 +230,10 @@ final class PaperPreview extends FrameLayout {
             pager.panes[1].setBackground(null);
             scroll.addView(pager,new ScrollView.LayoutParams(-1,-2));
         }
-        page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        boardLayer.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         screen.addView(page,new LayoutParams(-1,-1));
         dock=new GlassBar(ui,page);
+        page.bindDock(dock);
         dock.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         dock.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
         dock.setFocusable(false);
@@ -302,7 +306,7 @@ final class PaperPreview extends FrameLayout {
         int available=width-left-right,bottom=getPaddingBottom()+ui.dp(2);
         boolean high=ui.landscapeTablet(),wide=available>=ui.dp(740)&&width>height;
         int gutter=ui.dp(wide?17:9);
-        page.setPadding(left+gutter,top+ui.dp(high?0:4),right+gutter,0);
+        boardLayer.setPadding(left+gutter,top+ui.dp(high?0:4),right+gutter,0);
         int offset=high?ui.dp(10):ui.dp(84);
         scroll.setPadding(0,0,0,bottom+offset);
         LayoutParams bar=(LayoutParams)dock.getLayoutParams();
@@ -381,7 +385,7 @@ final class PaperPreview extends FrameLayout {
                 right=Math.max(right,cutout.getSafeInsetRight());bottom=Math.max(bottom,cutout.getSafeInsetBottom());
             }
         }
-        view.setPadding(left,top,right,immersive?Math.max(bottom,ui.dp(5)):bottom);
+        view.setPadding(left,top,right,bottom);
         return insets;
     }
 

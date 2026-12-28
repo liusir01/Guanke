@@ -10,11 +10,14 @@ const timetable={term,all:true,bound:true,rows:[
 ]}
 for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期报告、搜索、重登与换号隔离',async t=>{
  const ios=engine==='webkit',errors=[]
- const b=await require('playwright-core')[engine].launch({headless:true,executablePath:ios?undefined:process.env.GK_CHROME})
+ const launch=(options={})=>require('playwright-core')[engine].launch({
+  headless:true,executablePath:ios?undefined:process.env.GK_CHROME,...options
+ })
+ let b=await launch()
  t.after(()=>b.close())
  const newPage=()=>b.newPage({viewport:{width:320,height:728},hasTouch:true,serviceWorkers:'block'})
  let p=await newPage()
- if(ios){
+ if(ios&&process.platform==='win32'){
   // Some Windows WebKit processes cannot encode even a blank-page canvas.
   // Check before loading app code. Never rerun a failed app interaction.
   const probe=()=>p.evaluate(()=>{
@@ -30,13 +33,26 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
    }catch(e){return e.name+': '+e.message}
    finally{c.width=c.height=0}
   })
-  const health=await probe()
+  let health=await probe()
   if(health!=='ok'){
-   t.diagnostic('WebKit about:blank canvas failed ('+health+'), restarting the empty context once')
-   await p.close()
+   // Keep the first page alive during startup so closing the last context
+   // does not tear down the graphics process before the new page can use it.
+   t.diagnostic('WebKit about:blank canvas failed ('+health+'), probing a second context before closing the first')
+   const first=p
    p=await newPage()
-   a.equal(await probe(),'ok','WebKit cannot draw or encode PNG on about:blank')
+   health=await probe()
+   await first.close()
   }
+  if(health!=='ok'){
+   // Contexts share a browser process. Start a fresh one and let WebKit
+   // choose its compositor instead of Playwright's Windows software default.
+   t.diagnostic('WebKit about:blank canvas failed ('+health+'), restarting Windows WebKit with automatic compositing')
+   await b.close()
+   b=await launch({ignoreDefaultArgs:['--disable-accelerated-compositing']})
+   p=await newPage()
+   health=await probe()
+  }
+  a.equal(health,'ok','WebKit cannot draw or encode PNG on about:blank')
  }
  p.on('pageerror',e=>errors.push(e.message))
  await p.route('**/*',r=>r.request().url().startsWith(home.slice(0,-10))?r.continue():r.abort())

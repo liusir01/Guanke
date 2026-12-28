@@ -474,6 +474,15 @@ final class NativeUI extends FrameLayout {
         FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(width,dp(80),(high?Gravity.TOP:Gravity.BOTTOM)|Gravity.CENTER_HORIZONTAL);
         p.setMargins(dp(9),0,dp(9),high?0:bottomSafe+dp(2));bar.setLayoutParams(p);
     }
+    static float notesOpacity(int clearance,int scrollY,float density){
+        // Notes enter at the lower rim and become opaque above the dock.
+        // Never fade the week grid, time axis or the wallpaper itself.
+        float t=Math.max(0f,Math.min(1f,(clearance/density-94f)/56f));
+        // As soon as the user scrolls, reveal the entering row under
+        // the lens as well. No timer, bitmap swap or release gesture.
+        t=Math.max(t,Math.min(1f,Math.max(0,scrollY)/(36f*density)));
+        return t*t*(3-2*t);
+    }
     private View mainPage(JSONObject model){
         boolean firstInspector=inspector==null;
         weekPager=null;inspector=null;dailyRows=null;
@@ -586,6 +595,23 @@ final class NativeUI extends FrameLayout {
         if(wk!=null&&wk.optBoolean("daily")){
             LinearLayout rows=column();addRows(rows,model.optJSONArray("rows"));
             page.addView(rows,lp(-1,-2));dailyRows=rows;
+        }else if(wk!=null&&!high&&model.optJSONArray("rows")!=null&&model.optJSONArray("rows").length()>0){
+            // Stage notes below period eleven in the page itself, before
+            // both the screen and the optical layer read its display list.
+            LinearLayout notes=column();
+            addRows(notes,model.optJSONArray("rows"));
+            page.addView(notes,lp(-1,-2));
+            ScrollView timeline=mainScroll;
+            Runnable reveal=()->{
+                int clearance=timeline.getHeight()-bottomSafe-(notes.getTop()-timeline.getScrollY());
+                float opacity=notesOpacity(clearance,timeline.getScrollY(),density);
+                notes.setAlpha(opacity);
+                int visibility=opacity==0?INVISIBLE:VISIBLE;
+                if(notes.getVisibility()!=visibility)notes.setVisibility(visibility);
+            };
+            notes.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->reveal.run());
+            timeline.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->reveal.run());
+            timeline.setOnScrollChangeListener((v,x,y,px,py)->{reveal.run();bar.requestSample();});
         }else if(tab.equals("me")&&ProfilePane.supports(model.optJSONArray("rows"))){
             new ProfilePane(this,Math.min(safeWidth(),limit)-2*gutter).populate(page,model.optJSONArray("rows"));
         }else if(tab.equals("school")&&SchoolPane.supports(model.optJSONArray("rows"))){

@@ -11,7 +11,7 @@ import android.widget.*;
  * reusable CPU strip as the dock draws, never on a delayed screenshot timer. */
 final class GlassBar extends FrameLayout {
     final NativeUI ui;
-    private final View previewPage;
+    private final GlassPage previewPage;
     private final KyantHighlight reflection=new KyantHighlight(false);
     final GlassMaterial.EdgeFade edgeFade;
     final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
@@ -50,7 +50,7 @@ final class GlassBar extends FrameLayout {
     ValueAnimator glide,pressure;
     LinearGradient veil;
     GlassBar(NativeUI app){this(app,null);}
-    GlassBar(NativeUI app,View previewPage){
+    GlassBar(NativeUI app,GlassPage previewPage){
         super(app.getContext());ui=app;this.previewPage=previewPage;
         // NativeUI moves the dock while opening and closing sheets. Keep that
         // animator on the UI thread so both renderers see this frame's origin.
@@ -138,7 +138,7 @@ final class GlassBar extends FrameLayout {
         updatePosition();
     }
     @Override protected void dispatchDraw(Canvas canvas){
-        if(replay)ink.draw(canvas,lens,sample,shader,veil,water,depth,motion,liveTrack?ui.pageHost:null);
+        if(replay)ink.draw(canvas,lens,sample,shader,veil,water,depth,motion,liveTrack?scene():null);
         else super.dispatchDraw(canvas);
         if(!lens.isEmpty()){
             reflection.draw(canvas,rim,ui.density,.68f+.20f*depth);
@@ -273,8 +273,8 @@ final class GlassBar extends FrameLayout {
     void materials(){
         // Light varies across the material instead of tracing two hard rims.
         veil=new LinearGradient(0,0,0,Math.max(1,getHeight()),
-            night?new int[]{0x80233750,0x571d304a,0x75111c30}
-                 :new int[]{0x74f7fcff,0x42f1f9ff,0x5ae1efff},
+            night?new int[]{0x67233750,0x431d304a,0x57111c30}
+                 :new int[]{0x4ff7fcff,0x29f1f9ff,0x38e1efff},
             new float[]{0,.43f,1},Shader.TileMode.CLAMP);
         // Move the light end of a translucent blue wash across the lens.
         // The same shader sits below both the real labels and their replay.
@@ -319,17 +319,18 @@ final class GlassBar extends FrameLayout {
     private void warmInk(){
         if(!released&&isAttachedToWindow()&&ui.motion())ink.ready(slots,getWidth(),getHeight());
     }
+    private GlassPage scene(){return previewPage==null?ui.pageHost:previewPage;}
     void requestSample(){
         // RenderNode references follow their children, even on RenderThread.
         // No animation callback or periodic invalidation is needed at rest.
-        if(pending||capturing||released||(previewPage==null&&ui.pageHost.linked()))return;
+        if(pending||capturing||released||scene().linked()&&liveTrack)return;
         pending=true;invalidate();
     }
     private void resample(){
         if(released||!isAttachedToWindow()||getWidth()<6||getHeight()<6)return;
         pad=ui.dp(19);
         int fullW=getWidth()+2*pad,fullH=getHeight()+2*pad;
-        float step=Math.max(2f,ui.density*1.86f);
+        float step=Math.max(1.4f,ui.density*1.30f);
         int w=Math.max(2,Math.round(fullW/step)),h=Math.max(2,Math.round(fullH/step));
         if(sample==null||sample.getWidth()!=w||sample.getHeight()!=h){
             sample=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
@@ -366,7 +367,7 @@ final class GlassBar extends FrameLayout {
         }
         finally{c.restoreToCount(restore);}
         sample.getPixels(pixels,0,w,0,0,w,h);
-        GlassField.soften(pixels,buffer,w,h,4,night);
+        GlassField.soften(pixels,buffer,w,h,3,night);
         sample.setPixels(pixels,0,w,0,0,w,h);
         zoom.setScale(fullW/(float)w,fullH/(float)h);
         zoom.postTranslate(-pad,-pad);
@@ -385,7 +386,8 @@ final class GlassBar extends FrameLayout {
         c.drawRoundRect(box,radius,radius,paint);paint.setShader(null);
     }
     private void drawTrack(Canvas c,float radius){
-        liveTrack=previewPage==null&&ui.pageHost.drawTrack(c,this,rim,trackLens);
+        liveTrack=previewPage==null&&ui.pageHost.drawTrack(c,this,rim,trackLens)
+                ||previewPage!=null&&previewPage.drawTrack(c,this,rim,trackLens);
         if(liveTrack){pending=false;return;}
         if(pending||sample==null){
             pending=false;capturing=true;

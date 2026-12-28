@@ -182,12 +182,10 @@ final class GlassMaterial {
             fade.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
         }
         void insets(int inset,boolean topDock){
-            // In wallpaper mode the space around the floating dock should
-            // show the original image, not the corner of the next card.
-            // The active lens still samples the unmasked page beneath it.
-            boolean paper=ui.getBackground() instanceof Sky&&((Sky)ui.getBackground()).paper!=null;
-            int height=ui.dp(topDock?(paper?21:17):paper?95:76)+Math.max(0,inset);
-            int falloff=paper?ui.dp(topDock?12:18):Math.max(1,height-inset-(topDock?0:ui.dp(10)));
+            // Only the system gesture / three-key inset sits outside the
+            // optical scene. Never paint over the content beneath the dock.
+            int height=Math.max(0,inset);
+            int falloff=height;
             android.view.ViewGroup.LayoutParams lp=getLayoutParams();
             if(lp!=null&&lp.height!=height){lp.height=height;setLayoutParams(lp);}
             if(end!=falloff){last=null;end=falloff;invalidate();}

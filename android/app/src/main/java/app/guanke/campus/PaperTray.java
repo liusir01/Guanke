@@ -142,7 +142,7 @@ final class PaperTray extends FrameLayout {
                     sample.drawColor(tray.ui.canvasBg);
                     sample.scale(sx,sy);
                     sample.translate(pad+source.getX()-tray.getX(),pad+source.getY()-tray.getY());
-                    source.draw(sample);
+                    if(!(source instanceof GlassPage)||!((GlassPage)source).replayFrame(sample))source.draw(sample);
                 }finally{field.endRecording();}
             }
             int save=canvas.save();

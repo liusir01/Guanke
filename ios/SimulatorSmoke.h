@@ -56,8 +56,11 @@
 - (void)gkSmokeAwaitRow:(NSString *)kind then:(SEL)next attempt:(NSUInteger)attempt {
     UIViewController *root=self.view.window.rootViewController;
     UIViewController *sheet=root.presentedViewController;
+    if([kind isEqualToString:@"wallpaper"])sheet=sheet.presentedViewController;
     BOOL visible=sheet && !sheet.isBeingDismissed && !sheet.isBeingPresented && sheet.viewIfLoaded.window;
-    BOOL ready=root && (kind.length?(visible && [self.nativeUI smokeContainsRow:kind]):
+    BOOL matches=[kind hasPrefix:@"title:"]?[self.nativeUI.panelTitle isEqualToString:[kind substringFromIndex:6]]:
+        (kind.length && [self.nativeUI smokeContainsRow:kind]);
+    BOOL ready=root && (kind.length?(visible && matches):
         (!sheet&&!self.nativeUI.panelTitle.length));
     if(ready){
         [self performSelector:next withObject:nil afterDelay:kind.length?0.38:0.15];
@@ -71,13 +74,19 @@
         [self gkSmokeAwaitRow:kind then:next attempt:attempt+1];
     });
 }
-- (void)gkSmokeCheck {
+- (void)gkSmokeCheck { [self gkSmokeCheckAttempt:0]; }
+- (void)gkSmokeCheckAttempt:(NSUInteger)attempt {
     if(!self.retryLocal.hidden) {
         [self gkSmokeWrite:[@"failed offline boot: " stringByAppendingString:self.bootLabel.text?:@""]];
         return;
     }
-    if(!self.started || !self.nativeUI.ready || !self.nativeUI.homeReady) {
-        [self performSelector:@selector(gkSmokeCheck) withObject:nil afterDelay:0.5];
+    if(!self.started || !self.nativeUI.ready || !self.nativeUI.homeReady || ![self gkNativeTabsAvailable] ||
+       !self.nativeUI.controller.viewIfLoaded.window || self.nativeUI.controller.view.hidden ||
+       self.nativeUI.controller.view.bounds.size.width<=240) {
+        if(attempt>=300){[self gkSmokeWrite:@"failed native launch readiness"];return;}
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/2),dispatch_get_main_queue(),^{
+            [self gkSmokeCheckAttempt:attempt+1];
+        });
         return;
     }
     if(![self gkNativeTabsAvailable] || !NSClassFromString(@"UIGlassEffect")) {
@@ -350,11 +359,26 @@
         [self gkSmokeCenters:frames index:i+1 attempt:0];
     });
 }
+// Poll the native projection after one input. Slow simulator work must not
+// cause a duplicate navigation, or let an assertion run on the previous tab.
+- (void)gkSmokeAwaitState:(BOOL (^)(void))condition then:(SEL)next object:(id)value attempt:(NSUInteger)attempt {
+    if(self.inSync||self.site||attempt>=88) {
+        [self gkSmokeWrite:[NSString stringWithFormat:@"failed transition before %@",NSStringFromSelector(next)]];
+        return;
+    }
+    if(condition()){
+        [self performSelector:next withObject:value afterDelay:0.43];
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/4),dispatch_get_main_queue(),^{
+        [self gkSmokeAwaitState:condition then:next object:value attempt:attempt+1];
+    });
+}
 - (void)gkSmokeResumeSchedule {
     [self.local evaluateJavaScript:@"window.__gkSmokeTerm('restore')" completionHandler:^(id ok,NSError *error){
         if(error||![ok boolValue]){[self gkSmokeWrite:@"failed restore after dashboard"];return;}
         [self.nativeUI smoke:@"tab:table"];
-        [self performSelector:@selector(gkSmokeInitialTable) withObject:nil afterDelay:1.0];
+        [self gkSmokeAwaitState:^BOOL{ return self.nativeUI.ready && self.nativeUI.weekNumber>0 && [self.nativeUI.currentTab isEqualToString:@"table"] && [self gkNativeTabsAvailable]; } then:@selector(gkSmokeInitialTable) object:nil attempt:0];
     }];
 }
 - (void)gkSmokeInitialTable {
@@ -363,7 +387,7 @@
         [self gkSmokeWrite:@"failed initial native timetable"];return;
     }
     [self.nativeUI smoke:@"tab:agenda"];
-    [self performSelector:@selector(gkSmokeExpandAgenda) withObject:nil afterDelay:0.95];
+    [self gkSmokeAwaitState:^BOOL{ return self.nativeUI.homeReady && !self.nativeUI.agendaHasRows; } then:@selector(gkSmokeExpandAgenda) object:nil attempt:0];
 }
 - (void)gkSmokeExpandAgenda {
     if(!self.nativeUI.homeReady||self.nativeUI.agendaHasRows){
@@ -374,7 +398,7 @@
     [self.local evaluateJavaScript:@"window.__gkSmokeTerm('agenda')" completionHandler:^(id ok,NSError *error){
         if(error||![ok boolValue]){[self gkSmokeWrite:@"failed isolated agenda setup"];return;}
         [self.nativeUI smoke:@"homePlans"];
-        [self performSelector:@selector(gkSmokeAgenda:) withObject:@0 afterDelay:0.95];
+        [self gkSmokeAwaitState:^BOOL{ return [self.nativeUI.currentTab isEqualToString:@"agenda"] && [self.nativeUI.agendaSelection isEqualToString:@"courses"]; } then:@selector(gkSmokeAgenda:) object:@0 attempt:0];
     }];
 }
 - (void)gkSmokeAgenda:(NSNumber *)index {
@@ -385,14 +409,14 @@
     }
     if(i+1<filters.count){
         [self.nativeUI smoke:[@"filter:" stringByAppendingString:filters[i+1]]];
-        [self performSelector:@selector(gkSmokeAgenda:) withObject:@(i+1) afterDelay:((i+2==filters.count)?1.75:0.72)];
+        [self gkSmokeAwaitState:^BOOL{ return [self.nativeUI.agendaSelection isEqualToString:filters[i+1]] && (i+2!=filters.count||self.nativeUI.agendaHasRows); } then:@selector(gkSmokeAgenda:) object:@(i+1) attempt:0];
     }else{
         if(!self.nativeUI.agendaHasRows){[self gkSmokeWrite:@"failed native timeline"];return;}
         [self gkSmokeCapture:@"gk-agenda.png"];
         [self.local evaluateJavaScript:@"window.__gkSmokeTerm('finish')" completionHandler:^(id ok,NSError *error){
             if(error||![ok boolValue]){[self gkSmokeWrite:@"failed restore after agenda"];return;}
             [self.nativeUI smoke:@"tab:school"];
-            [self performSelector:@selector(gkSmokeAfterTap) withObject:nil afterDelay:0.95];
+            [self gkSmokeAwaitState:^BOOL{ return [self.nativeUI.currentTab isEqualToString:@"school"] && self.nativeUI.toolsAvailable; } then:@selector(gkSmokeAfterTap) object:nil attempt:0];
         }];
     }
 }
@@ -401,7 +425,7 @@
         [self gkSmokeWrite:@"failed native school navigation"]; return;
     }
     [self.nativeUI smoke:@"bells"];
-    [self performSelector:@selector(gkSmokeTimes) withObject:nil afterDelay:0.9];
+    [self gkSmokeAwaitRow:@"title:上课时间" then:@selector(gkSmokeTimes) attempt:0];
 }
 - (void)gkSmokeTimes {
     if(![self.nativeUI.panelTitle isEqualToString:@"上课时间"] || ![self gkSmokeHasSheet]) {
@@ -413,14 +437,14 @@
 - (void)gkSmokeHome {
     if(self.nativeUI.panelTitle.length || ![self gkNativeTabsAvailable]){[self gkSmokeWrite:@"failed dismiss system sheet"];return;}
     [self.nativeUI smoke:@"tab:table"];
-    [self performSelector:@selector(gkSmokeReturn) withObject:nil afterDelay:0.9];
+    [self gkSmokeAwaitState:^BOOL{ return self.nativeUI.weekNumber>0 && [self.nativeUI.currentTab isEqualToString:@"table"] && [self gkNativeTabsAvailable]; } then:@selector(gkSmokeReturn) object:nil attempt:0];
 }
 - (void)gkSmokeReturn {
     BOOL good=self.nativeUI.weekNumber>0 && [self.nativeUI.currentTab isEqualToString:@"table"] &&
         [self gkNativeTabsAvailable] && self.bootLabel.hidden && !self.inSync && !self.site;
     if(!good){[self gkSmokeWrite:@"failed return to native timetable"];return;}
     [self.nativeUI smoke:@"sideDay:3"];
-    [self performSelector:@selector(gkSmokeDay) withObject:nil afterDelay:0.85];
+    [self gkSmokeAwaitState:^BOOL{ return self.nativeUI.selectedDay==3; } then:@selector(gkSmokeDay) object:nil attempt:0];
 }
 - (void)gkSmokeDay {
     if(self.nativeUI.selectedDay!=3){[self gkSmokeWrite:@"failed day selection"];return;}
@@ -549,8 +573,11 @@
     if(![self gkSmokeFresh]||self.inSync||self.site){
         [self gkSmokeWrite:@"failed wallpaper fixture isolation"];return;
     }
+    UIViewController *parent=self.view.window.rootViewController.presentedViewController;
+    BOOL restored=parent && !parent.presentedViewController && !parent.isBeingDismissed &&
+        !parent.isBeingPresented && parent.viewIfLoaded.window;
     BOOL ready=self.nativeUI.weekNumber>0 && [self.nativeUI.currentTab isEqualToString:@"table"] &&
-        (daily||[self.nativeUI smokeContainsRow:@"preview"]) &&
+        (daily?!parent:(restored && [self.nativeUI smokeContainsRow:@"preview"])) &&
         self.nativeUI.smokeDaily==daily && self.nativeUI.smokeGridWall==(reset?0:3) &&
         self.nativeUI.smokeGridVeil==(reset?50:12);
     if(ready){
@@ -634,7 +661,7 @@
 }
 - (void)gkSmokeCalendar {
     [self.nativeUI smoke:@"calendarInfo"];
-    [self performSelector:@selector(gkSmokeCalendarControls) withObject:nil afterDelay:2.3];
+    [self gkSmokeAwaitRow:@"title:校历与节假日" then:@selector(gkSmokeCalendarControls) attempt:0];
 }
 - (void)gkSmokeCalendarControls {
     if(![self.nativeUI.panelTitle isEqualToString:@"校历与节假日"]||![self gkSmokeHasSheet]){
@@ -646,7 +673,7 @@
 }
 - (void)gkSmokeRangeStart {
     [self.nativeUI smoke:@"week:1"];
-    [self performSelector:@selector(gkSmokeRangeEnd) withObject:nil afterDelay:1.05];
+    [self gkSmokeAwaitState:^BOOL{ return self.nativeUI.ready && self.nativeUI.weekNumber==1; } then:@selector(gkSmokeRangeEnd) object:nil attempt:0];
 }
 - (void)gkSmokeRangeEnd {
     if(!self.nativeUI.ready||self.nativeUI.weekNumber!=1){
@@ -654,7 +681,7 @@
     }
     if(self.nativeUI.teachingWeeks<1){[self gkSmokeWrite:@"missing week range"];return;}
     [self.nativeUI smoke:[NSString stringWithFormat:@"week:%ld",(long)self.nativeUI.teachingWeeks]];
-    [self performSelector:@selector(gkSmokeAvailability) withObject:nil afterDelay:1.05];
+    [self gkSmokeAwaitState:^BOOL{ return self.nativeUI.ready && self.nativeUI.weekNumber==self.nativeUI.teachingWeeks; } then:@selector(gkSmokeAvailability) object:nil attempt:0];
 }
 - (void)gkSmokeAvailability {
     if(!self.nativeUI.ready||self.nativeUI.weekNumber!=self.nativeUI.teachingWeeks){

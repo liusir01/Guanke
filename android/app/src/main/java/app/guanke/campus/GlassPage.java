@@ -15,6 +15,7 @@ import android.widget.FrameLayout;
 final class GlassPage extends FrameLayout {
     private final NativeUI ui;
     private Live live;
+    private GlassBar localDock;
     private boolean disabled,recording;
 
     GlassPage(NativeUI owner) {
@@ -22,6 +23,14 @@ final class GlassPage extends FrameLayout {
         ui=owner;
     }
 
+    void bindDock(GlassBar dock){localDock=dock;}
+    // A second consumer (the editor tray) replays, never re-records,
+    // the hierarchy currently published to the real window.
+    boolean replayFrame(Canvas c){
+        if(!linked()||!c.isHardwareAccelerated())return false;
+        try{live.publish(c);return true;}
+        catch(RuntimeException|LinkageError unavailable){disable();return false;}
+    }
     boolean canStream() { return !disabled && Build.VERSION.SDK_INT>=31 && isHardwareAccelerated(); }
     boolean linked() { return live!=null && !recording; }
 
@@ -66,7 +75,10 @@ final class GlassPage extends FrameLayout {
         super.onDescendantInvalidated(child,target);
         // On older devices ViewPropertyAnimator, row changes and scrolls must
         // reach the dock too. Coalesce them until the dock is actually drawn.
-        if(live==null && ui!=null && ui.bar!=null)ui.bar.requestSample();
+        if(live==null&&ui!=null){
+            GlassBar dock=localDock!=null?localDock:ui.bar;
+            if(dock!=null)dock.requestSample();
+        }
     }
 
     boolean drawTrack(Canvas c,GlassBar bar,RectF rim,KyantLens optics) {
@@ -96,7 +108,8 @@ final class GlassPage extends FrameLayout {
         // list intact until the next traversal replaces it with direct drawing.
         live=null;
         invalidate();
-        if(ui.bar!=null)ui.bar.requestSample();
+        GlassBar dock=localDock!=null?localDock:ui.bar;
+        if(dock!=null)dock.requestSample();
         android.util.Log.w("GuankeGlass","Live backdrop unavailable, using the local strip");
     }
 
@@ -137,18 +150,21 @@ final class GlassPage extends FrameLayout {
             NativeUI ui=host.ui;
             final int width=bar.getWidth(),height=bar.getHeight();
             final int dockTop=bar.sampleTop();
+            // The full-screen editor already paints its own background.
+            // It must never sample the hidden parent timetable.
+            Drawable backdrop=host==ui.pageHost?ui.getBackground():null;
             boolean reusable=width==w && height==h && ui.density==density &&
                     field.hasDisplayList() && carrier.hasDisplayList();
             if(reusable && bar.getLeft()==left && dockTop==top &&
                     host.getLeft()==pageLeft && host.getTop()==pageTop && ui.getWidth()==screenW &&
-                    ui.getHeight()==screenH && sky==ui.getBackground() && dark==ui.night())return;
+                    ui.getHeight()==screenH && sky==backdrop && dark==ui.night())return;
 
             w=width;h=height;left=bar.getLeft();top=dockTop;
             pageLeft=host.getLeft();pageTop=host.getTop();
             screenW=ui.getWidth();screenH=ui.getHeight();
-            sky=ui.getBackground();density=ui.density;dark=ui.night();
+            sky=backdrop;density=ui.density;dark=ui.night();
             pad=ui.dp(19);
-            float step=Math.max(1f,1.35f*density);
+            float step=Math.max(1f,1.0f*density);
             int columns=Math.max(2,Math.round((w+2*pad)/step));
             int rows=Math.max(2,Math.round((h+2*pad)/step));
             scaleX=columns/(float)(w+2*pad);
@@ -172,7 +188,7 @@ final class GlassPage extends FrameLayout {
             if(reusable)return;
             ColorMatrix colour=new ColorMatrix();
             colour.setSaturation(1.5f);
-            RenderEffect blur=RenderEffect.createBlurEffect(8f*density*scaleX,8f*density*scaleY,Shader.TileMode.CLAMP);
+            RenderEffect blur=RenderEffect.createBlurEffect(3.6f*density*scaleX,3.6f*density*scaleY,Shader.TileMode.CLAMP);
             field.setRenderEffect(RenderEffect.createColorFilterEffect(new ColorMatrixColorFilter(colour),blur));
             // Keep the two low-resolution layers independent. The moving
             // selection reads the same blur, without reapplying the outer rim.

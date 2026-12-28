@@ -22,6 +22,8 @@ test('底栏 JVM · 正反方向平移、连续滚动、焦点被对话框打断
   fs.writeFileSync(file,`class Root {public void onWindowFocusChanged(boolean focused){}}
 public class Nav extends Root {
     Nav ui=this,pageHost=this;
+    Nav scene(){return pageHost;}
+    boolean liveTrack=true;
     Object previewPage,rest=new Object(),confirm=new Object(),relax=new Object();
     boolean linked,pending,capturing,released,drag,cancelled;
     boolean linked(){return linked;}

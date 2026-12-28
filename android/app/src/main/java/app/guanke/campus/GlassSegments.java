@@ -350,7 +350,7 @@ final class GlassSegments extends ViewGroup {
     @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
         super.onSizeChanged(w,h,oldW,oldH);sample.clear();fallback=null;raster=null;
         coat=new LinearGradient(0,0,Math.max(1,w*.25f),Math.max(1,h),
-                ui.night()?0xc92b5584:0xb51b3358,ui.night()?0xdf194575:0xb18dc4ff,Shader.TileMode.CLAMP);
+                ui.night()?0xb6345d8d:0xad9fd5ff,ui.night()?0xb91b467a:0xb18dc4ff,Shader.TileMode.CLAMP);
     }
     private void optics(Canvas c,float radius,float depth){
         boolean changed=sample.changed(ui,this);

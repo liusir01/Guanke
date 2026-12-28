@@ -48,7 +48,8 @@ test('分段镜片 · 明暗背景下默认选中文字在静止和拖动期间�
  const lum=a=>a.reduce((s,n,i)=>s+(n<10.315?n/3294.6:((n/255+.055)/1.055)**2.4)*[.2126,.7152,.0722][i],0)
  assert.equal(stops.length,4)
  for(const [i,stop] of stops.entries()){
-  const dark=i<2
+  // Source pairs dark and light at each stop of the gradient.
+  const dark=i%2===0
   for(const bg of dark?[0x243450,0x42556f]:[0xf3f7fb,0xbfd2e7]){
    for(const lift of [0,1]){
     const a=(stop>>>24)/255*(1-.22*lift)

@@ -15,18 +15,19 @@ test('壁纸预览 · 当前周共用原生课表，时间列和正文共用固�
  assert.match(code,/pager\.panes\[1\]\.setBackground\(null\)/)
  assert.match(code,/scroll\.addView\(pager/)
  assert.match(code,/dock=new GlassBar\(ui,page\)/)
+ assert.match(code,/page=new GlassPage\(ui\)[\s\S]*page\.bindDock\(dock\)/)
  assert.doesNotMatch(code,/createBitmap|drawToBitmap|PixelCopy|capture\(|[fF]ileOutputStream|decodeStream|\.compress\(|\.optString\("(name|student|account|teacher)"\)/)
  assert.match(week,/times\.optJSONArray\(i\)/)
  assert.match(week,/cell\(axis,0,i\+1,1\)/)
 })
 
 test('壁纸预览 · 正式玻璃底栏只采样同一预览的壁纸、课程和滚动内容',()=>{
- assert.match(code,/page\.addView\(scroll,[\s\S]+screen\.addView\(page,[\s\S]+screen\.addView\(dock,/)
+ assert.match(code,/boardLayer\.addView\(scroll,[\s\S]+screen\.addView\(page,[\s\S]+screen\.addView\(dock,/)
  assert.match(code,/dock\.choose\(java\.util\.Arrays\.asList\(ui\.tabs\)\.indexOf\("table"\),ui\.night\(\)\)/)
  assert.match(code,/scroll\.setClipToPadding\(false\)/)
  assert.match(code,/scroll\.setOnScrollChangeListener\([^\n]+dock\.requestSample\(\)/)
  assert.match(code,/sample\.dock\.requestSample\(\)/)
- assert.match(code,/page\.invalidate\(\);\s+dock\.requestSample\(\)/)
+ assert.match(code,/boardLayer\.invalidate\(\);\s+dock\.requestSample\(\)/)
  assert.match(code,/screen\.addView\(dock,new LayoutParams\(-1,ui\.dp\(80\),Gravity\.BOTTOM/)
  assert.match(code,/onDetachedFromWindow\(\)[\s\S]*dock\.release\(\)/)
  assert.doesNotMatch(code,/private LinearLayout dock\(|ui\.bar\.|ui\.pageHost|Bitmap.createBitmap\(/)
@@ -148,7 +149,7 @@ test('安卓 JVM · 预览只隐藏导航键，兼容三键、手势和横屏开
     Build.VERSION.SDK_INT=sdk;
     WindowInsets i=new WindowInsets();i.stable.bottom=nav;
     immersive=true;previewBars();previewInsets(v,i);
-    check(v.top==28&&v.bottom==5&&v.right==0);
+    check(v.top==28&&v.bottom==0&&v.right==0);
     if(sdk>=30){
      check(bars.hidden==2&&bars.behavior==3);
      i.live.bottom=nav;previewInsets(v,i);check(v.bottom==nav);

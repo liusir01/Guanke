@@ -675,9 +675,17 @@ static const NSUInteger GKNoticeLimit=350*1024;
     if(self.inMemory)self.localNavigation=[self.local loadHTMLString:shell baseURL:nil];
     else self.localNavigation=[self.local loadFileURL:[NSURL fileURLWithPath:path] allowingReadAccessToURL:[NSURL fileURLWithPath:asset(@"web")]];
     __weak GKHome *weak=self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,12*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+    int64_t bootTimeout=12*NSEC_PER_SEC;
+#if TARGET_OS_SIMULATOR
+    // CI can spend tens of seconds launching the first WebKit process.
+    if([NSProcessInfo.processInfo.environment[@"GUANKE_SMOKE"] isEqualToString:@"1"])bootTimeout=60*NSEC_PER_SEC;
+#endif
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,bootTimeout),dispatch_get_main_queue(),^{
         GKHome *owner=weak;
         if(!owner||owner.bootGeneration!=generation||owner.started)return;
+#if TARGET_OS_SIMULATOR
+        NSLog(@"Guanke boot timeout engine=%d memory=%d",owner.engineLaunched,owner.inMemory);
+#endif
         [owner recoverLocal:owner.engineLaunched?@"L04":@"L02"];
     });
 }
@@ -1178,8 +1186,14 @@ static const NSUInteger GKNoticeLimit=350*1024;
     self.domain.text=@"连接失败\n请检查网络后重试";
     self.menu=@"";self.action.image=[UIImage systemImageNamed:@"arrow.clockwise"];self.action.accessibilityLabel=@"刷新";
 }
-- (void)webView:(WKWebView *)w didFailNavigation:(WKNavigation *)n withError:(NSError *)e{[self failure:e page:w];}
-- (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e{[self failure:e page:w];}
+- (void)webView:(WKWebView *)w didFailNavigation:(WKNavigation *)n withError:(NSError *)e{
+    if(w==self.local && n!=self.localNavigation)return;
+    [self failure:e page:w];
+}
+- (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e{
+    if(w==self.local && n!=self.localNavigation)return;
+    [self failure:e page:w];
+}
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)w{
     if(w==self.local){
         [self removeSite];self.started=NO;
