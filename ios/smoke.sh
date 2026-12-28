@@ -1,5 +1,5 @@
 #!/bin/bash
-# Manual Xcode build and on-device UI checks on two empty iOS simulators.
+# Build the unsigned device package. Pass --verify to also run both simulators.
 # No login, signing identity, profile or personal school data is used.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -17,8 +17,12 @@ bundle=app.guanke.campus
 version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' ios/Info.plist)"
 xcodebuild -version
 xcrun --sdk iphoneos --show-sdk-version
-node --test tests/widget-timeline.cjs
-smoke_checkpoint "Toolchain and widget checks"
+mode=${1:---package}
+case "$mode" in
+    --package) smoke_checkpoint "Device package only" ;;
+    --verify) node --test tests/widget-timeline.cjs; smoke_checkpoint "Toolchain and widget checks" ;;
+    *) echo "Usage: bash ios/smoke.sh [--package|--verify]" >&2; exit 2 ;;
+esac
 common=(-project "$project" -target Guanke -configuration Release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" ONLY_ACTIVE_ARCH=NO)
 for sdk in iphoneos iphonesimulator; do
     # Device packages always target Apple silicon. Only the isolated
@@ -67,6 +71,11 @@ for sdk in iphoneos iphonesimulator; do
         cmp web/calendar.js "$recovered/web/calendar.js"
         cmp web/planner.js "$recovered/web/planner.js"
         shasum -a 256 "$tmp/device.ipa"
+        if [[ "$mode" == --package ]]; then
+            cp "$tmp/device.ipa" "$out/Guanke-$version-ios-unsigned.ipa"
+            smoke_checkpoint "Unsigned ARM64 package ready (simulators not requested)"
+            exit 0
+        fi
     else
         codesign --force --sign - --timestamp=none "$widget"
         codesign --force --sign - --timestamp=none "$app"
