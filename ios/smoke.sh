@@ -188,14 +188,16 @@ PY
                 echo "Unexpected stale $kind simulator state"; exit 1
             fi
             SIMCTL_CHILD_GUANKE_ASSET="$sample" SIMCTL_CHILD_GUANKE_MEMORY_BOOT="$network" SIMCTL_CHILD_GUANKE_NETWORK="$network" SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
-            for ((i=0; i<105; ++i)); do
+            # Keep the app's own boot checks unchanged. This budget includes
+            # every native scene, layout and PNG capture on a cold host.
+            for ((i=0; i<246; ++i)); do
                 if [[ -s "$result" ]]; then break; fi
                 sleep 1
             done
             if [[ ! -s "$result" ]] || ! grep -q '^passed ' "$result"; then
                 if [[ -s "$result" ]]; then cat "$result"; fi
                 echo "Failed on $kind ($run)"
-                xcrun simctl spawn "$selected" log show --last 100s --style compact --predicate 'process == "Guanke"' | tail -65 || true
+                xcrun simctl spawn "$selected" log show --last 65s --style compact --predicate 'process == "Guanke"' | tail -65 || true
                 exit 1
             fi
             if [[ "$run" == fresh && "$pass" == 1 ]] && grep -q 'embedded memory' "$result"; then

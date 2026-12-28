@@ -228,34 +228,58 @@
         }
         // Let the previous MutationObserver and the iPad rotation settle.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)((pad?1.85:0.4)*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
-            [self gkSmokeCenters:frames index:0 retry:NO];
+            [self gkSmokeCenters:frames index:0 attempt:0];
         });
     }];
 }
-- (void)gkSmokeCenters:(NSArray<NSString *> *)frames index:(NSUInteger)i retry:(BOOL)retry {
+// Close the current sheet on its original tab before changing selection.
+// This is how users move from the report to the school tab. Dismissal can
+// span multiple frames on the simulator, especially on Intel hosts.
+- (void)gkSmokeCloseCenter:(NSArray<NSString *> *)frames next:(NSUInteger)next attempt:(NSUInteger)attempt {
+    if(![self gkSmokeFresh]||self.inSync||self.site){
+        [self gkSmokeWrite:@"failed isolated center dismissal state"];return;
+    }
+    NSUInteger previous=next==3?1:3;
+    if(!attempt)[self.nativeUI apply:frames[previous]];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)((attempt?0.25:0.55)*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        UIViewController *root=self.view.window.rootViewController;
+        if(!root||root.presentedViewController||self.nativeUI.panelTitle.length){
+            if(attempt<32){[self gkSmokeCloseCenter:frames next:next attempt:attempt+1];return;}
+            [self gkSmokeWrite:@"failed center sheet dismissal"];return;
+        }
+        if(next<frames.count){[self gkSmokeCenters:frames index:next attempt:0];return;}
+        BOOL pad=UIDevice.currentDevice.userInterfaceIdiom==UIUserInterfaceIdiomPad;
+        if(pad)[self gkSmokeOrientation:UIInterfaceOrientationMaskPortrait];
+        [self performSelector:@selector(gkSmokeResumeSchedule) withObject:nil afterDelay:pad?1.9:0.85];
+    });
+}
+- (void)gkSmokeCenters:(NSArray<NSString *> *)frames index:(NSUInteger)i attempt:(NSUInteger)attempt {
     if(![self gkSmokeFresh]||self.inSync||self.site||![frames[i] isKindOfClass:NSString.class]){
         [self gkSmokeWrite:@"failed isolated center state"];return;
     }
     NSString *name=@[@"guest",@"me",@"report",@"school",@"plans",@"analysis",@"grades",@"trial",@"parts"][i];
     NSString *title=@[@"",@"",@"学期报告",@"",@"学业规划",@"成绩分析",@"课程成绩",@"课程成绩",@"成绩明细"][i];
     NSString *tab=i<3?@"me":@"school";
-    [self.nativeUI apply:frames[i]];
-    // The last three frames update an already presented sheet.
-    NSTimeInterval settle=(i>=6&&!retry)?0.72:1.05;
+    // A minute tick can replace an in-memory preview. Re-apply only if
+    // necessary, never keep restarting a valid presentation animation.
+    BOOL rebound=!attempt||![self.nativeUI.agendaSelection isEqualToString:name]||
+        ![self.nativeUI.currentTab isEqualToString:tab]||![self.nativeUI.panelTitle isEqualToString:title];
+    if(rebound)[self.nativeUI apply:frames[i]];
+    NSTimeInterval settle=rebound?(i>=6?0.72:1.05):0.3;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(settle*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
-        BOOL valid=self.nativeUI.ready&&[self.nativeUI.currentTab isEqualToString:tab]&&
-            [self.nativeUI.agendaSelection isEqualToString:name]&&[self.nativeUI.panelTitle isEqualToString:title]&&
-            (title.length?[self gkSmokeHasSheet]:self.view.window.rootViewController.presentedViewController==nil)&&
-            (i<3||self.nativeUI.toolsAvailable);
-        if(!valid&&!retry){[self gkSmokeCenters:frames index:i retry:YES];return;}
-        if(!valid){[self gkSmokeWrite:[@"failed center " stringByAppendingString:name]];return;}
+        BOOL model=self.nativeUI.ready&&[self.nativeUI.currentTab isEqualToString:tab]&&
+            [self.nativeUI.agendaSelection isEqualToString:name]&&[self.nativeUI.panelTitle isEqualToString:title];
+        UIViewController *root=self.view.window.rootViewController;
+        UIViewController *sheet=root.presentedViewController;
+        BOOL visible=root&&(title.length?([self gkSmokeHasSheet]&&!sheet.isBeingPresented&&!sheet.isBeingDismissed&&sheet.viewIfLoaded.window!=nil):!sheet);
+        BOOL tools=i<3||self.nativeUI.toolsAvailable;
+        if(!model||!visible||!tools){
+            if(attempt<18){[self gkSmokeCenters:frames index:i attempt:attempt+1];return;}
+            [self gkSmokeWrite:[NSString stringWithFormat:@"failed center %@ model=%d visible=%d tools=%d",name,model,visible,tools]];return;
+        }
         [self gkSmokeCapture:[NSString stringWithFormat:@"gk-%@.png",name]];
-        if(i+1<frames.count){[self gkSmokeCenters:frames index:i+1 retry:NO];return;}
-        // Drop synthetic sheets and return to the regular schedule checks.
-        [self.nativeUI apply:frames[3]];
-        BOOL pad=UIDevice.currentDevice.userInterfaceIdiom==UIUserInterfaceIdiomPad;
-        if(pad)[self gkSmokeOrientation:UIInterfaceOrientationMaskPortrait];
-        [self performSelector:@selector(gkSmokeResumeSchedule) withObject:nil afterDelay:pad?1.9:0.85];
+        if(i==2||i+1==frames.count){[self gkSmokeCloseCenter:frames next:i+1 attempt:0];return;}
+        [self gkSmokeCenters:frames index:i+1 attempt:0];
     });
 }
 - (void)gkSmokeResumeSchedule {
