@@ -287,9 +287,10 @@ final class Panels {
     View gridActions(JSONArray rows){
         JSONObject tail=rows==null?null:rows.optJSONObject(rows.length()-1);
         JSONArray pair=tail==null?null:tail.optJSONArray("choices");
-        if(pair==null||pair.length()!=2||pair.optJSONObject(0)==null||pair.optJSONObject(1)==null||
-                !"grid:reset".equals(pair.optJSONObject(0).optString("action"))||
-                !"close".equals(pair.optJSONObject(1).optString("action")))return null;
+        if(pair==null||pair.length()!=2||pair.optJSONObject(0)==null||pair.optJSONObject(1)==null)return null;
+        String left=pair.optJSONObject(0).optString("action"),right=pair.optJSONObject(1).optString("action");
+        if(!("grid:reset".equals(left)&&"close".equals(right))&&
+                !("grid:paperCancel".equals(left)&&"grid:paperApply".equals(right)))return null;
         LinearLayout line=ui.row();line.setBaselineAligned(false);line.setGravity(Gravity.CENTER);
         line.setPadding(dp(15),dp(5),dp(15),dp(1));
         for(int i=0;i<2;i++){
@@ -302,6 +303,7 @@ final class Panels {
             control.addView(Glyph.icon(ui,item.optString("glyph"),ink,18),ui.lp(dp(18),dp(18)));
             TextView caption=ui.label(caption(item),14,ink,true,Gravity.CENTER);
             LinearLayout.LayoutParams label=ui.lp(-2,-2);label.setMarginStart(dp(6));control.addView(caption,label);
+            caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             control.setContentDescription(caption(item));ui.tap(control,item.optString("action"));
             LinearLayout.LayoutParams p=ui.flex(-1);if(primary)p.setMarginStart(dp(10));
             line.addView(control,p);
@@ -498,7 +500,10 @@ final class Panels {
             boolean dragging;
             public void onProgressChanged(SeekBar bar,int n,boolean touch){
                 result.setText(Integer.toString(n));
-                if(touch&&!dragging)ui.send(data.optString("action")+n);
+                String action=data.optString("action");
+                if(touch&&("grid:veil:".equals(action)||"grid:fill:".equals(action)))
+                    PaperPreview.adjust(ui,action.substring(5,9),n);
+                if(touch&&!dragging)ui.send(action+n);
             }
             public void onStartTrackingTouch(SeekBar bar){dragging=true;}
             public void onStopTrackingTouch(SeekBar bar){

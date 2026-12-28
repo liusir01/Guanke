@@ -70,7 +70,8 @@ async function check(engine){
   assert.equal(chosen.week.style.palette,'coast')
   assert.equal(first.week.style.lines,0);assert.equal('edge' in first.week.style,false)
   assert.equal(first.week.style.frame,1)
-  const border=prefs.rows.find(x=>x.type==='styleSwitch')
+  const palette=(await tap('grid:section:paint')).modal
+  const border=palette.rows.find(x=>x.action==='grid:frame:0')
   assert.ok(border.on&&border.glyph&&border.symbol&&border.action==='grid:frame:0')
   const clean=await tap(border.action)
   assert.equal(clean.week.style.frame,0)
@@ -98,6 +99,7 @@ async function check(engine){
   assert.equal((await tap('grid:gap:999')).week.style.gap,7)
   assert.equal((await tap('grid:preset:bad')).week.style.gap,7)
   assert.equal((await tap('grid:reset')).week.style.gap,first.week.style.gap)
+  assert.equal((await close()).modal.title,'课表样式')
   assert.equal((await close()).modal.title,'全局设置')
   await close()
   // Apple may open these directly from the system Menu, without an Android panel behind them.

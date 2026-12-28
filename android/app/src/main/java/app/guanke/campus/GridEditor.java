@@ -158,7 +158,7 @@ final class GridEditor {
     View wallpaper(){
         LinearLayout group=ui.column(),row=ui.row();
         row.setGravity(Gravity.CENTER);
-        Bitmap photo=ui.wallpaper.current();
+        Bitmap photo=ui.wallpaper.preview();
         boolean using=style.optInt("wall")==4;
         if(using&&ui.wallpaper.missing()){
             TextView note=ui.label("本机壁纸无法读取，请重新选择照片或切回默认背景。",13,ui.muted,false,Gravity.START);
@@ -179,10 +179,10 @@ final class GridEditor {
             }
             if(!using)button(row,"使用",ui.blue,()->ui.send("grid:wall:4"));
             button(row,"移除",ui.night()?0xffffadb8:0xffaa1535,()->show(dialog().setTitle("移除本机壁纸？")
-                    .setMessage("将删除莞课保存的壁纸并恢复默认背景。相册原图会保留。")
+                    .setMessage("点「应用」后移除本机壁纸，相册里的原图会保留。")
                     .setPositiveButton("移除",(d,w)->ui.wallpaper.remove()),true));
         }
-        if(style.optInt("wall")!=0)ui.place(group,ui.displayMode.setting(),7);
+        if(style.optInt("wall")!=0)ui.place(group,ui.displayMode.setting(),14);
         return group;
     }
 }

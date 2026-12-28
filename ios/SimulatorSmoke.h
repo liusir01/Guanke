@@ -1,6 +1,33 @@
 // Simulator-only smoke checks. This runs in a new, empty app container.
 // The optional network probe stops on the public school sign-in page.
+// A successful, offline wallpaper exercise persists preferences through
+// the real cache path. Bind the next simulator launch to that exact empty
+// fixture. Never install the projection hook over an existing timetable.
+- (BOOL)gkSmokeEmptyStyle:(NSString *)snapshot {
+    if(!snapshot.length||snapshot.length>8192)return NO;
+    id value=[NSJSONSerialization JSONObjectWithData:[snapshot dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    if(![value isKindOfClass:NSDictionary.class])return NO;
+    NSDictionary *model=value;
+    if(![model[@"terms"] isEqual:@[]]||![model[@"current"] isEqual:@""]||
+       ![model[@"grid"] isKindOfClass:NSDictionary.class])return NO;
+    NSSet *known=[NSSet setWithArray:@[@"terms",@"current",@"view",@"days",@"size",@"theme",@"alarm",@"revision",@"grid"]];
+    return [[NSSet setWithArray:model.allKeys] isSubsetOfSet:known];
+}
+- (BOOL)gkSmokeReuseStyle:(NSString *)snapshot {
+    if(![NSProcessInfo.processInfo.environment[@"GUANKE_NETWORK"] isEqualToString:@"1"]||
+       ![NSProcessInfo.processInfo.environment[@"GUANKE_MEMORY_BOOT"] isEqualToString:@"1"]||
+       ![self gkSmokeEmptyStyle:snapshot])return NO;
+    NSString *proof=[[self dataFile].URLByDeletingLastPathComponent.path stringByAppendingPathComponent:@"gk-smoke-prefs"];
+    return proof.length && [[NSString stringWithContentsOfFile:proof encoding:NSUTF8StringEncoding error:nil] isEqualToString:snapshot];
+}
 - (void)gkSmokeWrite:(NSString *)result {
+    if([result hasPrefix:@"passed "]&&[self gkSmokeFresh]){
+        NSURL *location=[self dataFile];
+        NSString *snapshot=location?[NSString stringWithContentsOfURL:location encoding:NSUTF8StringEncoding error:nil]:nil;
+        NSURL *proof=[location.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"gk-smoke-prefs"];
+        if(![self gkSmokeEmptyStyle:snapshot]||![snapshot writeToURL:proof atomically:YES encoding:NSUTF8StringEncoding error:nil])
+            result=@"failed empty simulator style round trip";
+    }
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     [result writeToURL:[dir URLByAppendingPathComponent:@"gk-launch.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
@@ -166,7 +193,8 @@
 - (void)gkSmokeWelcome {
     [self.local evaluateJavaScript:@"window.__gkSmokeTerm('dashboard')" completionHandler:^(id raw,NSError *error) {
         if(error||![raw isKindOfClass:NSString.class]||!self.nativeUI.homeReady){
-            [self gkSmokeWrite:@"failed empty welcome or daily course projection"];return;
+            [self gkSmokeWrite:[NSString stringWithFormat:@"failed welcome projection error=%ld result=%d home=%d",
+                (long)error.code,[raw isKindOfClass:NSString.class],self.nativeUI.homeReady]];return;
         }
         [self gkSmokeCapture:@"gk-welcome.png"];
         [self.nativeUI apply:raw];
@@ -503,6 +531,7 @@
         [self gkSmokeWrite:@"failed wallpaper fixture isolation"];return;
     }
     BOOL ready=self.nativeUI.weekNumber>0 && [self.nativeUI.currentTab isEqualToString:@"table"] &&
+        (daily||[self.nativeUI smokeContainsRow:@"preview"]) &&
         self.nativeUI.smokeDaily==daily && self.nativeUI.smokeGridWall==(reset?0:3) &&
         self.nativeUI.smokeGridVeil==(reset?50:12);
     if(ready){
@@ -519,9 +548,25 @@
     });
 }
 - (void)gkSmokeWall {
-    [self gkSmokeCapture:@"gk-wall.png"];
     [self.nativeUI smoke:@"grid:wall:3"];
     [self.nativeUI smoke:@"grid:veil:12"];
+    [self gkSmokeAwaitDraft:0];
+}
+- (void)gkSmokeAwaitDraft:(NSUInteger)attempt {
+    if(![self gkSmokeFresh]||self.inSync||self.site||attempt>=88){
+        [self gkSmokeWrite:@"failed wallpaper draft"];return;
+    }
+    if(self.nativeUI.smokePaperDraftReady){
+        [self performSelector:@selector(gkSmokeApplyPaper) withObject:nil afterDelay:0.5];
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.25*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        [self gkSmokeAwaitDraft:attempt+1];
+    });
+}
+- (void)gkSmokeApplyPaper {
+    [self gkSmokeCapture:@"gk-wall.png"];
+    [self.nativeUI smoke:@"grid:paperApply"];
     [self gkSmokeAwaitPaper:NO reset:NO then:@selector(gkSmokeClosePaper) attempt:0];
 }
 - (void)gkSmokeClosePaper {

@@ -130,11 +130,23 @@ struct Entry {
         plain.removeValue(forKey:"toast")
         pages[tab] = Entry(plain)
         if selected != tab { selected = tab }
+        if scene.group("modal")["key"].hasPrefix("gridPaper|") {
+            if !next.group("modal")["key"].hasPrefix("gridPaper|") {
+                let modal=next.group("modal")
+                let applied=modal["key"].hasPrefix("gridStyle|") && modal.flag("paperApplied")
+                WallpaperStore.shared.leave(in:self,applied:applied)
+            } else if applyingPaper && next.group("modal").int("paperError")>scene.group("modal").int("paperError") {
+                WallpaperStore.shared.rollback(in:self)
+            } else if next.group("modal").flag("paperSaving") {
+                applyingPaper=true
+            }
+        }
         scene = next
     }
     func page(_ key:String) -> Entry { pages[key] ?? Entry() }
     @Published var toast = ""
     @Published var picking = false
+    @Published var applyingPaper=false
     @Published var widgetGuide = false
     var handler: (String) -> Void
     var dismissTask: DispatchWorkItem?
@@ -148,6 +160,13 @@ struct Entry {
     func tap(_ key: String) {
         // A background refresh may never hand a link off to another app.
         noticeOpenUntil = key == "noticeSource" ? ContinuousClock().now.advanced(by:.seconds(2)) : nil
+        guard !applyingPaper else {return}
+        if scene.group("modal")["key"].hasPrefix("gridPaper|") {
+            if key=="grid:paperApply" {WallpaperStore.shared.apply(to:self);return}
+            if key.hasPrefix("grid:wall:"),let wall=Int(key.dropFirst("grid:wall:".count)) {
+                WallpaperStore.shared.expect(wall)
+            }
+        }
         if key == "widget" { widgetGuide = true; return }
         if key == "pick" { picking = true; return }
         if !key.isEmpty { dispatch("do",key) }
@@ -168,7 +187,7 @@ struct Entry {
             }
         }
     }
-    func back() { dispatch("back","") }
+    func back() { if !applyingPaper {dispatch("back","")} }
     func input(_ item: Entry, _ value: String) { dispatch("field",item["id"],value) }
     func show(_ message: String) {
         if message.isEmpty { return }
@@ -223,6 +242,11 @@ struct Entry {
     @objc public var teachingWeeks: Int { campus.scene.group("week").int("count") }
     @objc public var smokeGridWall:Int { campus.scene.group("week").group("style").int("wall") }
     @objc public var smokeGridVeil:Int { campus.scene.group("week").group("style").int("veil") }
+    @objc public var smokePaperDraftReady:Bool {
+        guard let row=campus.scene.group("modal").items("rows").first(where:{$0["type"]=="paperPreview"}) else {return false}
+        let style=row.group("style")
+        return style.int("wall")==3 && style.int("veil")==12 && !campus.applyingPaper
+    }
     @objc public var smokeDaily:Bool { campus.scene.group("week").flag("daily") }
     @objc public var weekNumber: Int {
         let wk = campus.scene.group("week")
@@ -374,7 +398,7 @@ private struct Home: View {
                 .environmentObject(app)
                 .modifier(LocalImport(sheet:true))
                 .presentationDragIndicator(.visible)
-                .interactiveDismissDisabled(app.scene.group("modal").flag("form"))
+                .interactiveDismissDisabled(app.applyingPaper || app.scene.group("modal").flag("form"))
         }
         .environment(\.campusReducedMotion,app.scene.flag("reduceMotion"))
         .environment(\.locale,Locale(identifier:"zh-Hans"))
@@ -1903,7 +1927,7 @@ private struct Landing: View {
         // and the three reusable week hosts. Only the backdrop crosses insets.
         .background {
             if wallpaper {
-                GridBackdrop(style:style).timetableBarShade().ignoresSafeArea(.container,edges:.all)
+                GridBackdrop(style:style).ignoresSafeArea(.container,edges:.all)
             } else {
                 Color(uiColor:.systemGroupedBackground).ignoresSafeArea()
             }
@@ -1976,17 +2000,8 @@ private struct ScreenToolbar: ToolbarContent {
 }
 
 private extension View {
-    func timetableBarShade() -> some View {
-        let ink=Color(uiColor:.systemBackground)
-        return self.overlay(alignment:.top) {
-            LinearGradient(colors:[ink.opacity(0.58),ink.opacity(0.34),.clear],startPoint:.top,endPoint:.bottom)
-                .frame(height:122)
-        }
-        .overlay(alignment:.bottom) {
-            LinearGradient(colors:[ink.opacity(0.22),ink.opacity(0.12),.clear],startPoint:.bottom,endPoint:.top)
-                .frame(height:100)
-        }
-        .allowsHitTesting(false).accessibilityHidden(true)
+    func gridLabelContrast(_ enabled:Bool) -> some View {
+        shadow(color:Color(uiColor:.systemBackground).opacity(enabled ? 0.88:0),radius:0.95,x:0,y:0)
     }
     func timetablePanel(_ wallpaper:Bool,radius:CGFloat = 19) -> some View {
         background(Color(uiColor:.secondarySystemGroupedBackground).opacity(wallpaper ? 0.72:1),
@@ -2184,7 +2199,8 @@ private struct SwipeWeek: View {
     let split: Bool
     let availableWidth,availableHeight: CGFloat
     private var tall: Bool { size == .regular }
-    private var step: CGFloat {
+    static func rowHeight(week:Entry,boards:[Entry],split:Bool,tall:Bool,
+                          availableWidth:CGFloat,availableHeight:CGFloat) -> CGFloat {
         let reserved:CGFloat = (tall ? 91:82) + (week.flag("demo") && !split ? 50:0)
         let ideal = (availableHeight-reserved) / 11
         let base:CGFloat = week.flag("short") ? max(42,min(ideal,tall ? 59:49)) :
@@ -2210,7 +2226,8 @@ private struct SwipeWeek: View {
     var body: some View {
         let daily = week.flag("daily")
         let header:CGFloat = tall ? 60:52
-        let rowHeight = daily ? 0 : step
+        let rowHeight = daily ? 0 : Self.rowHeight(week:week,boards:boards,split:split,tall:tall,
+                                                  availableWidth:availableWidth,availableHeight:availableHeight)
         WeekPages(app:app,week:week,boards:boards,split:split,wide:tall,step:rowHeight,header:header)
             .frame(maxWidth:.infinity)
             .frame(height:header+(daily ? 0:11*rowHeight+4))
@@ -2475,6 +2492,7 @@ private extension Entry {
 
 private struct GridBackdrop:View {
     let style:Entry
+    var preview=false
     @Environment(\.colorScheme) private var scheme
     @ObservedObject private var photo=WallpaperStore.shared
     private var sky:[Color] {
@@ -2495,7 +2513,7 @@ private struct GridBackdrop:View {
         let base=Color(uiColor:.secondarySystemGroupedBackground)
         let wash:Color=scheme == .dark ? .black:.white
         ZStack {
-            if style.int("wall")==4,let image=photo.image {
+            if style.int("wall")==4,let image=(preview ? photo.previewImage:photo.image) {
                 GeometryReader { bounds in
                     Image(uiImage:image).resizable().scaledToFill()
                         .frame(width:bounds.size.width,height:bounds.size.height).clipped()
@@ -2553,7 +2571,8 @@ private struct CalendarGrid: View {
                 let selected=split && i+1==data.int("day")
                 let rest=value.flag("off") || value["campus"].hasSuffix("假")
                 let hue:Color=rest ? Color.gray.opacity(0.21):today ? Color.blue.opacity(0.14):selected ? Color.blue.opacity(0.045):.clear
-                let band=CGRect(x:x+0.8,y:4,width:max(1,cell-1.6),height:head+11*step-4)
+                let start:CGFloat=style.hasGridWall ? head:4
+                let band=CGRect(x:x+0.8,y:start,width:max(1,cell-1.6),height:head+11*step-start)
                 context.fill(Path(roundedRect:band,cornerRadius:14),with:.color(hue))
             }
             if style.verticalRules {
@@ -2624,17 +2643,6 @@ private struct Board: View {
     var body: some View {
         let days = data.items("days")
         ZStack(alignment:.topLeading) {
-            if style.hasGridWall {
-                let backing=Color(uiColor:.systemBackground).opacity(0.73)
-                RoundedRectangle(cornerRadius:17,style:.continuous).fill(backing)
-                    .frame(width:width,height:head-3)
-                    .allowsHitTesting(false).accessibilityHidden(true)
-                if !daily {
-                    RoundedRectangle(cornerRadius:13,style:.continuous).fill(backing)
-                        .frame(width:side-2,height:11*step).offset(y:head)
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                }
-            }
             if !daily {
                 CalendarGrid(data:data,style:style,side:side,head:head,cell:cell,step:step,split:split)
                     .frame(width:width,height:head+11*step+4)
@@ -2648,7 +2656,8 @@ private struct Board: View {
             }
             Text(data["month"])
                 .font(.system(size:wide ? 13:11,weight:.semibold,design:.rounded))
-                .foregroundStyle(Color.primary.opacity(style.hasGridWall ? 0.92:0.66))
+                .foregroundStyle(Color.primary.opacity(style.hasGridWall ? 1:0.66))
+                .gridLabelContrast(style.hasGridWall)
                 .frame(width:side,height:head)
             ForEach(days.indices,id:\.self) { i in
                 dayLabel(days[i],i+1).offset(x:side+CGFloat(i)*cell)
@@ -2678,25 +2687,28 @@ private struct Board: View {
         let numberSize:CGFloat=min(wide ? 21:17,max(12,(slot-16)/1.38))
         let badgeSize:CGFloat=min(wide ? 12:10,max(7,(slot-numberSize*1.38)/2-1))
         let fill:Color=today ? Color(red:0.07,green:0.34,blue:0.76) : selected ? Color.blue.opacity(0.17) : rest ? Color.secondary.opacity(0.12) : Color.clear
-        let ink:Color=today ? .white : selected && !style.hasGridWall ? .blue : .primary
+        let ink:Color=style.hasGridWall ? .primary:(today ? .white:selected ? .blue:.primary)
+        let labelInk:Color=style.hasGridWall ? .primary:(today ? .white:Color.primary.opacity(0.74))
         return Button { app.tap(split ? "sideDay:"+String(index):day["action"]) } label: {
             VStack(spacing:1) {
                 Text(today ? "今天":day["title"])
                     .font(.system(size:wide ? 13:11,weight:today ? .semibold:.medium))
-                    .foregroundStyle(today ? Color.white : Color.primary.opacity(style.hasGridWall ? 0.92:0.74))
-                Text(day["date"]).font(.system(size:numberSize,weight:.bold,design:.rounded))
+                    .foregroundStyle(labelInk)
+                Text(day["date"]).underline(style.hasGridWall && (today || selected))
+                    .font(.system(size:numberSize,weight:.bold,design:.rounded))
                     .monospacedDigit().foregroundStyle(ink).lineLimit(1)
                     .frame(width:slot)
                     .overlay(alignment:.trailing) {
                         if !day["badge"].isEmpty {
                             Text(day["badge"]).font(.system(size:badgeSize,weight:.bold))
-                                .foregroundStyle(today ? Color.white : day.flag("work") ? Color.orange : Color.secondary)
+                                .foregroundStyle(style.hasGridWall ? Color.primary:(today ? Color.white : day.flag("work") ? Color.orange : Color.secondary))
                                 .padding(.trailing,1).accessibilityHidden(true)
                         }
                     }
             }
             .frame(width:slot,height:head-9)
-            .background(fill,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+            .gridLabelContrast(style.hasGridWall)
+            .background(style.hasGridWall ? Color.clear:fill,in:RoundedRectangle(cornerRadius:14,style:.continuous))
             .frame(width:cell,height:head)
             .cardContour(14)
         }
@@ -2721,7 +2733,8 @@ private struct Board: View {
             }
         }
         .font(.system(size:wide ? 11:9.3,design:.rounded))
-        .foregroundStyle(Color.primary.opacity(style.hasGridWall ? 0.92:0.66))
+        .foregroundStyle(Color.primary.opacity(style.hasGridWall ? 1:0.66))
+        .gridLabelContrast(style.hasGridWall)
         .monospacedDigit().lineLimit(1).minimumScaleFactor(0.92)
         .frame(width:side,height:step)
         .accessibilityElement(children:.combine)
@@ -3425,18 +3438,21 @@ private struct WallpaperFile:Transferable {
         try folder.setResourceValues(flags)
         return folder.appendingPathComponent("wall.jpg")
     }
+    static func previousBytes() throws -> Data? {
+        let url=try location()
+        guard FileManager.default.fileExists(atPath:url.path) else {return nil}
+        return try read(url)
+    }
     static func restore() throws -> UIImage? {
         let url=try location()
         guard FileManager.default.fileExists(atPath:url.path) else {return nil}
         return try decode(read(url))
     }
-    func save() throws -> UIImage {
-        let image=try Self.decode(data)
+    static func save(_ image:UIImage) throws {
         // Encode a fresh raster without copying source EXIF or location tags.
         guard let jpeg=image.jpegData(compressionQuality:0.86) else {throw CocoaError(.fileWriteUnknown)}
         do {try jpeg.write(to:Self.location(),options:[.atomic,.completeFileProtection])}
         catch {throw CocoaError(.fileWriteUnknown)}
-        return image
     }
     static func remove() throws {
         let url=try location()
@@ -3449,7 +3465,20 @@ private struct WallpaperFile:Transferable {
     static let shared=WallpaperStore()
     @Published private(set) var image:UIImage?
     @Published private(set) var busy=true
+    @Published private var draft:UIImage?
+    @Published private var removed=false
     @Published private(set) var message=""
+    private var selectionTask:Task<Void,Never>?
+    private var fileChanged=false
+    private var writing=false
+    private var restoring=false
+    private var expectedWall:Int?
+    func expect(_ wall:Int) {
+        expectedWall=wall
+        if wall != 4 {stopPicking()}
+    }
+    private var previous:Data?
+    var previewImage:UIImage? {removed ? nil:(draft ?? image)}
     private init() {
         Task {
             defer {busy=false}
@@ -3457,32 +3486,123 @@ private struct WallpaperFile:Transferable {
             catch {message="本机壁纸暂时无法读取，可重新选择。"}
         }
     }
-    func change(_ picked:PhotosPickerItem?,app:Campus) {
-        guard !busy else {return}
-        busy=true
-        app.tap("grid:photoBegin")
+    func stopPicking() {
+        guard let task=selectionTask else {return}
+        task.cancel()
+        selectionTask=nil
+        busy=false
+    }
+    func leave(in app:Campus,applied:Bool) {
+        // A sheet can disappear because of a scene replacement or an error.
+        // Only a positive acknowledgement can promote a pending raster.
+        if writing || restoring {return}
+        if fileChanged && !applied {rollback(in:app);return}
+        if applied && fileChanged {image=removed ? nil:draft}
+        app.applyingPaper=false
+        clearDraft()
+    }
+    private func clearDraft() {
+        expectedWall=nil
+        previous=nil
+        fileChanged=false
+        stopPicking()
+        draft=nil
+        removed=false
         message=""
+    }
+    func rollback(in app:Campus) {
+        message="设置保存失败，请稍后再试。"
+        guard fileChanged else {app.applyingPaper=false;app.show(message);return}
+        guard !restoring else {return}
+        restoring=true
+        let bytes=previous
         Task {
-            defer {busy=false}
             do {
-                if let picked {
-                    guard let file=try await picked.loadTransferable(type:WallpaperFile.self) else {
-                        throw CocoaError(.fileReadCorruptFile)
+                try await Task.detached(priority:.userInitiated) {
+                    if let bytes {
+                        try bytes.write(to:WallpaperFile.location(),options:[.atomic,.completeFileProtection])
+                    } else {
+                        try WallpaperFile.remove()
                     }
-                    let replacement=try await Task.detached(priority:.userInitiated) {try file.save()}.value
-                    image=replacement
-                    app.tap("grid:photoDone:4")
-                } else {
-                    try await Task.detached {try WallpaperFile.remove()}.value
-                    image=nil
-                    app.tap("grid:photoDone:0")
+                }.value
+            } catch {
+                image=removed ? nil:draft
+                message="未能恢复原照片，请检查可用空间并重新选择壁纸。"
+            }
+            previous=nil
+            fileChanged=false
+            restoring=false
+            app.applyingPaper=false
+            app.show(message)
+            if !app.scene.group("modal")["key"].hasPrefix("gridPaper|") {clearDraft()}
+        }
+    }
+    func change(_ picked:PhotosPickerItem?,app:Campus) {
+        guard !busy,!app.applyingPaper else {return}
+        message=""
+        guard let picked else {
+            draft=nil
+            removed=true
+            app.tap("grid:wall:0")
+            return
+        }
+        busy=true
+        selectionTask=Task {
+            defer {
+                if !Task.isCancelled {busy=false;selectionTask=nil}
+            }
+            do {
+                guard let file=try await picked.loadTransferable(type:WallpaperFile.self) else {
+                    throw CocoaError(.fileReadCorruptFile)
                 }
+                try Task.checkCancellation()
+                let decoded=try await Task.detached(priority:.userInitiated) {try WallpaperFile.decode(file.data)}.value
+                try Task.checkCancellation()
+                guard app.scene.group("modal")["key"].hasPrefix("gridPaper|") else {return}
+                draft=decoded
+                removed=false
+                app.tap("grid:wall:4")
             } catch is CancellationError {
                 return
-            } catch let error as CocoaError where error.code == .fileWriteUnknown {
-                message=picked == nil ? "无法移除壁纸，请稍后重试。":"壁纸保存失败，原设置已保留。请检查可用空间后重试。"
             } catch {
-                message=picked == nil ? "无法移除壁纸，请重试。":"原设置已保留，请选择 32 MB 以内的有效照片。"
+                if !Task.isCancelled {message="原设置已保留，请选择 32 MB 以内的有效照片。"}
+            }
+        }
+    }
+    func apply(to app:Campus) {
+        if selectionTask != nil {app.show("照片仍在读取，请稍后再应用。");return}
+        let modal=app.scene.group("modal")
+        let preview=modal.items("rows").first(where:{$0["type"]=="paperPreview"})
+        guard let preview,modal["key"].hasPrefix("gridPaper|"),!app.applyingPaper else {return}
+        // A tap can arrive before the previous wall choice returns through WebKit.
+        let usePhoto=(expectedWall ?? preview.group("style").int("wall"))==4
+        if usePhoto && previewImage == nil {app.show("请先选择本机照片。");return}
+        let replacement=usePhoto ? draft:nil
+        let deleting=removed
+        app.applyingPaper=true
+        if replacement == nil && !deleting {
+            app.dispatch("do","grid:paperApply")
+            return
+        }
+        writing=true
+        Task {
+            do {
+                previous=try await Task.detached(priority:.userInitiated) {
+                    let bytes=try WallpaperFile.previousBytes()
+                    if let replacement {try WallpaperFile.save(replacement)}
+                    else if deleting {try WallpaperFile.remove()}
+                    return bytes
+                }.value
+                writing=false
+                fileChanged=true
+                guard app.scene.group("modal")["key"]==modal["key"] else {rollback(in:app);return}
+                app.dispatch("do","grid:paperApply")
+            } catch {
+                writing=false
+                if app.scene.group("modal")["key"] != modal["key"] {clearDraft()}
+                app.applyingPaper=false
+                message=deleting ? "无法移除壁纸，请稍后重试。":"壁纸保存失败，原设置已保留。请检查可用空间后重试。"
+                app.show(message)
             }
         }
     }
@@ -3494,7 +3614,7 @@ private struct WallpaperRow:View {
     @ObservedObject private var store=WallpaperStore.shared
     private var photoHint:String {
         if !store.message.isEmpty {return store.message}
-        if !store.busy && store.image == nil && style.int("wall")==4 {return "本机没有这张壁纸，请重新选择照片。"}
+        if !store.busy && store.previewImage == nil && style.int("wall")==4 {return "本机没有这张壁纸，请重新选择照片。"}
         return "仅用于这台设备的课表，分享图片和小组件不显示照片。"
     }
     @State private var selection:PhotosPickerItem?
@@ -3504,20 +3624,20 @@ private struct WallpaperRow:View {
         let layout=type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing:8)):AnyLayout(HStackLayout(spacing:8))
         VStack(alignment:.leading,spacing:8) {
             layout {
-                let photoAction=store.image == nil ? "选择照片":"更换照片"
+                let photoAction=store.previewImage == nil ? "选择照片":"更换照片"
                 PhotosPicker(selection:$selection,matching:.images) {
                     Label(photoAction,systemImage:"photo")
                         .frame(minHeight:32)
                 }.actionMaterial()
                 if store.busy { ProgressView() }
-                if store.image != nil || style.int("wall")==4 {
-                    if store.image != nil && style.int("wall") != 4 {
+                if store.previewImage != nil || style.int("wall")==4 {
+                    if store.previewImage != nil && style.int("wall") != 4 {
                         Button("使用") {app.tap("grid:wall:4")}.actionMaterial()
                     }
                     Button(role:.destructive) {confirm=true} label:{
                         Image(systemName:"trash").frame(minWidth:26,minHeight:32)
                     }.actionMaterial().accessibilityLabel("移除本机壁纸")
-                    .confirmationDialog("移除本机壁纸并恢复默认背景？",isPresented:$confirm,titleVisibility:.visible) {
+                    .confirmationDialog("应用后将移除本机壁纸并恢复默认背景，确定移除？",isPresented:$confirm,titleVisibility:.visible) {
                         Button("移除壁纸",role:.destructive) {store.change(nil,app:app)}
                         Button("取消",role:.cancel) {}
                     }
@@ -3616,6 +3736,124 @@ private struct CourseColors:View {
                 palette(4)
             }
         }.padding(12).surface()
+    }
+}
+
+private struct PaperPreview:View {
+    let data:Entry
+    @Environment(\.horizontalSizeClass) private var size
+    @Environment(\.campusReducedMotion) private var reduced
+    @State private var expanded=false
+    private func present(_ value:Bool) {
+        var transaction=Transaction()
+        transaction.disablesAnimations=reduced
+        withTransaction(transaction) {expanded=value}
+    }
+    var body:some View {
+        let scale:CGFloat=size == .regular ? 0.47:0.40
+        VStack(spacing:8) {
+            PaperCanvas(data:data,wide:false,close:nil)
+                .frame(width:390,height:850)
+                .clipShape(RoundedRectangle(cornerRadius:40,style:.continuous))
+                .overlay(RoundedRectangle(cornerRadius:40,style:.continuous).strokeBorder(Color.primary.opacity(0.14),lineWidth:3))
+                .dynamicTypeSize(.medium)
+                .scaleEffect(scale)
+                .frame(width:390*scale,height:850*scale)
+                .allowsHitTesting(false).accessibilityHidden(true)
+                .overlay {
+                    Color.clear.interactionContour(RoundedRectangle(cornerRadius:40*scale,style:.continuous))
+                        .onTapGesture {present(true)}
+                        .accessibilityHidden(true)
+                }
+            Button {present(true)} label:{
+                Label("全屏预览",systemImage:"arrow.up.left.and.arrow.down.right")
+                    .font(.subheadline.weight(.medium)).frame(minHeight:28)
+            }.actionMaterial()
+        }
+        .frame(maxWidth:.infinity)
+        .fullScreenCover(isPresented:$expanded) {
+            FullPaperPreview(data:data,close:{present(false)})
+        }
+    }
+}
+
+private struct FullPaperPreview:View {
+    let data:Entry
+    let close:()->Void
+    @Environment(\.horizontalSizeClass) private var size
+    var body:some View {
+        GeometryReader { proxy in
+            PaperCanvas(data:data,wide:size == .regular && proxy.size.width>=690,close:close)
+                .frame(width:proxy.size.width,height:proxy.size.height)
+        }
+        .accessibilityAction(.escape) {close()}
+    }
+}
+
+private struct PaperCanvas:View {
+    @EnvironmentObject private var app:Campus
+    let data:Entry
+    let wide:Bool
+    let close:(()->Void)?
+    private let symbols=["house","calendar","graduationcap","person"]
+    private let names=["首页","课表","教务","我的"]
+    private var tabs:some View {
+        HStack(spacing:0) {
+            ForEach(names.indices,id:\.self) { index in
+                VStack(spacing:3) {
+                    Image(systemName:symbols[index]).font(.title3)
+                    Text(names[index]).font(.caption2)
+                }
+                .foregroundStyle(index==1 ? Color.accentColor:Color.primary)
+                .frame(maxWidth:.infinity,minHeight:50)
+                .background(Color.accentColor.opacity(index==1 ? 0.12:0),in:Capsule())
+            }
+        }.padding(5).background(.regularMaterial,in:Capsule()).padding(.horizontal,20)
+    }
+    @ViewBuilder private func header(_ board:Entry,style:Entry) -> some View {
+        HStack {
+            Image(systemName:"calendar")
+            Text(board["title"]).font(.headline).lineLimit(1)
+            Spacer()
+            if let close {
+                Button(action:close) {
+                    Image(systemName:"xmark").font(.body.weight(.semibold)).frame(minWidth:34,minHeight:34)
+                }.actionMaterial().accessibilityLabel("关闭全屏预览")
+            } else {
+                Image(systemName:"arrow.clockwise")
+                Image(systemName:"ellipsis.circle")
+            }
+        }.padding(.horizontal,16).frame(minHeight:54).gridLabelContrast(style.hasGridWall)
+    }
+    var body:some View {
+        let week=data.group("week")
+        let style=data.group("style")
+        let boards=week.items("boards")
+        let board=boards.count>1 ? boards[1]:Entry()
+        let times=week.raw["times"] as? [[String]] ?? []
+        GeometryReader { proxy in
+            let width=max(1,proxy.size.width-(wide ? 38:14))
+            let step=SwipeWeek.rowHeight(week:week,boards:boards,split:false,tall:wide,
+                                         availableWidth:width,availableHeight:proxy.size.height-(close == nil ? 120:98))
+            VStack(spacing:0) {
+                header(board,style:style)
+                ScrollView {
+                    Board(app:app,data:board,cards:board.items("courses"),style:style,times:times,
+                          split:false,daily:false,short:week.flag("short"),wide:wide,width:width,step:step,head:wide ? 60:52)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                        .frame(maxWidth:.infinity)
+                }
+                .scrollIndicators(.hidden)
+                tabs.frame(maxWidth:510).accessibilityHidden(true)
+            }
+            .padding(.vertical,close == nil ? 16:4)
+            .frame(maxWidth:.infinity,maxHeight:.infinity)
+        }
+        .background {
+            GridBackdrop(style:style,preview:true)
+                .ignoresSafeArea(.container,edges:close == nil ? Edge.Set():Edge.Set.all)
+        }
+        .privacySensitive()
     }
 }
 
@@ -3889,6 +4127,7 @@ private struct SmallAction: View {
         .buttonStyle(.plain).glassCard(17)
         .accessibilityLabel(item["title"])
         .accessibilityValue(disclosure ? (item.flag("open") ? "已展开":"已收起"):item["value"])
+        .accessibilityIdentifier(item["action"]=="remind:preview" ? "gk-notification-preview":"")
     }
 }
 
@@ -4451,9 +4690,11 @@ private struct ListRows: View {
                 case "filters":
                     if row.flag("queryTools") { QueryMenus(fields:row.items("choices")) }
                     else { CompactMenus(data:row) }
+                case "preferenceGroup":PreferenceGroup(entries:row.items("choices"))
                 case "styleSwitch":SettingSwitch(row:row)
                 case "slider":SpacingControl(data:row).id(row["action"])
                 case "preview":StylePreview(data:row)
+                case "paperPreview":PaperPreview(data:row)
                 case "courseColors": CourseColors(style:row.group("style"))
                 case "wallpaper": WallpaperRow(style:row.group("style"))
                 case "figure":
@@ -4693,6 +4934,7 @@ private struct Options: View {
                     } else {
                         option(entry,index:i,single:selected.count==1)
                             .accessibilityAddTraits(entry.flag("on") ? .isSelected:[])
+                            .accessibilityIdentifier(entry["action"]=="grid:wall:3" ? "gk-wall-sunset":"")
                     }
                 }
             }
@@ -4796,12 +5038,102 @@ private struct Options: View {
 
 // Preserve the field IDs assigned by the local engine. Only move the visual
 // controls, so switching between a course and an event keeps both drafts.
+private struct PreferenceGroup:View {
+    let entries:[Entry]
+    var body:some View {
+        VStack(spacing:0) {
+            ForEach(entries.indices,id:\.self) { index in
+                let row=entries[index]
+                if index>0 { Divider().padding(.leading,row["type"]=="slider" ? 14:54) }
+                if row["type"]=="slider" {
+                    SpacingControl(data:row).id(row["action"]).padding(.horizontal,9).padding(.vertical,4)
+                } else {
+                    PreferenceLine(row:row)
+                }
+            }
+        }.surface(18)
+    }
+}
+
+private struct PreferenceLine:View {
+    @EnvironmentObject private var app:Campus
+    @Environment(\.dynamicTypeSize) private var type
+    let row:Entry
+    private var options:[Entry] {row.items("choices")}
+    private var value:String {options.first(where:{$0.flag("on")})?["title"] ?? row["value"]}
+    private var tint:Color {
+        let token=row["action"]+row["rowKey"]+(options.first?["action"] ?? "")
+        if token.contains("wall") || token.contains("motion") {return .teal}
+        if token.contains("bulletin") || token.contains("paint") {return .pink}
+        if token.contains("theme") || token.contains("content") || token.contains("text") {return .indigo}
+        if token.contains("startAt") || token.contains("layout") {return .orange}
+        if token.contains("grid:open") || token.contains("palette") {return .purple}
+        return .blue
+    }
+    private var label:some View {
+        HStack(spacing:11) {
+            Image(systemName:row.icon).font(.system(size:15,weight:.semibold))
+                .foregroundStyle(.white).frame(width:29,height:29)
+                .background(tint,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                .accessibilityHidden(true)
+            VStack(alignment:.leading,spacing:3) {
+                Text(row["title"]).font(.body).foregroundStyle(.primary)
+                if !row["sub"].isEmpty {
+                    Text(row["sub"]).font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal:false,vertical:true)
+                }
+            }.multilineTextAlignment(.leading)
+        }
+    }
+    private func line(_ menu:Bool) -> some View {
+        let layout=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)):AnyLayout(HStackLayout(spacing:8))
+        return layout {
+            label.frame(maxWidth:.infinity,alignment:.leading)
+            HStack(spacing:6) {
+                if !value.isEmpty {Text(value).font(.subheadline).multilineTextAlignment(.trailing)}
+                Image(systemName:menu ? "chevron.up.chevron.down":"chevron.right").font(.caption.weight(.semibold))
+            }.foregroundStyle(.secondary).padding(.leading,type.isAccessibilitySize ? 40:0)
+        }
+        .padding(.vertical,9).frame(maxWidth:.infinity,minHeight:50)
+        .interactionContour(RoundedRectangle(cornerRadius:10))
+    }
+    var body:some View {
+        Group {
+            if row["type"]=="styleSwitch" {
+                Toggle(isOn:Binding(get:{ row.flag("on") },set:{ on in
+                    if on != row.flag("on") {app.tap(row["action"])}
+                })) {label}
+                .padding(.vertical,8).frame(minHeight:50)
+            } else if !options.isEmpty {
+                Menu {
+                    ForEach(options.indices,id:\.self) { i in
+                        let option=options[i]
+                        Button {
+                            if !option.flag("on") {app.tap(option["action"])}
+                        } label:{
+                            if option.flag("on") {Label(option["title"],systemImage:"checkmark")}
+                            else {Text(option["title"])}
+                        }
+                    }
+                } label:{line(true)}
+                .menuIndicator(.hidden).buttonStyle(.plain)
+                .accessibilityLabel(row["title"]).accessibilityValue(value)
+            } else {
+                Button {app.tap(row["action"])} label:{line(false)}
+                    .buttonStyle(.plain).accessibilityLabel(row["title"])
+                    .accessibilityValue([row["sub"],value].filter{!$0.isEmpty}.joined(separator:"，"))
+            }
+        }.padding(.horizontal,14)
+    }
+}
+
 private struct PanelLayout {
     var rows:[Entry]
     var actions:[Entry] = []
     let arrangement:Bool
     var hasDismissButton:Bool {
-        rows.contains { row in
+        if actions.contains(where: {["close","grid:paperCancel","grid:section:main"].contains($0["action"])}) {return true}
+        return rows.contains { row in
             ["actions","tools","strip"].contains(row["type"]) &&
             row.items("choices").contains { ["close","cancelDelete"].contains($0["action"]) }
         }
@@ -4815,6 +5147,10 @@ private struct PanelLayout {
         if panel["key"].hasPrefix("outline|"),
            let index=rows.firstIndex(where:{ $0["input"]=="search" }) {
             rows[index].raw["submitAction"]="outlineResults"
+        }
+        if ["globalSettings|","gridStyle|","gridPaper|"].contains(where:{panel["key"].hasPrefix($0)}) {
+            groupPreferences()
+            return
         }
         guard arrangement else { return }
         if let index=rows.firstIndex(where:{ $0["type"]=="field" && $0["name"]=="name" }) {
@@ -4831,6 +5167,41 @@ private struct PanelLayout {
         }
         rows=body
     }
+    private mutating func groupPreferences() {
+        var output:[Entry]=[], group:[Entry]=[]
+        func flush() {
+            guard !group.isEmpty else {return}
+            output.append(Entry(["type":"preferenceGroup","choices":group.map{$0.raw}] as [String:Any]))
+            group=[]
+        }
+        for var row in rows {
+            let choices=row.items("choices")
+            switch row["type"] {
+            case "primary" where row["action"]=="grid:section:main":
+                flush()
+                actions=[row]
+            case "inline","styleSwitch","slider":group.append(row)
+            case "filters":group.append(contentsOf:choices)
+            case "strip" where ["prefs-theme","prefs-startAt"].contains(row["rowKey"]):
+                let theme=row["rowKey"]=="prefs-theme"
+                row.raw["title"]=theme ? "外观":"默认页面"
+                row.raw["symbol"]=theme ? "circle.lefthalf.filled":"house.fill"
+                group.append(row)
+            case "strip" where choices.contains(where:{["grid:reset","grid:paperApply","grid:section:main"].contains($0["action"])}):
+                flush()
+                actions=choices.map { item in
+                    var button=item
+                    if ["close","grid:paperApply","grid:section:main"].contains(item["action"]) {
+                        button.raw["type"]="primary"
+                    }
+                    return button
+                }
+            default:flush();output.append(row)
+            }
+        }
+        flush()
+        rows=output
+    }
 }
 
 // The engine appends a delivery serial for late-dismissal protection. It is
@@ -4844,18 +5215,12 @@ private struct PanelDestination {
         let path=String(key[..<end])
         let name=String(path.prefix { $0 != "|" })
         switch name {
-        case "study","outline","schoolGroup":
+        case "study","outline","schoolGroup","gridStyle":
             route=path
         default:
             route=name
         }
         switch name {
-        case "gridStyle":
-            let strips=data.items("rows").filter { $0["type"]=="strip" }
-            let active=strips.flatMap { $0.items("choices") }.first {
-                $0.flag("on") && $0["action"].hasPrefix("grid:section:")
-            }
-            section=active?["action"] ?? ""
         case "semesterReport":
             section=data.items("rows").first(where:{ $0["rowKey"]=="report-select" })?["value"] ?? ""
         default:
@@ -4894,13 +5259,14 @@ private struct FormPanel: View {
         let panel = PanelLayout(data)
         let academic=data["key"].hasPrefix("academic")
         let gradePage=data.flag("query") && ["课程成绩","成绩明细","成绩分析"].contains(data["title"])
-        let grouped=academic || data.flag("query") || data["key"].hasPrefix("center") ||
+        let preferences=["globalSettings|","gridStyle|","gridPaper|"].contains {data["key"].hasPrefix($0)}
+        let grouped=preferences || academic || data.flag("query") || data["key"].hasPrefix("center") ||
             panel.rows.contains(where:{ $0["rowKey"]=="report-summary" })
         let destination=PanelDestination(data)
         NavigationStack {
             ScrollView {
                 ListRows(rows:panel.rows,academic:academic,gradePage:gradePage)
-                    .frame(maxWidth:panel.arrangement ? 570:790)
+                    .frame(maxWidth:panel.arrangement || preferences ? 570:790)
                     .frame(maxWidth:.infinity)
                     .padding(.horizontal,16).padding(.top,12).padding(.bottom,28)
                     .animation(reduced ? nil:.easeInOut(duration:0.21),value:destination.section)
@@ -4950,6 +5316,7 @@ private struct FormPanel: View {
                 }
             }
         }
+        .disabled(app.applyingPaper)
         .overlay(alignment:.top) { Announcement() }
         .accessibilityAction(.escape) { app.back() }
     }

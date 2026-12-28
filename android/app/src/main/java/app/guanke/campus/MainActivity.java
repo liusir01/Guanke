@@ -245,6 +245,12 @@ public final class MainActivity extends BaseScreen {
     }
     @Override public void onConfigurationChanged(Configuration state){
         super.onConfigurationChanged(state);systemAppearance();
+        if(ui!=null)ui.displayMode.windowChanged();
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(ui==null)return;
+        if(focused)ui.displayMode.windowChanged();else ui.displayMode.cancelPending();
     }
     private boolean trusted(){return web!=null&&(ORIGIN+"/index.html").equals(web.getUrl());}
     private WebResourceResponse lookup(Uri uri){
@@ -330,6 +336,7 @@ public final class MainActivity extends BaseScreen {
         web.evaluateJavascript("window.gkOpenNext && window.gkOpenNext()",null);
     }
     private void back(){
+        if(ui!=null&&ui.applyingPaper())return;
         if(sync!=null&&sync.cancel())return;
         if(!ready||!trusted()){finish();return;}
         web.evaluateJavascript("window.gkBack && window.gkBack()",s->{if(!"true".equals(s))moveTaskToBack(true);});
@@ -391,12 +398,12 @@ public final class MainActivity extends BaseScreen {
     }
     @Override protected void onResume(){
         super.onResume();systemAppearance();
-        if(ui!=null)ui.resumeWidget();
+        if(ui!=null){ui.resumeWidget();ui.displayMode.windowChanged();}
         if(ready)refreshWidget(false);
         if(ready&&trusted())web.evaluateJavascript("window.gkSyncResume&&window.gkSyncResume();window.gkPlannerWake&&window.gkPlannerWake()",null);
     }
     @Override protected void onPause(){
-        if(ui!=null)ui.pauseWidget();
+        if(ui!=null){ui.pauseWidget();ui.displayMode.cancelPending();}
         if(ready&&trusted())web.evaluateJavascript("window.gkSyncPause&&window.gkSyncPause()",null);
         // The system cookie store owns expiry. Flushing it never exports or
         // rewrites a session cookie or turns it into a permanent credential.
@@ -404,6 +411,7 @@ public final class MainActivity extends BaseScreen {
         super.onPause();
     }
     @Override protected void onDestroy(){
+        if(ui!=null)ui.displayMode.cancelPending();
         clearNotices();
         if(outlines!=null)outlines.dispose();
         if(releases!=null){releases.dispose();releases=null;}

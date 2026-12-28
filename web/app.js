@@ -71,6 +71,11 @@ function clearIOSSave(){
 }
 function warnIOSSave(request,timeout){
  if(request!==iosSavePending)return
+ if(request.settlePaper){
+  clearIOSSave()
+  request.settlePaper(false)
+  return
+ }
  const title=timeout?'未能确认保存结果':'本次改动未保存'
  const advice='请先备份课表，暂时不要重启莞课。重启后可能恢复为改动前的数据。请检查设备剩余空间，再重新保存。课表备份不含个人资料和设置。'
  if(modal&&modal!=='iosSaveWarning'){
@@ -100,10 +105,14 @@ window.gkCacheResult=(revision,ok)=>{
  const request=iosSavePending
  if(!request||revision!==request.revision||typeof ok!=='boolean')return
  clearTimeout(request.timer)
- if(ok)clearIOSSave()
- else queueMicrotask(()=>warnIOSSave(request,false))
+ if(ok){
+  clearIOSSave()
+  request.settlePaper?.(true)
+ }else queueMicrotask(()=>warnIOSSave(request,false))
 }
 function save(){
+ // A fallback write owns the photograph until the native cache confirms it.
+ if(iosSavePending?.settlePaper)return false
  if(broken){toast('无法写入，请先检查本机存储。');return false}
  db.revision=(Number(db.revision)||0)+1
  const raw=JSON.stringify(db)
@@ -317,8 +326,8 @@ function hero(){
  const isBreak=actual()>t.count
  return `<div class="hero"><div class="copy"><div class="eyebrow">${I('coffee',17)} ${isBreak?'学期已结束':'课表与日程'}</div><h2>${isBreak?'回顾这个学期':items.length?(w===actual()&&finalLesson?.week===w?'本周课程已结束':'暂时没有新安排'):'还没有课程'}</h2>${recent?btn('week:'+recent.week,`看最近有课的第 ${recent.week} 周`):items.length?btn('find','查看本学期课程'):GKLink.available?btn('syncNow','同步学校课表'):btn('import','导入个人课表')}</div></div>`
 }
-function weekColumns(n,selectedDay,records,date){
- if(db.days==='all'||view==='day'||selectedDay>=6||records.some(o=>o.day>=6))return 7
+function weekColumns(n,selectedDay,records,date,mode=view){
+ if(db.days==='all'||mode==='day'||selectedDay>=6||records.some(o=>o.day>=6))return 7
  return [6,7].some(i=>{
   const dayDate=dateOf(t,n,i),label=GKCalendar.lookup(dayDate)
   return dayDate===date||label.off||label.work||!!label.campus
@@ -1132,7 +1141,7 @@ window.gkBack=()=>{
  if(modal==='noticeArticle')return GKNotices.action('noticeList')
  if(['reminders','holidays','freeTime'].includes(modal)&&window.GKNative?.tableBack){GKNative.tableBack();return true}
  if(modal==='outline'&&window.GKOutline?.back()){GKCenters.refreshOutline();return true}
- if(modal==='gridStyle'){if(window.GKNative?.gridBack)GKNative.gridBack();else settings();return true}
+ if(modal==='gridStyle'||modal==='gridPaper'){if(window.GKNative?.gridBack)GKNative.gridBack();else settings();return true}
  if(modal==='study'&&GKStudyUI.partBack())return true
  if(!SHADE.hidden){close();return true}
  if(tab==='agenda'){

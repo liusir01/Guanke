@@ -100,7 +100,7 @@ final class SheetHeader extends LinearLayout {
             tracking=false;
             boolean leave = travel>84*ui.density || (travel>32*ui.density && velocity>870*ui.density);
             restore();
-            if (leave) ui.host.event("back","","");
+            if (leave && !ui.applyingPaper()) ui.host.event("back","","");
         }
         return true;
     }

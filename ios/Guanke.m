@@ -690,7 +690,8 @@ static const NSUInteger GKNoticeLimit=350*1024;
     if(snapshot.length>5000000)snapshot=nil;
     NSString *engine=str(GKEmbeddedModel()[@"engine"]);
 #if TARGET_OS_SIMULATOR
-    if(([NSProcessInfo.processInfo.environment[@"GUANKE_SMOKE"] isEqualToString:@"1"]&&!snapshot.length)||
+    if(([NSProcessInfo.processInfo.environment[@"GUANKE_SMOKE"] isEqualToString:@"1"]&&
+        (!snapshot.length||[self gkSmokeReuseStyle:snapshot]))||
        [NSProcessInfo.processInfo.environment[@"GUANKE_ROTATION"] isEqualToString:@"1"])
         engine=[self gkSmokeEngine:engine];
 #endif

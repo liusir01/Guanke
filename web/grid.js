@@ -74,14 +74,19 @@ window.GKGrid=(()=>{
    const on=style[key]===1
    return {type:'styleSwitch',title,glyph,symbol,on,action:'grid:'+key+':'+(on?0:1)}
   }
-  const result=[
-   {type:'preview',style,choices},
-   {type:'strip',choices:titles.map(([k,title,g,s],i)=>choice(title,'grid:preset:'+k,k===current?.[0],g,s,i))},
-   toggle('frame')
-  ]
-  const tabs=[['layout','排版','columns-3','rectangle.split.3x1'],['text','内容','notebook-text','textformat'],['paint','配色','palette','paintpalette'],['wall','壁纸','cloud-sun','photo']]
-  result.push({type:'strip',choices:tabs.map(([k,title,g,s])=>choice(title,'grid:section:'+k,expanded&&tab===k,g,s))})
-  if(expanded){
+  const result=[]
+  const label=key=>controls.find(c=>c[0]===key)[4].find(([value])=>value===style[key])?.[1]||''
+  const entry=(key,title,sub,value,glyph,symbol)=>({type:'inline',rowKey:'grid-entry-'+key,title,sub,value,glyph,symbol,action:'grid:section:'+key})
+  if(expanded&&tab==='wall'){
+   result.push({type:'paperPreview',rowKey:'grid-paper-preview',style,choices:actual.map(c=>({...c,tone:tone(style,c.tone)}))})
+  }else result.push({type:'preview',style,choices})
+  if(!expanded){
+   result.push({type:'strip',rowKey:'grid-presets',choices:titles.map(([k,title,g,s],i)=>choice(title,'grid:preset:'+k,k===current?.[0],g,s,i))})
+   result.push(entry('layout','排版','行高、间距和对齐方式',label('stretch'),'columns-3','rectangle.split.3x1'),
+    entry('text','内容','课名、教师、教室和时间',label('font'),'notebook-text','textformat'),
+    entry('paint','配色','课程色、圆角和分隔线',label('palette'),'palette','paintpalette'),
+    entry('wall','壁纸','全屏预览、遮罩和卡片透明度',label('wall'),'cloud-sun','photo'))
+  }else{
    const addMenus=keys=>{
     result.push({type:'filters',choices:keys.map(key=>{
      const [k,title,glyph,symbol,values]=controls.find(c=>c[0]===key)
@@ -102,6 +107,7 @@ window.GKGrid=(()=>{
     addMenus(['palette','depth'])
     result.push({type:'courseColors',rowKey:'grid-colors',style})
     addRange('radius')
+    result.push(toggle('frame'))
     if(style.frame)addMenus(['lines','axis'])
     result.push(toggle('past'))
    }
@@ -120,7 +126,11 @@ window.GKGrid=(()=>{
     for(const k of ['gap','vertical','inset'])addRange(k)
    }
   }
-  result.push({type:'strip',choices:[choice('恢复默认','grid:reset',false,'rotate-ccw','arrow.counterclockwise'),choice('完成','close',true,'check','checkmark')]})
+  if(!expanded)result.push({type:'strip',rowKey:'grid-actions',choices:[choice('恢复默认','grid:reset',false,'rotate-ccw','arrow.counterclockwise'),choice('完成','close',true,'check','checkmark')]})
+  else if(tab==='wall')result.push({type:'strip',rowKey:'paper-actions',choices:[
+   choice('取消','grid:paperCancel',false,'x','xmark'),choice('应用','grid:paperApply',true,'check','checkmark')
+  ]})
+  else result.push({type:'primary',rowKey:'grid-done',title:'完成',action:'grid:section:main',glyph:'check',symbol:'checkmark'})
   return result
  }
  function change(style,field,value,color){

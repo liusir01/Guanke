@@ -88,7 +88,9 @@ final class RotationTests: XCTestCase {
             let button = app.alerts.buttons.matching(allowed).firstMatch
             if button.waitForExistence(timeout:2) { button.tap() }
         }
-        let send = labeled("发送测试")
+        let send = app.buttons.matching(NSPredicate(
+            format:"identifier == %@ OR (label == %@ AND value == %@) OR label BEGINSWITH %@",
+            "gk-notification-preview","本机通知","发送测试","发送测试")).firstMatch
         XCTAssertTrue(send.waitForExistence(timeout:10), "Notifications permission was not granted")
         if !send.isHittable { app.swipeUp() }
         XCTAssertTrue(tappable(send), "The test notification action is not reachable")
@@ -222,5 +224,36 @@ final class RotationTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for:[gone],timeout:10),.completed)
         XCTAssertTrue(sync.exists)
         save("Guanke-iPad-upright")
+        // Supplementary frame after all required rotation and swipe checks.
+        device.orientation = .landscapeLeft
+        guard frameIsWide(true), free.waitForExistence(timeout:6) else {return}
+        let more=labeled("更多课表操作")
+        guard tappable(more) else {return}
+        more.tap()
+        let style=labeled("课表样式")
+        guard tappable(style) else {return}
+        style.tap()
+        let wall=app.buttons["壁纸"]
+        guard wall.waitForExistence(timeout:5) else {return}
+        if !wall.isHittable {app.swipeUp()}
+        guard tappable(wall) else {return}
+        wall.tap()
+        let sunset=app.buttons["gk-wall-sunset"]
+        guard sunset.waitForExistence(timeout:5) else {return}
+        if !sunset.isHittable {app.swipeUp()}
+        guard tappable(sunset) else {return}
+        sunset.tap()
+        let selected=XCTNSPredicateExpectation(predicate:NSPredicate { value,_ in
+            (value as? XCUIElement)?.isSelected == true
+        },object:sunset)
+        guard XCTWaiter.wait(for:[selected],timeout:6) == .completed else {return}
+        let apply=app.buttons["应用"]
+        guard tappable(apply) else {return}
+        apply.tap()
+        let done=app.buttons["完成"]
+        guard tappable(done) else {return}
+        done.tap()
+        guard tappable(sync),free.isHittable else {return}
+        save("Guanke-iPad-wallpaper")
     }
 }

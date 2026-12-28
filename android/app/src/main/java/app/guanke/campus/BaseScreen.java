@@ -62,12 +62,19 @@ abstract class BaseScreen extends Activity {
         root.setOnApplyWindowInsetsListener((v,i)->{
             if(Build.VERSION.SDK_INT>=30){
                 android.graphics.Insets m=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-                layoutSystemSpace(v,m.left,m.top,m.right,m.bottom,i.getInsets(WindowInsets.Type.ime()).bottom);
+                // Transient three-button navigation can intercept taps without
+                // changing visible insets. Protect controls, not the backdrop.
+                android.graphics.Insets nav=i.getInsetsIgnoringVisibility(
+                        WindowInsets.Type.navigationBars()|WindowInsets.Type.tappableElement());
+                layoutSystemSpace(v,Math.max(m.left,nav.left),m.top,Math.max(m.right,nav.right),
+                        Math.max(m.bottom,nav.bottom),i.getInsets(WindowInsets.Type.ime()).bottom);
                 return WindowInsets.CONSUMED;
             }
             int bottom=i.getSystemWindowInsetBottom();
-            int bar=Math.min(i.getStableInsetBottom(),bottom);
-            int left=i.getSystemWindowInsetLeft(),right=i.getSystemWindowInsetRight(),top=i.getSystemWindowInsetTop();
+            int bar=i.getStableInsetBottom();
+            int left=Math.max(i.getSystemWindowInsetLeft(),i.getStableInsetLeft());
+            int right=Math.max(i.getSystemWindowInsetRight(),i.getStableInsetRight());
+            int top=i.getSystemWindowInsetTop();
             if(Build.VERSION.SDK_INT>=28&&i.getDisplayCutout()!=null){
                 DisplayCutout c=i.getDisplayCutout();
                 left=Math.max(left,c.getSafeInsetLeft());top=Math.max(top,c.getSafeInsetTop());

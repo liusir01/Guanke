@@ -313,7 +313,7 @@ manifest=directory/'manifest.json'
 if manifest.exists():
     for test in json.loads(manifest.read_text()):
         for entry in test.get('attachments',[]):
-            name = re.match(r'^(Guanke-iPad-(?:home-wide|rotated-weeks|rotated|upright|notifications))(?=[._ -]|$)', entry.get('suggestedHumanReadableName',''))
+            name = re.match(r'^(Guanke-iPad-(?:home-wide|rotated-weeks|rotated|upright|notifications|wallpaper))(?=[._ -]|$)', entry.get('suggestedHumanReadableName',''))
             src = directory / entry.get('exportedFileName','')
             if name and src.is_file() and src.parent==directory:
                 subprocess.run(['sips','-s','format','png','-Z','1350',str(src),'--out',str(out/(name[1]+'.png'))], check=True)

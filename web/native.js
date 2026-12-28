@@ -29,7 +29,7 @@
  let eventKey='',eventPage=0
  const eventSize=80
  let calendarYear=0,calendarHalf=0
- let previousPanel='',serial=0,direction=0,gridExpanded=false,gridSection='layout',gridFrom='',utilityFromMenu=false
+ let previousPanel='',serial=0,direction=0,gridSection='main',gridFrom='',utilityFromMenu=false
  const block=(type,title='',sub='',action='',value='',tone=0)=>({type,title,sub,action,value,tone})
  const item=(title,sub,code,value='',tone=0)=>({...block('item',title,sub,code,value,tone),signal:GKStatus.status(value)})
  const heading=title=>block('heading',title)
@@ -488,9 +488,9 @@
   }
   const style=gridValue()
   return [
-   heading('显示模式'),strip('theme'),
+   heading('外观与动效'),strip('theme'),
    toggle('减少动效','motion','activity','waveform.path','reduce','system'),
-   heading('启动页面'),strip('startAt'),
+   heading('启动与首页'),strip('startAt'),
    toggle('显示首页通知','bulletin','bell','bell','show','hide'),
    heading('课表'),
    {...block('inline','课表样式','间距、文字、配色和壁纸','grid:open',GKGrid.active(style)?.[1]||'自定义'),rowKey:'prefs-style'},
@@ -505,15 +505,58 @@
   if(db.size==='small'&&db.grid?.stretch===undefined)style.stretch=-1
   return style
  }
- // The image file stays in the native container. A slow save may finish
- // after the sheet closes. A newer explicit wallpaper choice wins.
- let awaitingPhoto=false
+ // An uncommitted wallpaper is a local view preference. The picture itself
+ // never crosses the native bridge, including in backups and share images.
+ const gridTitles=Object.freeze({main:'课表样式',layout:'课表排版',text:'显示内容',paint:'课程配色',wall:'课表壁纸'})
+ let paperDraft=null,paperError=0,paperSaving=false,paperApplied=false
+ function openGrid(section,applied=false){
+  paperApplied=applied
+  gridSection=section
+  paperError=0;paperDraft=section==='wall'?gridValue():null
+  show(gridTitles[section],'',paperDraft?'gridPaper':'gridStyle')
+ }
  function saveGrid(next){
-  if(!next)return
-  if(update(s=>{
+  if(!next)return false
+  if(!update(s=>{
    s.grid=next
    s.size=next.stretch===-1?'small':'default'
-  }))render()
+  }))return false
+  render()
+  return true
+ }
+ function applyPaper(){
+  const {wall,veil,fill}=paperDraft
+  const oldGrid=db.grid,oldSize=db.size
+  if(!saveGrid({...gridValue(),wall,veil,fill})){paperError++;return}
+  if(typeof iosSavePending==='undefined'||!iosSavePending||iosSavePending.revision!==db.revision){
+   openGrid('main',true)
+   return
+  }
+  // WKWebView can run without writable localStorage. Keep the editor open
+  // and the old file intact until the exact revision is acknowledged.
+  paperSaving=true
+  iosSavePending.settlePaper=ok=>{
+   paperSaving=false
+   if(ok)openGrid('main',true)
+   else{
+    if(oldGrid===undefined)delete db.grid
+    else db.grid=oldGrid
+    db.size=oldSize
+    paperError++
+    render()
+    toast('壁纸没有保存，请检查可用空间后重试。')
+   }
+   schedule()
+  }
+ }
+ function paperWeek(style){
+  // A single real, adjusted week. No event notes, links or adjacent weeks.
+  const b=weekModel(w,d,style,true)
+  const current=b&&{week:b.week,day:b.day,title:b.title,sub:b.sub,month:b.month,cols:b.cols,
+   days:b.days.map(({title,date,badge,today,off,work,campus})=>({title,date,badge,today,off,work,campus})),
+   courses:b.courses.map(({title,sub,day,first,last,tone,past,live,teacher,time,flag,balanced})=>
+    ({title,sub,day,first,last,tone:GKGrid.tone(style,tone),past,live,teacher:style.teacher===2?'':teacher,time,flag,balanced}))}
+  return {boards:[null,current,null],times:TIMES,style,short:style.stretch===-1,daily:false,term:t.title}
  }
  function gridTitle(x,style){return style.name===1?x.name:compactName(x)}
  function gridRoom(x,style){
@@ -548,7 +591,8 @@
  ])
  function returningToParent(title,stage){
   const [from,heading,step]=previousPanel.split('|')
-  if(from==='gridStyle')return modal===gridFrom
+  if(from==='gridPaper')return modal==='gridStyle'
+  if(from==='gridStyle')return modal===gridFrom||modal==='gridStyle'&&title===gridTitles.main
   if(from==='outline'){
    const levels=['courses','results','project','file','schools']
    return modal==='itemDetail'||modal==='outline'&&levels.indexOf(stage)<levels.indexOf(step)
@@ -560,6 +604,7 @@
   return parents.get(from)===modal||from.startsWith('academic')&&modal==='academicPlans'
  }
  function panel(){
+  if(modal!=='gridPaper')paperDraft=null
   if(!modal||SHADE.hidden){previousPanel='';return null}
   const nodes=[]
   const title=txt(SHEET.querySelector('#subject'))
@@ -613,7 +658,11 @@
    nodes.push(...GKOutline.rows(field($('#outlineQuery'))))
   }else if(modal==='gridStyle'){
    const style=gridValue()
-   nodes.push(...GKGrid.rows(style,gridExpanded,gridSection,gridPreview(style)))
+   nodes.push(...GKGrid.rows(style,gridSection!=='main',gridSection,gridPreview(style)))
+  }else if(modal==='gridPaper'&&paperDraft){
+   const rows=GKGrid.rows(paperDraft,true,'wall',[])
+   rows[0].week=paperWeek(paperDraft)
+   nodes.push(...rows)
   }else if(modal==='globalSettings'){
    nodes.push(...generalRows())
   }else if(modal==='campusLinks'){
@@ -702,7 +751,7 @@
    serial++
    previousPanel=key
   }
-  return {key:key+'|'+serial,direction,title,rows:nodes,query:modal==='study',form:!!SHEET.querySelector('form'),back:modal==='noticeArticle'||['成绩明细','成绩分析'].includes(title)||modal==='study'&&GKStudyUI.canCompareBack()||utilityFromMenu&&['reminders','holidays','freeTime'].includes(modal)||modal==='gridStyle'&&!!gridFrom||modal==='outline'&&GKOutline.canBack()}
+  return {key:key+'|'+serial,direction,title,rows:nodes,...(modal==='gridPaper'?{paperError,paperSaving}:modal==='gridStyle'&&paperApplied?{paperApplied:true}:{}),query:modal==='study',form:!!SHEET.querySelector('form'),back:modal==='noticeArticle'||['成绩明细','成绩分析'].includes(title)||modal==='study'&&GKStudyUI.canCompareBack()||utilityFromMenu&&['reminders','holidays','freeTime'].includes(modal)||modal==='gridPaper'||modal==='gridStyle'&&(gridSection!=='main'||!!gridFrom)||modal==='outline'&&GKOutline.canBack()}
  }
  function schedule(){
   if(nextFrame)return
@@ -725,7 +774,7 @@
   const label=short.replace(/^(?:东莞理工学院\s*)?(?:松山湖|莞城)(?:校区)?[\s·，,：:—-]*/,'')||short
   return label.replace(/^(\d+[A-Za-z])[-－](\d+)$/,'$1$2')
  }
- function weekModel(n,dd,style){
+ function weekModel(n,dd,style,preview=false){
   if(n<1||n>t.count)return null
   const a=items.filter(x=>x.week===n),stamp=now()
   const byDay=Array.from({length:8},()=>[]),load=Array(7).fill(0),added=new Set()
@@ -733,7 +782,7 @@
    byDay[x.day].push(x);load[x.day-1]+=x.last-x.first+1
    if(x.extra)added.add(x.day)
   }
-  const cols=weekColumns(n,dd,a,stamp.date)
+  const cols=weekColumns(n,dd,a,stamp.date,preview?'week':view)
   const b=range(1,cols).map(i=>{
    const date=dateOf(t,n,i)
    const calendar=GKCalendar.lookup(date)
@@ -757,6 +806,10 @@
      past:x.date<stamp.date||x.date===stamp.date&&set.every(q=>q.end<=stamp.time),
      action:(set.length>1?'overlaps:':'detail:')+x.key})
    }
+  }
+  if(preview){
+   const from=dateOf(t,n,1),to=dateOf(t,n,7)
+   return {week:n,day:dd,title:'第 '+n+' 周',sub:md(from)+' – '+md(to),month:+from.slice(5,7)+'月',days:b,cols,courses}
   }
   // Detail rows live below the grid. Every week retains its tablet timeline.
   if(focused)for(const x of a.filter(x=>view==='day'?x.day===dd:x.event)){
@@ -893,6 +946,7 @@
   $('#allNativeServices').oninput=e=>refill(e.target.value);refill('')
  }
  function dispatch(event){
+  if(paperSaving)return schedule()
   lastQueryLayout=''
   const [cmd,code,value]=typeof event==='string'?JSON.parse(event):event
   if(cmd==='restore'&&modal&&SHEET.querySelector('[data-a="pick"]')){
@@ -944,24 +998,19 @@
   }else if(key==='grid'){
    if(idx==='open'){
     gridFrom=['globalSettings','tableMenu'].includes(modal)?modal:''
-    gridExpanded=false;gridSection='layout';show('课表样式','','gridStyle')
-   }else if(idx==='photoBegin'){
-    awaitingPhoto=true
-   }else if(idx==='photoDone'){
-    const accept=awaitingPhoto&&['0','4'].includes(dd)
-    awaitingPhoto=false
-    if(accept)saveGrid(GKGrid.change(gridValue(),'wall',dd))
-   }else if(modal==='gridStyle'){
-    if(idx==='expand')gridExpanded=!gridExpanded
-    else if(idx==='section'&&['layout','text','paint','wall'].includes(dd)){
-     gridExpanded=!(gridExpanded&&gridSection===dd)
-     gridSection=dd
+    openGrid('main')
+   }else if(idx==='section'&&modal==='gridStyle'&&Object.prototype.hasOwnProperty.call(gridTitles,dd)){
+    openGrid(dd)
+   }else if(modal==='gridPaper'&&paperDraft){
+    if(idx==='paperCancel')openGrid('main')
+    else if(idx==='paperApply')applyPaper()
+    else if(['wall','veil','fill'].includes(idx)){
+     const next=GKGrid.change(paperDraft,idx,dd)
+     if(next)paperDraft=next
     }
-    else{
-     const next=GKGrid.change(gridValue(),idx,dd,arg)
-     if(next&&(idx==='wall'||idx==='reset'))awaitingPhoto=false
-     saveGrid(next)
-    }
+   }else if(modal==='gridStyle'&&!['wall','veil','fill'].includes(idx)){
+    if(idx==='expand')openGrid(gridSection==='main'?'layout':'main')
+    else saveGrid(GKGrid.change(gridValue(),idx,dd,arg))
    }
   }else if(key==='sideDay'&&tab==='table'&&!modal){
    if(+idx>=1&&+idx<=7){d=+idx;render()}
@@ -1002,7 +1051,9 @@
  }
  window.gkNativeEvent=dispatch
  function gridBack(){
-  if(gridFrom==='tableMenu')dispatch(['do','tableMenu',''])
+  if(paperSaving)return
+  if(modal==='gridPaper'||gridSection!=='main')openGrid('main')
+  else if(gridFrom==='tableMenu')dispatch(['do','tableMenu',''])
   else if(gridFrom==='globalSettings')settings()
   else close()
  }

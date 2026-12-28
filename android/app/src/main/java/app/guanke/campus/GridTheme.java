@@ -75,12 +75,15 @@ final class GridTheme {
     private final int intensity;
 
     GridTheme(NativeUI ui,JSONObject style){
+        this(ui,style,style.optInt("wall")==4?ui.wallpaper.current():null);
+    }
+    GridTheme(NativeUI ui,JSONObject style,Bitmap image){
         int axis=style.optInt("axis");
         boolean frame=style.optInt("frame",1)!=0;
         horizontal=frame&&axis!=2;vertical=frame&&axis!=1;strong=style.optInt("lines")==1;
         wall=style.optInt("wall");unit=ui.density;muted=ui.muted;dark=ui.night();
         paper=ui.night()?0xff101b2e:Color.WHITE;
-        photo=wall==4?ui.wallpaper.current():null;
+        photo=wall==4?image:null;
         colors=wall>=1&&wall<=3?(ui.night()?NIGHTS:SKIES)[wall-1]:null;
         intensity=Math.max(0,Math.min(100,style.optInt("veil",50)));
         float veil=intensity/100f;

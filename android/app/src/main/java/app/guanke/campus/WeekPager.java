@@ -72,11 +72,19 @@ final class WeekPager extends FrameLayout {
         }
     }
     private boolean customPaper(){return style.optInt("wall")>0;}
+    // Only the glyphs travel with the pager. The wallpaper belongs to the window.
+    private int axisInk(){return ui.night()?Color.WHITE:0xff09172b;}
+    private int haloColor(){return ui.night()?0xff020916:Color.WHITE;}
+    private float haloRadius(){return Math.max(1f,ui.density*1.15f);}
+    private void protectText(TextView v){
+        if(customPaper())v.setShadowLayer(haloRadius(),0,0,haloColor());
+    }
     private TextView axisText(String value,boolean tablet,boolean number){
-        TextView label=ui.label(value,12,customPaper()?ui.ink:ui.muted,number,Gravity.CENTER);
+        TextView label=ui.label(value,12,customPaper()?axisInk():ui.muted,number,Gravity.CENTER);
         float size=number?(tablet?13:11.5f):(tablet?10.5f:9.5f);
         label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,size*scale);
         label.setFontFeatureSettings("tnum");label.setMaxLines(1);
+        protectText(label);
         return label;
     }
     boolean completedSlideTo(JSONObject center){
@@ -261,9 +269,19 @@ final class WeekPager extends FrameLayout {
             else if(chosen)setBackground(ui.round(ui.night()?0xff304b71:0xffd5e9ff,14,0));
             else if(rest)setBackground(ui.round(NativeUI.alpha(ui.muted,18),14,0));
             else setBackground(null);
-            label.setColor(today?Color.WHITE:chosen?ui.blue:customPaper()?ui.ink:ui.muted);
-            number.setColor(today?Color.WHITE:chosen?ui.blue:ui.ink);
+            label.setColor(today?Color.WHITE:chosen?ui.blue:customPaper()?axisInk():ui.muted);
+            number.setColor(today?Color.WHITE:chosen?ui.blue:customPaper()?axisInk():ui.ink);
             badge.setColor(today?Color.WHITE:work?(ui.night()?0xffffca82:0xff9e4302):ui.muted);
+            if(customPaper()){
+                // Today and the selected date already have a solid accent behind them.
+                if(today||chosen){
+                    label.clearShadowLayer();number.clearShadowLayer();badge.clearShadowLayer();
+                }else{
+                    label.setShadowLayer(haloRadius(),0,0,haloColor());
+                    number.setShadowLayer(haloRadius(),0,0,haloColor());
+                    badge.setShadowLayer(haloRadius(),0,0,haloColor());
+                }
+            }
             invalidate();
         }
         @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
@@ -292,8 +310,6 @@ final class WeekPager extends FrameLayout {
         final int cols;
         final Paint grid=new Paint(Paint.ANTI_ALIAS_FLAG);
         final GridTheme theme=new GridTheme(ui,style);
-        final Paint labelShade=new Paint();
-        Shader topShade,sideShade;
         JSONObject board;
         final Runnable[] refreshHeader;
         final boolean wide,split;
@@ -302,17 +318,9 @@ final class WeekPager extends FrameLayout {
             super(ui.getContext());board=b;cols=b.optInt("cols",5);wide=ui.safeWidth()>=ui.dp(650);split=ui.landscapeTablet()&&!daily;
             setWillNotDraw(false);setClipToOutline(true);
             setBackground(ui.round(customPaper()?Color.TRANSPARENT:ui.night()?0x941b2a40:0xa1ffffff,wide?25:21,0));
-            if(customPaper()){
-                int base=ui.night()?0xff0e1b30:Color.WHITE;
-                int clear=NativeUI.alpha(base,0);
-                int shade=NativeUI.alpha(base,style.optInt("wall")==4?103:52);
-                topShade=new LinearGradient(0,0,0,header+ui.dp(4),new int[]{shade,shade,clear},
-                        new float[]{0,.75f,1},Shader.TileMode.CLAMP);
-                sideShade=new LinearGradient(0,0,side+ui.dp(4),0,new int[]{shade,shade,clear},
-                        new float[]{0,.73f,1},Shader.TileMode.CLAMP);
-            }
-            TextView month=ui.label(b.optString("month"),11,customPaper()?ui.ink:ui.muted,true,Gravity.CENTER);
+            TextView month=ui.label(b.optString("month"),11,customPaper()?axisInk():ui.muted,true,Gravity.CENTER);
             month.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,(wide?13:11)*scale);
+            protectText(month);
             month.setFontFeatureSettings("tnum");cell(month,0,0,1);
             JSONArray days=b.optJSONArray("days");
             refreshHeader=new Runnable[days.length()];
@@ -453,16 +461,6 @@ final class WeekPager extends FrameLayout {
         }
         @Override protected void onDraw(Canvas c){
             super.onDraw(c);
-            if(customPaper()){
-                // Protect text locally. No photo or day background travels
-                // with a week during a drag.
-                labelShade.setShader(topShade);
-                c.drawRect(0,0,getWidth(),header+ui.dp(4),labelShade);
-                if(!daily){
-                    labelShade.setShader(sideShade);
-                    c.drawRect(0,header,side+ui.dp(4),getHeight(),labelShade);
-                }
-            }
             if(daily)return;
             JSONArray days=board.optJSONArray("days");
             for(int i=0;i<days.length();i++){

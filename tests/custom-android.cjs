@@ -49,17 +49,24 @@ test('安卓 · 相册只凭一次性授权读取，取消无副作用，照片�
  assert.doesNotMatch(fs.readFileSync(path.join(root,'AndroidManifest.xml'),'utf8'),/READ_MEDIA_IMAGES|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE/)
  assert.match(java('MainActivity'),/result==RESULT_OK&&data!=null\?data\.getData\(\):null[\s\S]*if\(valid&&ui!=null\)ui\.wallpaper\.selected\(uri\)/)
  assert.match(wall,/ACTION_OPEN_DOCUMENT/)
- assert.match(wall,/worker\.execute\([\s\S]+image=read\(uri\);[\s\S]+save\(file,image\)/)
+ const select=wall.slice(wall.indexOf('void resumeSelection('),wall.indexOf('void applyDraft('))
+ const apply=wall.slice(wall.indexOf('void applyDraft('),wall.indexOf('private static void save('))
+ assert.match(select,/imports\.submit\([\s\S]+task\.load\(uri\)[\s\S]+reading!=task[\s\S]+draft=next/)
+ assert.match(wall,/image=read\(uri,this\)/)
+ assert.doesNotMatch(select,/save\(|\.delete\(|ui\.commitPaper\(/)
+ assert.match(apply,/chosenWall==4\?draft:null/)
+ assert.match(apply,/files\.execute\([\s\S]+save\(candidate,image\)[\s\S]+staged=ready;\s+ui\.commitPaper\(\)/)
  assert.match(wall,/getNoBackupFilesDir\(\)/)
  assert.match(wall,/ExifInterface\.TAG_ORIENTATION/)
  assert.match(wall,/image\.compress\(Bitmap\.CompressFormat\.JPEG/)
- assert.match(wall,/file\.failWrite\(output\)/)
- assert.deepEqual([...wall.matchAll(/ui\.send\(([^)]+)\)/g)].map(m=>m[1]),['"grid:photoBegin"','"grid:photoDone:0"','"grid:photoDone:4"'])
+ assert.match(wall,/output\.getFD\(\)\.sync\(\)/)
+ assert.deepEqual([...wall.matchAll(/ui\.send\(([^)]+)\)/g)].map(m=>m[1]).sort(),['"grid:wall:0"','"grid:wall:4"'])
  assert.match(java('MainActivity'),/ready=true;systemAppearance\(\);sendCourse\(\);\s*if\(ui!=null\)ui\.wallpaper\.resumeSelection\(\)/)
- assert.match(wall,/if\(pendingSelection==null\|\|busy\|\|worker\.isShutdown\(\)\|\|!ui\.host\.wallpaperReady\(\)\)return;/)
- assert.match(wall,/if\(remove\|\|uri!=null\)ui\.send\("grid:photoBegin"\);\s*worker\.execute/)
- assert.match(wall,/if\(!success\)\{[^}]*return;\s*\}\s*photo=next;[\s\S]*grid:photoDone:0/)
- assert.match(wall,/pendingSelection=null;worker\.shutdownNow\(\);photo=null/)
+ assert.match(wall,/if\(pendingSelection==null\|\|loading\|\|reading!=null\|\|disposed\|\|!ui\.host\.wallpaperReady\(\)\)return;/)
+ assert.match(wall,/if\(!editing\|\|saving\|\|pickerSession!=generation/)
+ assert.doesNotMatch(apply.slice(0,apply.indexOf('void confirmDraft(')),/Files\.(move|deleteIfExists)|\bphoto=/)
+ assert.match(apply,/void confirmDraft\(\)[\s\S]*Files\.deleteIfExists\([\s\S]+Files\.move\([\s\S]+StandardCopyOption\.ATOMIC_MOVE[\s\S]+if\(success\)\{photo=remove\?null:image;/)
+ assert.match(wall,/disposed=true;cancelDraft\(\);photo=null/)
  assert.doesNotMatch(wall,/Base64|evaluateJavascript|takePersistableUriPermission/)
  assert.doesNotMatch(theme.slice(theme.indexOf('void background(')),/decode|openInputStream|\.current\(/)
 })
@@ -73,7 +80,7 @@ test('安卓 JVM · 调色、行高、图片像素上限与降采样边界',t=>{
   fs.writeFileSync(file,`import java.io.IOException;
 public class CheckGrid {
  ${theme.slice(theme.indexOf('static int stretched('),theme.indexOf('static int custom('))}
- ${wall.slice(wall.indexOf('static int sample('),wall.indexOf('private Bitmap read('))}
+ ${wall.slice(wall.indexOf('static int sample('),wall.indexOf('private static Bitmap read('))}
  ${panels.slice(panels.indexOf('static int courseSpan('),panels.indexOf('static int detailHeight('))}
  static void ok(boolean value){if(!value)throw new AssertionError();}
  public static void main(String[] args)throws IOException{

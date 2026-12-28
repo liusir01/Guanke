@@ -34,7 +34,8 @@ final class NativeUI extends FrameLayout {
     final GlassSegments.Transition segments=new GlassSegments.Transition();
     final GridWallpaper wallpaper=new GridWallpaper(this);
     private final StudyRows studyRows=new StudyRows(this);
-    private boolean updatingQuery;
+    private boolean updatingQuery,paperCommit;
+    private int paperSelection=-1, paperErrors, paperTarget=-1;
     int gradeScroll;
     final GlassPage pageHost;
     private JSONObject last;
@@ -176,7 +177,7 @@ final class NativeUI extends FrameLayout {
         // Replacing a photo keeps wall=4, so JSON signatures alone cannot
         // invalidate the existing preview and measured week panes.
         if(weekPager!=null&&weekPager.style.optInt("wall")==4)signature="";
-        if(panelKey.startsWith("gridStyle|"))panelSignature="";
+        if(panelKey.startsWith("gridStyle|")||panelKey.startsWith("gridPaper|"))panelSignature="";
         sheetImage=buttonImage=null;
         apply(last);
     }
@@ -245,8 +246,44 @@ final class NativeUI extends FrameLayout {
         }
         else if(body!=null&&body.findViewWithTag(WIDGET_STATUS)!=null)widgetMessage(widgetSummary());
     }
+    boolean applyingPaper(){return paperCommit||wallpaper.applying();}
+    private final Runnable paperDeadline=()->{
+        if(!applyingPaper())return;
+        rejectPaper();
+        notice("课表设置保存超时，已保留原图，请重试");
+    };
+    private void rejectPaper(){
+        removeCallbacks(paperDeadline);
+        paperCommit=false;
+        wallpaper.rejectDraft();
+    }
+    void commitPaper(){
+        if(destroyed||!panelKey.startsWith("gridPaper|")||!host.wallpaperReady()){
+            rejectPaper();
+            if(!destroyed)notice("课表尚未就绪，请稍后重试");
+            return;
+        }
+        paperCommit=true;
+        removeCallbacks(paperDeadline);
+        postDelayed(paperDeadline,16000);
+        host.event("do","grid:paperApply","");
+    }
     void send(String action){
-        if(destroyed||action==null||action.isEmpty())return;
+        if(destroyed||action==null||action.isEmpty()||applyingPaper())return;
+        if("grid:paperApply".equals(action)){
+            if(!panelKey.startsWith("gridPaper|"))return;
+            if(paperTarget!=paperSelection||paperSelection<0){
+                notice("正在更新预览，请稍后再点应用");return;
+            }
+            removeCallbacks(paperDeadline);
+            wallpaper.applyDraft(paperSelection);
+            if(wallpaper.applying()&&!paperCommit)postDelayed(paperDeadline,30000);
+            return;
+        }
+        if(panelKey.startsWith("gridPaper|")&&action.matches("grid:wall:[0-4]")){
+            paperTarget=action.charAt(action.length()-1)-'0';
+            if(paperTarget!=4)wallpaper.preferPreset();
+        }
         if("pinWidget".equals(action)){pinWidget();return;}
         if("refreshWidget".equals(action)){host.refreshWidget(true);return;}
         host.event("do",action,"");
@@ -629,7 +666,7 @@ final class NativeUI extends FrameLayout {
                 components.grades(layout,rows,first,i+1);continue;
             }
             View v=makeRow(r);if(v==null)continue;
-            place(layout,v,r.optString("type").equals("heading")?18:fixedFooter?5:8);
+            place(layout,v,r.optString("type").equals("heading")?18:fixedFooter?(i==0?2:12):9);
         }
     }
     View classHero(JSONObject entry){
@@ -682,6 +719,7 @@ final class NativeUI extends FrameLayout {
             case "styleSwitch":return components.settingSwitch(data);
             case "preview":return components.preview(data);
             case "courseColors":return new GridEditor(this,data).colors();
+            case "paperPreview":return PaperPreview.create(this,data);
             case "wallpaper":return new GridEditor(this,data).wallpaper();
             case "filters":return components.filters(data);
             case "inline":return components.inline(data);
@@ -1032,6 +1070,22 @@ final class NativeUI extends FrameLayout {
         panelSignature=data;
         boolean fresh=sheet==null,replace=!key.equals(panelKey);
         boolean query=panel.optBoolean("query");
+        boolean paper=key.startsWith("gridPaper|");
+        if(replace&&panelKey.startsWith("gridPaper|"))
+            finishPaper(key.startsWith("gridStyle|")&&panel.optBoolean("paperApplied"));
+        if(paper){
+            int errors=panel.optInt("paperError");
+            JSONArray list=panel.optJSONArray("rows");
+            JSONObject first=list==null?null:list.optJSONObject(0);
+            JSONObject draft=first==null?null:first.optJSONObject("style");
+            paperSelection=draft==null?-1:draft.optInt("wall");
+            if(replace||errors!=paperErrors){
+                if(replace)displayMode.beginDraft();
+                else rejectPaper();
+                paperTarget=paperSelection;paperErrors=errors;
+                wallpaper.beginDraft();
+            }
+        }
         if(query&&!fresh&&!replace&&!theme&&body!=null&&sheetScroll!=null&&
                 sheet.getLayoutParams().width==Math.min(safeWidth()-dp(14),dp(565))){
             // ScrollView preserves its current offset during child layout, then
@@ -1076,7 +1130,7 @@ final class NativeUI extends FrameLayout {
         }
         if(fresh||theme)mask.setBackgroundColor(dark?0x54040b16:0x44162946);
         if(replace&&focus!=null)hideKeyboard();
-        mask.setOnClickListener(v->{if(!panel.optBoolean("form"))host.event("back","","");});
+        mask.setOnClickListener(v->{if(!panel.optBoolean("form")&&!applyingPaper())host.event("back","","");});
         LinearLayout panelBox=(LinearLayout)sheet;panelBox.removeAllViews();
         boolean tablet=safeWidth()>dp(660);int bottom=sheetBottom();
         int measuredWidth=Math.min(safeWidth()-dp(14),dp("选择教学周".equals(panel.optString("title"))?632:565));
@@ -1091,7 +1145,7 @@ final class NativeUI extends FrameLayout {
         head.addView(title,flex(-2));ImageView close=roundControl("x","close","关闭",19);
         close.setContentDescription("关闭");head.addView(close,lp(dp(44),dp(44)));panelBox.addView(head,lp(-1,-2));
         JSONArray rows=panel.optJSONArray("rows");
-        View footer=key.startsWith("gridStyle|")?components.gridActions(rows):null;
+        View footer=(key.startsWith("gridStyle|")||paper)?components.gridActions(rows):null;
         if(footer!=null)footer.measure(MeasureSpec.makeMeasureSpec(measuredWidth,MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
         sheetScroll=new ScrollView(host){
@@ -1110,6 +1164,7 @@ final class NativeUI extends FrameLayout {
             status.setBackground(round(pale(0),16,0));pad(status,13,11);place(body,status,6);
         }
         if(query)studyRows.update(body,panel.optJSONArray("rows"),true);
+        else if(SettingsPanel.render(this,body,panel)){ /* grouped preferences */ }
         else if(footer!=null)addRows(body,rows,true);
         else addRows(body,panel.optJSONArray("rows"));
         sheetScroll.addView(body,new ScrollView.LayoutParams(-1,-2));
@@ -1133,7 +1188,7 @@ final class NativeUI extends FrameLayout {
         }
         else if(changedSection&&key.startsWith("arrangement|"))revealRows(body,1);
         else if(query){ /* Theme and window changes keep the sheet stationary. */ }
-        else if(focus==null&&changedSection)revealRows(body,key.startsWith("gridStyle|")?4:0);
+        else if(focus==null&&changedSection&&!paper&&!key.startsWith("gridStyle|")&&!key.startsWith("globalSettings|"))revealRows(body,0);
         panelKey=key;
     }
     @android.annotation.TargetApi(31)
@@ -1143,7 +1198,15 @@ final class NativeUI extends FrameLayout {
         }
     }
     int getHeightLimit(){return Math.round((getHeight()-getPaddingTop()-sheetBottom())*.96f)-dp(83);}
+    private void finishPaper(boolean acknowledged){
+        boolean applied=paperCommit&&acknowledged;
+        removeCallbacks(paperDeadline);
+        displayMode.finishDraft(applied);
+        if(applied)wallpaper.confirmDraft();else wallpaper.cancelDraft();
+        paperSelection=paperTarget=-1;paperErrors=0;paperCommit=false;
+    }
     void hidePanel(){
+        if(panelKey.startsWith("gridPaper|"))finishPaper(false);
         if(sheet==null){bar.setVisibility(VISIBLE);return;}
         hideKeyboard();
         if(android.os.Build.VERSION.SDK_INT>=31)SheetBlur.set(pageHost,0);
@@ -1182,5 +1245,5 @@ final class NativeUI extends FrameLayout {
         if(w>0&&(w!=ow||h!=oh))positionBar();
         if(last!=null&&w>0&&(w!=ow||h!=oh&&sheet==null)){signature="";panelSignature="";post(()->{if(!destroyed)apply(last);});}
     }
-    void dispose(){destroyed=true;displayMode.covered(true);wallpaper.dispose();pauseWidget();dropHome();studyRows.clear();bar.release();last=null;sheetImage=buttonImage=null;}
+    void dispose(){destroyed=true;removeCallbacks(paperDeadline);displayMode.covered(true);wallpaper.dispose();pauseWidget();dropHome();studyRows.clear();bar.release();last=null;sheetImage=buttonImage=null;}
 }
