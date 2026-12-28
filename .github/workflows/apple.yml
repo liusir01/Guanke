@@ -1,10 +1,20 @@
 name: Apple build and launch checks
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      machine:
+        description: Mac for build and simulator checks
+        required: true
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-26-intel
 permissions:
   contents: read
 jobs:
   universal:
-    runs-on: macos-26
+    runs-on: ${{ inputs.machine == 'macos-26-intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
