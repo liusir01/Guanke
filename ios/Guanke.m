@@ -336,6 +336,19 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     GKReleaseAttempt *attempt=self.active[key];
     if(!attempt)return;
     [self.active removeObjectForKey:key];
+#if TARGET_OS_SIMULATOR
+    if(self.expected&&[NSProcessInfo.processInfo.environment[@"GUANKE_SMOKE"] isEqualToString:@"1"]){
+        // Fixed numeric diagnostics only, no response, file, account or URL.
+        NSInteger status=[task.response isKindOfClass:NSHTTPURLResponse.class]?[(NSHTTPURLResponse *)task.response statusCode]:0;
+        NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+        NSURL *file=[dir URLByAppendingPathComponent:@"gk-progress.txt"];
+        NSString *line=[NSString stringWithFormat:@"IPA source %lu http %ld redirects %lu accepted %d received %lu expected %lu code %ld digest %d\n",
+            (unsigned long)attempt.index,(long)status,(unsigned long)attempt.redirects,attempt.accepted,
+            (unsigned long)attempt.body.length,(unsigned long)self.expected,(long)error.code,[self matchesDigest:attempt]];
+        NSString *prior=[NSString stringWithContentsOfURL:file encoding:NSUTF8StringEncoding error:0];
+        [(prior.length<1300&&prior?[prior stringByAppendingString:line]:line) writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:0];
+    }
+#endif
     if(!error&&attempt.accepted){
         if(self.expected){
             if([self matchesDigest:attempt]){
@@ -391,6 +404,10 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
 @property(nonatomic,strong) UILabel *domain,*bootLabel;
 @property(nonatomic,strong) UIButton *retryLocal;
 @property BOOL useSystemAppearance,bootScheduled,compatibility,glassDisabled,releaseBusy,retriedNetwork;
+#if TARGET_OS_SIMULATOR
+@property(nonatomic,copy) NSString *gkPublicTransfer;
+@property(nonatomic) NSUInteger gkPublicSize;
+#endif
 @property NSInteger returnsToHTTPS,terminations;
 @property(nonatomic,copy) NSString *ticket,*phase,*inspector,*menu,*group,*sub;
 @property(nonatomic,strong) NSURL *file;
@@ -545,7 +562,8 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     if(snapshot.length>5000000)snapshot=nil;
     NSString *engine=str(GKEmbeddedModel()[@"engine"]);
 #if TARGET_OS_SIMULATOR
-    if([NSProcessInfo.processInfo.environment[@"GUANKE_SMOKE"] isEqualToString:@"1"]&&!snapshot.length)
+    if(([NSProcessInfo.processInfo.environment[@"GUANKE_SMOKE"] isEqualToString:@"1"]&&!snapshot.length)||
+       [NSProcessInfo.processInfo.environment[@"GUANKE_ROTATION"] isEqualToString:@"1"])
         engine=[self gkSmokeEngine:engine];
 #endif
     // Pass the snapshot as data. It must never become executable code.
@@ -1009,18 +1027,48 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     if(![[NSFileManager defaultManager] createDirectoryAtURL:root withIntermediateDirectories:YES attributes:nil error:0])return nil;
     return [root URLByAppendingPathComponent:name];
 }
-- (void)share:(NSURL *)u{
-    if(!u)return;
+- (void)share:(NSURL *)u retries:(NSInteger)retries completion:(void (^)(BOOL))completion{
+    if(!u){if(completion)completion(NO);return;}
     UIViewController *owner=self;
     while(owner.presentedViewController)owner=owner.presentedViewController;
-    if(!owner.view.window||owner.isBeingDismissed||[owner isKindOfClass:[UIActivityViewController class]])return;
+    // A sheet may still be presenting or dismissing when the file arrives.
+    if(!owner.viewIfLoaded.window||owner.isBeingDismissed||owner.isBeingPresented||
+       [owner isKindOfClass:UIActivityViewController.class]||
+       owner.viewIfLoaded.window.windowScene.activationState!=UISceneActivationStateForegroundActive){
+        if(retries>0){
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/4),dispatch_get_main_queue(),^{
+                [self share:u retries:retries-1 completion:completion];
+            });
+        }else{
+            [[NSFileManager defaultManager] removeItemAtURL:u error:0];
+            if(completion)completion(NO);
+        }
+        return;
+    }
     UIActivityViewController *vc=[[UIActivityViewController alloc]initWithActivityItems:@[u] applicationActivities:nil];
     vc.popoverPresentationController.sourceView=owner.view;
     vc.popoverPresentationController.sourceRect=CGRectMake(CGRectGetMidX(owner.view.bounds),CGRectGetMidY(owner.view.bounds),1,1);
     vc.completionWithItemsHandler=^(NSString *activity,BOOL done,NSArray *returned,NSError *err){
         [[NSFileManager defaultManager] removeItemAtURL:u error:0];
     };
-    [owner presentViewController:vc animated:YES completion:nil];
+    if(!completion){[owner presentViewController:vc animated:YES completion:nil];return;}
+    // Wait for UIKit, not just for a successful write to the temporary file.
+    __block BOOL reported=NO;
+    void (^finish)(BOOL)=^(BOOL presented){
+        if(reported)return;
+        reported=YES;
+        if(!presented)[[NSFileManager defaultManager] removeItemAtURL:u error:0];
+        completion(presented);
+    };
+    [owner presentViewController:vc animated:YES completion:^{
+        finish(vc.presentingViewController!=nil&&vc.viewIfLoaded.window!=nil);
+    }];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        if(!reported)finish(vc.presentingViewController!=nil&&vc.viewIfLoaded.window!=nil);
+    });
+}
+- (void)share:(NSURL *)u{
+    [self share:u retries:8 completion:nil];
 }
 // Never accept an arbitrary URL, destination or filename from web content.
 - (void)releaseCommand:(NSDictionary *)cfg{
@@ -1069,9 +1117,19 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
             else reply[@"type"]=@"error";
         }
         [[NSOperationQueue mainQueue] addOperationWithBlock:^{
-            self.releaseBusy=NO;
-            [self send:@"gkRelease" args:@[reply]];
-            if(out)[self share:out];
+            void (^complete)(BOOL)=^(BOOL presented){
+                if(out&&!presented)reply[@"type"]=@"installer";
+#if TARGET_OS_SIMULATOR
+                if(download&&requestID.integerValue==917364){
+                    self.gkPublicTransfer=str(reply[@"type"]);
+                    self.gkPublicSize=out?verified.length:0;
+                }
+#endif
+                self.releaseBusy=NO;
+                [self send:@"gkRelease" args:@[reply]];
+            };
+            if(out)[self share:out retries:12 completion:complete];
+            else complete(NO);
         }];
     }];
 }

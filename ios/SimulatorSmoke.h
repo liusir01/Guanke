@@ -242,7 +242,7 @@
     if(self.site||self.inSync||![@[@"table",@"agenda"] containsObject:self.nativeUI.currentTab])return;
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     UIGraphicsImageRendererFormat *format=[UIGraphicsImageRendererFormat defaultFormat];format.scale=1;
-    UIView *target=[self gkSmokeHasSheet]?self.view.window:self.view;
+    UIView *target=([self gkSmokeHasSheet]||[slug isEqualToString:@"gk-window-board.png"])?self.view.window:self.view;
     UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithSize:target.bounds.size format:format];
     UIImage *image=[renderer imageWithActions:^(UIGraphicsImageRendererContext *context){
         [target drawViewHierarchyInRect:target.bounds afterScreenUpdates:YES];
@@ -256,10 +256,31 @@
        !self.nativeUI.ready||self.site||self.inSync||!self.view.window||self.view.bounds.size.width<=self.view.bounds.size.height)return;
     if([self.nativeUI.panelKind isEqualToString:@"weekPicker"]&&self.view.window.rootViewController.presentedViewController)
         [self gkSmokeCapture:@"gk-window-weeks.png"];
-    else if(self.nativeUI.homeReady&&!self.nativeUI.panelTitle.length)
-        [self gkSmokeCapture:@"gk-window-home.png"];
+    else if(self.nativeUI.homeReady&&!self.nativeUI.panelTitle.length){
+        if([self.nativeUI.agendaSelection isEqualToString:@"smokeToday"]){
+            [self gkSmokeCapture:@"gk-window-board.png"];
+            return;
+        }
+        // XCUITest, not app-initiated rotation, controls this landscape scene.
+        // Supply the same inert, unsaved fixture used by the phone screenshot.
+        [self.local evaluateJavaScript:@"window.__gkSmokeTerm?.('dashboard')" completionHandler:^(id raw,NSError *error){
+            if(error||![raw isKindOfClass:NSString.class]||!self.nativeUI.homeReady||
+               self.inSync||self.site||self.view.bounds.size.width<=self.view.bounds.size.height)return;
+            [self.nativeUI apply:raw];
+            [self performSelector:@selector(gkCaptureRotatedHome) withObject:nil afterDelay:1.6];
+        }];
+    }
     else if(!self.nativeUI.panelTitle.length)
         [self gkSmokeCapture:@"gk-window-wide.png"];
+}
+- (void)gkCaptureRotatedHome {
+    if(!self.nativeUI.homeReady||self.inSync||self.site||self.nativeUI.panelTitle.length||
+       self.view.bounds.size.width<=self.view.bounds.size.height)return;
+    if([self.nativeUI.agendaSelection isEqualToString:@"smokeToday"]){
+        [self gkSmokeCapture:@"gk-window-board.png"];
+        // Return to the clean launch model before the navigation checks.
+        [self.local evaluateJavaScript:@"window.__gkSmokeTerm?.('restore');window.GKNative?.schedule()" completionHandler:nil];
+    }
 }
 - (void)gkSmokePicker {
     if(![self.nativeUI.panelKind isEqualToString:@"weekPicker"] || ![self gkSmokeHasSheet]){
@@ -449,19 +470,32 @@
     NSDictionary *ipa=[release[@"assets"] firstObject];
     if(!ipa)return;
     NSString *version=[str(release[@"tag_name"]) substringFromIndex:1];
+    [self.nativeUI smoke:@"version"];
     [self releaseCommand:@{@"cmd":@"download",@"v":version,@"size":ipa[@"size"],
         @"hash":[str(ipa[@"digest"]) substringFromIndex:7],@"assetId":ipa[@"id"]?:@0,@"id":@917364}];
     [self performSelector:@selector(gkSmokePublicShare:) withObject:@0 afterDelay:1.5];
 }
 - (void)gkSmokePublicShare:(NSNumber *)attempt {
-    UIViewController *owner=self;
-    while(owner.presentedViewController)owner=owner.presentedViewController;
-    BOOL presented=[owner isKindOfClass:UIActivityViewController.class]&&owner.view.window!=nil;
-    if(!presented&&attempt.integerValue<38&&(self.releaseBusy||attempt.integerValue<4)){
+    // Some system versions present another controller over the activity
+    // controller, so check each link and the native presentation completion.
+    BOOL attached=NO,menu=NO;
+    for(UIViewController *v=self.presentedViewController;v;v=v.presentedViewController){
+        if(v.viewIfLoaded.window){
+            attached=YES;
+            if([v isKindOfClass:UIActivityViewController.class])menu=YES;
+        }
+    }
+    BOOL ready=[self.gkPublicTransfer isEqualToString:@"ready"]&&self.gkPublicSize>0;
+    BOOL presented=ready&&attached&&!self.inSync&&!self.site;
+    if(!presented&&attempt.integerValue<65&&(self.releaseBusy||attempt.integerValue<6)){
         [self performSelector:_cmd withObject:@(attempt.integerValue+1) afterDelay:1];
         return;
     }
     NSString *status=presented?@"verified public IPA, system share sheet visible, no destination selected":@"public IPA handoff unavailable";
+    NSString *state=[NSString stringWithFormat:@"%@ (transfer %@, bytes %lu, attached %d, activity %d)",status,
+        self.gkPublicTransfer?:@"pending",(unsigned long)self.gkPublicSize,attached,menu];
+    if(!self.site&&!self.inSync&&!self.panel&&!self.schoolNavigation)
+        state=[state stringByAppendingString:@", capture safe"];
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
-    [status writeToURL:[dir URLByAppendingPathComponent:@"gk-share.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    [state writeToURL:[dir URLByAppendingPathComponent:@"gk-share.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }

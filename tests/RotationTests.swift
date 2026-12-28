@@ -169,6 +169,9 @@ final class RotationTests: XCTestCase {
         XCTAssertTrue(tappable(full), "Landscape home is missing the schedule action")
         XCTAssertGreaterThan(full.frame.midX, app.frame.midX, "Expected today's timeline on the right")
         save("Guanke-iPad-home-wide")
+        // Keep the window in landscape for the isolated course fixture to
+        // render, capture, and return to the empty home before navigation.
+        Thread.sleep(forTimeInterval: 4.5)
         device.orientation = .portrait
         XCTAssertTrue(frameIsWide(false), "Failed to restore upright home")
         openSchedule()

@@ -158,7 +158,8 @@ test('HTML、图片、Markdown 链接只作为文本展示，不产生可执行�
 test('Android 安装器校验应用标识、递增版本、文件摘要及签名，iOS 仅分享未签名文件',()=>{
  const aSrc=src('android/app/src/main/java/app/guanke/campus/ReleaseUpdate.java'),ios=src('ios/Guanke.m')
  for(const s of ['MessageDigest.getInstance("SHA-256")','installed.packageName.equals(next.packageName)','after>before','getApkContentsSigners','FLAG_GRANT_READ_URI_PERMISSION'])a.ok(aSrc.includes(s))
- a.ok(ios.includes('ephemeralSessionConfiguration')&&ios.includes('CC_SHA256')&&ios.includes('[self share:out]'))
+ a.ok(ios.includes('ephemeralSessionConfiguration')&&ios.includes('CC_SHA256')&&ios.includes('[self share:out retries:'))
+ a.ok(ios.includes('if(out&&!presented)reply[@"type"]=@"installer"')&&ios.includes('vc.presentingViewController!=nil&&vc.viewIfLoaded.window!=nil'))
  a.doesNotMatch(aSrc,/addJavascriptInterface|CookieManager|getCookie|setHostnameVerifier|setSSLSocketFactory/)
 })
 test('打开应用、回前台、恢复联网都不会自行同步课表，账号凭据不跨 WebView',()=>{

@@ -156,12 +156,20 @@ PY
             if [[ -s "$net" ]]; then
                 echo "$kind: $(cat "$net")"
                 handoff="$container/Documents/gk-share.txt"
-                for ((i=0; i<48; ++i)); do
+                for ((i=0; i<76; ++i)); do
                     if [[ -s "$handoff" ]]; then break; fi
                     sleep 1
                 done
                 if [[ -s "$handoff" ]]; then
                     echo "$kind: $(cat "$handoff")"
+                    progress="$container/Documents/gk-progress.txt"
+                    if [[ -s "$progress" ]]; then cat "$progress"; fi
+                    # An empty simulator only. No login view or destination
+                    # is included in the capture or selected by the test.
+                    if grep -q 'capture safe' "$handoff"; then
+                        xcrun simctl io "$selected" screenshot "$out/$kind-ipa-handoff.png"
+                        sips -Z 1250 "$out/$kind-ipa-handoff.png" >/dev/null
+                    fi
                 else
                     echo "$kind: public IPA share handoff unconfirmed"
                 fi
@@ -210,7 +218,7 @@ PY
         if [[ -d "$rotdata" ]]; then
             grep -qx 'received' "$rotdata/Documents/gk-delivery.txt"
             echo "XCUITest: preview and scheduled iPad notification received"
-            for view in home wide weeks; do
+            for view in home board wide weeks; do
                 frame="$rotdata/Documents/gk-window-$view.png"
                 if [[ -s "$frame" ]]; then cp "$frame" "$out/iPad-window-$view.png"; fi
             done
