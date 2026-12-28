@@ -107,6 +107,60 @@ final class StudyRows {
         return row;
     }
 
+    // Keep the main GPA and its two supporting figures together. Label width
+    // and value length can both grow when a term includes many courses.
+    View summary(JSONObject data){
+        JSONArray items=data.optJSONArray("choices");
+        if(items==null||items.length()!=3)return ui.choices(data);
+        boolean lead=data.optBoolean("emphasis")||"analysis-summary".equals(data.optString("rowKey"));
+        if(!lead&&!"加权均分".equals(items.optJSONObject(0).optString("title")))return ui.choices(data);
+        int width=ui.components.available();
+        float scale=ui.getResources().getConfiguration().fontScale;
+        boolean stacked=width<dp(288*scale);
+        LinearLayout panel=ui.column();
+        panel.setBackground(ui.round(lead?ui.night()?0xff203955:0xffe2efff:ui.card,22,ui.edge));
+        ui.pad(panel,14,12);
+        if(!stacked&&lead){
+            LinearLayout content=ui.row();
+            LinearLayout main=ui.column();
+            JSONObject first=items.optJSONObject(0);
+            TextView key=ui.label(first.optString("title"),13,ui.blue,true,Gravity.START);
+            main.addView(key,ui.lp(-1,-2));
+            TextView value=ui.label(first.optString("value"),27,ui.blue,true,Gravity.START);
+            value.setFontFeatureSettings("tnum");ui.place(main,value,2);
+            main.setContentDescription(first.optString("title")+"，"+first.optString("value"));
+            content.addView(main,new LinearLayout.LayoutParams(0,-2,.41f));
+            View rule=new View(ui.host);rule.setBackgroundColor(NativeUI.alpha(ui.blue,42));
+            content.addView(rule,ui.lp(Math.max(1,dp(1)),dp(44)));
+            LinearLayout side=ui.column();side.setPadding(dp(11),0,0,0);
+            content.addView(side,new LinearLayout.LayoutParams(0,-2,.59f));
+            for(int i=1;i<3;i++)ui.place(side,metricLine(items.optJSONObject(i),false),i==1?0:8);
+            panel.addView(content,ui.lp(-1,-2));
+        }else if(stacked){
+            for(int i=0;i<3;i++)ui.place(panel,metricLine(items.optJSONObject(i),i==0&&lead),i>0?7:0);
+        }else{
+            LinearLayout bar=ui.row();bar.setBaselineAligned(false);
+            for(int i=0;i<3;i++){
+                JSONObject item=items.optJSONObject(i);
+                LinearLayout group=ui.column();
+                TextView value=ui.label(item.optString("value"),18,ui.ink,true,Gravity.CENTER);
+                value.setFontFeatureSettings("tnum");
+                group.addView(value,ui.lp(-1,-2));
+                ui.place(group,ui.label(item.optString("title"),12,ui.muted,false,Gravity.CENTER),4);
+                bar.addView(group,ui.flex(-2));
+            }
+            panel.addView(bar,ui.lp(-1,-2));
+        }
+        return panel;
+    }
+    private View metricLine(JSONObject item,boolean primary){
+        LinearLayout line=ui.row();
+        String key=item.optString("title"),number=item.optString("value");
+        line.addView(ui.label(key,primary?14:12,primary?ui.blue:ui.muted,primary,Gravity.START),ui.flex(-2));
+        TextView value=ui.label(number,primary?23:15,primary?ui.blue:ui.ink,true,Gravity.END);
+        value.setFontFeatureSettings("tnum");ui.addSpace(line,value,5);line.setContentDescription(key+"，"+number);
+        return line;
+    }
     private TextView badge(JSONObject data,int ink){
         TextView text=ui.label(data.optString("value"),12,ink,true,Gravity.CENTER);
         text.setBackground(ui.round(NativeUI.alpha(ink,ui.night()?23:16),13,0));

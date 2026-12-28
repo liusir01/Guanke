@@ -1,6 +1,11 @@
 package app.guanke.campus;
 
 import android.app.Dialog;
+import android.content.ClipData;
+import android.content.Intent;
+import android.net.Uri;
+import java.io.IOException;
+import java.util.concurrent.ExecutorService;
 import android.graphics.*;
 import android.graphics.drawable.ColorDrawable;
 import android.util.Base64;
@@ -11,6 +16,26 @@ import org.json.*;
 
 /** Native availability map and an in-app preview of the exact timetable being saved. */
 final class WeekTools {
+    static void share(MainActivity host,String encoded,ExecutorService io){
+        if(io.isShutdown())return;
+        io.execute(()->{
+            try{
+                Uri uri=WeekImageFile.create(host.getApplicationContext(),encoded);
+                host.runOnUiThread(()->{
+                    if(host.isFinishing()||host.isDestroyed())return;
+                    Intent send=new Intent(Intent.ACTION_SEND).setType("image/png")
+                        .putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    send.setClipData(ClipData.newRawUri("课表",uri));
+                    try{host.startActivity(Intent.createChooser(send,"分享课表"));}
+                    catch(RuntimeException unavailable){host.note("无法打开分享菜单，可以先保存图片。");}
+                });
+            }catch(IOException|RuntimeException invalid){
+                host.runOnUiThread(()->{
+                    if(!host.isFinishing()&&!host.isDestroyed())host.note("暂时无法分享课表，请重新生成图片。");
+                });
+            }
+        });
+    }
     final NativeUI ui;
     WeekTools(NativeUI ui){this.ui=ui;}
     private int dp(float n){return ui.dp(n);}
@@ -22,6 +47,7 @@ final class WeekTools {
     private View arrow(boolean next,String action){
         ImageView v=Glyph.icon(ui,next?"chevron-right":"chevron-left",ui.blue,19);
         v.setBackground(new GlassMaterial.Shell(ui,22,false));ui.pad(v,11,11);
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         v.setContentDescription(next?"下一周":"上一周");
         if(action.isEmpty()){v.setEnabled(false);v.setAlpha(.25f);}else ui.tap(v,action);
         return v;
@@ -178,7 +204,7 @@ final class WeekTools {
         float base=1,zoom=1,x=0,y=0;
         ZoomImage(Bitmap bmp){
             super(ui.host);data=bmp;setImageBitmap(bmp);setScaleType(ScaleType.MATRIX);
-            setContentDescription("课表图片，双击或双指缩放");setClickable(true);
+            setContentDescription("分享课表预览，双击或双指缩放");setClickable(true);
             scale=new ScaleGestureDetector(getContext(),new ScaleGestureDetector.SimpleOnScaleGestureListener(){
                 @Override public boolean onScale(ScaleGestureDetector d){
                     change(zoom*d.getScaleFactor(),d.getFocusX(),d.getFocusY());return true;

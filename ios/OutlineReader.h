@@ -242,7 +242,7 @@ static NSArray *GKRow(NSArray *list,NSUInteger index){
 - (void)readFailure{
     UIViewController *owner=self.presenter;
     if(!owner.view.window||owner.isBeingDismissed||owner.presentedViewController)return;
-    NSString *message=@"请检查网络后重试。学院可能已更换附件，可以回到原页核对文件。";
+    NSString *message=@"请检查网络后重试。如果学院更换了附件，可以到学院网站查看最新文件。";
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"暂时无法预览" message:message preferredStyle:UIAlertControllerStyleAlert];
     __weak GKOutlineReader *weakSelf=self;
     [alert addAction:[UIAlertAction actionWithTitle:@"重新读取" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
@@ -250,7 +250,7 @@ static NSArray *GKRow(NSArray *list,NSUInteger index){
         [reader open:reader.pending owner:reader.presenter notice:reader.notice];
     }]];
     if(self.sourcePage&&![owner isKindOfClass:[GKOutlinePage class]]){
-        [alert addAction:[UIAlertAction actionWithTitle:@"学院原页" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        [alert addAction:[UIAlertAction actionWithTitle:@"查看学院网站" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
             [weakSelf showPage:weakSelf.sourcePage];
         }]];
     }

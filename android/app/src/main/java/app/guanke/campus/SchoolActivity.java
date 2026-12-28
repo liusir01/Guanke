@@ -130,7 +130,7 @@ public final class SchoolActivity extends BaseScreen {
     }
     private void error(){
         if(isFinishing()||isDestroyed())return;
-        new AlertDialog.Builder(this).setTitle("学校页面暂时无法打开").setMessage("请检查网络，或在系统浏览器中访问学校原站。").setNeutralButton("关闭",null)
+        new AlertDialog.Builder(this).setTitle("学校页面暂时无法打开").setMessage("请检查网络，或用浏览器打开学校网站。").setNeutralButton("关闭",null)
                 .setNegativeButton("重试",(d,i)->web.loadUrl(target())).setPositiveButton("系统浏览器",(d,i)->external(Uri.parse(target()))).show();
     }
     @Override protected void onCreate(Bundle state){

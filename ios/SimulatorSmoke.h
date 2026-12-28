@@ -46,7 +46,7 @@
     }];
 }
 - (void)gkSmokeAgenda:(NSNumber *)index {
-    NSArray *filters=@[@"next",@"exams",@"other",@"all"];
+    NSArray *filters=@[@"courses",@"exams",@"tasks",@"plans",@"courses"];
     NSUInteger i=index.unsignedIntegerValue;
     if(![self.nativeUI.currentTab isEqualToString:@"agenda"]||![self.nativeUI.agendaSelection isEqualToString:filters[i]]){
         [self gkSmokeWrite:@"failed native agenda filter"];return;
@@ -264,7 +264,7 @@
     // Only emit fixed statuses. Never include a web address, page content, or identifiers.
     [self.local evaluateJavaScript:@"(()=>{const s=window.GKUpdate?.summary()||'';return s.includes('已是最新版')?1:s.includes('检查受限')?2:s.includes('检查超时')?3:s.includes('检查失败')?4:0})()" completionHandler:^(id ok,NSError *error) {
         NSInteger code=!error&&[ok isKindOfClass:NSNumber.class]?[ok integerValue]:0;
-        NSString *updates=code==1?@"public GitHub version verified":code==2?@"GitHub rate limited":code==3?@"GitHub check timed out":code==4?@"GitHub check failed":@"public GitHub version not confirmed";
+        NSString *updates=code==1?@"public release version verified":code==2?@"release rate limited":code==3?@"release check timed out":code==4?@"release check failed":@"public release version not confirmed";
         NSString *result=[NSString stringWithFormat:@"%@, %@",value,updates];
         [result writeToURL:[dir URLByAppendingPathComponent:@"gk-network.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
     }];

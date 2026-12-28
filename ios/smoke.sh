@@ -11,12 +11,18 @@ bundle=app.guanke.campus
 version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' ios/Info.plist)"
 xcodebuild -version
 xcrun --sdk iphoneos --show-sdk-version
+node --test tests/widget-timeline.cjs
 common=(-project "$project" -target Guanke -configuration Release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO)
 for sdk in iphoneos iphonesimulator; do
     xcodebuild "${common[@]}" -sdk "$sdk" SYMROOT="$tmp/$sdk/products" OBJROOT="$tmp/$sdk/objects" \
         CONFIGURATION_BUILD_DIR="$tmp/$sdk/app" -quiet build
     app="$tmp/$sdk/app/Guanke.app"
     plutil -lint "$app/Info.plist"
+    widget="$app/PlugIns/GuankeWidget.appex"
+    plutil -lint "$widget/Info.plist"
+    test "$(lipo -archs "$widget/GuankeWidget")" = arm64
+    test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$widget/Info.plist")" = "$bundle.widget"
+    test "$(/usr/libexec/PlistBuddy -c 'Print NSExtension:NSExtensionPointIdentifier' "$widget/Info.plist")" = "com.apple.widgetkit-extension"
     test "$(lipo -archs "$app/Guanke")" = arm64
     test -s "$app/Assets.car"
     cmp "$app/web/index.html" web/index.html
@@ -40,13 +46,16 @@ for sdk in iphoneos iphonesimulator; do
         test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$recovered/Info.plist")" = "$version"
         test -x "$recovered/Guanke"
         cmp "$app/Guanke" "$recovered/Guanke"
+        test -x "$recovered/PlugIns/GuankeWidget.appex/GuankeWidget"
+        cmp "$widget/GuankeWidget" "$recovered/PlugIns/GuankeWidget.appex/GuankeWidget"
         cmp bridge/desktop.js "$recovered/bridge/desktop.js"
         cmp web/calendar.js "$recovered/web/calendar.js"
         cmp web/planner.js "$recovered/web/planner.js"
         shasum -a 256 "$tmp/device.ipa"
     else
+        codesign --force --sign - --timestamp=none "$widget"
         codesign --force --sign - --timestamp=none "$app"
-        codesign --verify "$app"
+        codesign --verify --deep "$app"
     fi
 done
 
@@ -120,9 +129,9 @@ PY
             else
                 echo "$kind: no school network result"
             fi
-            if [[ ! -s "$net" ]] || ! grep -q 'login visible, no credentials, public GitHub version verified' "$net"; then
+            if [[ ! -s "$net" ]] || ! grep -q 'login visible, no credentials, public release version verified' "$net"; then
                 # Isolate a runner connectivity problem without logging redirects or page bodies.
-                for probe in 'https://jwx.dgut.edu.cn/framework/xsMainV.htmlx' 'https://api.github.com/repos/spark-official701/Guanke/releases/latest'; do
+                for probe in 'https://jwx.dgut.edu.cn/framework/xsMainV.htmlx' 'https://gitee.com/Liu1Jiahua2/guanke-updates-test/raw/master/latest.json' 'https://api.github.com/repos/spark-official701/Guanke/releases/latest'; do
                     status="$(curl -q --silent --proto '=https' --max-time 16 --connect-timeout 8 -o /dev/null -w '%{http_code}' "$probe" || true)"
                     echo "$kind host connectivity check: $probe HTTP $status"
                 done

@@ -86,9 +86,9 @@ window.GKOutline=(()=>{
   const clear=x=>Number(!!x.groups[0][0])+Number(x.groups[0][1].includes('班'))
   return pool.slice().sort((a,b)=>score(b)-score(a)||a.name.length-b.name.length||clear(b)-clear(a)||a.id-b.id)
  }
- function hint(course,term){
+ function hint(course,term,brief=false){
   const rows=lookup(course.name,term,true)
-  if(!rows.length)return '按课名搜索 · 查看学院目录'
+  if(!rows.length)return brief?'':'按课名搜索 · 查看学院目录'
   const topic=peTopic(course.name)
   if(topic){
    const current=rows.filter(x=>x.term===termOf(term))
@@ -132,20 +132,20 @@ window.GKOutline=(()=>{
     ...audienceRows,['学期',season(x.term)],['学院',data.departments[x.school][1]],['开课方向',x.program],
     ['资料类型',category[x.kind]+' · '+x.ext.toUpperCase()]
    ].filter(([,v])=>v).map(([title,value])=>({title,value}))},
-   group([tool('查看文件','outlineFile:'+x.id),tool('学院原页','outlinePage:'+x.page,3)]),
-   note(x.kind==='p'?'这是授课计划，课程要求请以正式大纲为准。':x.kind==='a'?'学院大纲页的公开附件，请核对文件中的课程和班级。':'请核对适用的专业、学期和班级。','文件从学院官网下载。若已更换，请查看学院原页。')]
+   group([tool('查看文件','outlineFile:'+x.id),tool('学院官网','outlinePage:'+x.page,3)]),
+   note(x.kind==='p'?'这是授课计划，课程要求请以正式大纲为准。':x.kind==='a'?'学院大纲页的公开附件，请核对文件中的课程和班级。':'请核对适用的专业、学期和班级。','文件从学院官网下载。若已更换，请查看学院官网。')]
   }
   if(schoolList)return [note('按学院查看最新公布的教学大纲','部分学院使用校内网盘或整包发布。'),
    {type:'commands',choices:data.departments.map(([,name],i)=>tool(name,'outlineSchool:'+i,i%6))}]
-  const out=[field,group([tool('搜索','outlineResults'),tool('我的课表','outline',0),tool('学院目录','outlineAll',3)])]
+  const out=[field,group([tool('搜索','outlineResults'),tool('学院目录','outlineAll',3)])]
   if(!query){
    searchKeys=[...new Map(t.courses.filter(c=>c.name).map(c=>[normalize(c.name),c.name])).values()]
    if(searchKeys.length){
     out.push(heading(demo?'示例课表':'本学期课程'),{type:'commands',choices:searchKeys.map((name,i)=>({
-     ...tool(name,'outlineCourse:'+i,i%6),sub:hint({name},t)
+     ...tool(name,'outlineCourse:'+i,i%6),sub:hint({name},t,true)
     }))})
    }
-   out.push(note('在本机按课名匹配','索引更新于 '+data.asOf+'。可通过学院目录查找未收录的课程。'))
+   out.push(note('查找其他课程','输入课名或关键词，也可以浏览各学院公开的教学大纲。'))
    return out
   }
   const hits=lookup(query,t)
@@ -216,7 +216,7 @@ window.GKOutline=(()=>{
   const [a,b]=code.split(':'),i=/^\d+$/.test(b)?Number(b):-1
   if(a==='outlineResults'){
    query=$('#outlineQuery').value.trim();limit=12;poolQuery=''
-   if(!normalize(query)){query='';toast('请输入课程名称')}
+    if(!normalize(query)){query='';toast('请输入课名或关键词')}
    page()
   }else if(a==='outlineAll')schoolList=true
   else if(a==='outlineMore')limit+=12

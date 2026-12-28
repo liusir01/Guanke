@@ -89,6 +89,8 @@ static UIButton *button(id target,SEL action,NSString *title){
 
 // The embedded app requests a version or an asset id. Endpoints, filenames
 // and redirect rules are native constants, independent of the school WebView.
+static NSString *const GKMirrorRoot=@"https://gitee.com/Liu1Jiahua2/guanke-updates-test/";
+static NSString *const GKMirrorList=@"/Liu1Jiahua2/guanke-updates-test/raw/master/latest.json";
 static BOOL GKReleaseVersion(NSString *v){
     if(v.length<5||v.length>14)return NO;
     NSArray *parts=[v componentsSeparatedByString:@"."];
@@ -225,7 +227,7 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     [task resume];
     if(!self.expected&&self.nextIndex<self.sources.count){
         NSUInteger standby=self.nextIndex;
-        [self after:2.5 perform:^(GKReleaseTransfer *operation){
+        [self after:(standby==1?1.8:1.15) perform:^(GKReleaseTransfer *operation){
             if(operation.nextIndex==standby)[operation nextSource];
         }];
     }
@@ -252,16 +254,31 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     [self.session.delegateQueue addOperationWithBlock:^{[self nextSource];}];
 }
 - (BOOL)allowsURL:(NSURL *)url attempt:(GKReleaseAttempt *)attempt{
-    if(![url.scheme.lowercaseString isEqualToString:@"https"]||!url.host.length||url.user||url.password||
+    NSString *host=url.host.lowercaseString;
+    if(![url.scheme.lowercaseString isEqualToString:@"https"]||!host.length||url.user||url.password||url.fragment||
        (url.port&&url.port.integerValue!=443))return NO;
     NSString *source=self.sources[attempt.index];
     if([url.absoluteString isEqualToString:source])return YES;
-    // Metadata and Pages assets are pinned to their exact URLs. GitHub
-    // redirects release assets to a short-lived signed URL on its own CDN.
+    if([source hasPrefix:GKMirrorRoot]){
+        if(!self.expected)return [host isEqualToString:@"raw.giteeusercontent.com"]&&[url.path isEqualToString:GKMirrorList];
+        if([host isEqualToString:@"gitee.com"]){
+            NSString *name=[NSURL URLWithString:source].lastPathComponent;
+            NSString *prefix=@"/Liu1Jiahua2/guanke-updates-test/attach_files/";
+            NSString *suffix=[@"/download/" stringByAppendingString:name];
+            NSString *path=url.path;
+            if(![path hasPrefix:prefix]||![path hasSuffix:suffix]||path.length<=prefix.length+suffix.length)return NO;
+            NSString *identifier=[path substringWithRange:NSMakeRange(prefix.length,path.length-prefix.length-suffix.length)];
+            if(identifier.length>20)return NO;
+            for(NSUInteger i=0;i<identifier.length;i++){
+                unichar c=[identifier characterAtIndex:i];if(c<'0'||c>'9')return NO;
+            }
+            return YES;
+        }
+        return [host isEqualToString:@"foruda.gitee.com"]&&[url.path hasPrefix:@"/attach_file/"]&&![url.path containsString:@".."];
+    }
     if(!self.expected||[source hasPrefix:@"https://spark-official701.github.io/"])return NO;
-    return [url.absoluteString isEqualToString:self.sources.firstObject]||
-           [@[@"objects.githubusercontent.com",@"release-assets.githubusercontent.com",
-              @"github-releases.githubusercontent.com"] containsObject:url.host.lowercaseString];
+    return [@[@"objects.githubusercontent.com",@"release-assets.githubusercontent.com",
+              @"github-releases.githubusercontent.com"] containsObject:host]&&[url.path hasPrefix:@"/github-production-release-asset"];
 }
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest *))completion{
     GKReleaseAttempt *attempt=self.active[@(task.taskIdentifier)];
@@ -320,7 +337,18 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
         }else{
             NSDictionary *item=GKReleaseMetadata(attempt.body);
             if(item){
-                NSString *origin=attempt.index?@"snapshot":@"github";
+                NSString *origin=attempt.index==0?@"gitee":attempt.index==1?@"github":@"snapshot";
+                if(attempt.index==0){
+                    NSString *version=[str(item[@"tag_name"]) substringFromIndex:1];
+                    NSString *installed=str([[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"]);
+                    BOOL ready=NO;
+                    for(NSDictionary *asset in item[@"assets"]){
+                        if([str(asset[@"name"]) isEqualToString:GKReleaseFile(version)]&&[str(asset[@"state"]) isEqualToString:@"uploaded"]){ready=YES;break;}
+                    }
+                    if(!ready||[version compare:installed options:NSNumericSearch]==NSOrderedAscending){
+                        [self nextSource];return;
+                    }
+                }
                 [self finish:@{@"type":@"metadata",@"origin":origin,@"release":item} verified:nil];
                 return;
             }
@@ -431,7 +459,7 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     WKWebViewConfiguration *config=[WKWebViewConfiguration new];
     GKChannel *channel=[GKChannel new];channel.owner=self;
     self.content=config.userContentController;
-    NSArray *names=@[@"school",@"sync",@"save",@"license",@"cache",@"release",@"layout",@"outline",@"planner"];
+    NSArray *names=@[@"school",@"sync",@"save",@"license",@"cache",@"release",@"layout",@"outline",@"planner",@"widget"];
     for(NSUInteger i=0;i<names.count;i++)[config.userContentController addScriptMessageHandler:channel name:names[i]];
     self.local=[[WKWebView alloc]initWithFrame:self.view.bounds configuration:config];
     self.local.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
@@ -560,6 +588,10 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
 - (void)handle:(WKScriptMessage *)m{
     if(m.webView!=self.local||!m.frameInfo.isMainFrame||![self ourDocument:self.local.URL])return;
     NSString *name=m.name;id body=m.body;
+    if([name isEqualToString:@"widget"]){
+        [GKWidgetSink publish:str(body)];
+        return;
+    }
     if([name isEqualToString:@"layout"]){
         [self.nativeUI apply:str(body)];
 #if TARGET_OS_SIMULATOR
@@ -987,7 +1019,8 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     if(!download&&![op isEqualToString:@"check"])return;
     NSNumber *requestID=@(GKReleaseNumber(cfg[@"id"]));
     if(self.releaseBusy){[self send:@"gkRelease" args:@[@{@"type":@"busy",@"id":requestID}]];return;}
-    NSArray *sources=@[@"https://api.github.com/repos/spark-official701/Guanke/releases/latest",
+    NSArray *sources=@[[GKMirrorRoot stringByAppendingString:@"raw/master/latest.json"],
+                       @"https://api.github.com/repos/spark-official701/Guanke/releases/latest",
                        @"https://spark-official701.github.io/Guanke/latest.json",
                        @"https://raw.githubusercontent.com/spark-official701/Guanke/main/docs/latest.json"];
     NSString *file=nil,*digest=nil;
@@ -1002,12 +1035,13 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
         }
         file=GKReleaseFile(v);
         NSString *direct=GKReleaseURL(v);
+        NSString *mirror=[NSString stringWithFormat:@"%@releases/download/v%@/%@",GKMirrorRoot,v,file];
         NSString *pages=[@"https://spark-official701.github.io/Guanke/files/" stringByAppendingString:file];
         NSInteger assetID=GKReleaseNumber(cfg[@"assetId"]);
         if(assetID){
             NSString *api=[NSString stringWithFormat:@"https://api.github.com/repos/spark-official701/Guanke/releases/assets/%ld",(long)assetID];
-            sources=@[direct,pages,api];
-        }else sources=@[direct,pages]; // Existing installations may have an older cached descriptor.
+            sources=@[mirror,direct,pages,api];
+        }else sources=@[mirror,direct,pages]; // Existing installations may have an older cached descriptor.
     }
     self.releaseBusy=YES;
     GKReleaseTransfer *transfer=[GKReleaseTransfer new];

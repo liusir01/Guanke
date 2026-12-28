@@ -22,6 +22,8 @@ public final class MainActivity extends BaseScreen {
     private String saving,received,schoolSession;
     private boolean savingImage;
     private boolean ready,showNext;
+    private boolean schoolCover,priorTouchFocus;
+    private int priorAccess,priorDescendants,priorFocusable;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private FrameLayout frame;
     private CampusSync sync;
@@ -111,6 +113,12 @@ public final class MainActivity extends BaseScreen {
             if(data==null||data.length()>900000)return;
             runOnUiThread(()->{if(trusted())ScheduleWidget.publish(MainActivity.this,data);});
         }
+        @JavascriptInterface public void shareWeek(String text){
+            if(text==null||text.length()>5600000)return;
+            runOnUiThread(()->{
+                if(trusted()&&!isFinishing()&&!isDestroyed())WeekTools.share(MainActivity.this,text,io);
+            });
+        }
         @JavascriptInterface public void save(String name,String text){
             if(name==null||text==null||text.length()>6000000)return;
             runOnUiThread(()->{
@@ -163,7 +171,28 @@ public final class MainActivity extends BaseScreen {
         if(ui!=null)ui.systemSpace(left,top,right,bottom,keyboard);
         if(sync!=null)sync.systemSpace();
     }
-    void schoolInk(boolean shown){systemInk(!shown && ui!=null && ui.night());}
+    void schoolInk(boolean shown){
+        systemInk(!shown && ui!=null && ui.night());
+        if(ui==null||shown==schoolCover)return;
+        schoolCover=shown;
+        // Only gate the native root. A query sheet may change its own
+        // accessibility state behind the school's sign-in screen.
+        if(shown){
+            priorAccess=ui.getImportantForAccessibility();
+            priorDescendants=ui.getDescendantFocusability();
+            priorFocusable=ui.getFocusable();
+            priorTouchFocus=ui.isFocusableInTouchMode();
+            ui.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            ui.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            ui.setFocusable(false);
+            ui.clearFocus();
+        }else{
+            ui.setFocusable(priorFocusable);
+            ui.setFocusableInTouchMode(priorTouchFocus);
+            ui.setDescendantFocusability(priorDescendants);
+            ui.setImportantForAccessibility(priorAccess);
+        }
+    }
     private void systemAppearance(){
         if(!trusted())return;
         boolean night=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;

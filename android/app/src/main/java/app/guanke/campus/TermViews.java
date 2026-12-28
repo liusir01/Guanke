@@ -36,7 +36,7 @@ final class TermViews {
             LinearLayout bar=ui.column();bar.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
             if(!compact){
                 TextView v=ui.label(String.valueOf(amount),12,ui.ink,true,Gravity.CENTER);
-                bar.addView(v,params(MATCH_PARENT,dp(19)));
+                v.setFontFeatureSettings("tnum");bar.addView(v,params(MATCH_PARENT,WRAP_CONTENT));
             }
             int shade=selected?(amount>0?Color.WHITE:0x55ffffff):amount==0?NativeUI.alpha(ui.muted,48):
                 ui.night()?0xff86c6ff:NativeUI.mix(0xff629eed,0xff1751ae,Math.min(amount,10)/10f);
@@ -54,12 +54,27 @@ final class TermViews {
         LinearLayout box=ui.column();ui.surface(box,21);ui.pad(box,16,17);
         box.addView(ui.titleBlock(data.optString("title"),data.optString("sub"),16),params(MATCH_PARENT,WRAP_CONTENT));
         JSONArray choices=data.optJSONArray("choices");
+        if("每天的上课节数".equals(data.optString("title"))&&choices!=null&&choices.length()==7){
+            JSONArray load=new JSONArray();
+            for(int i=0;i<7;i++){
+                String units=choices.optJSONObject(i).optString("value").replace("节","").trim();
+                try{load.put(Integer.parseInt(units));}catch(NumberFormatException e){break;}
+            }
+            if(load.length()==7){ui.place(box,loadMeter(load,false,false),13);return box;}
+        }
         for(int i=0;choices!=null&&i<choices.length();i++){
             JSONObject metric=choices.optJSONObject(i);if(metric==null)continue;
-            LinearLayout pair=ui.row();TextView key=label(metric.optString("title"),14,ui.ink,false);
-            pair.addView(key,ui.flex(WRAP_CONTENT));
-            if(!metric.optString("sub").isEmpty())ui.addSpace(pair,label(metric.optString("sub"),12,ui.muted,false),8);
-            ui.addSpace(pair,label(metric.optString("value"),15,ui.front(metric.optInt("tone")),true),11);
+            LinearLayout pair=ui.row();
+            String name=metric.optString("title"),extra=metric.optString("sub"),number=metric.optString("value");
+            boolean narrow=ui.components.available()<dp(372*ctx.getResources().getConfiguration().fontScale);
+            if(narrow&&!extra.isEmpty())pair.addView(ui.titleBlock(name,extra,14),ui.flex(WRAP_CONTENT));
+            else{
+                pair.addView(label(name,14,ui.ink,false),ui.flex(WRAP_CONTENT));
+                if(!extra.isEmpty())ui.addSpace(pair,label(extra,12,ui.muted,false),8);
+            }
+            TextView value=label(number,15,ui.front(metric.optInt("tone")),true);
+            value.setFontFeatureSettings("tnum");value.setMaxWidth(ui.components.available()*2/5);value.setGravity(Gravity.END);
+            ui.addSpace(pair,value,11);
             ui.place(box,pair,14);
             ui.place(box,ui.meter(metric.optDouble("progress",0),metric.optInt("tone")),7);
         }
@@ -118,6 +133,11 @@ final class TermViews {
         if(group!=null)while(group.getChildCount()<cols){LinearLayout.LayoutParams p=ui.flex(1);p.leftMargin=dp(8);group.addView(new Space(ctx),p);}
         return column;
     }
+    private void centeredAction(LinearLayout parent,String label,String action,String glyph,boolean primary){
+        TextView control=ui.pill(label,action,primary);Glyph.prefix(control,glyph,dp(17),dp(6));
+        LinearLayout.LayoutParams p=params(WRAP_CONTENT,WRAP_CONTENT);p.gravity=Gravity.CENTER_HORIZONTAL;p.topMargin=dp(15);
+        parent.addView(control,p);
+    }
     View dayPane(JSONObject model,JSONObject board){
         ScrollView scroll=new ScrollView(ctx);scroll.setVerticalScrollBarEnabled(false);
         LinearLayout root=ui.column();root.setPadding(dp(1),dp(4),dp(16),dp(16));
@@ -150,7 +170,9 @@ final class TermViews {
             if(!v.optString("place").isEmpty())ui.place(col,label(v.optString("place"),14,ui.front(tone),false),6);
             if(!v.optString("teacher").isEmpty())ui.place(col,label(v.optString("teacher"),13,ui.muted,false),5);
             tile.addView(col,ui.flex(WRAP_CONTENT));
-            tile.addView(label("›",22,ui.front(tone),false));ui.tap(tile,v.optString("action"));
+            if(v.optString("editAction").isEmpty())tile.addView(label("›",22,ui.front(tone),false));
+            else ui.addSpace(tile,ui.editEvent(v),6);
+            ui.tap(tile,v.optString("action"));
             ui.place(pane,tile,11);
         }
         separator(pane,19);
@@ -167,13 +189,13 @@ final class TermViews {
             if(i==11)cell.setVisibility(View.INVISIBLE);
             LinearLayout.LayoutParams p=ui.flex(dp(33));if(i%6!=0)p.leftMargin=dp(5);line.addView(cell,p);
         }
-        ui.place(pane,ui.pill("找空闲教室","study:classroom",false),16);
+        centeredAction(pane,"找空闲教室","study:classroom","school",false);
         root.addView(pane,params(MATCH_PARENT,WRAP_CONTENT));
         LinearLayout graph=ui.column();ui.surface(graph,23);ui.pad(graph,17,17);
-        graph.addView(label("本周课量",16,ui.ink,true));
+        graph.addView(label("本周每天的上课节数",16,ui.ink,true));
         ui.place(graph,loadMeter(board.optJSONArray("load"),false,false),12);
         ui.place(root,graph,14);
-        if(model.optBoolean("demo"))ui.place(root,ui.pill("登录教务","syncMain",true),14);
+        if(model.optBoolean("demo"))centeredAction(root,"登录教务","syncMain","lock-keyhole",true);
         scroll.addView(root);return scroll;
     }
 }

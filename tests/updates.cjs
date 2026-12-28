@@ -31,18 +31,26 @@ test('版本和设备声明在项目、更新器与两端安装包中一致',()=
  a.ok(src('ios/Guanke.xcodeproj/project.pbxproj').includes('TARGETED_DEVICE_FAMILY = "1,2"'))
  a.ok(src('web/app.js').includes('莞课 '+U.version))
 })
-test('后台检查只读取公开版本，下载必须由用户触发，成功后不重复检查',()=>{
- const jobs=[],saved=new Map(),timer=[]
+test('每次冷启动检查一次，恢复联网与返回前台不轮询，只有主动操作能下载',()=>{
+ const jobs=[],saved=new Map()
  const load=()=>{
-  const g={document:{hidden:false,addEventListener(){}},addEventListener(){},navigator:{onLine:true},GuankeDevice:{release:s=>jobs.push(JSON.parse(s))},modal:'',tab:'table',GKLink:{isBusy:()=>false},toast(){},
-   localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},clearTimeout(){},setTimeout:f=>timer.push(f),setInterval(){}}
-  vm.createContext(g);vm.runInContext(src('web/update.js'),g);g.GKUpdate.init();timer.pop()()
+  const events=new Map(),timers=[]
+  const register=(name,fn)=>events.set(name,fn)
+  const g={document:{hidden:false,addEventListener:register},addEventListener:register,navigator:{onLine:true},GuankeDevice:{release:s=>jobs.push(JSON.parse(s))},modal:'',tab:'table',GKLink:{isBusy:()=>false},toast(){},
+   localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},clearTimeout(){},setTimeout:(fn,ms)=>timers.push({fn,ms}),setInterval:()=>a.fail('不得轮询')}
+  vm.createContext(g);vm.runInContext(src('web/update.js'),g);g.GKUpdate.init();g.GKUpdate.init()
+  a.equal(timers.length,1)
+  const launch=timers.shift()
+  launch.fn();launch.fn()
+  a.equal(events.size,0)
   return g
  }
  const g=load();a.deepEqual(jobs,[{cmd:'check',id:1}])
- g.gkRelease({type:'metadata',release:release('3.3.0')})
+ g.gkRelease({type:'metadata',origin:'gitee',release:release('3.3.0')})
  a.match(g.GKUpdate.summary(),/3\.3\.0/)
- const again=load();a.equal(jobs.length,1);a.match(again.GKUpdate.summary(),/3\.3\.0/)
+ const again=load();a.equal(jobs.length,2)
+ again.gkRelease({type:'metadata',origin:'gitee',release:release('3.3.0')})
+ a.match(again.GKUpdate.summary(),/3\.3\.0/);a.ok(jobs.every(x=>x.cmd==='check'))
  a.doesNotMatch([...saved.values()].join(''),/cookie|student|grade|teacher|course|password/i)
 })
 test('Android 安装器校验应用标识、递增版本、文件摘要及签名，iOS 仅分享未签名文件',()=>{

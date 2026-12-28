@@ -48,6 +48,7 @@ async function test(engine){
    if(c.cmd==='reveal'){prompt=false;await site.goto(F.home);return deliver(c,{type:'trusted'})}
    if(c.cmd==='finish'){job='';return}
    if(c.cmd==='poll'){
+    if(mode==='pending')return deliver(c,{type:'wait'})
     if(new URL(site.url()).hostname==='auth.dgut.edu.cn')return deliver(c,{type:'login'})
     const reply=await site.evaluate(script+'('+JSON.stringify(c)+')')
     return deliver(c,reply)
@@ -132,8 +133,12 @@ async function test(engine){
   mode='mismatch';await tap('partRefresh');await wait('.note.warn')
   assert.match(await visibleText(),/记录发生变化/)
   await tap('partsBack');await wait('.gradeRow')
-  await tap('studyClear');mode='normal'
-  await tap('study:grade');await tap('studyCancel')
+  // Hold the simulated school reply until cancellation. A fast local page
+  // can otherwise finish during the system sheet's entrance animation.
+  await tap('studyClear');mode='pending'
+  await tap('study:grade')
+  assert.equal(await panel.evaluate(()=>GKLink.isBusy()),true)
+  await tap('studyCancel');mode='normal'
   assert.equal(await panel.evaluate(()=>GKLink.isBusy()),false)
   const disk=await panel.evaluate(()=>localStorage.getItem('guanke-local-1'))
   assert.doesNotMatch(disk,/FORBIDDEN|请假|建筑与摄影|西楼 D|素描基础|模拟课程29|技能成绩|"score":/)

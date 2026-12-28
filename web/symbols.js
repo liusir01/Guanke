@@ -15,7 +15,10 @@ window.GKSymbols=(()=>{
   notes:'notebook-text note.text',rule:'book-text text.book.closed',detail:'book-open book',edit:'square-pen pencil',editEvent:'pencil pencil',
   skip:'calendar-x-2 calendar.badge.minus',undo:'undo-2 arrow.uturn.backward',toggleWeek:'calendar-check calendar',
   preset:'list-checks checklist',color:'palette paintpalette',days:'calendar-days calendar',launch:'panels-top-left rectangle.on.rectangle',
-  remove:'x trash',delTerm:'calendar-x-2 trash',delCourse:'x trash',delEvent:'calendar-minus-2 trash',
+  remove:'trash-2 trash',delTerm:'calendar-x-2 trash',delCourse:'trash-2 trash',delEvent:'calendar-minus-2 trash',
+  cancelDelete:'x xmark',pinWidget:'plus plus.circle',shareImage:'share-2 square.and.arrow.up',dataTools:'folder-open folder',
+  'schoolGroup:classes':'calendar-days calendar','schoolGroup:enrollment':'clipboard-list list.clipboard',
+  'schoolGroup:graduation':'graduation-cap graduationcap','schoolGroup:campus':'university building.columns',
   close:'x xmark',pick:'folder-open folder',import:'file-up square.and.arrow.down',export:'calendar-clock calendar.badge.plus',
   backup:'file-down externaldrive',paste:'clipboard-list doc.on.clipboard',copy:'copy doc.on.doc',widget:'layout-grid square.grid.2x2',
   freeDay:'calendar-days calendar',freeSlot:'clock clock',freeMove:'calendar-days calendar',freeOpen:'list list.bullet',freeRoom:'school building.2',freeEvent:'calendar-plus calendar.badge.plus',
@@ -48,7 +51,8 @@ window.GKSymbols=(()=>{
   result:'clipboard-check checkmark.rectangle',inclass:'clipboard-pen-line pencil.and.list.clipboard',level:'medal medal',
   teach:'presentation rectangle.on.rectangle',list:'calendar-search magnifyingglass',
   'theme:light':'sun sun.max','theme:dark':'moon moon','theme:auto':'monitor circle.lefthalf.filled',
-  'filter:next':'clock clock','filter:exams':'award doc.text','filter:other':'pencil pencil','filter:all':'calendar-range calendar',
+  'filter:plans':'calendar-plus calendar.badge.plus','filter:exams':'award doc.text','filter:tasks':'notebook-text notebook','filter:courses':'book-open book',
+  agendaPast:'clock clock.arrow.circlepath',
   'view:day':'list list.bullet','view:week':'calendar-days calendar',
   field:'pencil pencil',search:'search magnifyingglass',select:'list-filter line.3.horizontal.decrease.circle',checkbox:'square-check-big checkmark.square',
   date:'calendar-days calendar',time:'clock clock',number:'calculator number',reset:'rotate-ccw arrow.counterclockwise',
@@ -83,6 +87,7 @@ window.GKSymbols=(()=>{
    if(r.type==='metric')pair='book-open book'
    if(a==='nativeExpand')pair=r.type==='inline'?'info info.circle':'book-open book'
    if(a==='close'&&r.title==='完成')pair='check checkmark'
+   if(a==='remove')pair=window.GKIcons['trash-2']?'trash-2 trash':'calendar-x-2 trash'
    if(a==='service'||a==='live'){
     const service=GKServices.find(x=>x[0]===b)
     if(service)pair=icons[b]||service[4]+' '+(serviceSymbols[b]||'doc.text')

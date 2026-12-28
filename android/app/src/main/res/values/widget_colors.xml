@@ -1,0 +1,9 @@
+<resources>
+    <color name="widget_start">#F9FCFF</color>
+    <color name="widget_end">#DDEEFF</color>
+    <color name="widget_accent">#1355A7</color>
+    <color name="widget_ink">#122847</color>
+    <color name="widget_muted">#365273</color>
+    <color name="widget_wash">#D8EAFE</color>
+    <color name="widget_line">#B8D7F9</color>
+</resources>

@@ -88,8 +88,9 @@ function visibleParts(parts){
  // A genuine zero mark must remain visible unless the component is explicitly
  // weighted at zero. Do not use parseFloat on a partially understood weight.
  return parts.map(({name,score,weight})=>{
-  const label=clean(weight).normalize('NFKC').replace(/[\s]+/g,'')
-   .replace(/^(?:成绩|分数|考核)?(?:占比|权重|比例|比重|占总评比例)[:=]?/,'')
+  const label=clean(weight).normalize('NFKC').replace(/\s+/g,'')
+   .replace(/^\((.+)\)$/,'$1')
+   .replace(/^(?:成绩|分数|考核)?(?:占比|权重|比例|比重|占总评比例)(?:\(%\))?[:=]?/,'')
    .replace(/\(([%‰])\)$/,'$1').replace(/^\((.+)\)$/,'$1')
   return {name,score:clean(score),weight:clean(label)}
  }).filter(({score,weight})=>
@@ -100,16 +101,30 @@ function matchesGrade(result,row,index){
   result.term===row.term&&result.code===(row.code||'')&&result.score===row.score&&
   !(num(result.total)!=null&&num(row.score)!=null&&num(result.total)!==num(row.score))
 }
-function metrics(rows){
- let points=0,pointCredits=0,marks=0,markCredits=0,pointRows=0,markRows=0,credits=0
- for(const r of rows){
-  const c=num(r.credit),g=num(r.points),s=num(r.score)
-  if(!c)continue
+// DGUT 学籍管理规定第 26、27 条 https://jwb.dgut.edu.cn/info/1211/33201.htm
+// The grade list only covers published courses. Never infer a missing point
+// from a mark, an admission year, or a qualitative label.
+const normalized=v=>gradeText(v).normalize('NFKC').replace(/\s+/g,'')
+const validPoint=p=>p!=null&&p<=5
+function gradeValues(row){
+ const credit=num(row.credit),p=num(row.points),s=num(row.score)
+ const points=validPoint(p)?p:null,mark=s!=null&&s<=100?s:null
+ return {credit,points,mark,creditPoint:credit&&points!=null?credit*points:null}
+}
+function totals(values){
+ let total=0,pointCredits=0,marks=0,markCredits=0,pointRows=0,markRows=0,credits=0,sum=0
+ for(const {credit:c,creditPoint,mark,reason} of values){
+  if(!c||reason)continue
   credits+=c
-  if(g!=null&&g<=10){pointCredits+=c;points+=c*g;pointRows++}
-  if(s!=null&&s<=100){markCredits+=c;marks+=s*c;markRows++}
+  if(creditPoint!=null){pointCredits+=c;total+=creditPoint;pointRows++}
+  if(mark!=null){markCredits+=c;marks+=mark*c;markRows++;sum+=mark}
  }
- return {credits,pointCredits,pointRows,markCredits,markRows,weighted:markCredits?marks/markCredits:null,gpa:pointCredits?points/pointCredits:null}
+ return {credits,pointCredits,pointRows,markCredits,markRows,weighted:markCredits?marks/markCredits:null,
+  gpa:pointCredits?total/pointCredits:null,total,average:markRows?sum/markRows:null}
+}
+function metrics(rows){
+ const {total,average,...summary}=totals(gradeEntries(rows))
+ return summary
 }
 function examSlot(raw){
  const s=String(raw||'').replace(/：/g,':').replace(/\s+/g,' ').trim()
@@ -155,41 +170,81 @@ function search(rows,q,index){
   return keys.every(x=>combined.includes(x))
  })
 }
-// This is a personal estimate. A transcript is not a cohort distribution.
-// Exclude ambiguous retakes instead of guessing which attempt is effective.
-function gradeProfiles(records){
- const groups=['必修','专业选修','必修与专业选修'].map(title=>({title,rows:[]}))
- const all={title:'全部课程',rows:[]}
- const courseCount=new Map()
- for(const r of records){
-  const code=(r.code||'').trim()
-  if(code)courseCount.set(code,(courseCount.get(code)||0)+1)
+// Attribute and nature are separate columns. "选修" alone does not identify
+// an elective family. Preserve narrower labels, especially 限选 and 任选.
+const uniqueLabels=a=>[...new Set(a.map(normalized).filter(x=>x&&!/^(?:[-—/]+|无|暂无|未分类)$/.test(x)))]
+function gradeCategory(r){
+ const labels=uniqueLabels([r.attribute,r.category])
+ const words=labels.map(x=>x.replace(/(?:课程|课)$/,''))
+ const required=words.some(x=>/必修$/.test(x))
+ const elective=/选修|任选|限选|专选|公选|通选/
+ const general=uniqueLabels([r.elective])[0]
+ if(required&&words.some(x=>elective.test(x)))return {title:labels.join(' · '),family:'conflict'}
+ if(required)return {title:'必修',family:'required'}
+ const mode=words.join(' ').match(/限定选修|任意选修|限选|任选/)?.[0]||'选修'
+ const explicit=words.filter(x=>elective.test(x)&&!['选修','限选','任选','限定选修','任意选修'].includes(x))
+ let title=explicit.find(x=>/限选|任选|限定选修|任意选修/.test(x))||explicit[0]||''
+ if(title==='专选')title='专业'+mode
+ if(title==='公选')title='公共'+mode
+ if(title==='通选')title='通识'+mode
+ if(mode!=='选修'&&/选修$/.test(title)&&!/限定选修|任意选修/.test(title))title=title.slice(0,-2)+mode
+ if(!title&&words.some(x=>elective.test(x))){
+  const domain=words.find(x=>!elective.test(x))
+  const prefix=normalized(r.name).match(/^\((面授公选|网络公选|线上公选|公共选修|混合公选|公选)\)/)?.[1]
+  if(domain)title=domain+mode
+  else if(prefix)title=prefix==='公选'?'公共选修':prefix
+  else title=general?'通识选修':mode
  }
- let uncertain=0,omitted=0
- for(const r of records){
-  const words=[r.attribute,r.category].map(x=>String(x||'').normalize('NFKC').trim())
-  const required=words.some(t=>/^(?:(?:公共|专业|学科|通识|专业基础|公共基础|实践|基础|核心|教育))?必修(?:课|课程)?$/.test(t))
-  const elective=words.some(t=>/^(?:专业(?:任选|限选|选修)|专选)(?:课|课程)?$/.test(t))||
-   words.some(t=>/^(?:选修|任选|限选)(?:课|课程)?$/.test(t))&&words.some(t=>/^专业(?:基础)?(?:课|课程)?$/.test(t))
-  const code=(r.code||'').trim(),p=num(r.points)
-  const retake=gradeText(r.retake).normalize('NFKC')
-  if(code&&courseCount.get(code)>1||/原始|无效|作废|不计|待定|未公布|免修|缓考|重修|补考/.test([r.flag,r.score,r.examType].join(' '))||
-     (/[0-9\u4e00-\u9fa5]/.test(retake)&&!/^(?:否|无|无补重修|正常|0)$/.test(retake))||!num(r.credit)||p==null||p>10){
-   omitted++
-   if(required||elective)uncertain++
-   continue
-  }
-  // Include published GPAs for qualitative marks and public electives.
-  // Marks and grade points never substitute for one another.
-  all.rows.push(r)
-  if(!required&&!elective)continue
-  if(required===elective){uncertain++;continue}
-  groups[required?0:1].rows.push(r);groups[2].rows.push(r)
- }
- const aggregate=g=>({title:g.title,count:g.rows.length,...metrics(g.rows),
-  total:g.rows.reduce((a,r)=>a+num(r.credit)*num(r.points),0)})
- return {groups:groups.map(aggregate),uncertain,all:aggregate(all),omitted}
+ if(!title)title=labels.join(' · ')||(general?'通识选修':'未注明类别')
+ if(general&&!title.includes(general))title+=' · '+general
+ const family=/^专业(?:方向|基础|拓展)?(?:选修|任选|限选|限定选修|任意选修)/.test(title)?'major':'other'
+ return {title,family}
 }
-const api={gradeProfiles,kinds,academic,validChoices,valid,partsValid,visibleParts,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
+function exclusion(r){
+ const flags=normalized([r.flag,r.score,r.examType].join(' '))
+ if(/原始成绩|无效|作废|不计入|不计绩点/.test(flags))return '不计入的记录'
+ if(/待定|未公布|待公布|未录入|免修/.test(flags)||normalized(r.score)==='缓考')return '暂无有效成绩'
+ if([r.attribute,r.category,r.flag,r.method].some(x=>/^(?:自学(?:课程|课)?|课外学分(?:课程)?)$/.test(normalized(x))))return '自学课程或课外学分'
+ if(!num(r.credit))return '缺少有效学分'
+ return ''
+}
+// Resolve duplicate course codes across the entire snapshot before applying
+// a semester/search filter. A deliberate manual exclusion can resolve a tie.
+function gradeEntries(records){
+ const counts=new Map()
+ const entries=records.map(row=>{
+  const code=normalized(row.code),reason=exclusion(row)
+  if(code&&!reason)counts.set(code,(counts.get(code)||0)+1)
+  return {row,code,reason,...gradeCategory(row),...gradeValues(row)}
+ })
+ for(const e of entries){
+  if(!e.reason&&counts.get(e.code)>1)e.reason='同一课程有多次成绩'
+ }
+ return entries
+}
+function gradeSummary(title,entries){
+ const stats=totals(entries)
+ return {title,...stats,count:stats.pointRows,entries,omitted:entries.length-stats.pointRows}
+}
+function gradeGroups(entries,key){
+ const groups=new Map()
+ for(const e of entries){
+  const label=key(e)
+  if(!groups.has(label))groups.set(label,[])
+  groups.get(label).push(e)
+ }
+ return Array.from(groups,([label,items])=>gradeSummary(label,items))
+}
+function gradeProfiles(records){return analyzeGrades(gradeEntries(records))}
+function analyzeGrades(entries){
+ const required=entries.filter(e=>e.family==='required'),major=entries.filter(e=>e.family==='major')
+ const groups=[gradeSummary('必修',required),gradeSummary('专业选修',major),gradeSummary('必修与专业选修',required.concat(major))]
+ const all=gradeSummary('全部课程',entries)
+ const uncertain=groups[2].omitted+entries.filter(e=>e.family==='conflict').length
+ const categories=gradeGroups(entries,e=>e.title)
+ const terms=gradeGroups(entries,e=>e.row.term||'未注明学期').sort((a,b)=>a.title.localeCompare(b.title,'zh-CN',{numeric:true}))
+ return {groups,uncertain,all,omitted:all.omitted,categories,terms}
+}
+const api={gradeProfiles,analyzeGrades,gradeEntries,gradeCategory,gradeValues,gradeSummary,gradeGroups,kinds,academic,validChoices,valid,partsValid,visibleParts,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
 if(typeof module!=='undefined')module.exports=api;else root.GKStudy=api
 })(globalThis)

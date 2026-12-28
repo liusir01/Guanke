@@ -76,6 +76,12 @@ async function test(engine){
   const starts=async()=>p.evaluate(()=>calls.filter(c=>c.cmd==='start'))
   async function read(action,phase,expectations={}){
    const before=(await starts()).length
+   if(action.startsWith('study:')){
+    assert.ok(!(await model()).modal,'start from school home')
+    assert.ok(!(await nodes()).some(r=>r.action===action),'no duplicate on home')
+    await tap('schoolGroup:graduation')
+    assert.equal((await model()).modal.title,'学籍与毕业')
+   }
    await tap(action)
    const history=await starts();assert.equal(history.length,before+1)
    const req=history.at(-1);assert.equal(req.phase,phase)

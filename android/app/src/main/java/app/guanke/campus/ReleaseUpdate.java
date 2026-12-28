@@ -26,8 +26,9 @@ final class ReleaseUpdate {
     // Store only route indices. No account, URL tokens or package data.
     private SharedPreferences routes(){return activity.getSharedPreferences("release-routes",Context.MODE_PRIVATE);}
     private ReleaseSources.Release latest(ReleaseSources.Target expected)throws Exception{
-        ReleaseSources.Release release=sources.latest(routes().getInt("backup",1),expected);
-        if(release.source!=0)routes().edit().putInt("backup",release.source).apply();
+        String installed=activity.getPackageManager().getPackageInfo(activity.getPackageName(),0).versionName;
+        ReleaseSources.Release release=sources.latest(routes().getInt("backup",1),expected,installed);
+        if(release.source==1||release.source==2)routes().edit().putInt("backup",release.source).apply();
         return release;
     }
     private static String hex(byte[] bytes){
@@ -65,6 +66,7 @@ final class ReleaseUpdate {
         if(!requested.matches(apk))return "verify";
         int last=routes().getInt("apk",0);
         Set<Integer> order=new LinkedHashSet<>();
+        order.add(ReleaseSources.GITEE);
         if(last>=0&&last<=2)order.add(last);
         order.add(0);
         if(metadata.source==1)order.add(2);
@@ -122,7 +124,7 @@ final class ReleaseUpdate {
                     if("check".equals(cmd)){
                         ReleaseSources.Release release=latest(null);
                         reply.put("release",release.clean).put("type","metadata")
-                            .put("origin",release.source==0?"github":"snapshot");
+                            .put("origin",release.source==ReleaseSources.GITEE?"gitee":release.source==0?"github":"snapshot");
                     }
                     else reply.put("type",download(cfg));
                 }catch(Exception failure){

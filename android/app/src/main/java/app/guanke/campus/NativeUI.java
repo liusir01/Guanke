@@ -141,7 +141,17 @@ final class NativeUI extends FrameLayout {
     void pad(View v,int h,int vertical){v.setPadding(dp(h),dp(vertical),dp(h),dp(vertical));}
     boolean night(){return dark;}
     boolean motion(){return ValueAnimator.areAnimatorsEnabled();}
-    void send(String action){if(!destroyed&&action!=null&&!action.isEmpty())host.event("do",action,"");}
+    void send(String action){
+        if(destroyed||action==null||action.isEmpty())return;
+        if("widget".equals(action)||"pinWidget".equals(action)){
+            if(ScheduleWidget.requestPin(host))return;
+            if("pinWidget".equals(action)){
+                notice("请长按桌面空白处，在小组件中找到「莞课 · 下一项」");
+                return;
+            }
+        }
+        host.event("do",action,"");
+    }
     void field(int id,String value){if(!destroyed)host.event("field",Integer.toString(id),value);}
     void tap(View v,String action){
         if(action==null||action.isEmpty())return;
@@ -166,6 +176,7 @@ final class NativeUI extends FrameLayout {
     ImageView roundControl(String name,String action,String description,float size){
         ImageView b=Glyph.icon(this,name,blue,size);
         int inset=dp((44-size)/2);b.setPadding(inset,inset,inset,inset);
+        b.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         b.setContentDescription(description);b.setBackground(new GlassMaterial.Shell(this,22,false));
         b.setMinimumWidth(dp(44));b.setMinimumHeight(dp(44));tap(b,action);return b;
     }
@@ -226,7 +237,8 @@ final class NativeUI extends FrameLayout {
         if(changedTheme)colors(!dark);
         String tab=model.optString("tab","table");
         JSONObject modal=model.optJSONObject("modal");
-        String id=tab+"|"+model.optString("title")+"|"+model.optString("sub")+"|"+model.optString("week")+"|"+model.optString("rows");
+        String id=tab+"|"+model.optString("title")+"|"+model.optString("sub")+"|"+model.optString("action")
+            +"|"+model.optString("actionLabel")+"|"+model.optString("week")+"|"+model.optString("rows");
         if(!changedTheme&&!id.equals(signature)&&updateInspector(before,model))signature=id;
         if(!id.equals(signature)||changedTheme){
             int prev=Arrays.asList(tabs).indexOf(active),now=Arrays.asList(tabs).indexOf(tab);
@@ -315,23 +327,28 @@ final class NativeUI extends FrameLayout {
         }else top.addView(lead,flex(wk==null?-2:dp(51)));
         if(wk!=null){
             if(wk.optBoolean("canToday")&&safeWidth()>dp(406))top.addView(roundControl("calendar-clock","today","回到今天",19),lp(dp(44),dp(44)));
-            LinearLayout mode=row();surface(mode,24);mode.setPadding(dp(3),dp(3),dp(3),dp(3));
-            for(String v:new String[]{"周","日"}){
-                boolean daily="日".equals(v),chosen=wk.optBoolean("daily")==daily;
-                ImageView b=Glyph.icon(this,daily?"list":"columns-3",chosen?blue:muted,18);pad(b,narrow?7:9,9);
-                if(chosen)b.setBackground(new GlassMaterial.Shell(this,20,false));
-                b.setSelected(chosen);b.setContentDescription(daily?"日课表":"周课表");
-                tap(b,daily?"view:day":"view:week");mode.addView(b,lp(dp(narrow?33:40),dp(38)));
-            }
+            boolean daily=wk.optBoolean("daily");
+            String modeName=daily?"日课表":"周课表",target=daily?"周课表":"日课表";
+            TextView mode=pill(modeName,daily?"view:week":"view:day",false);
+            mode.setMinHeight(dp(44));mode.setTextSize(13);
+            mode.setContentDescription("当前是"+modeName+"，切换到"+target);
+            mode.setTooltipText("切换到"+target);
+            if(!narrow&&getResources().getConfiguration().fontScale<=1.25f)
+                Glyph.prefix(mode,daily?"list":"columns-3",dp(17),dp(6));
+            pad(mode,narrow?10:12,6);
             addSpace(top,mode,7);
             ImageView sync=roundControl(wk.optBoolean("busy")?"hourglass":"refresh-cw","syncMain",
                 wk.optBoolean("busy")?"查看同步进度":"手动同步课表和调停课",19);
             addSpace(top,sync,6);
             ImageView more=roundControl("settings-2","tableMenu","更多课表操作",22);
             more.setColorFilter(ink);addSpace(top,more,6);
-        }else{
-            TextView b=pill(tab.equals("school")?"学校原站":tab.equals("agenda")?"添加":"外观",model.optString("action"),false);
-            Glyph.prefix(b,model.optString("glyph","settings-2"),dp(17),dp(6));top.addView(b);
+        }else if(!model.optString("action").isEmpty()){
+            String fallback=tab.equals("school")?"教务系统":tab.equals("agenda")?"添加日程":"设置";
+            TextView b=pill(model.optString("actionLabel",fallback),model.optString("action"),false);
+            b.setMaxWidth(Math.max(dp(106),safeWidth()/2));b.setMinHeight(dp(44));
+            String action=model.optString("action");
+            String glyph=action.equals("allServices")?"search":tab.equals("agenda")?"plus":model.optString("glyph","settings-2");
+            Glyph.prefix(b,glyph,dp(17),dp(6));top.addView(b);
         }
         outer.addView(top,lp(-1,-2));
         if(tab.equals("agenda")){
@@ -412,7 +429,12 @@ final class NativeUI extends FrameLayout {
         if(rows==null)return;
         for(int i=0;i<rows.length();i++){
             JSONObject r=rows.optJSONObject(i);if(r==null)continue;
-            if(fitsFieldPair(r,rows.optJSONObject(i+1))){
+            JSONObject next=rows.optJSONObject(i+1);
+            if(next!=null&&("primary".equals(r.optString("type"))&&"danger".equals(next.optString("type"))
+                    ||"danger".equals(r.optString("type"))&&"primary".equals(next.optString("type")))){
+                place(layout,components.actions(new JSONArray().put(r).put(next)),12);i++;continue;
+            }
+            if(fitsFieldPair(r,next)){
                 LinearLayout pair=row();pair.setGravity(Gravity.TOP);pair.setBaselineAligned(false);
                 pair.addView(input(r),flex(-2));
                 LinearLayout.LayoutParams right=flex(-2);right.leftMargin=dp(10);
@@ -484,11 +506,10 @@ final class NativeUI extends FrameLayout {
             case "classHero":return classHero(data);
             case "facts":return facts(data);
             case "field":return input(data);
-            case "tiles":case "tools":case "picks":case "stats":case "strip":return choices(data);
-            case "primary":{TextView b=pill(title,action,true);b.setMinHeight(dp(49));b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-                pad(b,19,13);Glyph.prefix(b,data.optString("glyph"),dp(20),dp(10));return b;}
-            case "danger":{TextView b=pill(title,action,false);b.setTextColor(dark?0xffffa19c:0xffa61d36);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-                Glyph.prefix(b,data.optString("glyph"),dp(18),dp(10));return b;}
+            case "stats":return studyRows.summary(data);
+            case "tiles":case "tools":case "picks":case "strip":return choices(data);
+            case "actions":return components.actions(data.optJSONArray("choices"));
+            case "primary":case "danger":return components.actions(new JSONArray().put(data));
             case "heading":{
                 TextView h=bounded(title,16,ink,true,3);pad(h,5,3);
                 Glyph.prefix(h,data.optString("glyph","bookmark"),dp(18),dp(7));
@@ -512,20 +533,35 @@ final class NativeUI extends FrameLayout {
             View symbol=part||metric?Glyph.icon(this,data.optString("glyph","book-open"),statusInk(data,blue),size):Glyph.tile(this,data,tone,size);
             LinearLayout.LayoutParams p=lp(dp(size),dp(size));p.rightMargin=dp(part||metric?8:11);line.addView(symbol,p);
         }
-        line.addView(titleBlock(title,sub,metric?17:15),flex(-2));
+        if(metric){
+            LinearLayout copy=column();
+            copy.addView(label(title,16,ink,true,Gravity.START),lp(-1,-2));
+            if(!sub.isEmpty()){
+                TextView details=label(sub,12.5f,muted,false,Gravity.START);
+                details.setLineSpacing(dp(2),1);place(copy,details,5);
+            }
+            line.addView(copy,flex(-2));
+        }else line.addView(titleBlock(title,sub,15),flex(-2));
         if(!value.isEmpty()){
             int signal=statusInk(data,blue);boolean tagged=data.optInt("signal",-1)>=0;
             TextView t=bounded(value,tagged&&metric&&value.length()>3?14:metric||part?19:13,signal,true,2);
             if(tagged&&!part){t.setBackground(round(alpha(signal,dark?24:18),13,0));pad(t,8,4);}
             t.setMaxWidth(dp(110));addSpace(line,t,6);
         }
-        if(!action.isEmpty()&&!part){
+        if(!data.optString("editAction").isEmpty()){
+            addSpace(line,editEvent(data),6);
+        }else if(!action.isEmpty()&&!part){
             String direction=action.startsWith("nativeExpand:")?(data.optBoolean("open")?"chevron-up":"chevron-down"):"chevron-right";
             ImageView arrow=Glyph.icon(this,direction,muted,15);
             LinearLayout.LayoutParams next=lp(dp(16),dp(16));next.leftMargin=dp(7);line.addView(arrow,next);
         }
         if(part&&data.optDouble("progress",-1)>=0)place(wrapper,meter(data.optDouble("progress"),3),11);
         wrapper.setMinimumHeight(dp(49));tap(wrapper,action);return wrapper;
+    }
+    ImageView editEvent(JSONObject data){
+        ImageView edit=roundControl("square-pen",data.optString("editAction"),"编辑日程，"+data.optString("title"),18);
+        edit.setBackground(round(alpha(blue,dark?24:15),22,0));edit.setTooltipText("编辑日程");
+        return edit;
     }
     View meter(double progress,int tone){
         FrameLayout l=new FrameLayout(host);l.setBackground(round(fieldBg,5,0));
@@ -541,7 +577,16 @@ final class NativeUI extends FrameLayout {
         boolean commands=type.equals("commands");
         int width=sheet!=null?components.available():safeWidth();
         boolean readable=getResources().getConfiguration().fontScale>1.22f;
-        int columns=commands?(width>=dp(315)&&!readable?2:1):large?(width>=dp(720)?4:2):tiny?Math.min(choices.length(),readable?2:width>=dp(800)?8:choices.length()==6?3:width<dp(320)?(choices.length()%2==0?2:3):4):picks?5:Math.min(choices.length(),readable?2:stats?4:choices.length()==6?3:4);
+        int count=choices.length(),columns;
+        if(commands)columns=width>=dp(265)&&!readable?2:1;
+        else if(large)columns=Math.min(count,width>=dp(720)&&!readable?4:2);
+        else if(tiny)columns=Math.min(count,readable?2:count==6?3:width>=dp(800)?8:width<dp(320)&&count%2==0?2:4);
+        else if(picks)columns=readable?3:5;
+        else columns=Math.min(count,readable?2:count==6?3:4);
+        String first=choices.optJSONObject(0).optString("action");
+        boolean colors=picks&&first.startsWith("color:"),weeks=picks&&first.startsWith("toggleWeek:");
+        if(colors)columns=width>=dp(360)?8:4;
+        if(weeks)columns=readable?4:width>=dp(400)?7:5;
         LinearLayout box=column();
         if(!large&&!commands){
             if(stats&&data.optBoolean("emphasis")){
@@ -558,6 +603,7 @@ final class NativeUI extends FrameLayout {
             LinearLayout cell=column();cell.setGravity(large?Gravity.START|Gravity.CENTER_VERTICAL:Gravity.CENTER);
             if(commands){
                 cell.setGravity(Gravity.START);cell.setBackground(new GlassMaterial.Shell(this,19,false));pad(cell,12,11);
+                cell.setMinimumHeight(dp(52));cell.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
                 TextView main=bounded(title,14,ink,true,3);
                 Glyph.prefix(main,r.optString("glyph"),dp(19),dp(6));cell.addView(main,lp(-1,-2));
                 if(!sub.isEmpty())place(cell,bounded(sub,11,muted,false,2),5);
@@ -566,9 +612,21 @@ final class NativeUI extends FrameLayout {
                 else pad(cell,2,7);
                 int size=large?39:37;ImageView icon=Glyph.tile(this,r,tone,size);
                 cell.addView(icon,lp(dp(size),dp(size)));
-                TextView label=bounded(title,large?16:12.5f,ink,large,large?1:2);
+                TextView label=bounded(title,large?16:12.5f,ink,large,2);
                 if(!large)label.setGravity(Gravity.CENTER);place(cell,label,large?8:6);
                 if(large&&!sub.isEmpty())place(cell,bounded(sub,12,muted,false,2),4);
+            }else if(colors){
+                ImageView swatch=new ImageView(host);
+                swatch.setBackground(round(tint(tone),17,on?ink:0));
+                if(on){swatch.setImageDrawable(Glyph.from(host,"check",Color.WHITE,dp(20)));pad(swatch,6,6);}
+                cell.addView(swatch,lp(dp(32),dp(32)));
+                String[] labels={"蓝色","青绿","橙色","紫色","粉色","湖蓝","草绿","金色"};
+                cell.setContentDescription(labels[Math.floorMod(tone,labels.length)]);cell.setSelected(on);cell.setMinimumHeight(dp(44));
+            }else if(weeks){
+                TextView week=label(title,14,on?Color.WHITE:ink,on,Gravity.CENTER);
+                week.setBackground(round(on?0xff155ccb:fieldBg,17,0));week.setMinHeight(dp(36));week.setMinWidth(dp(38));
+                cell.addView(week,lp(-2,-2));cell.setContentDescription("第 "+title+" 周");
+                cell.setSelected(on);cell.setMinimumHeight(dp(44));
             }else if(stats){
                 int color=statusInk(r,blue);
                 TextView number=label(r.optString("value"),20,color,true,Gravity.CENTER);
@@ -579,18 +637,18 @@ final class NativeUI extends FrameLayout {
                 cell.setContentDescription(title+"，"+r.optString("value"));
             }else{
                 if(on)cell.setBackground(new GlassMaterial.Shell(this,22,false));
-                boolean dot=code.startsWith("color:");
                 int tintColor=statusInk(r,on?blue:muted);
-                TextView t=label(title,dot?24:13,dot?tint(tone):tintColor,on,Gravity.CENTER);t.setMaxLines(2);
-                if(!dot){
+                TextView t=label(title,picks?12:13,tintColor,on,Gravity.CENTER);t.setMaxLines(2);
+                if(code.startsWith("preset:"))cell.addView(t,lp(-1,-2));
+                else{
                     ImageView symbol=Glyph.icon(this,r.optString("glyph"),tintColor,picks?14:17);
                     cell.addView(symbol,lp(dp(picks?14:17),dp(picks?14:17)));
                     place(cell,t,4);
-                }else cell.addView(t,lp(-1,-2));
+                }
                 cell.setSelected(on);cell.setMinimumHeight(dp(48));pad(cell,2,6);
             }
             tap(cell,code);
-            LinearLayout.LayoutParams param=flex(-2);
+            LinearLayout.LayoutParams param=flex(large||commands?-1:-2);
             if((large||commands)&&i%columns>0)param.leftMargin=dp(10);
             group.addView(cell,param);
         }
@@ -609,13 +667,29 @@ final class NativeUI extends FrameLayout {
         int id=f.optInt("id");String name=f.optString("title"),kind=f.optString("input"),value=f.optString("value");
         LinearLayout box=column();
         if(kind.equals("checkbox"))return components.formSwitch(f);
-        if(!name.isEmpty()&&!kind.equals("search")){TextView t=bounded(name,13,muted,false,2);pad(t,5,2);Glyph.prefix(t,f.optString("glyph"),dp(16),dp(6));box.addView(t);}
-        if(kind.equals("select")||kind.equals("date")||kind.equals("time")){
-            JSONArray opts=f.optJSONArray("choices");int pos=-1;String current=value;String[] labels=new String[opts==null?0:opts.length()];
-            for(int i=0;i<labels.length;i++){
-                JSONObject opt=opts.optJSONObject(i);labels[i]=opt.optString("title");if(opt.optBoolean("on")){pos=i;current=labels[i];}
+        if(!name.isEmpty()&&!kind.equals("search")){
+            TextView t=bounded(name,13,muted,false,2);pad(t,5,2);
+            String glyph=f.optString("glyph");
+            switch(f.optString("name")){
+                case "name":glyph="pencil-line";break;
+                case "kind":glyph="shapes";break;
+                case "day":glyph="calendar-range";break;
+                case "date":glyph="calendar-days";break;
+                case "first":case "begin":glyph="clock-3";break;
+                case "last":case "end":glyph="alarm-clock-check";break;
+                case "short":glyph="notebook-tabs";break;
+                case "teacher":glyph="user-round";break;
+                case "room":glyph="map-pin";break;
+                case "note":glyph="notebook-text";break;
             }
-            final int initial=pos;
+            Glyph.prefix(t,glyph,dp(16),dp(6));box.addView(t);
+        }
+        if(kind.equals("select")||kind.equals("date")||kind.equals("time")){
+            JSONArray opts=f.optJSONArray("choices");String current=value;
+            for(int i=0;opts!=null&&i<opts.length();i++){
+                JSONObject opt=opts.optJSONObject(i);
+                if(opt.optBoolean("on")){current=opt.optString("title");break;}
+            }
             TextView sel=label(current,15,ink,false,Gravity.START|Gravity.CENTER_VERTICAL);
             boolean paired=!f.optString("pair").isEmpty();
             sel.setCompoundDrawablesRelative(null,null,Glyph.from(host,"chevron-down",muted,dp(18)),null);
@@ -744,10 +818,11 @@ final class NativeUI extends FrameLayout {
             return;
         }
         studyRows.clear();
-        boolean parts=panel.optString("title").equals("成绩明细");
-        if(replace&&parts&&sheetScroll!=null)gradeScroll=sheetScroll.getScrollY();
-        int previous=sheetScroll!=null&&!replace?sheetScroll.getScrollY():
-            replace&&panelKey.contains("成绩明细")?gradeScroll:0;
+        String nextTitle=panel.optString("title");
+        boolean details=nextTitle.equals("成绩明细")||nextTitle.equals("成绩分析");
+        if(replace&&details&&sheetScroll!=null&&panelKey.contains("课程成绩"))gradeScroll=sheetScroll.getScrollY();
+        boolean returning=nextTitle.equals("课程成绩")&&(panelKey.contains("成绩明细")||panelKey.contains("成绩分析"));
+        int previous=sheetScroll!=null&&!replace?sheetScroll.getScrollY():replace&&returning?gradeScroll:0;
         View focused=findFocus();Object focus=focused instanceof EditText?focused.getTag():null;
         int cursor=focused instanceof EditText?((EditText)focused).getSelectionStart():-1;
         if(fresh||theme||sheetImage==null)sheetImage=GlassMaterial.capture(this);

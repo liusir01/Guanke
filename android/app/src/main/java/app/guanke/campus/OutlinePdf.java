@@ -15,34 +15,37 @@ final class OutlinePdf extends OutlineSheet {
     private final OutlineWord gallery;
     private final Zoom image;
     private final TextView progress;
-    private final ImageButton prev,next;
     private final Runnable failed;
-    private int serial,index;
-    private boolean closed;
+    private int serial,index,pageCount;
+    private boolean closed,loading;
     OutlinePdf(MainActivity app,File file,String title,ExecutorService work,Runnable original,Runnable failure){
         this(app,file,title,work,original,failure,null);
     }
     OutlinePdf(MainActivity app,File file,String title,ExecutorService work,Runnable original,Runnable failure,OutlineWord images){
-        super(app,title,images==null?"PDF · 双指缩放":"文档插图 · 双指缩放");
+        super(app,title,images==null?"左右滑动翻页 · 双指缩放":"左右滑动切换插图 · 双指缩放");
         gallery=images;
         queue=work;source=file;failed=failure;
-        action(bar,"external-link","用其他应用打开原件",v->original.run());
+        action(bar,"external-link","用其他应用打开文件",v->original.run());
         image=new Zoom();fill(image);
         LinearLayout footer=row();footer.setPadding(dp(10),dp(7),dp(10),dp(7));
-        prev=action(footer,"chevron-left","上一页",v->page(index-1));
-        progress=line("正在读取",14,secondary,true);progress.setGravity(Gravity.CENTER);
+        progress=line("正在读取",14,secondary,true);progress.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+        progress.setPadding(dp(10),0,0,0);
+        progress.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         footer.addView(progress,fr(-2));
-        next=action(footer,"chevron-right","下一页",v->page(index+1));
         action(footer,"scan-line","适合宽度",v->image.reset());
         action(footer,"plus","放大",v->image.zoom(1.4f,image.getWidth()/2f,image.getHeight()/2f));
         root.addView(footer,lp(-1,-2));
     }
     @Override protected void onStart(){super.onStart();closed=false;page(index);}
     @Override protected void onStop(){
-        closed=true;serial++;image.bmp=null;super.onStop();
+        closed=true;serial++;image.animate().cancel();image.bmp=null;super.onStop();
+    }
+    private boolean turn(int step){
+        if(closed||loading||index+step<0||index+step>=pageCount)return false;
+        page(index+step);return true;
     }
     private void page(int number){
-        int ticket=++serial;prev.setEnabled(false);next.setEnabled(false);
+        int ticket=++serial;loading=true;
         progress.setText("正在读取");
         int width=Math.min(2100,Math.max(1500,(int)(host.getResources().getDisplayMetrics().widthPixels*1.8f)));
         queue.execute(()->{
@@ -63,11 +66,15 @@ final class OutlinePdf extends OutlineSheet {
                 }
                 host.runOnUiThread(()->{
                     if(closed||ticket!=serial||!isShowing()){out.recycle();return;}
-                    index=number;
+                    int direction=Integer.compare(number,index);
+                    index=number;pageCount=count;loading=false;
                     String label="第 "+(number+1)+" / "+count+(gallery==null?" 页":" 张");
                     progress.setText(label);image.setContentDescription(label);image.bmp=out;image.reset();
-                    prev.setEnabled(number>0);next.setEnabled(number+1<count);
-                    prev.setAlpha(number>0?1f:.38f);next.setAlpha(number+1<count?1f:.38f);
+                    if(direction!=0&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+                        image.animate().cancel();
+                        image.setTranslationX(direction*dp(34));image.setAlpha(.78f);
+                        image.animate().translationX(0).alpha(1).setDuration(170).start();
+                    }
                 });
             }catch(Exception e){
                 host.runOnUiThread(()->{if(!closed&&isShowing()&&ticket==serial)failed.run();});
@@ -92,6 +99,8 @@ final class OutlinePdf extends OutlineSheet {
         final RectF dest=new RectF();
         Bitmap bmp;
         float factor=1,dx,dy,initial;
+        private float downX,downY;
+        private boolean swipe;
         final ScaleGestureDetector pinch;
         final GestureDetector touch;
         Zoom(){
@@ -115,7 +124,36 @@ final class OutlinePdf extends OutlineSheet {
         }
         @Override public boolean performClick(){super.performClick();return true;}
         @Override public boolean onTouchEvent(MotionEvent e){
-            pinch.onTouchEvent(e);touch.onTouchEvent(e);return true;
+            int action=e.getActionMasked();
+            if(action==MotionEvent.ACTION_DOWN){
+                downX=e.getX();downY=e.getY();swipe=!loading&&factor<=1f;
+            }
+            if(e.getPointerCount()>1||action==MotionEvent.ACTION_CANCEL)swipe=false;
+            pinch.onTouchEvent(e);touch.onTouchEvent(e);
+            // A pinch or a pan while zoomed must never leak into a page turn.
+            if(pinch.isInProgress()||factor>1f)swipe=false;
+            if(action==MotionEvent.ACTION_UP&&swipe){
+                float x=e.getX()-downX,y=e.getY()-downY;
+                if(Math.abs(x)>=Math.max(dp(42),Math.min(dp(88),getWidth()*.14f))&&Math.abs(x)>1.6f*Math.abs(y))
+                    turn(x<0?1:-1);
+            }
+            return true;
+        }
+        @Override public boolean onKeyDown(int key,KeyEvent event){
+            if(key==KeyEvent.KEYCODE_DPAD_RIGHT||key==KeyEvent.KEYCODE_PAGE_DOWN)return turn(1);
+            if(key==KeyEvent.KEYCODE_DPAD_LEFT||key==KeyEvent.KEYCODE_PAGE_UP)return turn(-1);
+            return super.onKeyDown(key,event);
+        }
+        @Override public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info){
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setScrollable(pageCount>1);
+            if(index>0)info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+            if(index+1<pageCount)info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+        }
+        @Override public boolean performAccessibilityAction(int action,android.os.Bundle args){
+            if(action==android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)return turn(1);
+            if(action==android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)return turn(-1);
+            return super.performAccessibilityAction(action,args);
         }
         void reset(){
             if(bmp==null||getWidth()==0)return;

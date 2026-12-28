@@ -16,8 +16,13 @@ final class ReleaseSources {
     static final String REPO="https://github.com/spark-official701/Guanke";
     private static final String API="https://api.github.com/repos/spark-official701/Guanke/releases/";
     private static final String PAGES="https://spark-official701.github.io/Guanke/";
+    private static final String MIRROR_PATH="/Liu1Jiahua2/guanke-updates-test/";
+    private static final String MIRROR="https://gitee.com"+MIRROR_PATH;
+    private static final String CN_LIST=MIRROR_PATH+"raw/master/latest.json";
+    static final int GITEE=3;
     private static final String[] METADATA={API+"latest",PAGES+"latest.json",
-        "https://raw.githubusercontent.com/spark-official701/Guanke/main/docs/latest.json"};
+        "https://raw.githubusercontent.com/spark-official701/Guanke/main/docs/latest.json",
+        "https://gitee.com"+CN_LIST};
     private static final Set<String> ASSET_HOSTS=new HashSet<>(Arrays.asList(
         "release-assets.githubusercontent.com","objects.githubusercontent.com","github-releases.githubusercontent.com"));
     private static final Pattern VERSION=Pattern.compile("(?:0|[1-9][0-9]{0,3})(?:\\.(?:0|[1-9][0-9]{0,3})){2}");
@@ -70,7 +75,8 @@ final class ReleaseSources {
         }
         String[] routes(){
             return new String[]{REPO+"/releases/download/v"+v+"/"+name,
-                API+"assets/"+assetId,PAGES+"files/"+name};
+                API+"assets/"+assetId,PAGES+"files/"+name,
+                MIRROR+"releases/download/v"+v+"/"+name};
         }
     }
     static final class Release {
@@ -140,11 +146,25 @@ final class ReleaseSources {
         if(first.equals(next)){
             if(metadata)return Arrays.asList(METADATA).contains(first.toASCIIString());
             String url=first.toASCIIString();
-            return url.startsWith(REPO+"/releases/download/v")||url.startsWith(API+"assets/")||url.startsWith(PAGES+"files/");
+            return url.startsWith(REPO+"/releases/download/v")||url.startsWith(API+"assets/")||
+                url.startsWith(PAGES+"files/")||url.startsWith(MIRROR+"releases/download/v");
         }
-        // Manifests and the static APK must stay on their exact repository path.
-        // Only a GitHub release asset can delegate to its signed download CDN.
-        if(metadata||!("github.com".equals(first.getHost())||"api.github.com".equals(first.getHost())))return false;
+        // The public mirror delegates the exact file to its own content host.
+        // Its temporary query strings are never stored in preferences or logs.
+        if(metadata)return METADATA[GITEE].equals(first.toASCIIString())&&
+            "raw.giteeusercontent.com".equalsIgnoreCase(host)&&CN_LIST.equals(next.getRawPath());
+        if(first.toASCIIString().startsWith(MIRROR+"releases/download/v")){
+            String name=first.getRawPath().substring(first.getRawPath().lastIndexOf('/')+1);
+            String path=next.getRawPath();
+            if("gitee.com".equalsIgnoreCase(host)){
+                String prefix=MIRROR_PATH+"attach_files/",suffix="/download/"+name;
+                return path.startsWith(prefix)&&path.endsWith(suffix)&&path.length()>prefix.length()+suffix.length()&&
+                    path.substring(prefix.length(),path.length()-suffix.length()).matches("[0-9]{1,20}");
+            }
+            return "foruda.gitee.com".equalsIgnoreCase(host)&&path.startsWith("/attach_file/")&&
+                !path.contains("..")&&!path.toLowerCase(Locale.ROOT).contains("%2e");
+        }
+        if(!("github.com".equals(first.getHost())||"api.github.com".equals(first.getHost())))return false;
         return ASSET_HOSTS.contains(host.toLowerCase(Locale.ROOT))&&next.getRawPath().startsWith("/github-production-release-asset");
     }
     private void read(String initial,OutputStream out,int bound,boolean metadata,long deadline)throws IOException{
@@ -163,7 +183,7 @@ final class ReleaseSources {
                 c.setRequestProperty("Cache-Control","no-cache");
                 c.setRequestProperty("Accept-Encoding","identity");
                 c.setRequestProperty("User-Agent","Guanke-Release-Check");
-                c.setRequestProperty("Accept",metadata?(initial.equals(METADATA[0])?"application/vnd.github+json":"application/json"):"application/octet-stream");
+                c.setRequestProperty("Accept",metadata?(initial.equals(METADATA[0])?"application/vnd.github+json":"application/json, text/plain"):"application/octet-stream");
                 int status=c.getResponseCode();
                 if(redirect(status)){
                     String location=c.getHeaderField("Location");
@@ -211,11 +231,11 @@ final class ReleaseSources {
         int order=compare(a.v,b.v);
         return order>0||order==0&&a.apk!=null&&b.apk==null;
     }
-    Release latest(int preferredBackup,Target expected)throws Exception{
+    Release latest(int preferredBackup,Target expected,String installed)throws Exception{
         long end=now()+CHECK_MS,next=0;
-        int[] order=preferredBackup==2?new int[]{0,2,1}:new int[]{0,1,2};
+        int[] order=preferredBackup==2?new int[]{GITEE,0,2,1}:new int[]{GITEE,0,1,2};
         CompletionService<Release> ready=new ExecutorCompletionService<>(readers);
-        List<Future<Release>> jobs=new ArrayList<>(3);
+        List<Future<Release>> jobs=new ArrayList<>(order.length);
         Release backup=null;
         int pending=0;
         boolean mismatch=false;
@@ -234,7 +254,7 @@ final class ReleaseSources {
                     final long deadline=end;
                     jobs.add(ready.submit(()->readRelease(source,deadline)));
                     pending++;
-                    next=time+(source==0?1450:1150);
+                    next=time+(source==GITEE?1800:1150);
                     continue;
                 }
                 // No interval timer. Wake only for completion, a slow-route
@@ -245,8 +265,13 @@ final class ReleaseSources {
                 pending--;
                 try{
                     Release result=f.get();
-                    if(result.source==0)return result;
                     if(expected!=null&&!expected.matches(result.apk)){mismatch=true;next=0;continue;}
+                    if(result.source==GITEE){
+                        if(result.apk!=null&&(!version(installed)||compare(result.v,installed)>=0))return result;
+                        // A lagging or partial mirror should not hide a newer release.
+                        next=0;continue;
+                    }
+                    if(result.source==0)return result;
                     if(newer(result,backup))backup=result;
                     // Give an in-flight official response a brief chance to win.
                     end=Math.min(end,now()+260);

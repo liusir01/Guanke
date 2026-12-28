@@ -32,7 +32,7 @@ final class OutlineText extends OutlineSheet {
         super(app,title,ext.toUpperCase(Locale.ROOT)+" · 正文与表格");
         word=doc;
         toggle=action(bar,"search","查找正文",v->toggleSearch());
-        action(bar,"external-link","用其他应用打开原件",v->original.run());
+        action(bar,"external-link","用其他应用打开文件",v->original.run());
 
         finder=row();finder.setPadding(dp(12),0,dp(8),dp(6));
         query=new EditText(app);query.setHint("查找正文");query.setSingleLine(true);
@@ -84,7 +84,7 @@ final class OutlineText extends OutlineSheet {
                 if(gallery!=null&&gallery.isShowing())return;
                 gallery=new OutlinePdf(host,file,title,queue,original,()->{
                     if(gallery!=null)gallery.dismiss();
-                    host.note("这张插图暂时无法读取，请查看原件。");
+                    host.note("这张插图暂时无法读取，请下载文件后查看。");
                 },doc);
                 gallery.show();
             });

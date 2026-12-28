@@ -17,6 +17,9 @@ import zipfile
 APP = 'Payload/Guanke.app/'
 INFO = APP + 'Info.plist'
 EXEC = APP + 'Guanke'
+WIDGET = APP + 'PlugIns/GuankeWidget.appex/'
+W_INFO = WIDGET + 'Info.plist'
+W_EXEC = WIDGET + 'GuankeWidget'
 LIMIT = 96 * 1024 * 1024
 
 
@@ -30,9 +33,12 @@ def guard(name):
     require(name == str(p) and name.startswith(APP) and not p.is_absolute()
             and '..' not in p.parts and '\\' not in name and ':' not in name
             and name.isascii(), 'Unexpected application path')
+    if 'PlugIns' in p.parts[2:] or name.lower().startswith((APP + 'PlugIns/').lower()):
+        require(name.startswith(WIDGET), 'Unexpected extension')
+    nested = p.parts[4:] if name.startswith(WIDGET) else p.parts[2:]
     require(not any(x.startswith('.') or x in ('_CodeSignature', 'embedded.mobileprovision')
                     or x.lower().endswith(('.app', '.appex', '.mobileprovision', '.p12', '.key'))
-                    for x in p.parts[2:]), 'Signed, hidden or nested file')
+                    for x in nested), 'Signed, hidden or nested file')
 
 
 def read_source(source):
@@ -71,18 +77,7 @@ def read_source(source):
     return files
 
 
-def inspect(files):
-    require(INFO in files and EXEC in files, 'Missing main application')
-    require(len([path for path in files if path.lower().endswith('/info.plist')]) == 1,
-            'Ambiguous application metadata')
-    meta = plistlib.loads(files[INFO])
-    for key, value in {'CFBundleIdentifier': 'app.guanke.campus', 'CFBundleExecutable': 'Guanke',
-                       'CFBundlePackageType': 'APPL', 'CFBundleSupportedPlatforms': ['iPhoneOS'],
-                       'UIDeviceFamily': [1, 2]}.items():
-        require(meta.get(key) == value, 'Unexpected ' + key)
-    require(re.fullmatch(r'\d+\.\d+\.\d+', meta['CFBundleShortVersionString']) and
-            meta['CFBundleVersion'].isdigit(), 'Invalid version')
-    exe = files[EXEC]
+def inspect_executable(exe):
     require(len(exe) >= 32, 'Truncated executable')
     magic, cpu, _, kind, count, size = struct.unpack_from('<6I', exe)
     require((magic, cpu, kind) == (0xfeedfacf, 0x100000c, 2)
@@ -97,6 +92,35 @@ def inspect(files):
             device = length >= 24 and struct.unpack_from('<I', exe, offset + 8)[0] == 2
         offset += length
     require(offset == 32 + size and device, 'Expected a device build, not a simulator')
+
+
+def inspect(files):
+    require(INFO in files and EXEC in files, 'Missing main application')
+    for path in files:
+        guard(path)
+    plists = {path for path in files if path.lower().endswith('/info.plist')}
+    require(plists in ({INFO}, {INFO, W_INFO}), 'Ambiguous application metadata')
+    meta = plistlib.loads(files[INFO])
+    for key, value in {'CFBundleIdentifier': 'app.guanke.campus', 'CFBundleExecutable': 'Guanke',
+                       'CFBundlePackageType': 'APPL', 'CFBundleSupportedPlatforms': ['iPhoneOS'],
+                       'UIDeviceFamily': [1, 2]}.items():
+        require(meta.get(key) == value, 'Unexpected ' + key)
+    require(re.fullmatch(r'\d+\.\d+\.\d+', meta['CFBundleShortVersionString']) and
+            meta['CFBundleVersion'].isdigit(), 'Invalid version')
+    inspect_executable(files[EXEC])
+    version = tuple(int(x) for x in meta['CFBundleShortVersionString'].split('.'))
+    if version >= (3, 2, 4) or any(p.startswith(WIDGET) for p in files):
+        require(W_INFO in files and W_EXEC in files, 'Missing timetable widget')
+        widget = plistlib.loads(files[W_INFO])
+        for key, expected in {'CFBundleIdentifier': meta['CFBundleIdentifier'] + '.widget',
+                              'CFBundleExecutable': 'GuankeWidget', 'CFBundlePackageType': 'XPC!',
+                              'CFBundleSupportedPlatforms': ['iPhoneOS'],
+                              'CFBundleVersion': meta['CFBundleVersion'],
+                              'CFBundleShortVersionString': meta['CFBundleShortVersionString']}.items():
+            require(widget.get(key) == expected, 'Unexpected widget ' + key)
+        require(widget.get('NSExtension', {}).get('NSExtensionPointIdentifier') ==
+                'com.apple.widgetkit-extension', 'Incorrect WidgetKit extension')
+        inspect_executable(files[W_EXEC])
     require(APP + 'Assets.car' in files, 'Missing asset catalog')
     return meta
 
@@ -113,7 +137,7 @@ def package(files):
             if name.endswith('/'):
                 e.external_attr = (0o40755 << 16) | 0x10
             else:
-                e.external_attr = (0o100755 if name == EXEC else 0o100644) << 16
+                e.external_attr = (0o100755 if name in (EXEC, W_EXEC) else 0o100644) << 16
             z.writestr(e, data, compress_type=method, compresslevel=6)
 
         write('Payload/')
@@ -141,6 +165,8 @@ def verify(content, original):
         require(z.getinfo(INFO).compress_type == 0 and z.getinfo(INFO).header_offset < 128,
                 'The plist must be directly readable near the beginning')
         require(z.getinfo(EXEC).external_attr >> 16 == 0o100755, 'Execute bit lost')
+        if W_EXEC in original:
+            require(z.getinfo(W_EXEC).external_attr >> 16 == 0o100755, 'Widget execute bit lost')
         require(z.testzip() is None and not z.comment, 'Archive integrity failure')
         offset = 0
         objects = {}

@@ -178,7 +178,7 @@ final class OutlineReader {
     private void unreadable(String cmd,int id,File original){
         dismiss();
         if(host.isDestroyed()||host.isFinishing())return;
-        String msg=original==null?"请检查网络，或到学院原页核对附件。":"无法生成此文档的正文预览，原件仍保留在本机。";
+        String msg=original==null?"请检查网络，或到学院网站查看附件。":"暂时无法预览这份文档，可以用其他应用打开。";
         AlertDialog.Builder b=new AlertDialog.Builder(host).setTitle("暂时无法预览").setMessage(msg)
             .setNegativeButton("关闭",null);
         if(original!=null)b.setPositiveButton("其他应用打开",(d,i)->external(original));
@@ -187,7 +187,7 @@ final class OutlineReader {
             try{
                 int f=catalog.getJSONArray("items").getJSONArray(id).getInt(1);
                 int page=catalog.getJSONArray("files").getJSONArray(f).getInt(0);
-                b.setNeutralButton("学院原页",(d,i)->open("page",page));
+                b.setNeutralButton("学院网站",(d,i)->open("page",page));
             }catch(JSONException ignored){}
         }
         dialog=b.show();
@@ -199,6 +199,6 @@ final class OutlineReader {
         Intent intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,OutlineFile.mime(out.getName().substring(33)))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try{host.startActivity(intent);}
-        catch(RuntimeException e){host.note("设备上没有能打开原件的应用。");}
+        catch(RuntimeException e){host.note("这台设备暂时没有适合打开该文件的应用。");}
     }
 }

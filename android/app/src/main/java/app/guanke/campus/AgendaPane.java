@@ -134,6 +134,7 @@ final class AgendaPane extends LinearLayout {
         final TextView place=ui.bounded("",13,ui.muted,false,2);
         final TextView state=ui.bounded("",12,ui.blue,true,2);
         final View dot=new View(ui.host);
+        final ImageView edit;
         Item(){
             line.setBackground(ui.round(ui.card,21,0));ui.pad(line,10,13);
             LinearLayout time=ui.column();time.setGravity(Gravity.CENTER);
@@ -143,6 +144,7 @@ final class AgendaPane extends LinearLayout {
             LinearLayout content=ui.column();content.addView(title,ui.lp(-1,-2));ui.place(content,place,5);
             line.addView(content,ui.flex(-2));state.setMaxWidth(dp(88));ui.pad(state,7,4);
             LinearLayout.LayoutParams tag=ui.lp(-2,-2);tag.leftMargin=dp(6);line.addView(state,tag);
+            edit=ui.editEvent(new JSONObject());ui.addSpace(line,edit,5);
         }
         void bind(JSONObject data){
             int tone=data.optInt("tone"),color=ui.statusInk(data,ui.front(tone));
@@ -154,6 +156,12 @@ final class AgendaPane extends LinearLayout {
             if(data.optBoolean("live")&&data.optInt("signal",-1)<0){label="进行中";color=ui.blue;}
             state.setText(label);state.setTextColor(color);state.setVisibility(label.isEmpty()?GONE:VISIBLE);
             state.setBackground(ui.round(NativeUI.alpha(color,ui.night()?24:16),12,0));
+            String action=data.optString("editAction");
+            edit.setVisibility(action.isEmpty()?GONE:VISIBLE);
+            if(!action.isEmpty()){
+                edit.setContentDescription("编辑日程，"+data.optString("title"));
+                ui.tap(edit,action);
+            }
             line.animate().cancel();line.setScaleX(1);line.setScaleY(1);
             ui.tap(line,data.optString("action"));
         }

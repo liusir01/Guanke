@@ -74,11 +74,11 @@ const messages={
  parts:'学校尚未提供这门课的成绩明细。',mismatch:'成绩记录发生变化，请刷新成绩列表后再查看。',
  course:'课表格式有变化，未覆盖原有课程。',weeks:'未能确认全部周次，保留原课表。',
  calendar:'尚未确认这个学期的开学日期。',term:'没能识别当前学期。',short:'校方返回的课程明显减少，暂停覆盖。',changed:'没有匹配到原来的课程，请确认当前登录的账号。',
- 'keep-changes':'调停课页暂未读全，保留上次核实的课表。','local-conflict':'校方变动和本地调整重叠，请先核对调停课记录。',
+ 'keep-changes':'调停课信息不完整，已保留上次的课表。','local-conflict':'校方变动和本地调整重叠，请先核对调停课记录。',
  incomplete:'调停课记录不完整，已保留上次结果。',storage:'本地空间不足，无法保存。',
- source:'调课来源和课表不一致，请在学校页面核对。',ambiguous:'同名课程无法唯一对应，请在学校页面核对。',
+ source:'调课来源和课表不一致，请在教务系统核对。',ambiguous:'同名课程无法唯一对应，请在教务系统核对。',
  'different-term':'调停课学期不匹配，已保留上次结果。',full:'本机学期已达上限，请先备份并移除一个旧学期。',
- unknown:'未能识别本次返回的内容，原课表仍可使用。'
+ unknown:'这次同步没有完成，原课表仍可使用。'
 }
 const hint=code=>messages[code]||messages.unknown
 function post(cmd,job=current,extra={}){
@@ -141,8 +141,8 @@ function panel(){
  show('教务同步',`<div class="syncPanel"><h3>${E(brief())}</h3><p class="muted">东莞理工学院 · ${E(names[0]||'学校统一身份认证')}</p>`+
  (e?`<div class="syncTimes"><span>学期课表</span><b>${E(stamp(e.courseAt))}</b><span>调停课查询</span><b>${E(stamp(e.changesAt))}</b></div>`:'')+
  (!current&&c.error&&c.error!=='cancel'&&c.error!=='blocked'?`<p class="note warn">${E(hint(c.error))}</p>`:'')+
- (e?.issue&&current?.phase!=='changes'?`<p class="note warn">已保存学校课表。调停课页还没有核实，近期变动请看校方原页。</p>`:'')+
- `<p class="muted">账号和验证码只在学校网页输入。仅在你点同步时读取课表与调停课。日常打开只读本机记录。有效的校方会话可复用，断网时仍可查看旧课表。</p>`+
+ (e?.issue&&current?.phase!=='changes'?`<p class="note warn">课表已保存。调停课信息暂未更新，请在教务系统确认近期变动。</p>`:'')+
+ `<p class="muted">账号和验证码只在学校登录页输入。点同步后，莞课才会查询课表和调停课。登录仍有效时无需再次验证，断网也能看已保存的课表。</p>`+
  (current?btn('syncStop',current.phase==='changes'?'停止核对调停课':'取消本次同步','secondary block'):btn('syncNow',active()&&c.error!=='login'?'立即同步':'登录教务并同步','primary block'))+
  `<div class="group top">${row('changes','calendar-clock','调停课记录','学校变动和本地调整',2)}${row('syncOfficial','graduation-cap','打开校方调停课查询','以学校最新发布为准',1)}</div>`+
  (active()&&!current?btn('syncOff','断开教务同步','text block top'):'')+`</div>`,'syncPanel')
@@ -197,7 +197,7 @@ function error(job,code){
  if(current!==job)return
  if(job.study){
   if(job.part){if(end(job))GKStudyUI.partFailed(hint(code));return}
-  if(end(job))GKStudyUI.failed(job.phase,code==='invalid'||code==='incomplete'?'本次结果不完整，请刷新或核对学校原页。':hint(code),code)
+  if(end(job))GKStudyUI.failed(job.phase,code==='invalid'||code==='incomplete'?'查询结果不完整，请刷新或打开教务系统查看。':hint(code),code)
   return
  }
  if(job.phase==='changes'){
@@ -444,7 +444,7 @@ function report(ticket,reply){
   const elapsed=Date.now()-job.since
   // Poll rendered state, never repeat the form query. Slow down on a busy site.
   const interval=retryDelay(reply,job.phase==='grade'?(elapsed<3800?165:elapsed<9500?310:640):elapsed<2600?215:420)
-  return pulse(job,job.waiting?900:type==='trusted'||type==='study'?60:interval)
+  return pulse(job,job.waiting?900:type==='trusted'?60:type==='study'?retryDelay(reply,60):interval)
  }
  if(type==='portal'&&job.phase==='course'){
   if(job.nav++>=2)return error(job,'course')
@@ -505,7 +505,7 @@ function handle(k){
   case 'syncNow':if(current?.phase==='changes')end(current);current?panel():begin();break
   case 'syncStop':if(current)error(current,'cancel');close();redraw();break
   case 'syncOfficial':if(current)error(current,'cancel');close();live('reschedule');break
-  case 'syncOff':show('断开教务同步',`<p>将清除莞课里的学校登录会话，已有课表和日程会保留在本机。</p>${btn('syncDisconnect','断开并退出学校登录','primary block')}${btn('close','取消','text block top')}`);break
+  case 'syncOff':show('断开教务同步',`<p>将退出莞课里的教务账号，已有课表和日程会保留在本机。</p>${btn('syncDisconnect','断开并退出学校登录','primary block')}${btn('close','取消','text block top')}`);break
   case 'syncDisconnect':
    window.GKStudyUI?.forget()
    if(current)error(current,'cancel')

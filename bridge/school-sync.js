@@ -70,24 +70,26 @@
      query(doc)
     }
   }else{
+   if(!mem.open){mem.open=true;control.focus();control.click()}
    const options=find(doc,'dd,li,[role=option],.select2-results__option,.el-select-dropdown__item').filter(x=>allRE.test(label(x))&&!x.querySelector('input,button,form'))
-   if(mem.open&&options.length===1&&click(options[0])){mem.weekChosen=true;query(doc)}
-   else if(!mem.open){mem.open=true;control.focus();control.click()}
+   if(options.length===1&&click(options[0])){mem.weekChosen=true;query(doc)}
   }
   return false
  }
  function timetable(doc,mem){
   const fields=readable(doc)
+  const opening=mem.open,selected=mem.weekChosen
   const all=chooseWeek(doc,fields,mem)
+  if(!all)return selected!==mem.weekChosen||opening!==mem.open?{type:'wait',after:85}:wait
   const table=find(doc,'table').reverse().find(e=>/星期一[\s\S]*星期五/.test(e.innerText)&&/时间\s*[:：]/.test(e.innerText))
-  if(!table||table.rows.length>60||!all)return wait
+  if(!table||table.rows.length>60)return wait
   const term=getTerm(doc,fields)
   if(!term)return wait
   const rows=Array.from(table.rows).filter(visible).map(r=>Array.from(r.cells).filter(visible).map(c=>{
    const lines=find(c,'li').map(i=>i.innerText.trim())
    return {text:c.innerText.trim().slice(0,4000),span:c.rowSpan,lines}
   }))
-  const key=JSON.stringify(rows)
+  const key=JSON.stringify([term,rows])
   if(key.length>420000)return {type:'invalid'}
   if(mem.course!==key){mem.course=key;mem.since=Date.now()}
   const remaining=(mem.weekChosen?1800:500)-(Date.now()-mem.since)
@@ -201,7 +203,7 @@ const fieldsByKind={
  level:{name:'考级课程(等级)',written:['笔试','fslbscj'],computer:['机试','fslsjcj'],score:['总成绩','fslcj'],scale:'非百分制成绩',rankWritten:['笔试','djlbscj'],rankComputer:['机试','djlsjcj'],rank:['总成绩','djlzcj'],start:'考级开始时间',end:'考级结束时间'},
  teach:{code:'课程编号',name:'课程名称',hours:'总学时',unit:'开课单位',teacher:'上课教师',group:'分组名称'},
  list:{code:'课程编号',name:'课程名称',teacher:'授课教师',week:'上课周次',day:'星期',periods:'节次',room:'上课地点',unit:'开课院系',credit:'学分',hours:'总学时',category:'课程性质',attribute:'课程属性'},
- grade:{term:'开课学期',code:'课程编号',name:'课程名称',score:'成绩',flag:'成绩标识',credit:'学分',points:'绩点',hours:'总学时',method:'考核方式',examType:'考试性质',attribute:'课程属性',category:'课程性质',retake:'补重学期'},
+ grade:{term:'开课学期',code:'课程编号',name:'课程名称',score:'成绩',flag:'成绩标识',credit:'学分',points:'绩点',hours:'总学时',method:'考核方式',examType:'考试性质',attribute:'课程属性',category:'课程性质',elective:'通选课类别',retake:'补重学期'},
  exam:{name:'课程名称',code:'课程编号',when:'考试时间',campus:'考试校区',room:'考场',seat:'座位号',session:'考试场次',remark:'备注'},
  attendance:{term:'学年学期',code:'课程编号',name:'课程名称',week:'周次',day:'星期',periods:'节次',status:'考勤结果',units:'学时/次数',time:'考勤时间'}
 }
@@ -257,7 +259,7 @@ function readParts(doc,mem,index,row,node){
   if(target&&target!=='#'&&!/^javascript:void\(0\);?$/.test(target))return {type:'parts'}
   mem.part={index,row,since:Date.now()}
   if(!click(link))return {type:'parts'}
-  return wait
+  return {type:'wait',after:85}
  }
  if(mem.part.index!==index||JSON.stringify(row)!==JSON.stringify(mem.part.row))return {type:'mismatch'}
  if(Date.now()-mem.part.since>18000)return {type:'parts'}
@@ -362,12 +364,12 @@ const mandatory={
  teach:['name','code','teacher','hours'],list:['name','code','day','week','periods','teacher','room']
 }
 const ranges={grade:'全部学期',level:'等级考试',plan:'教学执行计划',teach:'默认学期',result:'选课结果',inclass:'随堂考试',list:'学校课程'}
-function studyTable(doc,mem,kind){
+function studyTable(doc,mem,kind,observePage=null){
  const expected=fieldsByKind[kind]
  const needs=mandatory[kind]
- const page=Number(options.page||0),seen=Number(options.seen||0)
+ const page=observePage??Number(options.page||0),seen=Number(options.seen||0)
  const current=Number(label(doc.querySelector('.layui-laypage-curr')).match(/\d+/)?.[0]||0)
- if(current&&current!==page+1)return wait
+ if((current||observePage!=null)&&current!==page+1)return wait
  if(kind==='list'){
   const elapsed=Date.now()-mem.queried
   if(elapsed<600)return {type:'wait',after:605-elapsed}
@@ -402,8 +404,15 @@ function studyTable(doc,mem,kind){
  // Grades initially show an empty placeholder. Trigger only the visible
  // read-only "查询" button once, and require a second stable observation.
  if(!tr.length&&!page&&!mem.queried&&kind==='level')mem.queried=Date.now()
- if(!tr.length&&!page&&!mem.queried){
-  if(query(doc)){mem.queried=Date.now();return {type:'wait',after:105}}
+ if(observePage!=null&&!tr.length)return wait
+ if(!tr.length&&!page&&mem.queried==null){
+  if(query(doc)){
+   mem.queried=Date.now()
+   // A cached school table can paint synchronously. Start observing only
+   // its visible rows now. It still needs the full stable confirmation.
+   if(body.isConnected&&body.querySelector('tbody tr td')&&!busy(doc)&&!find(doc,'input[type=password]').length)return studyTable(doc,mem,kind)
+   return {type:'wait',after:90}
+  }
   return wait
  }
  // A real row can be checked immediately. Only ambiguous blank placeholders need extra time.
@@ -424,7 +433,7 @@ function studyTable(doc,mem,kind){
   if(Number(total)>120||seen+rows.length>120)return {type:'keyword'}
  }
  const sig=JSON.stringify([term,rows])
- if(sig===mem.used||!settle(mem,sig,kind==='grade'?145:210))return wait
+ if(sig===mem.used||!settle(mem,sig,kind==='grade'?145:210)||observePage!=null)return wait
  const next=find(doc,'.layui-laypage-next').find(x=>!x.closest('.layui-disabled,[disabled],[aria-disabled=true]'))
  const n=seen+rows.length
  if(kind==='grade'&&options.part){
@@ -436,8 +445,15 @@ function studyTable(doc,mem,kind){
  if(next){
   if(!current||!total||!click(next))return {type:'incomplete'}
   mem.used=sig
+  // Only observe a synchronously repainted next page. No second click,
+  // extra query or transfer of its rows until a separate confirming poll.
+  try{
+   if(doc.defaultView?.document===doc&&!busy(doc)&&!find(doc,'input[type=password]').length)studyTable(doc,mem,kind,page+1)
+  }catch(_){/* A replacing document is checked by the next normal poll. */}
  }
- return sendStudy(term,rows,!!next,{total:total==null?n:Number(total)})
+ const result=sendStudy(term,rows,!!next,{total:total==null?n:Number(total)})
+ if(next&&wait.after)result.after=wait.after
+ return result
 }
 function studyProgress(doc,mem){
  const cards=find(doc,'.mod-curriculum-system .mod-item-detail')
@@ -983,21 +999,43 @@ function menu(doc,mem){
  // still uses the coordinator's bounded backoff.
  const advance={type:'wait',after:70}
  // DGUT's portal has three levels. Prefer the visible side menu over free-text search.
- const item=pick('.menu-three>span,li.menu-three,dd>span,[role=menuitem],a',target)
- if(item&&click(item)){mem.opened=mem.attempt;mem.openAt=Date.now();return advance}
+ const leaf=()=>pick('.menu-three>span,li.menu-three,dd>span,[role=menuitem],a',target)
+ const openLeaf=()=>{
+  const item=leaf()
+  if(!item||!click(item))return false
+  mem.opened=mem.attempt;mem.openAt=Date.now()
+  return true
+ }
+ if(openLeaf())return advance
  // Focusing the search box during the dropdown animation closes the
  // just-opened submenu on small/hidden WebViews. Look for the leaf first.
  if(comparing&&mem.expandAt&&Date.now()-mem.expandAt<1400)return wait
- const second=pick('.menu-two-label span,.menu-two-label',group)
+ // Synchronous menus can expose the next exact, visible label in this
+ // same turn. Stop at any pending animation. Never re-click an ancestor.
+ const section=()=>pick('.menu-two-label span,.menu-two-label',group)
+ const openGroup=second=>{
+  if(!second||!click(second))return wait
+  mem.group=mem.attempt
+  if(comparing)mem.expandAt=Date.now()
+  if(!busy(doc)&&!find(doc,'input[type=password]').length)openLeaf()
+  return advance
+ }
+ const second=section()
  if(second){
   if(!mem.group||mem.attempt-mem.group>12){
-   if(click(second)){mem.group=mem.attempt;if(comparing)mem.expandAt=Date.now();return advance}
-   return wait
+   return openGroup(second)
   }
  }else{
   const first=pick('.menu-one-label span,.menu-one-label',choice?choice[0]:'培养服务')
   if(first&&(!mem.root||mem.attempt-mem.root>14)){
-   if(click(first)){mem.root=mem.attempt;return advance}
+   if(click(first)){
+    mem.root=mem.attempt
+    if(!busy(doc)&&!find(doc,'input[type=password]').length&&!openLeaf()){
+     const ready=section()
+     if(ready)return openGroup(ready)
+    }
+    return advance
+   }
    return wait
   }
  }

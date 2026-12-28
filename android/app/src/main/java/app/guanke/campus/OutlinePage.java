@@ -52,7 +52,7 @@ final class OutlinePage extends OutlineSheet {
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){
                 Uri url=req.getUrl();
                 if(!allowed(url)||!"GET".equals(req.getMethod())){
-                    if(req.isForMainFrame()&&req.hasGesture())host.note("这里只打开当前学院的 HTTPS 页面。");
+                    if(req.isForMainFrame()&&req.hasGesture())host.note("请在学院网站内查看教学大纲。");
                     return true;
                 }
                 if(DOWNLOAD.equals(url.getPath())){

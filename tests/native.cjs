@@ -237,11 +237,11 @@ async function check(engine){
    assert.equal(m.tab,name)
    if(name==='school')assert.ok(m.rows.some(row=>row.choices?.some(x=>x.action==='study:grade')))
    if(name==='agenda'){
-    for(const key of ['exams','other','all','next','all']){
+    for(const key of ['exams','tasks','courses','plans','courses']){
      const screen=await tap('filter:'+key)
      assert.equal(screen.filter,key)
      assert.equal(screen.rows[0].choices.filter(x=>x.on).length,1)
-     if(key==='all'){
+     if(key==='courses'){
       const slots=screen.rows.filter(x=>x.type==='agendaSlot')
       assert.ok(slots.length>0&&slots.every(x=>x.begin&&x.end&&x.date))
       const next=await tap('agendaMore')

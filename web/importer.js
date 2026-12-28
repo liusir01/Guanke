@@ -59,10 +59,10 @@ function table(rows,merges=[]){
     t.courses.push({id:K.uid(),day:d,first:p[0],last,name:label,weeks,teacher:info[0],room,color:colors.get(label),note:'',bell:'auto'})
     prev=label;name=''
    }
-   if(miss||name)warnings.push('周'+K.DAYS[d-1]+'第'+p[0]+'节有未识别内容，请按原表补录。')
+   if(miss||name)warnings.push('周'+K.DAYS[d-1]+'第'+p[0]+'节有未识别内容，请对照课表补充。')
   }
  }
- if(!t.courses.length)throw Error('没读到有效课程。请使用教务系统导出的 Excel 原表，或手动添加。')
+ if(!t.courses.length)throw Error('没读到有效课程。请使用教务系统导出的 Excel 课表，或手动添加。')
  t.count=Math.max(20,...t.courses.flatMap(c=>c.weeks))
  warnings.push('Excel 合并格只标大节，单节、三节连上可能与实际不符。展开明细，按「学期理论课表」校正起止节次。')
  return {term:K.cleanTerm(t),warnings}
@@ -70,7 +70,7 @@ function table(rows,merges=[]){
 function workbook(bytes,lib){
  if(!bytes.byteLength||bytes.byteLength>4*1024*1024)throw Error('请选择 4 MB 以内的个人课表文件。')
  const a=new Uint8Array(bytes)
- if(!(a[0]===0xd0&&a[1]===0xcf||a[0]===0x50&&a[1]===0x4b))throw Error('这不是 Excel 原表，请直接选 .xls 或 .xlsx。')
+ if(!(a[0]===0xd0&&a[1]===0xcf||a[0]===0x50&&a[1]===0x4b))throw Error('这不是 Excel 课表，请直接选 .xls 或 .xlsx。')
  let book
  try{book=lib.read(a,{type:'array',cellHTML:false,cellFormula:false,cellStyles:false,sheetRows:300,sheets:0})}
  catch(e){throw Error('无法读取此工作簿。请确认文件完整且未加密。')}
