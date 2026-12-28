@@ -1828,6 +1828,7 @@ private struct SchoolOverview:View {
 
 private struct Landing: View {
     @Environment(\.accessibilityReduceMotion) var reduced
+    @Environment(\.dynamicTypeSize) private var type
     @EnvironmentObject var app: Campus
     @Environment(\.horizontalSizeClass) var size
     let screen: Entry
@@ -1836,7 +1837,7 @@ private struct Landing: View {
         let boards = week.items("boards")
         GeometryReader { geo in
             let regular = size == .regular && geo.size.width >= 690
-            let split = regular && geo.size.width >= 810 && geo.size.height >= 455 &&
+            let split = regular && !type.isAccessibilitySize && geo.size.width >= 810 && geo.size.height >= 455 &&
                         geo.size.width>geo.size.height && boards.count==3 && !week.flag("daily")
             let margin:CGFloat = regular ? 19:7
             HStack(alignment:.top,spacing:18) {
@@ -1947,11 +1948,30 @@ private struct DayInspector: View {
     let term: String
     let demo: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var type
+    private var weekday: Binding<Int> {
+        Binding(get:{ board.int("day") },set:{ day in
+            if (1...7).contains(day) && day != board.int("day") {
+                app.tap("sideDay:"+String(day))
+            }
+        })
+    }
+    @ViewBuilder private var dayPicker: some View {
+        let days = ["一","二","三","四","五","六","日"]
+        let menu = type > .xLarge
+        let picker = Picker("选择星期",selection:weekday) {
+            ForEach(1...7,id:\.self) { index in
+                let title = "星期"+days[index-1]
+                Text(menu ? title:days[index-1]).accessibilityLabel(title).tag(index)
+            }
+        }.labelsHidden()
+        if menu { picker.pickerStyle(.menu).actionMaterial() }
+        else { picker.pickerStyle(.segmented) }
+    }
     var body: some View {
         let day = board.int("day")
         let items = board.items("timeline")
         let free = board.raw["available"] as? [Int] ?? []
-        let days = ["一","二","三","四","五","六","日"]
         ScrollView(showsIndicators:false) {
             VStack(alignment:.leading,spacing:16) {
                 HStack(alignment:.center) {
@@ -1965,18 +1985,7 @@ private struct DayInspector: View {
                             .interactionContour(Circle())
                     }.buttonStyle(.plain).foregroundStyle(Color.accentColor).bubble().accessibilityLabel("添加安排")
                 }
-                HStack(spacing:2) {
-                    ForEach(1...7,id:\.self) { index in
-                        Button { app.tap("sideDay:"+String(index)) } label: {
-                            Text(days[index-1]).font(.subheadline.weight(.semibold))
-                                .frame(maxWidth:.infinity,minHeight:38)
-                                .foregroundStyle(day==index ? Color.white:Color.primary.opacity(0.74))
-                                .background(day==index ? Color(red:0.09,green:0.38,blue:0.82):Color.clear,in:Capsule())
-                                .interactionContour(Capsule())
-                        }.accessibilityLabel("星期"+days[index-1])
-                    }
-                }.padding(3).background(Color.blue.opacity(0.06),in:Capsule())
-                .animation(reduced ? nil:.easeInOut(duration:0.17),value:day)
+                dayPicker
                 Text("当日安排 · \(items.count)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     .contentTransition(reduced ? .identity:.opacity)
                     .animation(reduced ? nil:.easeOut(duration:0.16),value:day)
@@ -1990,8 +1999,9 @@ private struct DayInspector: View {
                             HStack(alignment:.top,spacing:12) {
                                 RoundedRectangle(cornerRadius:3).fill(item.accent).frame(width:4)
                                 VStack(alignment:.leading,spacing:6) {
-                                    Text(item["sub"]).font(.system(size:15,weight:.bold,design:.rounded))
-                                        .foregroundStyle(.primary).monospacedDigit().minimumScaleFactor(0.80).lineLimit(1)
+                                    Text(item["sub"]).font(.system(.subheadline,design:.rounded,weight:.bold))
+                                        .foregroundStyle(.primary).monospacedDigit()
+                                        .multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
                                     Text(item["title"]).font(.headline).multilineTextAlignment(.leading)
                                     if !item["place"].isEmpty {
                                         Label(item["place"],systemImage:"mappin").font(.subheadline)
@@ -2036,6 +2046,7 @@ private struct DayInspector: View {
 
 private struct WeekBanner: View {
     @EnvironmentObject var app: Campus
+    @Environment(\.dynamicTypeSize) private var type
     let week: Entry
     let boards: [Entry]
     let split: Bool
@@ -2043,35 +2054,46 @@ private struct WeekBanner: View {
         let demo = week.flag("demo")
         let busy = week.flag("busy")
         let next = week.group("next")
+        let stacked = type > .xLarge
+        let layout = stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)):
+            AnyLayout(HStackLayout(spacing:6))
         if week.flag("welcome") {
-            HStack(spacing:6) {
+            layout {
                 VStack(alignment:.leading,spacing:3) {
                     Text("登录后查看你的课表").font(.subheadline.weight(.semibold))
                     Text("下方是示例 · 使用学校统一认证").font(.caption).foregroundStyle(.secondary)
                 }
                 .fixedSize(horizontal:false,vertical:true)
-                Spacer(minLength:0)
-                Button { app.tap("syncMain") } label: {
-                    Label("登录教务",systemImage:"person.crop.circle")
-                        .font(.subheadline.bold()).foregroundStyle(.blue)
-                        .frame(minHeight:32)
-                }.actionMaterial().fixedSize()
-                Button { app.tap("dismissWelcome") } label: {
-                    Image(systemName:"xmark").font(.footnote.bold()).frame(width:44,height:44)
-                        .interactionContour(Circle())
-                }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("先看示例")
+                .frame(maxWidth:.infinity,alignment:.leading)
+                HStack(spacing:6) {
+                    Button { app.tap("syncMain") } label: {
+                        Label("登录教务",systemImage:"person.crop.circle")
+                            .font(.subheadline.bold()).foregroundStyle(.blue)
+                            .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
+                            .frame(minHeight:32)
+                    }.actionMaterial()
+                    Button { app.tap("dismissWelcome") } label: {
+                        Image(systemName:"xmark").font(.footnote.bold()).frame(width:44,height:44)
+                            .interactionContour(Circle())
+                    }.buttonStyle(.plain).foregroundStyle(.secondary).bubble().accessibilityLabel("先看示例")
+                }.fixedSize(horizontal:!stacked,vertical:true)
             }.padding(.leading,14).padding(.trailing,4).padding(.vertical,7).surface()
         } else if demo && !split || busy || week.flag("problem") {
-            HStack {
-                Caption(title:busy ? "正在同步" : demo ? "示例课表" : "查看同步状态",
-                    sub:demo && !busy ? "" : week["stamp"],size:14)
-                Spacer(minLength:5)
+            layout {
+                VStack(alignment:.leading,spacing:4) {
+                    Text(busy ? "正在同步" : demo ? "示例课表" : "查看同步状态")
+                        .font(.subheadline.weight(.semibold))
+                    if (!demo || busy) && !week["stamp"].isEmpty {
+                        Text(week["stamp"]).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                }.fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading)
                 Button { app.tap(demo ? "syncMain" : "syncPanel") } label: {
                     Label(demo && !busy ? "登录教务" : "查看",systemImage:demo && !busy ? "person.crop.circle" : "info.circle")
                         .font(.subheadline.bold()).foregroundStyle(.blue)
+                        .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
                         .frame(minHeight:26)
-                }.actionMaterial()
-            }.padding(.leading,14).padding(.trailing,7).padding(.vertical,1).surface()
+                }.actionMaterial().fixedSize(horizontal:!stacked,vertical:true)
+            }.padding(.leading,14).padding(.trailing,7).padding(.vertical,stacked ? 8:1).surface()
         }
         if !next.empty && week.flag("overview") {
             VStack(alignment:.leading,spacing:5) {
@@ -2086,14 +2108,15 @@ private struct WeekBanner: View {
             Button { app.tap("changes") } label: {
                 HStack {
                     Image(systemName:"calendar.badge.clock")
-                    Text(boards[1]["change"]).lineLimit(1)
+                    Text(boards[1]["change"]).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
                     Spacer()
                     Image(systemName:"chevron.right")
                 }
                 .font(.subheadline.weight(.medium)).padding(11)
                 .foregroundStyle(boards[1].signal ?? .orange)
-                .background((boards[1].signal ?? .orange).opacity(0.10),in:RoundedRectangle(cornerRadius:16))
+                .cardContour(16)
             }
+            .buttonStyle(.plain).glassCard(16)
         }
     }
 }
@@ -2204,6 +2227,7 @@ private final class WeekController: UIViewController, UIScrollViewDelegate {
                                                name:UIApplication.didBecomeActiveNotification,object:nil)
     }
     func stop() {
+        generation+=1;tracking=false
         selectionTask?.cancel()
         pager.delegate=nil
         NotificationCenter.default.removeObserver(self)
@@ -2299,6 +2323,19 @@ private final class WeekController: UIViewController, UIScrollViewDelegate {
         guard !settling else {return}
         tracking=true;generation+=1
     }
+    // Touching a decelerating page can stop it without a new drag or a
+    // didEndDecelerating callback. Never interrupt an active gesture or a
+    // newer layout. Normal delegate completion invalidates this check.
+    private func checkForIdle(_ token:Int) {
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.18) { [weak self] in
+            guard let self, self.generation==token, self.tracking,
+                  !self.settling, self.waiting==nil, self.current != nil else {return}
+            guard self.viewIfLoaded?.window != nil else {self.returnToPage();return}
+            if self.pager.isTracking || self.pager.isDragging || self.pager.isDecelerating {
+                self.checkForIdle(token)
+            } else { self.finish() }
+        }
+    }
     @objc private func panState(_ recognizer:UIPanGestureRecognizer) {
         if recognizer.state == .cancelled || recognizer.state == .failed {
             let token=generation
@@ -2309,12 +2346,14 @@ private final class WeekController: UIViewController, UIScrollViewDelegate {
         }
     }
     func scrollViewDidEndDragging(_ scrollView:UIScrollView,willDecelerate decelerate:Bool) {
-        if !decelerate { finish() }
+        if decelerate { checkForIdle(generation) }
+        else { finish() }
     }
     func scrollViewDidEndDecelerating(_ scrollView:UIScrollView) {finish()}
     func scrollViewDidEndScrollingAnimation(_ scrollView:UIScrollView) {finish()}
     private func finish() {
         guard !settling,waiting==nil,!order.isEmpty,layoutSize.width>1,let current else {return}
+        if pager.panGestureRecognizer.state == .cancelled {returnToPage();return}
         tracking=false
         let index=max(0,min(order.count-1,Int((pager.contentOffset.x/layoutSize.width).rounded())))
         let key=order[index]
@@ -2472,6 +2511,11 @@ private struct Board: View {
         let today=day.flag("today")
         let selected=day.flag("selected") || (split && index==data.int("day"))
         let rest=day.flag("off") || day["campus"].hasSuffix("假")
+        // Every date in a week shares a center and type size. A holiday or
+        // make-up indicator occupies the trailing margin, never the date lane.
+        let slot=max(1,cell-4)
+        let numberSize:CGFloat=min(wide ? 21:17,max(12,(slot-16)/1.38))
+        let badgeSize:CGFloat=min(wide ? 12:10,max(7,(slot-numberSize*1.38)/2-1))
         let fill:Color=today ? Color(red:0.07,green:0.34,blue:0.76) : selected ? Color.blue.opacity(0.17) : rest ? Color.secondary.opacity(0.12) : Color.clear
         let ink:Color=today ? .white : selected ? .blue : .primary
         return Button { app.tap(split ? "sideDay:"+String(index):day["action"]) } label: {
@@ -2479,15 +2523,18 @@ private struct Board: View {
                 Text(today ? "今天":day["title"])
                     .font(.system(size:wide ? 13:11,weight:today ? .semibold:.medium))
                     .foregroundStyle(today ? Color.white : Color.primary.opacity(0.74))
-                HStack(spacing:1) {
-                    Text(day["date"]).font(.system(size:wide ? 21:17,weight:.bold,design:.rounded)).foregroundStyle(ink)
-                    if !day["badge"].isEmpty {
-                        Text(day["badge"]).font(.system(size:wide ? 12:10,weight:.bold))
-                            .foregroundStyle(today ? Color.white : day.flag("work") ? Color.orange : Color.secondary)
+                Text(day["date"]).font(.system(size:numberSize,weight:.bold,design:.rounded))
+                    .monospacedDigit().foregroundStyle(ink).lineLimit(1)
+                    .frame(width:slot)
+                    .overlay(alignment:.trailing) {
+                        if !day["badge"].isEmpty {
+                            Text(day["badge"]).font(.system(size:badgeSize,weight:.bold))
+                                .foregroundStyle(today ? Color.white : day.flag("work") ? Color.orange : Color.secondary)
+                                .padding(.trailing,1).accessibilityHidden(true)
+                        }
                     }
-                }.lineLimit(1).minimumScaleFactor(0.70)
             }
-            .frame(width:max(1,cell-4),height:head-9)
+            .frame(width:slot,height:head-9)
             .background(fill,in:RoundedRectangle(cornerRadius:14,style:.continuous))
             .frame(width:cell,height:head)
             .cardContour(14)
@@ -2627,6 +2674,7 @@ private struct CourseLoad: View {
                     Capsule().fill(tint(n))
                         .frame(maxWidth:compact ? .infinity:18)
                         .frame(height:compact ? 2+CGFloat(min(9,n)):4+CGFloat(min(11,n))*4)
+                        .frame(height:compact ? 13:48,alignment:.bottom)
                     if !compact { Text(days[i]).font(.caption).foregroundStyle(.secondary) }
                 }.frame(maxWidth:.infinity)
                 .accessibilityElement(children:.ignore)
@@ -2697,6 +2745,31 @@ private struct GradeOverview: View {
     }
 }
 
+private struct GradeAttribute: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    let item:Entry
+    // Keep the school's full label and the grade signal independent.
+    private var ink:Color {
+        let dark=scheme == .dark
+        switch item["gradeKind"] {
+        case "required": return dark ? Color(red:0.58,green:0.80,blue:1):Color(red:0.04,green:0.29,blue:0.66)
+        case "major": return dark ? Color(red:0.83,green:0.72,blue:1):Color(red:0.40,green:0.17,blue:0.67)
+        case "general": return dark ? Color(red:0.40,green:0.91,blue:0.79):Color(red:0,green:0.38,blue:0.32)
+        case "limited": return dark ? Color(red:1,green:0.69,blue:0.45):Color(red:0.63,green:0.24,blue:0.02)
+        case "elective": return dark ? Color(red:1,green:0.68,blue:0.84):Color(red:0.62,green:0.10,blue:0.34)
+        default: return Color(white:dark ? 0.84:0.30)
+        }
+    }
+    var body:some View {
+        Text(item["attribute"]).font(.caption.weight(.semibold))
+            .lineLimit(nil).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
+            .foregroundStyle(ink).padding(.vertical,4).padding(.horizontal,8)
+            .background(ink.opacity(contrast == .increased ? 0.05:0.11),
+                        in:RoundedRectangle(cornerRadius:8,style:.continuous))
+    }
+}
+
 private struct GradeDetailHeading:View {
     @Environment(\.dynamicTypeSize) private var type
     let item:Entry
@@ -2707,8 +2780,11 @@ private struct GradeDetailHeading:View {
             HStack(alignment:.firstTextBaseline,spacing:10) {
                 Image(systemName:item.icon).font(.body.weight(.medium))
                     .foregroundStyle(item.signal ?? item.accent).accessibilityHidden(true)
-                VStack(alignment:.leading,spacing:5) {
+                VStack(alignment:.leading,spacing:7) {
                     Text(item["title"]).font(.headline)
+                    if !item["gradeKind"].isEmpty && !item["attribute"].isEmpty {
+                        GradeAttribute(item:item)
+                    }
                     if !item["sub"].isEmpty {
                         Text(item["sub"]).font(.footnote).foregroundStyle(.secondary)
                     }
@@ -2718,6 +2794,7 @@ private struct GradeDetailHeading:View {
             if !item["value"].isEmpty {
                 Text(item["value"]).font(.system(.title3,design:.rounded,weight:.semibold))
                     .monospacedDigit().foregroundStyle(item.signal ?? .blue)
+                    .layoutPriority(1)
                     .padding(.horizontal,7).padding(.vertical,4)
                     .background((item.signal ?? .clear).opacity(0.1),in:RoundedRectangle(cornerRadius:10))
             }
@@ -2740,7 +2817,7 @@ private struct GradePart: View {
             score {
                 Text(item["title"]).font(.body.weight(.semibold)).frame(maxWidth:.infinity,alignment:.leading)
                 Text(item["value"]).font(.system(.title3,design:.rounded,weight:.bold))
-                    .monospacedDigit().foregroundStyle(item.signal ?? Color.primary)
+                    .monospacedDigit().foregroundStyle(item.signal ?? Color.primary).layoutPriority(1)
             }
             weight {
                 Text(item["sub"]).font(.footnote).foregroundStyle(.secondary)
@@ -2971,16 +3048,21 @@ private struct TermCalendar: View {
     private var accent: Color { scheme == .dark ? Color(red:0.60,green:0.79,blue:1) : Color(red:0.02,green:0.30,blue:0.68) }
     var body: some View {
         let weeks = data.items("choices")
-        let columns = Array(repeating: GridItem(.flexible(minimum:68),spacing:9), count: textSize.isAccessibilitySize ? 2 : size == .regular ? 4 : 3)
+        let regular=size == .regular
+        let count=textSize.isAccessibilitySize ? 1:(textSize > .large ? (regular ? 3:2):(regular ? 4:3))
+        let columns=Array(repeating:GridItem(.flexible(minimum:68),spacing:9),count:count)
+        let heading=textSize > .xLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:9)):
+            AnyLayout(HStackLayout(alignment:.center,spacing:7))
+        let longest=weeks.map { $0["value"] }.max { $0.count < $1.count } ?? ""
         VStack(alignment:.leading,spacing:15) {
-            HStack {
+            heading {
                 Button { app.tap("terms") } label: {
                     VStack(alignment:.leading,spacing:3) {
                         Text(data["title"]).font(.subheadline.weight(.semibold))
                         Label(data["sub"]+" · 切换学期",systemImage:"calendar").font(.caption).foregroundStyle(.secondary)
-                    }.lineLimit(2)
+                    }.fixedSize(horizontal:false,vertical:true)
                 }.accessibilityLabel("切换学期，"+data["title"])
-                Spacer(minLength:7)
+                if textSize <= .xLarge { Spacer(minLength:0) }
                 if data.int("current")>0 {
                     Button { app.tap("today") } label: {
                         Label("回到本周",systemImage:"calendar.badge.clock")
@@ -2991,12 +3073,12 @@ private struct TermCalendar: View {
             }.padding(.horizontal,3)
             LazyVGrid(columns:columns,alignment:.leading,spacing:10) {
                 ForEach(weeks.indices,id:\.self) { i in
-                    cell(weeks[i])
+                    cell(weeks[i],longest:longest)
                 }
             }
         }
     }
-    func cell(_ week: Entry) -> some View {
+    func cell(_ week: Entry,longest:String) -> some View {
         let on = week.flag("on")
         let current = week.flag("today")
         let fill = Color(red:0.09,green:0.38,blue:0.82)
@@ -3006,25 +3088,27 @@ private struct TermCalendar: View {
         return Button { app.tap(week["action"]) } label: {
             VStack(alignment:.leading,spacing:6) {
                 HStack(spacing:2) {
-                    Text(week["title"]).font(.system(size:16,weight:.semibold,design:.rounded))
+                    Text(week["title"]).font(.system(.callout,design:.rounded,weight:.semibold)).monospacedDigit()
                     if current {
                         Spacer(minLength:0)
-                        Text("本周").font(.system(size:9,weight:.bold))
-                            .foregroundStyle(on ? fill:Color.white).frame(width:27,height:17)
+                        Text("本周").font(.caption2.bold())
+                            .foregroundStyle(on ? fill:Color.white).padding(.horizontal,4).padding(.vertical,2)
                             .background(on ? Color.white:fill,in:Capsule())
                     }
                 }.foregroundStyle(ink)
-                Text(week["sub"]).font(.system(size:12,weight:.regular,design:.rounded)).monospacedDigit()
+                Text(week["sub"]).font(.system(.caption,design:.rounded)).monospacedDigit()
                     .foregroundStyle(on ? Color.white:Color.primary.opacity(0.76))
                 HStack(alignment:.center,spacing:7) {
-                    Text(week["value"]).font(.system(size:11,weight:.medium))
+                    Text(longest).hidden()
+                        .overlay(alignment:.leading) { Text(week["value"]) }
+                        .font(.caption2.weight(.medium)).monospacedDigit()
                         .foregroundStyle(on ? Color.white : week.int("count")>0 ? accent : Color.secondary)
                         .layoutPriority(1)
                     CourseLoad(counts:week.raw["load"] as? [Int] ?? [],compact:true,selected:on).frame(height:13)
                         .accessibilityHidden(true)
                 }
             }
-            .lineLimit(1).minimumScaleFactor(0.73)
+            .lineLimit(textSize.isAccessibilitySize ? nil:1).minimumScaleFactor(0.73)
             .padding(.horizontal,size == .regular ? 13:9).padding(.vertical,11)
             .frame(maxWidth:.infinity,minHeight:81,alignment:.leading)
             .background(on ? fill : current ? accent.opacity(0.09):bg,in:shape)
@@ -3037,22 +3121,34 @@ private struct TermCalendar: View {
 }
 
 private struct ClassHero: View {
+    @Environment(\.dynamicTypeSize) private var type
     let data: Entry
+    private var time:some View {
+        Text(data["title"]).font(.system(.title,design:.rounded,weight:.bold))
+            .monospacedDigit().fixedSize(horizontal:false,vertical:true)
+    }
+    @ViewBuilder private var period:some View {
+        if !data["period"].isEmpty {
+            Text(data["period"]).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                .monospacedDigit().fixedSize(horizontal:false,vertical:true)
+        }
+    }
     var body: some View {
         let color = data.signal ?? data.accent
+        let stacked=type > .xLarge
+        let header=stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:7)):
+            AnyLayout(HStackLayout(alignment:.center,spacing:6))
         VStack(alignment:.leading,spacing:13) {
-            HStack(alignment:.center) {
+            header {
                 Text(data["sub"]).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                Spacer(minLength:6)
+                    .monospacedDigit().fixedSize(horizontal:false,vertical:true)
+                if !stacked { Spacer(minLength:0) }
                 Text(data["value"]).font(.caption.weight(.semibold)).foregroundStyle(color)
                     .padding(.horizontal,10).padding(.vertical,6).background(color.opacity(0.13),in:Capsule())
             }
-            HStack(alignment:.firstTextBaseline,spacing:10) {
-                Text(data["title"]).font(.system(size:26,weight:.bold,design:.rounded))
-                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.79)
-                if !data["period"].isEmpty {
-                    Text(data["period"]).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                }
+            ViewThatFits(in:.horizontal) {
+                HStack(alignment:.firstTextBaseline,spacing:10) { time; period }.fixedSize()
+                VStack(alignment:.leading,spacing:5) { time; period }
             }
             Divider()
             Label {
@@ -3065,16 +3161,23 @@ private struct ClassHero: View {
     }
 }
 private struct FactList: View {
+    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo:.subheadline) private var labelWidth:CGFloat=100
     let entry: Entry
     var body: some View {
         let details = entry.items("choices")
+        let stacked=type > .xLarge
+        let line=stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:5)):
+            AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:13))
         VStack(spacing:0) {
             ForEach(details.indices,id:\.self) { index in
                 let field = details[index]
-                HStack(alignment:.firstTextBaseline,spacing:13) {
+                line {
                     Label(field["title"],systemImage:field.icon).font(.subheadline).foregroundStyle(.secondary)
-                        .frame(width:100,alignment:.leading)
-                    Text(field["value"]).font(.body).lineSpacing(4).textSelection(.enabled)
+                        .frame(width:stacked ? nil:labelWidth,alignment:.leading)
+                        .fixedSize(horizontal:false,vertical:true)
+                    Text(field["value"]).font(.body).monospacedDigit().lineSpacing(4).textSelection(.enabled)
+                        .fixedSize(horizontal:false,vertical:true)
                         .frame(maxWidth:.infinity,alignment:.leading)
                 }.padding(.vertical,14)
                 if index<details.count-1 { Divider() }
@@ -3336,7 +3439,11 @@ private struct Marks: View {
         LazyVGrid(columns:columns,spacing:10) {
             ForEach(grades.indices,id:\.self) { index in
                 if grades[index].flag("placeholder") { placeholder }
-                else { GradeCard(item:grades[index]) }
+                else {
+                    let peer=typeSize.isAccessibilitySize ? index:(index ^ 1)
+                    let adjacent=grades.indices.contains(peer) ? grades[peer]:Entry()
+                    GradeCard(item:grades[index],adjacent:adjacent)
+                }
             }
         }
         .animation(reduced ? nil:.easeOut(duration:0.18),value:grades.first?.flag("placeholder"))
@@ -3359,6 +3466,7 @@ private struct GradeCard:View {
     @EnvironmentObject private var app:Campus
     @Environment(\.dynamicTypeSize) private var type
     let item:Entry
+    let adjacent:Entry
     private var preview:Bool { item.flag("preview") || item["action"].isEmpty }
     private var selectable:Bool { !preview && item.flag("selectable") && item.raw["id"] != nil }
     private var selected:Bool { item.flag("on") }
@@ -3368,10 +3476,26 @@ private struct GradeCard:View {
             .filter { !$0.isEmpty }.joined(separator:" · ")
     }
     private var flag:String { item["flag"]==item["value"] ? "":item["flag"] }
+    private var context:String {
+        let hint=item["termHint"]
+        let term=item["term"]
+        return term.isEmpty ? hint:(hint.isEmpty || term.contains(hint) ? term:term+"，"+hint)
+    }
     private var spoken:String {
         let product=item["creditPoint"].isEmpty ? "":"学分绩点 "+item["creditPoint"]
-        return [item["title"],item["value"],flag,item["attribute"],details,product,item["term"]]
+        return [item["title"],item["value"],flag,item["attribute"],details,product,context]
             .filter { !$0.isEmpty }.joined(separator:"，")
+    }
+    @ViewBuilder private var score:some View {
+        let label=Text(item["value"]).font(.system(.title,design:.rounded,weight:.bold))
+            .foregroundStyle(item.signal ?? Color.primary).monospacedDigit()
+        if type.isAccessibilitySize {
+            label.fixedSize(horizontal:false,vertical:true)
+        } else {
+            let reserve=max(item["value"].count,adjacent["value"].count) > (type > .large ? 3:4)
+            if reserve { label.lineLimit(2,reservesSpace:reserve).minimumScaleFactor(0.76) }
+            else { label.lineLimit(1).minimumScaleFactor(0.76) }
+        }
     }
     var body:some View {
         VStack(alignment:.leading,spacing:0) {
@@ -3379,21 +3503,25 @@ private struct GradeCard:View {
                 caption.accessibilityElement(children:.combine)
             } else {
                 Button { app.tap(item["action"]) } label: { caption }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).glassCard(20)
                     .accessibilityLabel(spoken)
                     .accessibilityHint("查看分项得分")
             }
             if selectable {
+                Spacer(minLength:0)
                 Divider().padding(.horizontal,12)
                 Button { app.input(item,selected ? "0":"1") } label: {
                     HStack(spacing:6) {
                         Image(systemName:selected ? "checkmark.circle.fill":"circle").font(.body)
                         Text("计入试算").font(.footnote.weight(.medium))
+                            .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
                     }
                     .foregroundStyle(selected ? Color.accentColor:Color.secondary)
-                    .padding(.horizontal,8).frame(maxWidth:.infinity,minHeight:44).cardContour(16)
+                    .padding(.horizontal,6).padding(.vertical,4)
+                    .frame(maxWidth:.infinity,minHeight:44).interactionContour(Capsule())
                 }
-                .buttonStyle(.plain).accessibilityLabel("绩点试算计入"+item["title"])
+                .buttonStyle(.plain).bubble().padding(6)
+                .accessibilityLabel("绩点试算计入"+item["title"]+(context.isEmpty ? "":"，"+context))
                 .accessibilityValue(selected ? "是":"否")
                 .accessibilityAddTraits(selected ? .isSelected:[])
             }
@@ -3403,11 +3531,8 @@ private struct GradeCard:View {
     }
     private var caption:some View {
         VStack(alignment:.leading,spacing:7) {
-            HStack(alignment:.center,spacing:4) {
-                Text(item["value"]).font(.system(.title,design:.rounded,weight:.bold))
-                    .foregroundStyle(item.signal ?? Color.primary).monospacedDigit()
-                    .lineLimit(type.isAccessibilitySize ? nil:2).minimumScaleFactor(0.76)
-                    .frame(maxWidth:.infinity,alignment:.leading)
+            HStack(alignment:.firstTextBaseline,spacing:4) {
+                score.frame(maxWidth:.infinity,alignment:.leading)
                 Image(systemName:preview ? "hourglass":"chevron.right")
                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
             }
@@ -3418,10 +3543,17 @@ private struct GradeCard:View {
                 Text(item["title"]).font(.subheadline.weight(.semibold))
                     .lineLimit(2,reservesSpace:true)
             }
+            if !item["termHint"].isEmpty || !adjacent["termHint"].isEmpty {
+                let visible = !item["termHint"].isEmpty
+                // Measure the actual peer label: a narrow column can wrap it
+                // to a second line even though the other course has no hint.
+                Text(visible ? item["termHint"]:adjacent["termHint"])
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    .fixedSize(horizontal:false,vertical:true)
+                    .opacity(visible ? 1:0).accessibilityHidden(!visible)
+            }
             if !item["attribute"].isEmpty {
-                Text(item["attribute"]).font(.caption.weight(.medium))
-                    .foregroundStyle(.indigo).padding(.vertical,3).padding(.horizontal,7)
-                    .background(Color.indigo.opacity(0.09),in:RoundedRectangle(cornerRadius:7))
+                GradeAttribute(item:item)
             }
             if !flag.isEmpty {
                 Text(flag).font(.caption.bold()).foregroundStyle(item.signal ?? Color.secondary)
@@ -3814,6 +3946,8 @@ private struct ListRows: View {
                 switch row["type"] {
                 case "avatarEditor": AvatarEditor(icon:row.group("iconField"),tone:row.group("toneField"))
                 case "metric" where gradePage && row["action"].isEmpty && !row.flag("course"):
+                    GradeDetailHeading(item:row)
+                case "item" where gradePage && row["action"].isEmpty && row["editAction"].isEmpty:
                     GradeDetailHeading(item:row)
                 case "figure" where gradePage: ReportChart(data:row)
                 case "figure" where ["academic-gpa","academic-average"].contains(row["rowKey"]):

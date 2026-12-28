@@ -75,6 +75,78 @@ test('SwiftUI uses the profile model and keeps both grade actions independently 
   assert.match(swift,/hasPrefix\("analysis-"\)[^\n]+hasPrefix\("nativeExpand:"\):\s+SmallAction/)
 })
 
+test('Apple timetable keeps holiday badges out of the date width and aligns each weekly load chart',()=>{
+  const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
+  const header=swift.slice(swift.indexOf('func dayLabel('),swift.indexOf('func axis('))
+  assert.match(header,/Text\(day\["date"\]\)[\s\S]*\.monospacedDigit\(\)[\s\S]*\.frame\(width:slot\)\s+\.overlay\(alignment:\.trailing\)[\s\S]*Text\(day\["badge"\]\)/)
+  assert.match(header,/\.accessibilityIdentifier\("gk-day-"\+String\(index\)\)/)
+  assert.match(swift,/\.frame\(height:compact \? 13:48,alignment:\.bottom\)/)
+  const picker=swift.slice(swift.indexOf('private struct TermCalendar:'),swift.indexOf('private struct ClassHero:'))
+  assert.match(picker,/let longest=weeks\.map[\s\S]*Text\(longest\)\.hidden\(\)\s+\.overlay\(alignment:\.leading\)/)
+  assert.match(picker,/textSize\.isAccessibilitySize \? 1:/)
+  const detail=swift.slice(swift.indexOf('private struct ClassHero:'),swift.indexOf('private struct Caption:'))
+  assert.match(detail,/ViewThatFits\(in:\.horizontal\)[\s\S]*firstTextBaseline[\s\S]*VStack\(alignment:\.leading,spacing:5\) \{ time; period \}/)
+  assert.match(detail,/\.frame\(width:stacked \? nil:labelWidth/)
+  assert.doesNotMatch(detail,/\.lineLimit\(1\)/)
+})
+
+test('Apple week paging settles an interrupted deceleration only when idle and still on the same drag',()=>{
+  const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
+  const pager=swift.slice(swift.indexOf('private final class WeekController:'),swift.indexOf('private struct CourseSurface:'))
+  assert.match(pager,/if decelerate \{ checkForIdle\(generation\) \}/)
+  assert.match(pager,/self\.generation==token, self\.tracking,[\s\S]*!self\.settling, self\.waiting==nil/)
+  assert.match(pager,/self\.pager\.isTracking \|\| self\.pager\.isDragging \|\| self\.pager\.isDecelerating \{\s+self\.checkForIdle\(token\)\s+\} else \{ self\.finish\(\) \}/)
+  assert.match(pager,/state == \.cancelled \{returnToPage\(\);return\}[\s\S]*pager\.setContentOffset\([^\n]+animated:false\)/)
+  const sidebar=swift.slice(swift.indexOf('private struct Landing:'),swift.indexOf('private struct SwipeWeek:'))
+  assert.match(sidebar,/let split = regular && !type\.isAccessibilitySize/)
+  assert.match(sidebar,/app\.tap\("sideDay:"\+String\(day\)\)/)
+  assert.match(sidebar,/Picker\("选择星期",selection:weekday\)[\s\S]*pickerStyle\(\.menu\)[\s\S]*pickerStyle\(\.segmented\)/)
+})
+
+test('Apple grade category chips retain the full label in both views and distinct legible colours',()=>{
+  const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
+  const chip=swift.slice(swift.indexOf('private struct GradeAttribute:'),swift.indexOf('private struct GradeDetailHeading:'))
+  assert.match(chip,/switch item\["gradeKind"\]/)
+  assert.match(chip,/Text\(item\["attribute"\]\)[\s\S]*\.lineLimit\(nil\)[\s\S]*\.fixedSize\(horizontal:false,vertical:true\)/)
+  assert.match(chip,/default: return Color\(white:/)
+  assert.match(swift,/private struct GradeDetailHeading:[\s\S]*?if !item\["gradeKind"\]\.isEmpty && !item\["attribute"\]\.isEmpty \{\s+GradeAttribute\(item:item\)/)
+  assert.match(swift,/private struct GradeCard:[\s\S]*?if !item\["attribute"\]\.isEmpty \{\s+GradeAttribute\(item:item\)/)
+  assert.doesNotMatch(chip,/item\.signal|item\["value"\]/)
+  // Check text contrast against the actual badge tint over representative
+  // white and dark elevated card surfaces, in both contrast settings.
+  const opacity=chip.match(/ink\.opacity\(contrast == \.increased \? ([\d.]+):([\d.]+)\)/).slice(1).map(Number)
+  const palette=[...chip.matchAll(/case "(\w+)": return dark \? Color\(red:([\d.]+),green:([\d.]+),blue:([\d.]+)\):Color\(red:([\d.]+),green:([\d.]+),blue:([\d.]+)\)/g)]
+  assert.deepEqual(palette.map(p=>p[1]).sort(),['elective','general','limited','major','required'])
+  const luminance=rgb=>rgb.reduce((sum,c,i)=>sum+[0.2126,0.7152,0.0722][i]*(c<=0.04045 ? c/12.92:((c+0.055)/1.055)**2.4),0)
+  for (const [start,base] of [[2,0.18],[5,1]]) {
+    const colors=palette.map(p=>p.slice(start,start+3).map(Number))
+    assert.equal(new Set(colors.map(String)).size,5)
+    for (const rgb of colors) for (const alpha of opacity) {
+      const ink=luminance(rgb),bg=luminance(rgb.map(c=>alpha*c+(1-alpha)*base))
+      assert.ok((Math.max(ink,bg)+0.05)/(Math.min(ink,bg)+0.05)>=4.5,String(rgb))
+    }
+  }
+})
+
+test('Apple grade pairs reserve score space, label repeated courses and keep trial actions at the bottom',()=>{
+  const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
+  const cards=swift.slice(swift.indexOf('private struct Marks:'),swift.indexOf('private struct SettingSwitch:'))
+  assert.match(cards,/grades\.indices\.contains\(peer\) \? grades\[peer\]:Entry\(\)/)
+  assert.match(cards,/max\(item\["value"\]\.count,adjacent\["value"\]\.count\)[\s\S]*lineLimit\(2,reservesSpace:reserve\)/)
+  assert.match(cards,/Text\(visible \? item\["termHint"\]:adjacent\["termHint"\]\)[\s\S]*\.opacity\(visible \? 1:0\)\.accessibilityHidden\(!visible\)/)
+  assert.match(cards,/app\.tap\(item\["action"\]\)[\s\S]*\.buttonStyle\(\.plain\)\.glassCard\(20\)/)
+  assert.match(cards,/Text\("计入试算"\)[\s\S]*\.buttonStyle\(\.plain\)\.bubble\(\)/)
+  assert.match(cards,/if selectable \{\s+Spacer\(minLength:0\)\s+Divider\(\)[\s\S]*app\.input\(item,selected \? "0":"1"\)/)
+  const smoke=readFileSync(path.resolve(__dirname,'../ios/SimulatorSmoke.h'),'utf8')
+  const script=readFileSync(path.resolve(__dirname,'../ios/smoke.sh'),'utf8')
+  assert.match(smoke,/GKLink\.queryStudy=offline[\s\S]*GKStudyUI\.partBack\(\)[\s\S]*'grades','课程成绩'[\s\S]*selected\.click\(\)[\s\S]*'trial','课程成绩'[\s\S]*'parts','成绩明细'[\s\S]*GKLink\.queryStudy=query/)
+  assert.match(smoke,/marks\.map\(r=>r\.termHint\)[\s\S]*new Set\(hints\)\.size!==2/)
+  assert.match(smoke,/marks\.filter\(r=>!r\.on\)\.length!==1/)
+  assert.match(smoke,/sheet\.rows\.filter\(r=>r\.type==='part'\)\.length!==2/)
+  assert.match(smoke,/count\]!=9/)
+  assert.match(script,/for view in accessible plan board guest me report school plans analysis grades trial parts;/)
+})
+
 test('iPad dashboard keeps one scrolling header and aligned columns with a compact and large type fallback',()=>{
   const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
   const dashboard=swift.slice(swift.indexOf('private struct Dashboard:'),swift.indexOf('private struct AgendaPage:'))

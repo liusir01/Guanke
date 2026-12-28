@@ -221,7 +221,7 @@ final class HomePane extends LinearLayout {
                 View rule=new View(ui.host);rule.setBackgroundColor(divider);
                 LinearLayout.LayoutParams lp=ui.lp(-1,Math.max(1,dp(.8f)));lp.leftMargin=lp.rightMargin=dp(11);grid.addView(rule,lp);
             }
-            LinearLayout row=ui.row();row.setBaselineAligned(false);
+            LinearLayout row=ui.row();row.setBaselineAligned(false);row.setGravity(Gravity.TOP);
             row.addView(metric(items.optJSONObject(i)),ui.flex(-2));
             if(!stacked&&i+1<items.length()){
                 View rule=new View(ui.host);rule.setBackgroundColor(divider);
@@ -234,7 +234,7 @@ final class HomePane extends LinearLayout {
     }
     private View metric(JSONObject info){
         LinearLayout box=ui.column();if(info==null)return box;
-        ui.pad(box,narrow?9:13,10);box.setGravity(Gravity.CENTER_VERTICAL);
+        ui.pad(box,narrow?9:13,10);box.setGravity(Gravity.TOP);
         int tone=info.optInt("tone"),accent=ui.front(tone);
         LinearLayout label=ui.row();
         ImageView icon=Glyph.icon(ui,info.optString("glyph"),accent,16);

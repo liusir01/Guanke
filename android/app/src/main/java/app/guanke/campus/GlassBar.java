@@ -41,11 +41,14 @@ final class GlassBar extends FrameLayout {
     final int[] origin=new int[2],dest=new int[2];
     Bitmap sample; BitmapShader shader;
     int chosen=-1;boolean night,pending,released,drag;
-    float pos,pulse,down;
+    float pos,pulse,down,downY;
+    private final int touchSlop;
+    private boolean cancelled;
     ValueAnimator glide,pressure;
     LinearGradient veil;
     GlassBar(NativeUI app){
         super(app.getContext());ui=app;setClipChildren(false);setWillNotDraw(false);
+        touchSlop=ViewConfiguration.get(getContext()).getScaledTouchSlop();
         // Only the lens paints a pressed state. Never let a theme's default
         // ripple or keyboard focus rectangle become part of this glass layer.
         setBackground(null);setForeground(null);setDefaultFocusHighlightEnabled(false);
@@ -92,7 +95,7 @@ final class GlassBar extends FrameLayout {
     void choose(int index,boolean dark){
         if(night!=dark||chosen<0){night=dark;materials();}
         boolean first=chosen<0;
-        int accent=night?0xffc6e8ff:0xff0054bb,base=night?0xffedf4ff:0xff303a48;
+        int accent=night?0xffd2f3ff:0xff003f94,base=night?0xffedf4ff:0xff283954;
         removeCallbacks(confirm);
         ink.palette(base,accent);
         for(int i=0;i<4;i++){
@@ -126,6 +129,7 @@ final class GlassBar extends FrameLayout {
     @Override protected void dispatchDraw(Canvas canvas){
         if(replay)ink.draw(canvas,lens,sample,shader,veil,water,depth,motion,liveTrack?ui.pageHost:null);
         else super.dispatchDraw(canvas);
+        if(!lens.isEmpty())ink.glints(canvas,lens,night,depth,motion,flow,tilt);
         if(!isInTouchMode())for(LinearLayout slot:slots)if(slot.isFocused()){
             float inset=ui.dp(2),radius=ui.dp(27);
             gleam.set(slot.getLeft()+inset,getHeight()*.5f-radius,slot.getRight()-inset,getHeight()*.5f+radius);
@@ -196,56 +200,56 @@ final class GlassBar extends FrameLayout {
         if(hover!=target){hover=target;performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);}
         updatePosition();
     }
-    @Override public boolean onInterceptTouchEvent(MotionEvent e){
-        float x=e.getX();
-        switch(e.getActionMasked()){
-            case MotionEvent.ACTION_DOWN:
-                removeCallbacks(confirm);removeCallbacks(rest);
-                lastDrag=e.getEventTime();
-                down=x;drag=false;hover=Math.round(at(x));pressedAt=SystemClock.uptimeMillis();press(1);
-                if(ui.motion()){
-                    tilt=Math.max(-1,Math.min(1,e.getY()*2f/Math.max(1,getHeight())-1));
-                    slide(hover);
-                }
-                break;
-            case MotionEvent.ACTION_MOVE:
-                if(Math.abs(x-down)>ui.dp(7)){
-                    if(glide!=null)glide.cancel();
-                    drag=true;follow(e);return true;
-                }break;
-            case MotionEvent.ACTION_CANCEL:
-                slide(Math.max(0,chosen));press(0);break;
-            case MotionEvent.ACTION_UP:
-                if(e.getY()<0||e.getY()>getHeight())slide(Math.max(0,chosen));
-                else postDelayed(confirm,490);
-                liftFinger();break;
+    // -1 cancels the rest of this stream, 0 leaves taps with the accessible
+    // child, 1 claims a horizontal drag. The vertical bounds also apply on UP.
+    static int gesture(float dx,float dy,float y,int height,int slop,int fingers,boolean dragging){
+        if(fingers!=1||y<0||y>=height)return -1;
+        if(dragging)return 1;
+        float x=Math.abs(dx),vertical=Math.abs(dy);
+        if(vertical>slop&&vertical>=x)return -1;
+        return x>slop?1:0;
+    }
+    private boolean track(MotionEvent e){
+        if(cancelled)return true;
+        int action=e.getActionMasked();
+        int mode=gesture(e.getX()-down,e.getY()-downY,e.getY(),getHeight(),touchSlop,e.getPointerCount(),drag);
+        if(mode<0||action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN){
+            cancelled=true;drag=false;removeCallbacks(rest);removeCallbacks(confirm);
+            slide(Math.max(0,chosen));press(0);return true;
         }
+        if(mode==0)return false;
+        if(!drag&&glide!=null)glide.cancel();
+        drag=true;follow(e);
+        if(action==MotionEvent.ACTION_UP){
+            drag=false;removeCallbacks(rest);liftFinger();
+            int to=Math.round(pos);slide(to);
+            if(to!=chosen){postDelayed(confirm,490);slots[to].performClick();}
+        }
+        return true;
+    }
+    @Override public boolean onInterceptTouchEvent(MotionEvent e){
+        int action=e.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN){
+            removeCallbacks(confirm);removeCallbacks(rest);
+            lastDrag=e.getEventTime();down=e.getX();downY=e.getY();
+            drag=cancelled=false;hover=Math.round(at(down));pressedAt=SystemClock.uptimeMillis();press(1);
+            if(ui.motion()){
+                tilt=Math.max(-1,Math.min(1,downY*2f/Math.max(1,getHeight())-1));
+                slide(hover);
+            }
+        }else if(track(e))return true;
+        else if(action==MotionEvent.ACTION_UP){postDelayed(confirm,490);liftFinger();}
         return false;
     }
     @Override public boolean onTouchEvent(MotionEvent e){
-        if(!drag){
-            // The rounded ends outside the children belong to the edge tabs.
-            int action=e.getActionMasked();
-            if(action==MotionEvent.ACTION_MOVE&&Math.abs(e.getX()-down)>ui.dp(7)){
-                if(glide!=null)glide.cancel();
-                drag=true;
-            }else{
-                if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
-                    liftFinger();
-                    if(action==MotionEvent.ACTION_UP&&e.getY()>=0&&e.getY()<=getHeight()&&
-                            e.getX()>=0&&e.getX()<=getWidth()){
-                        postDelayed(confirm,490);slots[Math.round(at(e.getX()))].performClick();
-                    }else slide(Math.max(0,chosen));
-                }
-                return true;
-            }
-        }
-        int act=e.getActionMasked();
-        if(act!=MotionEvent.ACTION_CANCEL)follow(e);
-        if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){
-            drag=false;removeCallbacks(rest);liftFinger();
-            int to=act==MotionEvent.ACTION_UP?Math.round(pos):Math.max(0,chosen);
-            slide(to);if(to!=chosen){postDelayed(confirm,490);slots[to].performClick();}
+        int action=e.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN||track(e))return true;
+        // The rounded ends outside the children belong to the edge tabs.
+        if(action==MotionEvent.ACTION_UP){
+            liftFinger();
+            if(e.getX()>=0&&e.getX()<getWidth()){
+                postDelayed(confirm,490);slots[hover].performClick();
+            }else slide(Math.max(0,chosen));
         }
         return true;
     }
@@ -256,10 +260,12 @@ final class GlassBar extends FrameLayout {
         // Light varies across the material instead of tracing two hard rims.
         veil=new LinearGradient(0,0,0,Math.max(1,getHeight()),
             night?0x5c203149:0x70f4f9ff,night?0x76101726:0x54dceaff,Shader.TileMode.CLAMP);
-        // A translated long ramp changes the entire chip from a 10% neutral
-        // selection to 3% black without creating a shader on every frame.
-        water=new LinearGradient(0,0,0,Math.max(1,getHeight())*256f,
-            night?0x1affffff:0x1a000000,0x08000000,Shader.TileMode.CLAMP);
+        // Move the light end of a translucent blue wash across the lens.
+        // The same shader sits below both the real labels and their replay.
+        water=new LinearGradient(0,0,0,Math.max(1,getHeight()),night
+                ?new int[]{0x3e5bbcff,0x3e408ef4,0x443664db}
+                :new int[]{0x374eb5ff,0x3c378dff,0x4d306ff7},
+                new float[]{0,.54f,1},Shader.TileMode.CLAMP);
         invalidate();
     }
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
@@ -394,14 +400,15 @@ final class GlassBar extends FrameLayout {
         replay=false;lens.setEmpty();
         if(released||veil==null||chosen<0)return;
         final float d=ui.density,w=getWidth(),h=getHeight();
-        depth=Math.min(1f,Math.max(0f,pulse));
-        motion=Math.min(1f,Math.abs(flow));
+        boolean animate=ui.motion();
+        depth=animate?Math.min(1f,Math.max(0f,pulse)):0;
+        motion=animate?Math.min(1f,Math.abs(flow)):0;
         float width=w-2*ui.dp(9);
         if(width<=0||h<=0)return;
         float scale=1f+16f*d*depth/width;
         float side=(w-width*scale)*.5f;
         float rise=(h-64f*d*scale)*.5f;
-        float dx=Math.min(4*d,Math.max(0,side))*Math.max(-1,Math.min(1,flow));
+        float dx=animate?Math.min(4*d,Math.max(0,side))*Math.max(-1,Math.min(1,flow)):0;
         float dy=Math.min(4*d,Math.max(0,rise))*depth*tilt;
         rim.set(side+dx,rise+dy,w-side+dx,h-rise+dy);
         float r=.5f*rim.height();
@@ -410,8 +417,8 @@ final class GlassBar extends FrameLayout {
 
         float spacing=slotWidth(),cx=slotInset()+(pos+.5f)*spacing;
         float stretch=78f/56f-1f;
-        float sx=(1+stretch*scaleX)/(1-KyantMotion.clamp(flow*.75f));
-        float sy=(1+stretch*scaleY)*(1-KyantMotion.clamp(flow*.25f));
+        float sx=animate?(1+stretch*scaleX)/(1-KyantMotion.clamp(flow*.75f)):1;
+        float sy=animate?(1+stretch*scaleY)*(1-KyantMotion.clamp(flow*.25f)):1;
         // Preserve the icon centre. Only constrain the spring beyond the
         // drawable area, including on a fast swipe into the first/last slot.
         // Reserve the two-character label and the 24 dp glyph inside the
@@ -426,8 +433,8 @@ final class GlassBar extends FrameLayout {
         if(lens.isEmpty())return;
         float radius=Math.min(halfWidth,halfHeight);
         boolean moving=depth>.003f||Math.abs(scaleX)+Math.abs(scaleY)>.006f||drag||Math.abs(pos-chosen)>.006f;
-        replay=moving&&ui.motion()&&(liveTrack||sample!=null&&shader!=null)&&ink.ready(slots,getWidth(),getHeight());
-        tintMotion.setTranslate(0,-255f*h*depth);
+        replay=moving&&animate&&(liveTrack||sample!=null&&shader!=null)&&ink.ready(slots,getWidth(),getHeight());
+        tintMotion.setTranslate(0,h*(.34f*depth+.10f*motion));
         water.setLocalMatrix(tintMotion);
         if(depth>.004f)shadow(c,radius);
         if(!replay)fill(c,lens,radius,Color.WHITE,water);

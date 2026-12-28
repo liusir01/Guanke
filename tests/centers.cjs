@@ -138,12 +138,23 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
  a.equal((await byKey('report-summary')).title,'历史模拟学期')
  a.deepEqual((await byKey('report-stats')).choices.map(x=>x.value),['0','0','0','0'])
  a.equal(await p.evaluate(()=>db.current),id)
+ // Inspect the actual poster text. Random base64 in a PNG can contain "A101".
+ await p.evaluate(()=>{
+  const proto=CanvasRenderingContext2D.prototype,paint=proto.fillText,labels=[]
+  proto.fillText=function(text,...rest){
+   labels.push(String(text))
+   return paint.call(this,text,...rest)
+  }
+  window.finishPoster=()=>{proto.fillText=paint;return labels}
+ })
  await tap('shareSemester')
  await p.waitForFunction(()=>model.modal?.title==='分享学期报告')
  const preview=(await rows()).find(x=>x.type==='weekPreview')
  a.equal(preview?.title,'匿名学期报告预览')
  a.ok(preview.width>0&&preview.height>preview.width&&preview.png.startsWith('iVBOR'))
- a.doesNotMatch(JSON.stringify(await rows()),/模拟同学|自填方向|模拟课程|A101/)
+ const labels=await p.evaluate(()=>{const labels=finishPoster();delete window.finishPoster;return labels})
+ a.ok(labels.includes('每周计划课次'))
+ a.doesNotMatch(JSON.stringify([labels,(await rows()).map(({png,...metadata})=>metadata)]),/模拟同学|自填方向|模拟课程|A101/)
  await tap('saveImage')
  a.equal(await p.evaluate(()=>downloads.at(-1).name),'莞课-学期报告.png')
  await tap('close');await tap('tab:school')

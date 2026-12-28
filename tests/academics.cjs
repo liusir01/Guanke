@@ -37,6 +37,31 @@ test('不同年级的重修规则分开，合格零绩点不计为未通过，�
  const mix=A.build({grades:[...grades,grade('甲','2','95','4.5')]})
  a.equal(mix.gpa,1.75);a.equal(mix.weighted,null)
 })
+test('撤销与未出分的零值不触发挂科提醒，也不改变学期趋势和试算基数',()=>{
+ const pass=grade('甲','3','90','4')
+ for(const flag of ['已撤销','取消成绩','未发布','在修','待录入']){
+  const grades=[pass,grade('乙','3','0','0',{term:'2025-2026-2',flag})]
+  const view=A.build({grades,notices:[],stamp})
+  a.deepEqual([view.gpa,view.weighted,view.earned,view.items],[4,90,3,[]],flag)
+  a.deepEqual(A.trend(grades),A.trend([pass]),flag)
+  const f=A.forecast({grades,credits:3,target:4,score:90})
+  a.deepEqual([f.current,f.need,f.future],[3,4,4],flag)
+ }
+ const duplicates=[pass,{...pass,code:'Ａ01'},grade('丙','3','60','0',{code:'a01',flag:'重修'})]
+ a.equal(A.forecast({grades:duplicates,credits:3,target:4}).current,3)
+})
+test('未通过提醒依据明确结果，区分免计绩点、真实零分、已出分的缓考和等级通过',()=>{
+ const fails=['不通过','未合格','未达标','F','FAIL','缺考','0'].map((score,i)=>grade('未过'+i,'2',score,i%2?'0':''))
+ fails.push(grade('不计绩点','1','59','0',{flag:'不计入平均学分绩点'}))
+ const passed=['通过','已通过','合格','A','及','PASS'].map(score=>grade(score,'1',score,'0'))
+ const retry=grade('重修','2','合格','0',{examType:'重修'})
+ const delayed=grade('缓','1','缓考','')
+ const grades=[...fails,...passed,retry,delayed,grade('已考','2','80','3',{examType:'缓考'}),grade('撤销','2','F','0',{flag:'已撤销'})]
+ a.deepEqual(A.retakes(grades),{failed:fails,history:[retry],delayed:[delayed],unknown:[]})
+ const view=A.build({grades,notices:[],stamp})
+ a.deepEqual(view.items.map(x=>x.value),[fails.length+' 条','1 条'])
+ a.equal(view.earned,10)
+})
 test('绩点反推与正推用相同计入学分，不改原成绩，给出不可能目标的边界',()=>{
  const saved=JSON.stringify(grades),r=A.forecast({grades,target:3,credits:2,score:92})
  a.equal(r.need,4.25);a.equal(r.possible,true);a.equal(r.future,(9.5+2*4.2)/6)

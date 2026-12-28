@@ -28,6 +28,18 @@ final class StudyRows {
     int dp(float x){return ui.dp(x);}
     void clear(){cells.clear();}
 
+    // Only the check mark is mutable in place. A changed field index, course,
+    // or action still invalidates this pair and all its listeners.
+    private static void gradeShape(StringBuilder key,JSONObject item){
+        java.util.Iterator<String> keys=item.keys();
+        while(keys.hasNext()){
+            String name=keys.next();
+            if(name.equals("on"))continue;
+            String value=item.optString(name);
+            key.append(name).append(':').append(value.length()).append(':').append(value);
+        }
+        key.append('\n');
+    }
     void update(LinearLayout body,JSONArray rows,boolean initial){
         if(initial)clear();
         HashMap<String,Cell> next=new HashMap<>();
@@ -40,7 +52,8 @@ final class StudyRows {
             String type=item.optString("type"),id=item.optString("rowKey","row-"+i);
             boolean grades=type.equals("grade");
             int start=i;
-            String model=item.toString();
+            String model=grades?"":item.toString();
+            int columns=grades?ui.components.gradeColumns():0;
             // The counts describe two different populations. Keep their
             // bridge text intact, and invalidate the summary if only counts
             // change (two filters can legitimately result in the same GPA).
@@ -54,11 +67,12 @@ final class StudyRows {
                 }
             }
             if(grades){
-                StringBuilder all=new StringBuilder(model);
-                while(i+1<count&&"grade".equals(rows.optJSONObject(i+1).optString("type"))){
-                    all.append('\n').append(rows.optJSONObject(++i));
+                StringBuilder shape=new StringBuilder().append(columns);
+                gradeShape(shape,item);
+                while(i+1<count&&i+1<start+columns&&"grade".equals(rows.optJSONObject(i+1).optString("type"))){
+                    gradeShape(shape,rows.optJSONObject(++i));
                 }
-                model=all.toString();
+                model=shape.toString();
             }
             Cell old=cells.get(id);
             View v=old==null?null:old.view;
@@ -70,23 +84,20 @@ final class StudyRows {
                 composing=edit instanceof EditText&&edit.hasFocus();
             }
             if(old==null||!composing&&!old.model.equals(model)){
-                if(grades){
-                    LinearLayout group=ui.column();
-                    ui.components.grades(group,rows,start,i+1);
-                    v=group;
-                }else if(meta!=null)v=summary(item,meta);
+                if(grades)v=ui.components.gradePair(rows,start,i+1,columns);
+                else if(meta!=null)v=summary(item,meta);
                 else if(id.startsWith("analysis-")&&item.optString("action").startsWith("nativeExpand:"))
                     v=disclosure(item);
                 else v=ui.makeRow(item);
                 if(v==null)continue;
                 LinearLayout.LayoutParams params=ui.lp(-1,-2);
-                params.topMargin=dp(grades?0:type.equals("heading")?18:item.optBoolean("course")?5:8);
+                params.topMargin=dp(grades?10:type.equals("heading")?18:item.optBoolean("course")?5:8);
                 v.setLayoutParams(params);
                 if(!initial&&old==null&&item.optBoolean("course")&&reveal++<6&&ui.motion()){
                     v.setAlpha(.45f);
                     v.animate().alpha(1).setDuration(155).setInterpolator(ui.smooth).start();
                 }
-            }
+            }else if(grades&&v instanceof GradePair)((GradePair)v).updateChecks(ui.components,rows,start);
             next.put(id,new Cell(v,model));keep.add(v);order.add(v);
         }
         for(int i=body.getChildCount()-1;i>=0;i--){
@@ -212,7 +223,7 @@ final class StudyRows {
         return panel;
     }
     private View metricLine(JSONObject item,boolean primary){
-        LinearLayout line=ui.row();
+        LinearLayout line=ui.row();line.setGravity(Gravity.TOP);line.setBaselineAligned(true);
         String key=item.optString("title"),number=item.optString("value");
         TextView label=ui.label(key,primary?14:12.5f,primary?ui.blue:ui.muted,primary,Gravity.START);
         TextView value=ui.label(number,primary?23:16,primary?ui.blue:ui.ink,true,Gravity.END);

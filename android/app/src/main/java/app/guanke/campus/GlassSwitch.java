@@ -89,7 +89,7 @@ final class GlassSwitch extends CompoundButton {
         super(ui.host);this.ui=ui;this.spring=spring;this.changed=changed;d=ui.density;
         String caption=row.optString("title");
         key=(setting?"pref:":"form:"+row.optInt("id")+":")+caption;
-        off=ui.night()?0xff586173:0xffcdd2db;on=ui.night()?0xff30d178:0xff25be68;
+        off=ui.night()?0xff52627b:0xff8595aa;on=ui.night()?0xff3889ef:0xff1c65d7;
         side=ui.dp(14);
         setButtonDrawable(null);setBackground(setting?ui.round(ui.card,18,0):null);
         setText(caption);setTextColor(ui.ink);setTextSize(setting?15:14);
@@ -247,7 +247,8 @@ final class GlassSwitch extends CompoundButton {
                 texture.update(railColor,combined==texture.shader?ui.card:Color.TRANSPARENT,pressure,d,rail);
                 float radius=thumb.height()*.5f;
                 p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);
-                p.setShader(lens.refract(combined,thumb,radius,5*d*pressure,10*d*pressure,1f));
+                float dispersion=pressure*(.54f+.42f*unit(Math.abs(speed)/50f));
+                p.setShader(lens.refract(combined,thumb,radius,5*d*pressure,10*d*pressure,dispersion));
                 c.drawRoundRect(thumb,radius,radius,p);
                 return;
             }catch(RuntimeException|LinkageError unsupported){
@@ -285,6 +286,14 @@ final class GlassSwitch extends CompoundButton {
         clearLens();texture=null;mesh=null;held=dragging=false;
         super.onDetachedFromWindow();
     }
+    // Both shadow spreads and their downward shift must fit inside the row.
+    // Preserve the spring's aspect ratio and leave the optical centre fixed.
+    static float fitThumb(float cx,float cy,float rx,float ry,float width,float height,float d,float drop){
+        float guard=1.45f*d+.5f;
+        float freeX=Math.min(cx,width-cx)-guard;
+        float freeY=Math.min(cy,height-cy-drop)-guard;
+        return Math.max(0,Math.min(1,Math.min(freeX/rx,freeY/ry)));
+    }
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);
         animateThumb();
@@ -304,19 +313,26 @@ final class GlassSwitch extends CompoundButton {
         float sx=(1+.5f*liftX)/(1-Math.max(-.2f,Math.min(.2f,v*.75f)));
         float sy=(1+.5f*liftY)*(1-Math.max(-.2f,Math.min(.2f,v*.25f)));
         float width=THUMB_W*.5f*d*sx,height=THUMB_H*.5f*d*sy;
+        float drop=d*(.85f+pressure*.75f);
+        float fit=fitThumb(cx,cy,width,height,getWidth(),getHeight(),d,drop);
+        if(fit<=0)return;
+        width*=fit;height*=fit;
         thumb.set(cx-width,cy-height,cx+width,cy+height);
-        shadow.set(thumb);shadow.offset(0,d*(.85f+pressure*.75f));
+        shadow.set(thumb);shadow.offset(0,drop);
         shadow.inset(-.65f*d,-.65f*d);fill(c,shadow,ui.night()?0x33000917:0x17203451);
         shadow.inset(-.8f*d,-.8f*d);fill(c,shadow,ui.night()?0x17000917:0x0c203451);
         if(pressure>.008f)refract(c,railColor);
-        else if(!held&&pressure==0)clearLens();
+        // Rebind the current panel at next contact. Keep this control's
+        // compiled optical shader until detach, including across short taps.
+        else if(!held&&pressure==0)combined=null;
         int white=isEnabled()?Color.WHITE:ui.night()?0xffbdc5d1:0xfff1f3f7;
         fill(c,thumb,NativeUI.alpha(white,Math.round(255*(1-pressure))));
         if(pressure>.008f){
             matrix.setTranslate(cx,cy);inner.setLocalMatrix(matrix);
             p.setStyle(Paint.Style.FILL);p.setShader(inner);p.setAlpha(Math.round(255*pressure));
             c.drawRoundRect(thumb,height,height,p);p.setShader(null);
-            edge.draw(c,thumb,d,pressure);
+            float direction=(rtl()?-v:v)*.76f+lean*.24f;
+            edge.draw(c,thumb,Math.min(width,height),d,pressure,direction);
         }
         if(isFocused()&&!isInTouchMode()){
             p.setColor(ui.blue);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.6f*d);

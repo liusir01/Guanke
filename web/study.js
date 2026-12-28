@@ -200,16 +200,32 @@ function gradeCategory(r){
  const family=/^专业(?:方向|基础|拓展)?(?:选修|任选|限选|限定选修|任意选修)/.test(title)?'major':'other'
  return {title,family}
 }
+// Publication and pass/fail are independent of whether a course contributes
+// points, credits, or both. Zeroes alone cannot identify a placeholder.
+function gradeState(r){
+ const mark=normalized(r.score)
+ const meta=[r.flag,r.examType].map(normalized).join(' ')
+  .replace(/不计入(?:平均)?(?:学分)?绩点|不计入(?:加权)?(?:均分|平均分|平均成绩)/g,'')
+ const state=mark+' '+meta
+ if(/原始成绩|无效|作废|已撤销|取消成绩|不计入/.test(state))return 'invalid'
+ if(/(?:^| )(?:计划|拟修|在读|预估)(?: |$)|待定|待公布|未公布|待发布|未发布|未录入|待录入|未出分|在修|修读中|正修读|未修读|未考试/.test(state))return 'pending'
+ if(/缺考|旷考|作弊|违纪|挂科|不及格|未及格|不合格|未合格|未通过|不通过|未达标|不达标/.test(state)||/^(?:不及|F|FAIL)$/i.test(mark))return 'failed'
+ if(!mark||/^(?:[-—–/]+|暂无(?:成绩)?|缓考|免修|未评|待评|待审核|待确认|无|null|undefined|n\/a)$/i.test(mark))return 'missing'
+ const score=num(mark)
+ if(score!=null&&score<=100)return score<60?'failed':'passed'
+ return /^(?:优(?:秀)?|良(?:好)?|中(?:等)?|及(?:格)?|合格|已?通过|达标|[A-D][+-]?|P|PASS)$/i.test(mark)?'passed':'unknown'
+}
 function exclusion(r){
+ const state=gradeState(r)
  const flags=normalized([r.flag,r.score,r.examType].join(' '))
- if(/原始成绩|无效|作废|不计入|不计绩点/.test(flags))return '不计入的记录'
- if(/待定|未公布|待公布|未录入|免修/.test(flags)||normalized(r.score)==='缓考')return '暂无有效成绩'
+ if(state==='invalid'||/不计入|不计绩点/.test(flags))return '不计入的记录'
+ if(state==='pending'||/免修/.test(flags)||normalized(r.score)==='缓考')return '暂无有效成绩'
  if([r.attribute,r.category,r.flag,r.method].some(x=>/^(?:自学(?:课程|课)?|课外学分(?:课程)?)$/.test(normalized(x))))return '自学课程或课外学分'
  if(!num(r.credit))return '缺少有效学分'
  return ''
 }
 const courseCode=raw=>{
- const value=normalized(raw)
+ const value=normalized(raw).toUpperCase()
  return /^(?:[-·–—―‐_\/]+|无|暂无|未填|未提供|null|undefined|n\/a)$/i.test(value)?'':value
 }
 // Programme modules can overlap. A single explicit total is the only source
@@ -226,24 +242,13 @@ function creditSummary(records){
  const passes=[],codesByTitle=new Map(),credits=new Map()
  for(const r of records){
   if(!r)continue
-  const mark=normalized(r.score)
-  const meta=[r.flag,r.examType].map(normalized).join(' ')
-   .replace(/不计入(?:平均)?(?:学分)?绩点|不计入(?:加权)?(?:均分|平均分|平均成绩)/g,'')
-  const state=mark+' '+meta
-  if(/原始成绩|无效|作废|已撤销|取消成绩|不计学分|不记学分|不予认定|不计入/.test(state))continue
-  if(/缺考|旷考|作弊|违纪|挂科|不及格|未及格|不合格|未合格|未通过|不通过|未达标|不达标/.test(state)||/^(?:不及|F|FAIL)$/i.test(mark)){
-   confirmed=true;continue
-  }
-  if(!mark||/(?:^| )(?:计划|拟修|在读|预估)(?: |$)|待定|待公布|未公布|未发布|未录入|待录入|未出分|在修|修读中|正修读|未修读|未考试/.test(state)||
-     /^(?:[-—–/]+|暂无(?:成绩)?|缓考|免修|未评|待评|待审核|待确认|无|null|undefined|n\/a)$/i.test(mark))continue
-  const score=num(mark)
-  const passedLevel=/^(?:优(?:秀)?|良(?:好)?|中(?:等)?|及(?:格)?|合格|已?通过|达标|[A-D][+-]?|P|PASS)$/i.test(mark)
-  if(score==null?!passedLevel:score>100){
-   partial=true;continue
-  }
+  if([r.score,r.flag,r.examType].some(v=>/不计学分|不记学分|不予认定/.test(normalized(v))))continue
+  const state=gradeState(r)
+  if(state==='invalid'||state==='pending'||state==='missing')continue
+  if(state==='unknown'){partial=true;continue}
   confirmed=true
-  if(score!=null&&score<60)continue
-  const code=courseCode(r.code).toUpperCase(),name=normalized(r.name)
+  if(state==='failed')continue
+  const code=courseCode(r.code),name=normalized(r.name)
   const title=name?JSON.stringify([normalized(r.term),name]):''
   if(!code&&!title){partial=true;continue}
   if(code&&title){
@@ -308,6 +313,6 @@ function analyzeGrades(entries){
  const terms=gradeGroups(entries,e=>e.row.term||'未注明学期').sort((a,b)=>a.title.localeCompare(b.title,'zh-CN',{numeric:true}))
  return {groups,uncertain,all,omitted:all.omitted,categories,terms}
 }
-const api={creditSummary,planTotal,gradeProfiles,analyzeGrades,gradeEntries,gradeCategory,gradeValues,gradeSummary,gradeGroups,kinds,academic,validChoices,valid,partsValid,visibleParts,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
+const api={creditSummary,planTotal,gradeState,gradeProfiles,analyzeGrades,gradeEntries,gradeCategory,gradeValues,gradeSummary,gradeGroups,kinds,academic,validChoices,valid,partsValid,visibleParts,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
 if(typeof module!=='undefined')module.exports=api;else root.GKStudy=api
 })(globalThis)

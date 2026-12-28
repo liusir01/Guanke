@@ -193,6 +193,8 @@ final class GlassMaterial {
         private final float radius, d;
         private final boolean dense, night;
         private final RectF box = new RectF();
+        private final Path contour = new Path();
+        private boolean smooth;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final int[] position = new int[2];
         private final Matrix transform = new Matrix();
@@ -274,11 +276,12 @@ final class GlassMaterial {
                     && ((View)getCallback()).isClickable();
             float margin = compact && Math.abs(w-h) < d && w >= 43*d ? 2*d : .48f*d;
             box.inset(margin, margin);
+            smooth = !compact && SmoothSurface.trace(contour, box, radius);
             boolean selected = compact && h <= 40*d;
             int start, end;
             if (dense) {
-                start = night ? 0xdf1d2a3f : 0xceffffff;
-                end = night ? 0xd2182437 : 0xc1f8faff;
+                start = night ? 0xe4202d43 : 0xddfaffff;
+                end = night ? 0xda182437 : 0xd3f8faff;
             } else if (compact) {
                 start = night ? (selected ? 0x57577495 : 0x372e405a) : (selected ? 0x91ffffff : 0x68ffffff);
                 end = night ? (selected ? 0x504a6280 : 0x29203047) : (selected ? 0x65ffffff : 0x38fafbff);
@@ -288,9 +291,9 @@ final class GlassMaterial {
             }
             coat = new LinearGradient(0, 0, w*.18f, h, start, end, Shader.TileMode.CLAMP);
             rim = compact ? null : new LinearGradient(0, 0, w*.85f, h, night
-                    ? new int[]{0x99ffffff,0x1acccfed,0x09352c46,0x75e5eeff}
-                    : new int[]{0xffffffff,0x74ffffff,0x197a88a5,0xebffffff},
-                    new float[]{0,.32f,.63f,1}, Shader.TileMode.CLAMP);
+                    ? new int[]{0x80e7f4ff,0x00486694,0x00352c46,0x48cddcff}
+                    : new int[]{0xd9ffffff,0x00ffffff,0x007a88a5,0x6bffffff},
+                    new float[]{0,.24f,.79f,1}, Shader.TileMode.CLAMP);
             if (!dense) {
                 if (compact && edge == null) {
                     edge = new KyantHighlight(false);
@@ -305,6 +308,11 @@ final class GlassMaterial {
             }
         }
 
+        private void surface(Canvas c,float curve) {
+            if(smooth)c.drawPath(contour,p);
+            else c.drawRoundRect(box,curve,curve,p);
+        }
+
         private void underlay(Canvas c, float curve) {
             if (!c.isHardwareAccelerated() || !(getCallback() instanceof View)) return;
             View v = (View)getCallback();
@@ -316,7 +324,10 @@ final class GlassMaterial {
             else if (compact && owner.getBackground() instanceof Sky)
                 image = ((Sky)owner.getBackground()).buttons(d);
             else image = backdrop(owner, v);
-            if (image == null) return;
+            if (image == null) {
+                last=null;source=null;buttonGlass=null;
+                return;
+            }
             if (image != last) {
                 last = image;
                 buttonGlass = null;
@@ -343,7 +354,7 @@ final class GlassMaterial {
             }
             p.setShader(glass);
             p.setAlpha(Math.round(alpha*(dense ? .92f : top ? .68f : compact ? .25f+.09f*flash : .34f*flash)));
-            c.drawRoundRect(box, curve, curve, p);
+            surface(c,curve);
         }
 
         @Override public void draw(Canvas c) {
@@ -353,11 +364,11 @@ final class GlassMaterial {
             underlay(c, curve);
             p.setShader(coat);
             p.setAlpha(Math.round(alpha*(1f-.37f*flash)));
-            c.drawRoundRect(box, curve, curve, p);
+            surface(c,curve);
             if (flash > .01f && spot != null) {
                 p.setShader(spot);
                 p.setAlpha(Math.round(alpha*flash*(compact ? .78f : .5f)));
-                c.drawRoundRect(box, curve, curve, p);
+                surface(c,curve);
             }
             if (compact) {
                 p.setShader(null);
@@ -369,10 +380,10 @@ final class GlassMaterial {
                 rim.setLocalMatrix(transform);
             }
             p.setShader(rim);
-            p.setAlpha(Math.round(alpha*(dense ? .64f : .52f)));
+            p.setAlpha(Math.round(alpha*(dense ? .5f : .32f+.45f*flash)));
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(Math.max(1f,.56f*d));
-            c.drawRoundRect(box, curve, curve, p);
+            surface(c,curve);
             p.setShader(null);
         }
 

@@ -18,6 +18,7 @@ final class GlassInk {
     private final float density;
     private final Matrix lift=new Matrix();
     private final RectF sourceBounds=new RectF();
+    private final KyantHighlight glint=new KyantHighlight(false);
     private Bitmap marks;
     private BitmapShader selected;
     private Shader oldScene,oldWash,oldTint,combined;
@@ -33,6 +34,18 @@ final class GlassInk {
     private float[] mesh;
 
     GlassInk(float density){this.density=density;}
+
+    // Keyboard switches can move the lens with no finger pressure. The
+    // existing spring velocity supplies a smaller optical response then.
+    static float opticalDepth(float depth,float motion){
+        return depth+(1-depth)*.38f*motion;
+    }
+    void glints(Canvas c,RectF box,boolean dark,float depth,float motion,float flow,float tilt){
+        float strength=opticalDepth(depth,motion);
+        float lean=Math.signum(flow)*motion*.78f+tilt*depth*.22f;
+        float light=dark?.38f+.48f*strength:.54f+.44f*strength;
+        glint.draw(c,box,Math.min(box.width(),box.height())*.5f,density,light,lean);
+    }
 
     void palette(int ink,int active){
         if(accent==active&&base==ink)return;
@@ -118,20 +131,21 @@ final class GlassInk {
         // The carrier image has already been diffused. This second, moving
         // piece is clear. A little pressure also raises just its active ink.
         float depth=Math.min(1,Math.max(0,pressure));
+        float bend=opticalDepth(depth,motion);
         if(lens!=null&&canvas.isHardwareAccelerated()){
             try{
                 float expansion=1f+.2f*depth;
                 lift.setScale(expansion,expansion,box.centerX(),marks.getHeight()*.5f);
                 lift.postTranslate(0,box.centerY()-marks.getHeight()*.5f);
-                float wall=10f*density*depth;
-                float dispersion=Math.min(1,depth*(.72f+motion*.69f));
+                float wall=10f*density*bend;
+                float dispersion=Math.min(1,bend*(.72f+motion*.69f));
                 // The two outer colour samples travel further than the
                 // central ray. Reserve their extra displacement as well, or
                 // a sliver of the selected caption repeats along the rim.
                 float half=box.width()*.5f;
                 float shoulder=Math.min(14f*density,Math.max(0,half-radius))/half;
                 float clearance=Math.max(0,radius-contentRadius*expansion-.5f*density);
-                float offset=Math.min(clearance/(1+dispersion*shoulder),14f*density*depth);
+                float offset=Math.min(clearance/(1+dispersion*shoulder),14f*density*bend);
                 if(live!=null){
                     if(live.drawChip(canvas,cut,box,marks,lift,wash,tint,lens,radius,wall,offset,dispersion))return;
                 }else{
@@ -184,7 +198,7 @@ final class GlassInk {
 
     private void warp(Canvas canvas,Bitmap layer,RectF box,float depth,float motion){
         GlassField.warp(mesh,box.centerX(),box.centerY(),box.width()*.5f,box.height()*.5f,
-            layer.getWidth(),layer.getHeight(),0,depth*(.19f+.06f*motion),1f+depth*.2f);
+            layer.getWidth(),layer.getHeight(),0,opticalDepth(depth,motion)*(.19f+.06f*motion),1f+depth*.2f);
         int save=canvas.save();canvas.clipPath(cut);
         canvas.drawBitmapMesh(layer,GlassField.COLS,GlassField.ROWS,mesh,0,null,0,surface);
         canvas.restoreToCount(save);

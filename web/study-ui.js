@@ -20,11 +20,11 @@ window.GKStudyUI=(()=>{
  }
  let selectedPart=null,keyword=''
  let gradePick=false,analysisOpen=false,analysisPending=false,analysisGroup='',analysisTerm='',analysisLimit=20
- let gradeIndex=null,gradeList=[],analysis=null
+ let gradeIndex=null,gradeList=[],analysis=null,gradeHints=new WeakMap()
  function resetAnalysis(keepPicker=false){
   gradePick=keepPicker;analysisOpen=false;analysis=null;analysisGroup='';analysisTerm=''
   if(!gradePick&&kind==='grade'){filter='';category='';order=''}
-  gradeIndex=null;gradeList=[]
+  gradeIndex=null;gradeList=[];gradeHints=new WeakMap()
  }
  // Only index complete results. Entries are dropped at a refresh, expiry,
  // account change, dismissal or change in the manual selection.
@@ -32,6 +32,25 @@ window.GKStudyUI=(()=>{
   if(!gradeIndex){
    const entries=GKStudy.gradeEntries(s.rows.filter(x=>!hidden.has(x)))
    gradeIndex=new Map(entries.map(e=>[e.row,e]))
+   // Label only ambiguous titles. Build from the complete list so that
+   // unchecking, filtering or paging cannot hide another attempt.
+   const byName=new Map()
+   for(const record of s.rows){
+    const key=String(record.name||'').replace(/\s+/g,'').toLowerCase()
+    if(!key)continue
+    if(!byName.has(key))byName.set(key,new Map())
+    const terms=byName.get(key),term=String(record.term||'').trim()
+    if(!terms.has(term))terms.set(term,[])
+    terms.get(term).push(record)
+   }
+   for(const terms of byName.values())for(const [term,records] of terms){
+    if(terms.size===1&&records.length===1)continue
+    const compact=term.replace(/^(\d{4})-(?:\d{2})(\d{2})-(\d)$/,'$1–$2 · 第 $3 学期')
+    for(const r of records){
+     const more=records.length>1?(/补考|重修|缓考/.exec([r.flag,r.examType].join(' '))?.[0]||r.code):''
+     gradeHints.set(r,[compact,more].filter(Boolean).join(' · '))
+    }
+   }
   }
   return gradeIndex
  }
@@ -619,25 +638,39 @@ window.GKStudyUI=(()=>{
   if(gradePick)top+='<div class="studyTitle"><b>科目明细</b>'+btn('studyReset','全部计入','text')+'</div>'
   return top+div('gradeGrid',rows.slice(0,limit).map((x,i)=>gradeCard(x,i,false)).join(''))
  }
+ // The badge is descriptive. Its palette does not change the school
+ // categories used to group courses, award credits or compute GPA.
+ function courseBadge(row,entry){
+  const {title,family}=entry||GKStudy.gradeCategory(row)
+  const group=title.split(' · ')[0]
+  const kind=family==='conflict'?'other':family==='required'?'required'
+   :/限选|限定选修/.test(group)?'limited':family==='major'?'major'
+   :/(公共|公选|通识|通选)/.test(group)&&/选修|公选|通选|任选/.test(group)?'general'
+   :/选修|任选/.test(group)?'elective':'other'
+  const specific=family==='required'&&[row.attribute,row.category].find(x=>x&&/必修(?:课|课程)?$/.test(x)&&!/^必修(?:课|课程)?$/.test(x))
+  return {label:specific||title,kind}
+ }
  function gradeCard(x,i,preview){
-  const entry=gradeIndex?.get(x),label=(entry||GKStudy.gradeCategory(x)).title
+  const entry=gradeIndex?.get(x),{label,kind}=courseBadge(x,entry)
   const value=(entry||GKStudy.gradeValues(x)).creditPoint
   const score=x.score||'待公布'
   const meta=[x.credit?x.credit+' 学分':'',x.points?'绩点 '+x.points:'',label].filter(Boolean).join(' · ')
   const heading='<b>'+E(x.name)+'</b><span class="gradeScore"><strong data-signal="'+GKStatus.grade(score,x.flag)+'">'+E(score)+'</strong>'+
    (preview?'查询中':I('chevron-right',16))+'</span><small>'+E(meta)+'</small>'
   const detail=preview?div('gradeDetail',heading):btn('parts:'+i,heading,'gradeDetail',[x.name,x.term,score,meta,'查看分项'].filter(Boolean).join('，'))
-  return '<article class="gradeRow" data-flag="'+E(x.flag||'')+'" data-credit="'+E(x.credit||'')+'" data-point="'+E(x.points||'')+'" data-credit-point="'+(value==null?'':fmt(value,3))+'" data-attr="'+E(label)+'" data-course-attr="'+E(x.attribute||'')+'" data-category="'+E(x.category||'')+'" data-term="'+E(x.term||'')+'">'+
+  return '<article class="gradeRow" data-grade-kind="'+kind+'" data-flag="'+E(x.flag||'')+'" data-credit="'+E(x.credit||'')+'" data-point="'+E(x.points||'')+'" data-credit-point="'+(value==null?'':fmt(value,3))+'" data-attr="'+E(label)+'" data-course-attr="'+E(x.attribute||'')+'" data-category="'+E(x.category||'')+'" data-term="'+E(x.term||'')+'" data-term-hint="'+E(gradeHints.get(x)||'')+'">'+
    (!preview&&gradePick?'<label class="studyCheck"><input type="checkbox" data-include="'+i+'" aria-label="计入 '+E(x.name)+'" '+(hidden.has(x)?'':'checked')+'></label>':'')+
    detail+'</article>'
  }
  function breakdown(){
   if(!selectedPart)return
   const {row,data,error}=selectedPart
-  const extra=join(row.term,row.code,row.attribute,row.category,row.elective,row.method,row.examType,row.flag)
+  const {label,kind}=courseBadge(row)
+  const keys=[row.attribute,row.category,row.elective].map(x=>String(x??'').trim()).filter(x=>x&&!label.includes(x)&&!(x==='选修'&&/任选|限选|公选/.test(label)))
+  const extra=join(...new Set([row.term,row.code,...keys,row.method,row.examType,row.flag].map(x=>String(x??'').trim())))
   const nav=btn('partsBack',I('chevron-left',16)+'全部成绩','text')
   const values=GKStudy.gradeValues(row)
-  const title=head(row.name,extra,'<strong data-grade-flag="'+E(row.flag||'')+'">'+E(row.score||'待公布')+'</strong>')+
+  const title=head(row.name,extra,'<strong data-grade-kind="'+kind+'" data-attr="'+E(label)+'" data-grade-flag="'+E(row.flag||'')+'">'+E(row.score||'待公布')+'</strong>')+
    stats(stat(fmt(values.credit),'学分'),stat(fmt(values.points,3),'绩点'),stat(fmt(values.creditPoint,3),'学分绩点'))
   const parts=data?GKStudy.visibleParts(data.parts):[]
   const detail=parts.length?'<div class="gradeParts">'+parts.map(p=>{

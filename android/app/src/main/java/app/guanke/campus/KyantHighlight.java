@@ -21,9 +21,8 @@ import android.os.Build;
 
 /**
  * Backdrop 2.0.0 (bebb11a9) Shaders.kt and HighlightStyle.kt, adapted
- * for Canvas. The two highlight shaders share a program with their default
- * 45 degree light direction and linear falloff. Draw inside the outline.
- * Each running animation only changes the size uniforms and paint alpha.
+ * for Canvas. The 45 degree key light follows the lens' tilt. Draw only
+ * the two illuminated corners, with a softer opposing reflection.
  */
 final class KyantHighlight {
     private final boolean ambient;
@@ -32,12 +31,11 @@ final class KyantHighlight {
     private Field field;
     private boolean simple;
     private Shader fallback;
-    private float lastHeight;
+    private final Matrix placement=new Matrix();
 
     KyantHighlight(boolean ambient){
         this.ambient=ambient;
         paint.setStyle(Paint.Style.STROKE);
-        if(!ambient)paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
     }
 
     void draw(Canvas canvas,RectF bounds,float density,float opacity){
@@ -45,42 +43,53 @@ final class KyantHighlight {
     }
 
     void draw(Canvas canvas,RectF bounds,float radius,float density,float opacity){
+        draw(canvas,bounds,radius,density,opacity,0);
+    }
+
+    void draw(Canvas canvas,RectF bounds,float radius,float density,float opacity,float lean){
         if(bounds.isEmpty()||opacity<=.004f)return;
         float w=bounds.width(),h=bounds.height();
-        float width=(float)Math.ceil(density*(ambient?1f/3f:.5f));
+        float width=Math.max(1f,density*(ambient?.75f:.66f));
         float half=Math.min(w,h)*.5f;
         if(half<=width)return;
         radius=Math.min(half,Math.max(0,radius));
+        if(radius<=width)return;
+        float slope=Math.max(-1,Math.min(1,lean))*.16f;
         Shader shader=null;
         if(!simple&&Build.VERSION.SDK_INT>=33&&canvas.isHardwareAccelerated()){
             try{
                 if(field==null)field=new PlatformField(ambient);
-                shader=field.set(w,h,radius);
+                shader=field.set(w,h,radius,slope);
             }catch(RuntimeException|LinkageError unsupported){
                 simple=true;field=null;
                 android.util.Log.w("GuankeGlass","Using gradient highlight on this renderer");
             }
         }
-        if(shader==null){
-            if(fallback==null||lastHeight!=h){
-                fallback=new LinearGradient(0,0,0,h,ambient?0x99000000:0xb4ffffff,
-                        0xc2ffffff,Shader.TileMode.CLAMP);
-                lastHeight=h;
-            }
-            shader=fallback;
-        }
-        paint.setShader(shader);
-        paint.setAlpha(Math.round((ambient?.38f:.50f)*Math.min(1,opacity)*255));
+        if(shader==null&&fallback==null)
+            fallback=new LinearGradient(-.35f,.35f,.35f,-.35f,
+                    new int[]{0x00ffffff,0xf2ffffff,0x00ffffff},null,Shader.TileMode.CLAMP);
         paint.setStrokeWidth(width);
-        float offset=.5f*width;
-        edge.set(offset,offset,w-offset,h-offset);
+        float arc=radius-.5f*width;
+        int strength=Math.round((ambient?.76f:.86f)*Math.min(1,opacity)*255);
         int saved=canvas.save();
         canvas.translate(bounds.left,bounds.top);
-        canvas.drawRoundRect(edge,Math.max(0,radius-offset),Math.max(0,radius-offset),paint);
+        corner(canvas,shader,radius,radius,arc,180,strength,slope);
+        corner(canvas,shader,w-radius,h-radius,arc,0,Math.round(.57f*strength),-slope);
         canvas.restoreToCount(saved);
         paint.setShader(null);
     }
-    private interface Field { Shader set(float w,float h,float radius); }
+    private void corner(Canvas c,Shader shader,float cx,float cy,float r,int start,int alpha,float slope){
+        if(shader==null){
+            placement.setScale(r,r);
+            placement.postTranslate(cx-slope*r*.65f,cy+slope*r*.65f);
+            fallback.setLocalMatrix(placement);
+            shader=fallback;
+        }
+        edge.set(cx-r,cy-r,cx+r,cy+r);
+        paint.setShader(shader);paint.setAlpha(alpha);
+        c.drawArc(edge,start,90,false,paint);
+    }
+    private interface Field { Shader set(float w,float h,float radius,float slope); }
 
     @android.annotation.TargetApi(33)
     private static final class PlatformField implements Field {
@@ -89,6 +98,7 @@ final class KyantHighlight {
             "uniform float4 cornerRadii;\n" +
             "\n" +
             "uniform float ambient;\n" +
+            "uniform float slope;\n" +
             "\n" +
             "float radiusAt(float2 coord, float4 radii) {\n" +
             "    if (coord.x >= 0.0) {\n" +
@@ -118,18 +128,21 @@ final class KyantHighlight {
             "    float2 halfSize = size * 0.5;\n" +
             "    float2 centeredCoord = coord - halfSize;\n" +
             "    float radius = radiusAt(centeredCoord, cornerRadii);\n" +
-            "    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));\n" +
-            "    float2 grad = gradSdRoundedRect(centeredCoord, halfSize, gradRadius);\n" +
-            "    float2 normal = float2(0.70710678);\n" +
+            "    float2 grad = gradSdRoundedRect(centeredCoord, halfSize, radius);\n" +
+            "    float2 normal = normalize(float2(1.0 + slope, 1.0 - slope));\n" +
             "    float d = dot(grad, normal);\n" +
-            "    float intensity = abs(d);\n" +
-            "    float tone = mix(1.0, step(0.0, d), ambient);\n" +
-            "    return half4(tone, tone, tone, 1.0) * intensity;\n" +
+            "    float intensity = smoothstep(0.82, 0.995, abs(d));\n" +
+            "    float tint = mix(0.89, 0.98, ambient);\n" +
+            "    return half4(tint, 0.975, 1.0, 1.0) * intensity;\n" +
             "}\n";
         private final RuntimeShader shader=new RuntimeShader(PROGRAM);
-        private float width,height,corner=-1;
+        private float width,height,corner=-1,tilt=Float.NaN;
         PlatformField(boolean ambient){shader.setFloatUniform("ambient",ambient?1f:0f);}
-        public Shader set(float w,float h,float radius){
+        public Shader set(float w,float h,float radius,float slope){
+            if(tilt!=slope){
+                tilt=slope;
+                shader.setFloatUniform("slope",slope);
+            }
             if(width!=w||height!=h){
                 width=w;height=h;
                 shader.setFloatUniform("size",w,h);

@@ -264,13 +264,36 @@ final class Panels {
         }
         return line;
     }
+    void bindCheck(CheckBox pick,JSONObject r){
+        // A response to select-all or restore must not submit another edit.
+        pick.setOnCheckedChangeListener(null);
+        pick.setChecked(r.optBoolean("on"));
+        pick.setOnCheckedChangeListener((v,on)->ui.field(r.optInt("id"),on?"1":"0"));
+    }
     /** The checkbox only changes the local metric; opening a score never changes it. */
+    // Background and type are a pair. These chips encode course type, while
+    // the score keeps its independent result colour, even on a failed course.
+    TextView courseBadge(String title,String kind){
+        boolean dark=ui.night();int fg,bg;
+        switch(kind){
+            case "required":fg=dark?0xffb9d7ff:0xff1550a4;bg=dark?0xff203f67:0xffe3efff;break;
+            case "major":fg=dark?0xffe1cbff:0xff672ca5;bg=dark?0xff483364:0xfff0e7ff;break;
+            case "general":fg=dark?0xffa1edda:0xff006653;bg=dark?0xff164c47:0xffd9f6ed;break;
+            case "limited":fg=dark?0xffffd4a0:0xff8d4605;bg=dark?0xff57391d:0xffffecd4;break;
+            case "elective":fg=dark?0xffffc2dd:0xff982b60;bg=dark?0xff592e47:0xfffce4ef;break;
+            default:fg=dark?0xffd1dae8:0xff47596e;bg=dark?0xff344459:0xffecf0f6;
+        }
+        TextView label=ui.label(title,11.5f,fg,true,Gravity.CENTER);
+        label.setBackground(ui.round(bg,8,0));ui.pad(label,7,3);
+        label.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+        return label;
+    }
     View grade(JSONObject r,int width){
         String name=r.optString("title"),score=r.optString("value"),credit=r.optString("credit"),point=r.optString("point");
         int signal=ui.statusInk(r,ui.ink);
-        LinearLayout card=ui.column();
-        card.setBackground(ui.round(ui.night()?0xec24364e:0xeaffffff,18,0));ui.pad(card,12,11);
         if(r.optBoolean("placeholder")){
+            LinearLayout card=ui.column();
+            card.setBackground(ui.round(ui.night()?0xec24364e:0xeaffffff,18,0));ui.pad(card,12,11);
             // No example marks or fake buttons in the accessibility tree.
             card.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             View placeholder=new View(host){
@@ -290,48 +313,68 @@ final class Panels {
         }
         boolean preview=r.optBoolean("preview")||r.optString("action").isEmpty();
         boolean selectable=!preview&&r.optBoolean("selectable")&&r.has("id");
-        LinearLayout top=ui.row();top.setGravity(Gravity.TOP);
-        TextView title=ui.bounded(name,14.5f,ui.ink,true,3);
-        title.setMinLines(2);title.setGravity(Gravity.TOP);title.setLineSpacing(dp(1),1.03f);
+        GradePair.Card card=new GradePair.Card(host);
+        card.setBackground(ui.round(ui.night()?0xec24364e:0xeaffffff,18,0));
+        TextView title=ui.label(name,14.5f,ui.ink,true,Gravity.START);
+        title.setLineSpacing(dp(1),1.03f);
         title.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
-        top.addView(title,ui.flex(-2));
-        if(!preview)ui.addSpace(top,Glyph.icon(ui,"chevron-right",ui.muted,15),2);
-        ui.place(card,top,0);
-        LinearLayout result=ui.row();
-        TextView value=ui.label(score,score.length()<=3?26:19,signal,true,Gravity.START);
-        float reserve=selectable?72:24;
-        if(value.getPaint().measureText(score)+dp(reserve)>width)value.setTextSize(17);
-        value.setFontFeatureSettings("tnum");result.addView(value,ui.flex(-2));
-        if(selectable){
-            CheckBox pick=new CheckBox(host);pick.setContentDescription("绩点试算计入"+name);
-            pick.setChecked(r.optBoolean("on"));pick.setBackground(null);
-            pick.setButtonTintList(android.content.res.ColorStateList.valueOf(r.optBoolean("on")?ui.blue:ui.muted));
-            pick.setOnCheckedChangeListener((v,on)->ui.field(r.optInt("id"),on?"1":"0"));
-            result.addView(pick,ui.lp(dp(48),dp(48)));
+        if(!preview){
+            title.setCompoundDrawablesRelative(null,null,Glyph.from(host,"chevron-right",ui.muted,15),null);
+            title.setCompoundDrawablePadding(dp(3));
         }
-        ui.place(card,result,5);
+        card.line(GradePair.TITLE,title);
+        String hint=r.optString("termHint"),term=r.optString("term");
+        // Announce the original school term, keeping the optional attempt or
+        // course code that distinguishes two records within the same term.
+        String spokenTerm=term.isEmpty()?hint:term;
+        int suffix=hint.lastIndexOf(" · ");
+        if(!term.isEmpty()&&!hint.equals(term)&&suffix>0&&!hint.endsWith("学期"))
+            spokenTerm+="，"+hint.substring(suffix+3);
+        if(!hint.isEmpty()){
+            TextView termText=ui.label(hint,11.5f,ui.muted,false,Gravity.START);
+            termText.setFontFeatureSettings("tnum");
+            card.line(GradePair.TERM,termText);
+        }
+        TextView value=ui.label(score,26,signal,true,Gravity.START);
+        value.setFontFeatureSettings("tnum");
+        int budget=width-dp(selectable?74:26);
+        for(int size:new int[]{23,20,17}){
+            if(value.getPaint().measureText(score)<=budget)break;
+            value.setTextSize(size);
+        }
+        card.line(GradePair.SCORE,value);
+        if(selectable){
+            CheckBox pick=new CheckBox(host);
+            pick.setContentDescription("绩点试算计入"+name+(spokenTerm.isEmpty()?"":"，"+spokenTerm)+"，成绩 "+score);
+            pick.setButtonTintList(new android.content.res.ColorStateList(
+                    new int[][]{{android.R.attr.state_checked},{}},new int[]{ui.blue,ui.muted}));
+            bindCheck(pick,r);card.pick=pick;card.addView(pick);
+        }
         String remark=r.optString("flag");
         if(remark.equals(score))remark="";
         String category=r.optString("attribute");
         if(category.isEmpty())category=r.optString("category");
         if(category.isEmpty())category=r.optString("courseAttribute");
-        String tag=preview?"核对中":!remark.isEmpty()?remark:category;
+        String tag=preview&&category.isEmpty()?"核对中":category;
         String detail=(credit.isEmpty()?"":credit+" 学分")+(point.isEmpty()?"":(credit.isEmpty()?"":" · ")+"绩点 "+point);
-        // Keep the grade intact. A longer course category wraps below it,
-        // never in the space reserved for the independent trial checkbox.
+        if(!remark.isEmpty()&&!remark.equals(category)&&!hint.endsWith(remark))
+            detail+=(detail.isEmpty()?"":" · ")+remark;
+        // The checkbox owns its 48dp hit area. A long badge uses the next
+        // shared band rather than compressing the score or widening the card.
         if(!tag.isEmpty()){
-            TextView badge=ui.label(tag,11.5f,preview||remark.isEmpty()?ui.muted:signal,false,Gravity.START);
-            float needed=value.getPaint().measureText(score)+badge.getPaint().measureText(tag)+dp(34);
-            if(!selectable&&needed<=width)ui.addSpace(result,badge,5);
-            else ui.place(card,badge,3);
+            TextView badge=courseBadge(tag,r.optString("gradeKind"));
+            float needed=value.getPaint().measureText(score)+badge.getPaint().measureText(tag)
+                    +badge.getPaddingLeft()+badge.getPaddingRight()+dp(34);
+            if(!selectable&&needed<=width){card.badge=badge;card.addView(badge);}
+            else card.line(GradePair.TAG,badge);
         }
         if(!detail.isEmpty()){
             TextView meta=ui.label(detail,12,ui.muted,false,Gravity.START);
-            meta.setFontFeatureSettings("tnum");ui.place(card,meta,5);
+            meta.setFontFeatureSettings("tnum");card.line(GradePair.META,meta);
         }
         StringBuilder description=new StringBuilder(name);
         String total=r.optString("creditPoint");
-        for(String part:new String[]{r.optString("term"),"成绩 "+score,remark,category,detail,
+        for(String part:new String[]{spokenTerm,"成绩 "+score,remark.isEmpty()||spokenTerm.endsWith("，"+remark)?"":remark,category,detail,
                 total.isEmpty()?"":"学分绩点 "+total,preview?"正在核对":"查看分项得分"}){
             if(!part.isEmpty())description.append("，").append(part);
         }
@@ -343,29 +386,26 @@ final class Panels {
     static int gradeColumns(float widthDp,float scale){
         return widthDp>=Math.max(248f,236f*Math.max(1f,scale))?2:1;
     }
+    int gradeColumns(){
+        return gradeColumns(available()/ui.density,host.getResources().getConfiguration().fontScale);
+    }
+    GradePair gradePair(JSONArray rows,int start,int end,int columns){
+        int cellWidth=(available()-(columns-1)*dp(10))/columns;
+        GradePair pair=new GradePair(ui,columns);
+        for(int i=start;i<end;i++)pair.addView(grade(rows.optJSONObject(i),cellWidth));
+        return pair;
+    }
     void grades(LinearLayout parent,JSONArray rows,int start,int end){
-        // Measure the final sheet width rather than an unlaid-out child. A
-        // 320dp phone has 276dp here. Keep type sizes and wrap long metadata.
-        int width=available();
-        float scale=host.getResources().getConfiguration().fontScale;
-        int columns=gradeColumns(width/ui.density,scale);
-        int cellWidth=(width-(columns-1)*dp(10))/columns;
-        for(int i=start;i<end;i+=columns){
-            LinearLayout row=ui.row();row.setBaselineAligned(false);ui.place(parent,row,10);
-            for(int col=0;col<columns;col++){
-                LinearLayout.LayoutParams p=ui.flex(-1);if(col>0)p.leftMargin=dp(10);
-                row.addView(i+col<end?grade(rows.optJSONObject(i+col),cellWidth):new Space(host),p);
-            }
-        }
+        int columns=gradeColumns();
+        for(int i=start;i<end;i+=columns)
+            ui.place(parent,gradePair(rows,i,Math.min(i+columns,end),columns),10);
     }
     static GradientDrawable paint(NativeUI ui,JSONObject style,int tone,boolean live,float maxRadius){
         int accent=ui.tint(tone),base=ui.pale(tone),depth=style.optInt("depth",1);
         if(depth==0)base=NativeUI.mix(base,ui.night()?0xff1d2b40:Color.WHITE,.72f);
         if(depth==2)base=NativeUI.mix(base,accent,ui.night()?.26f:.22f);
         if(live)base=NativeUI.mix(base,accent,.10f);
-        GradientDrawable bg=new GradientDrawable();bg.setColor(base);
-        bg.setCornerRadius(ui.dp(Math.min(maxRadius,style.optInt("radius",10))));
-        return bg;
+        return ui.round(base,Math.min(maxRadius,style.optInt("radius",10)),live?NativeUI.alpha(accent,116):0);
     }
     View slider(JSONObject data){
         int min=data.optInt("min"),max=data.optInt("max"),value=data.optInt("value");
@@ -408,53 +448,83 @@ final class Panels {
         int inset=style.optInt("inset",5);
         int px=Math.max(0,Math.min(dp(wide?inset*1.6f:thin?inset*.65f:inset),Math.max(0,(cellWidth-dp(23))/2)));
         int py=dp(single?Math.min(2,inset):Math.min(wide?13:10,inset+(wide?4:2)));
-        card.setPadding(px,py,px,py);
         boolean showRoom=style.optInt("room",1)!=0&&!room.isEmpty();
         boolean showTeacher=!teacher.isEmpty()&&(style.optInt("teacher")==1||
                 style.optInt("teacher")==0&&(span>=3||wide&&span>=2&&!compact));
         boolean showTime=style.optInt("time")!=0&&!c.optString("time").isEmpty();
-        boolean showFlag=!flag.isEmpty()&&!single;
-        int secondary=(showRoom?1:0)+(showTeacher?1:0)+(showTime?1:0);
+        boolean showFlag=!flag.isEmpty();
         float font=(wide?15:thin?11.6f:12.8f)+style.optInt("font");
         float caption=single?10:wide?12:thin?10:10.8f;
-        int reserved=2*py+dp(secondary*(caption*1.3f+(single?0:2))+(showFlag?17:0));
-        int lines=Math.max(1,Math.min(6,(int)((cellHeight-reserved)/(ui.density*(font*1.23f+1)))));
+        int color=single&&!flag.isEmpty()?ui.statusInk(c,ink):NativeUI.mix(ink,ui.ink,ui.night()?.46f:.42f);
+        TextView heading=courseText(title,font,color,style.optBoolean("bold",style.optInt("bold",1)>0),6,horizontal);
+        heading.setLineSpacing(ui.dp(.7f),1.0f);
+        heading.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+        heading.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
+        // Avoid losing a whole character to padding when seven days share
+        // a narrow screen. The preferred inset still applies on wider cells.
+        int two=(int)Math.ceil(heading.getPaint().measureText("课程"));
+        px=Math.min(px,Math.max(0,(cellWidth-two)/2));
+        int inner=Math.max(1,cellWidth-2*px);
+        if(!wide){
+            JSONArray balanced=c.optJSONArray("balanced");
+            int limit=(int)(inner/heading.getPaint().measureText("课"));
+            if(balanced!=null&&limit>=2&&limit<=5)heading.setText(balanced.optString(limit-2,title));
+        }
+        int exact=View.MeasureSpec.makeMeasureSpec(inner,View.MeasureSpec.EXACTLY);
+        int natural=View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED);
+        int gap=single?0:dp(2),reserved=0;
         if(showFlag){
             int signal=ui.statusInk(c,ink);
             TextView tag=courseText(flag,wide?11:10,signal,true,1,Gravity.CENTER_HORIZONTAL);
             tag.setBackground(ui.round(NativeUI.mix(ui.card,signal,ui.night()?.11f:.07f),9,0));
-            ui.pad(tag,4,0);tag.setMaxWidth(Math.max(1,cellWidth-2*px));
-            tag.setAutoSizeTextTypeUniformWithConfiguration(dp(8),dp(wide?11:10),1,android.util.TypedValue.COMPLEX_UNIT_PX);
-            card.addView(tag,ui.lp(-2,dp(16)));
+            if(tag.getPaint().measureText(flag)+dp(6)>inner&&flag.endsWith("冲突"))tag.setText("冲突");
+            ui.pad(tag,inner<dp(34)?1:3,1);tag.setMaxWidth(inner);
+            tag.measure(View.MeasureSpec.makeMeasureSpec(inner,View.MeasureSpec.AT_MOST),natural);
+            card.addView(tag,ui.lp(-2,-2));reserved+=tag.getMeasuredHeight()+gap;
         }
-        int color=single&&!flag.isEmpty()?ui.statusInk(c,ink):NativeUI.mix(ink,ui.ink,ui.night()?.46f:.42f);
-        TextView heading=courseText(single&&!flag.isEmpty()?flag+" · "+title:title,font,color,style.optBoolean("bold",style.optInt("bold",1)>0),lines,horizontal);
-        heading.setLineSpacing(ui.dp(.7f),1.0f);
-        heading.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
-        heading.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
-        if(!wide&&!(single&&!flag.isEmpty())){
-            JSONArray balanced=c.optJSONArray("balanced");
-            int limit=(int)((cellWidth-2*px)/heading.getPaint().measureText("课"));
-            if(balanced!=null&&limit>=2&&limit<=5)heading.setText(balanced.optString(limit-2,title));
-        }
-        card.addView(heading,anchor==0?new LinearLayout.LayoutParams(-1,0,1):ui.lp(-1,-2));
+        TextView tutor=showTeacher?courseText(teacher,caption,ink,false,1,horizontal):null;
+        ArrayList<TextView> extra=new ArrayList<>(3);
         if(showTime){
-            String time=c.optString("time").split(" ",2)[0];
-            ui.place(card,courseText(time,caption,ink,false,1,horizontal),single?0:2);
+            TextView clock=courseText(c.optString("time").split(" ",2)[0],caption,ink,false,1,horizontal);
+            clock.setFontFeatureSettings("tnum");extra.add(clock);
         }
-        if(showTeacher)ui.place(card,courseText(teacher,caption,ink,false,1,horizontal),single?0:2);
+        if(tutor!=null)extra.add(tutor);
         if(showRoom){
             TextView place=courseText(room,caption,ink,wide,1,horizontal);
             place.setFontFeatureSettings("tnum");
-            if(wide&&!single&&align==0&&cellWidth>dp(91))Glyph.prefix(place,"map-pin",dp(13),dp(3));
-            ui.place(card,place,single?0:2);
+            if(wide&&!single&&align==0&&place.getPaint().measureText(room)+dp(17)<inner)
+                Glyph.prefix(place,"map-pin",dp(13),dp(3));
+            extra.add(place);
         }
-        card.setContentDescription(title+" "+flag+" "+c.optString("time")+(showRoom?" "+room:"")+(showTeacher?" "+teacher:""));
+        for(TextView detail:extra){
+            detail.measure(exact,natural);reserved+=detail.getMeasuredHeight()+gap;
+        }
+        heading.measure(exact,natural);
+        android.text.Layout text=heading.getLayout();
+        int lines=Math.min(6,text.getLineCount());
+        py=Math.min(py,Math.max(0,(cellHeight-reserved-text.getLineBottom(0))/2));
+        int budget=cellHeight-2*py-reserved;
+        while(lines>1&&text.getLineBottom(lines-1)>budget)lines--;
+        if(tutor!=null&&lines==text.getLineCount()&&tutor.getPaint().measureText(teacher)>inner){
+            int before=tutor.getMeasuredHeight();tutor.setMaxLines(2);tutor.measure(exact,natural);
+            if(tutor.getMeasuredHeight()-before+text.getLineBottom(lines-1)>budget)tutor.setMaxLines(1);
+        }
+        card.setPadding(px,py,px,py);heading.setMaxLines(lines);
+        LinearLayout.LayoutParams main=anchor==0?new LinearLayout.LayoutParams(-1,0,1):ui.lp(-1,-2);
+        main.topMargin=showFlag?gap:0;card.addView(heading,main);
+        for(TextView detail:extra){
+            LinearLayout.LayoutParams next=ui.lp(-1,-2);next.topMargin=gap;card.addView(detail,next);
+        }
+        String location=c.optString("place");
+        if(location.isEmpty())location=room;
+        card.setContentDescription(title+" "+flag+" "+c.optString("time")+(showRoom?" "+location:"")+(showTeacher?" "+teacher:""));
         ui.tap(card,c.optString("action"));return card;
     }
     TextView courseText(String value,float font,int ink,boolean bold,int lines,int align){
         TextView v=ui.bounded(value,font,ink,bold,lines);
-        v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,font);v.setGravity(align|Gravity.TOP);
+        float scale=ui.getResources().getConfiguration().fontScale;
+        float cap=ui.safeWidth()>=dp(650)?1.38f:1.24f;
+        v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,font*Math.min(cap,Math.max(1,scale)));v.setGravity(align|Gravity.TOP);
         v.setLineSpacing(0,1f);return v;
     }
     private final GlassSwitch.Transition toggling=new GlassSwitch.Transition();

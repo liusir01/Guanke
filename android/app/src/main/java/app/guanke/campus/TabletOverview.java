@@ -236,7 +236,7 @@ final class TabletOverview extends CenterViews {
         final View fill=new View(ui.host);
         String symbol="";
         Metric(){
-            box.setGravity(Gravity.CENTER_VERTICAL);ui.pad(box,compact?11:17,spacing-4);
+            box.setGravity(Gravity.TOP);ui.pad(box,compact?11:17,spacing-4);
             LinearLayout label=ui.row();int inset=shortPane?4:6;ui.pad(icon,inset,inset);
             icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             int side=dp(18+inset*2);

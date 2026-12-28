@@ -131,7 +131,7 @@
      ...editLink(course),period:course.event?'':fmtParts(course)})
     const facts=[]
     if(!course.event){
-     facts.push(['任课教师',course.teacher||'暂未提供'],['上课周次',weekText(course.weeks)])
+     facts.push(['任课教师',course.teacher||'暂未提供'],['上课周次',weekText(course.weeks).replace(/周([单双])$/,' 周 · $1周')])
      if(K.shifted(course)&&course.first<=4&&course.last>=3)facts.push(['作息时间','松山湖 7 号楼错峰'])
     }
     if(course.makeupFrom)facts.push(['调整前的上课日期',pretty(course.makeupFrom)])
@@ -236,8 +236,8 @@
   if(c.contains('gradeRow')){
    const ctl=node.querySelector('[data-include]'),main=node.querySelector('[data-a^="parts:"]')
    const b=block('grade',txt(node.querySelector('b')),txt(node.querySelector('small')),main?.dataset.a||'',txt(node.querySelector('strong')))
-   Object.assign(b,{credit:node.dataset.credit||'',point:node.dataset.point||'',attribute:node.dataset.attr||'',term:node.dataset.term||'',tone:0,signal:GKStatus.grade(b.value,node.dataset.flag),flag:node.dataset.flag||''})
-   Object.assign(b,{courseAttribute:node.dataset.courseAttr||'',category:node.dataset.category||'',creditPoint:node.dataset.creditPoint||''})
+   Object.assign(b,{credit:node.dataset.credit||'',point:node.dataset.point||'',attribute:node.dataset.attr||'',term:node.dataset.term||'',termHint:node.dataset.termHint||'',tone:0,signal:GKStatus.grade(b.value,node.dataset.flag),flag:node.dataset.flag||''})
+   Object.assign(b,{gradeKind:node.dataset.gradeKind||'other',courseAttribute:node.dataset.courseAttr||'',category:node.dataset.category||'',creditPoint:node.dataset.creditPoint||''})
    if(!main)b.preview=true
    else if(ctl){b.id=fields.push(ctl)-1;b.on=ctl.checked;b.selectable=true}
    out.push(b);return
@@ -246,6 +246,7 @@
   if(c.contains('studyTop')){
    const result=block('metric',txt(node.querySelector('b')),txt(node.querySelector('small')),'',txt(node.querySelector('strong,.tag')))
    const score=node.querySelector('[data-grade-flag]')
+   if(score?.dataset.attr){result.gradeKind=score.dataset.gradeKind||'other';result.attribute=score.dataset.attr}
    result.signal=score?GKStatus.grade(result.value,score.dataset.gradeFlag):GKStatus.status(result.value)
    out.push(result);return
   }
@@ -624,6 +625,15 @@
   schedule()
  }
 
+ function timetableRoom(room){
+  // The day inspector and screen reader keep the full venue. In narrow
+  // columns give precedence to the room number over a verbose campus name.
+  const address=String(room||'').trim()
+  const withoutCampus=address.replace(/[（(]\s*(?:松山湖|莞城)(?:校区)?\s*[)）]$/,'').trim()
+  const short=shortRoom(withoutCampus||address).trim()
+  const label=short.replace(/^(?:东莞理工学院\s*)?(?:松山湖|莞城)(?:校区)?[\s·，,：:—-]*/,'')||short
+  return label.replace(/^(\d+[A-Za-z])[-－](\d+)$/,'$1$2')
+ }
  function weekModel(n,dd){
   if(n<1||n>t.count)return null
   const a=items.filter(x=>x.week===n),stamp=now()
@@ -636,7 +646,7 @@
    const date=dateOf(t,n,i),label=GKCalendar.lookup(date)
    return date===stamp.date||label.off||label.work||!!label.campus
   })
-  const cols=db.days==='all'||view==='day'||a.some(o=>o.day>=6)||weekend?7:5
+  const cols=db.days==='all'||view==='day'||dd>=6||a.some(o=>o.day>=6)||weekend?7:5
   const b=range(1,cols).map(i=>{
    const date=dateOf(t,n,i)
    const calendar=GKCalendar.lookup(date)
@@ -651,9 +661,9 @@
    for(let k=0;k<dayRows.length;k++){
     const x=dayRows[k],set=[x];let end=x.last
     while(k+1<dayRows.length&&dayRows[k+1].first<=end){set.push(dayRows[++k]);end=Math.max(end,dayRows[k].last)}
-    const flag=set.length>1?set.length+' 项冲突':x.conflict?'冲突':x.extra?'补课':x.change?'调课':''
+    const flag=set.length>1?set.length+' 项冲突':x.conflict?'冲突':x.extra?'补课':x.change?'调课':K.shifted(x)&&x.first<=4&&x.last>=3?'错峰':''
     const name=compactName(x)
-    courses.push({title:name,balanced:[2,3,4,5].map(n=>courseLines(name,n)),sub:shortRoom(x.room).replace(/^(\d+[A-Za-z])-(\d+)$/,'$1$2'),teacher:x.teacher||'',day:x.day,first:x.first,last:end,tone:x.color,flag,signal:GKStatus.status(flag),
+    courses.push({title:name,balanced:[2,3,4,5].map(n=>courseLines(name,n)),sub:timetableRoom(x.room),place:x.room||'地点待定',teacher:x.teacher||'',day:x.day,first:x.first,last:end,tone:x.color,flag,signal:GKStatus.status(flag),
      time:x.begin+' – '+x.end,live:x.date===stamp.date&&x.begin<=stamp.time&&stamp.time<x.end,
      action:(set.length>1?'overlaps:':'detail:')+x.key})
    }

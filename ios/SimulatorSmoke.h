@@ -71,6 +71,13 @@
         "const frames=[],picture=(page,model,filter,title='')=>{"
         "const sheet=GKNative.__gkSmokePanel();"
         "if((sheet?.title||'')!==title||(title&&!sheet.rows.length))throw Error('sheet '+filter);"
+        "if(filter==='grades'||filter==='trial'){"
+        "const marks=sheet.rows.filter(r=>r.type==='grade'),hints=marks.map(r=>r.termHint).filter(Boolean);"
+        "if(marks.length!==4||hints.length!==2||new Set(hints).size!==2)throw Error('grade labels');"
+        "if(marks.map(x=>x.gradeKind).join(',')!=='required,major,required,general')throw Error('grade categories');"
+        "if(filter==='trial'&&(!marks.every(r=>r.selectable)||marks.filter(r=>!r.on).length!==1))throw Error('grade selection');}"
+        "if(filter==='parts'&&(sheet.rows.filter(r=>r.type==='part').length!==2||"
+        "!sheet.rows.some(r=>r.type==='metric'&&r.gradeKind==='required'&&r.attribute==='必修')))throw Error('grade parts');"
         "frames.push(JSON.stringify(GKSymbols.screen({version:3,session:'smoke',tab:page,filter,dark,"
         "theme:dark?'dark':'light',...model,modal:sheet})));};"
         "try{"
@@ -81,8 +88,8 @@
         "if(profile.rows[0].guest||!profile.rows.some(x=>x.rowKey==='profile-report'))return false;"
         "picture('me',profile,'me');"
         "GKCenters.openReport();picture('me',profile,'report','学期报告');close();"
-        "const grades=t.courses.map((c,i)=>({name:c.name,code:'TEST'+i,term:i<2?'2025-2026-1':'2025-2026-2',"
-        "category:i%2?'专业选修':'必修',credit:i%2?'2':'3',score:['83','89','92','86'][i],points:['3.3','3.9','4.2','3.6'][i]}));"
+        "const grades=t.courses.map((c,i)=>({name:i===2?t.courses[0].name:c.name,code:'TEST'+i,term:i<2?'2025-2026-1':'2025-2026-2',"
+        "category:['必修','专业选修','必修','公共选修'][i],credit:i%2?'2':'3',score:['83','89','92','86'][i],points:['3.3','3.9','4.2','3.6'][i]}));"
         "const updatedAt=Date.now(),progress=[{name:'合计',got:'10',need:'120'}];"
         "GKStudyUI.academicContext=()=>({grades,progress,exams:[],updatedAt});"
         "const offline=k=>k==='grade';GKLink.queryStudy=offline;"
@@ -92,7 +99,16 @@
         "picture('school',school,'school');"
         "GKAcademics.action('academic:plans');picture('school',school,'plans','学业规划');close();"
         "GKStudyUI.openAnalysis();GKStudyUI.loaded('grade',{rows:grades,at:updatedAt,term:'课表示例',more:false});"
-        "picture('school',school,'analysis','成绩分析');return frames;"
+        "picture('school',school,'analysis','成绩分析');"
+        "if(!GKStudyUI.partBack())return false;"
+        "picture('school',school,'grades','课程成绩');"
+        "GKStudyUI.action('gradePick');"
+        "const selected=SHEET.querySelector('[data-include]');if(!selected?.checked)return false;"
+        "selected.click();picture('school',school,'trial','课程成绩');"
+        "GKStudyUI.action('parts:0');"
+        "GKStudyUI.partLoaded({...grades[0],index:1,total:grades[0].score,parts:["
+        "{name:'平时成绩',score:'80',weight:'40%'},{name:'期末考核',score:'85',weight:'60%'}]});"
+        "picture('school',school,'parts','成绩明细');return frames;"
         "}finally{GKLink.queryStudy=query;GKStudyUI.academicContext=originalContext;"
         "t=base;items=originalItems;demo=true;close();GKStudyUI.forget();delete GKNative.__gkSmokePanel;}}"
         "if(step==='onlyPlan'&&phase==='restore'&&demo&&fixture){"
@@ -207,7 +223,7 @@
     if(pad)[self gkSmokeOrientation:UIInterfaceOrientationMaskLandscapeLeft];
     NSString *script=pad?@"window.__gkSmokeTerm('centers',true)":@"window.__gkSmokeTerm('centers')";
     [self.local evaluateJavaScript:script completionHandler:^(id frames,NSError *error){
-        if(error||![frames isKindOfClass:NSArray.class]||[(NSArray *)frames count]!=6){
+        if(error||![frames isKindOfClass:NSArray.class]||[(NSArray *)frames count]!=9){
             [self gkSmokeWrite:@"failed isolated center projections"];return;
         }
         // Let the previous MutationObserver and the iPad rotation settle.
@@ -220,11 +236,13 @@
     if(![self gkSmokeFresh]||self.inSync||self.site||![frames[i] isKindOfClass:NSString.class]){
         [self gkSmokeWrite:@"failed isolated center state"];return;
     }
-    NSString *name=@[@"guest",@"me",@"report",@"school",@"plans",@"analysis"][i];
-    NSString *title=@[@"",@"",@"学期报告",@"",@"学业规划",@"成绩分析"][i];
+    NSString *name=@[@"guest",@"me",@"report",@"school",@"plans",@"analysis",@"grades",@"trial",@"parts"][i];
+    NSString *title=@[@"",@"",@"学期报告",@"",@"学业规划",@"成绩分析",@"课程成绩",@"课程成绩",@"成绩明细"][i];
     NSString *tab=i<3?@"me":@"school";
     [self.nativeUI apply:frames[i]];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1.05*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+    // The last three frames update an already presented sheet.
+    NSTimeInterval settle=(i>=6&&!retry)?0.72:1.05;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(settle*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
         BOOL valid=self.nativeUI.ready&&[self.nativeUI.currentTab isEqualToString:tab]&&
             [self.nativeUI.agendaSelection isEqualToString:name]&&[self.nativeUI.panelTitle isEqualToString:title]&&
             (title.length?[self gkSmokeHasSheet]:self.view.window.rootViewController.presentedViewController==nil)&&
@@ -321,7 +339,7 @@
     if(self.site||self.inSync)return;
     if(![@[@"table",@"agenda"] containsObject:self.nativeUI.currentTab]){
         if(![self gkSmokeFresh]||![@[@"me",@"school"] containsObject:self.nativeUI.currentTab]||
-           ![@[@"guest",@"me",@"report",@"school",@"plans",@"analysis"] containsObject:self.nativeUI.agendaSelection]||
+           ![@[@"guest",@"me",@"report",@"school",@"plans",@"analysis",@"grades",@"trial",@"parts"] containsObject:self.nativeUI.agendaSelection]||
            ![slug isEqualToString:[NSString stringWithFormat:@"gk-%@.png",self.nativeUI.agendaSelection]])return;
     }
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;

@@ -48,15 +48,24 @@ final class SchoolPane extends CenterViews {
         }
         ui.place(panel,top,0);
         if(metrics!=null&&metrics.length()>=3){
-            boolean stack=width<dp(254*scale);
-            LinearLayout pair=stack?ui.column():ui.row();pair.setBaselineAligned(false);
+            // Keep both measures at one type size and align the first baseline
+            // of the numbers, even when a translated label occupies two lines.
+            int half=(width-dp(54))/2;
+            TextView probe=number("",30,Color.WHITE,Gravity.START);
+            String left=display(metrics.optJSONObject(0),"value"),right=display(metrics.optJSONObject(1),"value");
+            int size=30;
+            while(size>22&&Math.max(probe.getPaint().measureText(left),probe.getPaint().measureText(right))>half){
+                size-=2;probe.setTextSize(size);
+            }
+            boolean stack=width<dp(254*scale)||Math.max(probe.getPaint().measureText(left),probe.getPaint().measureText(right))>half;
+            LinearLayout pair=stack?ui.column():ui.row();pair.setBaselineAligned(!stack);
             for(int i=0;i<2;i++){
                 JSONObject measure=metrics.optJSONObject(i);if(measure==null)continue;
                 if(!stack&&i==1){
                     View divider=new View(ui.host);divider.setBackgroundColor(0x38ffffff);
                     pair.addView(divider,ui.lp(Math.max(1,dp(.65f)),dp(44)));
                 }
-                View view=mark(measure,i==0);
+                View view=mark(measure,stack?26:size);
                 // Measure both metrics at their text height. MATCH_PARENT here
                 // lets the 44dp divider determine the height of the whole row.
                 LinearLayout.LayoutParams p=stack?ui.lp(-1,-2):ui.flex(-2);
@@ -75,16 +84,15 @@ final class SchoolPane extends CenterViews {
         }
         return panel;
     }
-    private View mark(JSONObject metric,boolean lead){
+    private View mark(JSONObject metric,int size){
         LinearLayout group=ui.column();group.setMinimumHeight(dp(50));
         String title=display(metric,"title"),value=display(metric,"value"),action=display(metric,"action");
         TextView name=text(title,12.5f,0xffedf5ff,false);
         if(!action.isEmpty())name.setCompoundDrawablesRelative(null,null,Glyph.from(ui.host,"chevron-right",0xffe6efff,dp(13)),null);
         name.setCompoundDrawablePadding(dp(4));group.addView(name,ui.lp(-2,-2));
-        TextView count=number(value,lead?30:26,Color.WHITE,Gravity.START);
-        int available=width<dp(254*scale)?width-dp(32):(width-dp(54))/2;
-        if(count.getPaint().measureText(value)>available)count.setTextSize(17);
+        TextView count=number(value,size,Color.WHITE,Gravity.START);
         ui.place(group,count,3);
+        group.setBaselineAlignedChildIndex(1);
         group.setContentDescription(join(title,spokenValue(value)));
         ui.tap(group,action);return group;
     }
@@ -98,7 +106,7 @@ final class SchoolPane extends CenterViews {
         if(key.getPaint().measureText(title)+count.getPaint().measureText(value)+dp(63)>width){
             ui.place(block,key,0);count.setGravity(Gravity.START);block.addView(count,ui.lp(-2,-2));
         }else{
-            LinearLayout line=ui.row();line.addView(key,ui.flex(-2));ui.addSpace(line,count,7);ui.place(block,line,0);
+            LinearLayout line=ui.row();line.setGravity(Gravity.TOP);line.addView(key,ui.flex(-2));ui.addSpace(line,count,7);ui.place(block,line,0);
         }
         double amount=item.optDouble("progress",Double.NaN);
         if(amount>=0&&!Double.isInfinite(amount)){

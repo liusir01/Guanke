@@ -34,6 +34,32 @@ test('已修按课程代码跨学期去重，无代码按同学期同名去重�
  a.deepEqual(S.creditSummary([mark('未知','合格','')]),{earned:null,partial:true})
  a.deepEqual(S.creditSummary([mark('同一门','90','1.5',{code:'A'}),mark('同一门','90','1.5')]),{earned:1.5,partial:false})
 })
+test('课号的全角、空格和大小写不影响跨学期重修的判定，单选保留教务原值',()=>{
+ const first=mark('同课','90','3',{term:'2025-2026-2',points:'4',code:'ＡＢＣ－００１'})
+ const retry=mark('同课','70','3',{points:'0',flag:'重修',code:'abc -001'})
+ const rows=[first,retry],saved=JSON.stringify(rows)
+ a.deepEqual(S.creditSummary(rows),{earned:3,partial:false})
+ const entries=S.gradeEntries(rows)
+ a.deepEqual(entries.map(e=>e.reason),['同一课程有多次成绩','同一课程有多次成绩'])
+ for(const subset of [entries,entries.slice(0,1),entries.slice(1)]){
+  const g=S.analyzeGrades(subset).all
+  a.deepEqual([g.gpa,g.average,g.weighted],[null,null,null])
+ }
+ const picked=S.gradeProfiles([retry]).all
+ a.deepEqual([picked.gpa,picked.average,picked.weighted,picked.pointCredits],[0,70,70,3])
+ a.equal(JSON.stringify(rows),saved)
+})
+test('撤销、未发布和在修的占位行不抢占有效课号，也不污染算术或加权均分',()=>{
+ const pass=mark('甲','90','3',{code:'A',points:'4'})
+ const zero=mark('乙','0','1',{code:'B',points:'0'})
+ for(const flag of ['已撤销','取消成绩','未发布','待发布','待录入','未出分','在修','正在修读','修读中','未考试','预估']){
+  const rows=[pass,zero,{...pass,score:'0',points:'0',flag},mark('丙','95','2',{points:'4.5',examType:flag})]
+  a.equal(S.valid('grade',{term:'全部学期',rows}),true)
+  a.deepEqual(S.creditSummary(rows),{earned:3,partial:false},flag)
+  const g=S.gradeProfiles(rows).all
+  a.deepEqual([g.gpa,g.weighted,g.average,g.pointRows,g.markRows],[3,67.5,45,2,2],flag)
+ }
+})
 test('绩点、均分采用各自的有效学分，不把空项和等级成绩当成零',()=>{
  const g=S.metrics([{credit:'3',points:'3.6',score:'88'},{credit:'1',points:'0',score:'45'},{credit:'2',points:'',score:'优'},{credit:'1',points:'4',score:'合格'},{credit:'0',points:'3',score:'80'}])
  a.equal(g.credits,7);a.equal(g.pointCredits,5);a.equal(g.markCredits,4)

@@ -41,7 +41,7 @@ final class WeekTools {
     private int dp(float n){return ui.dp(n);}
     private TextView centered(String title,float size,int color,boolean bold){
         TextView t=ui.label(title,size,color,bold,Gravity.CENTER);
-        t.setSingleLine();t.setAutoSizeTextTypeUniformWithConfiguration(dp(9),dp(size),1,TypedValue.COMPLEX_UNIT_PX);
+        t.setFontFeatureSettings("tnum");
         return t;
     }
     private View arrow(boolean next,String action){
@@ -85,17 +85,19 @@ final class WeekTools {
     View chart(JSONObject data){
         LinearLayout box=ui.column();ui.surface(box,22);ui.pad(box,10,10);
         LinearLayout line=ui.row();
-        line.addView(arrow(false,data.optString("prev")),ui.lp(dp(42),dp(42)));
+        line.addView(arrow(false,data.optString("prev")),ui.lp(dp(48),dp(48)));
         LinearLayout dates=ui.column();
-        dates.addView(centered(data.optString("title"),17,ui.ink,true),ui.lp(-1,dp(23)));
-        dates.addView(centered(data.optString("sub"),12,ui.muted,false),ui.lp(-1,dp(19)));
+        ui.place(dates,centered(data.optString("title"),17,ui.ink,true),0);
+        ui.place(dates,centered(data.optString("sub"),12,ui.muted,false),2);
         line.addView(dates,ui.flex(-2));
-        line.addView(arrow(true,data.optString("next")),ui.lp(dp(42),dp(42)));
+        line.addView(arrow(true,data.optString("next")),ui.lp(dp(48),dp(48)));
         ui.place(box,line,0);
         LinearLayout heads=ui.row();ui.pad(heads,2,0);
-        heads.addView(centered("节次",11,ui.muted,false),ui.lp(dp(46),dp(20)));
+        float scale=Math.max(1,ui.getResources().getConfiguration().fontScale);
+        int dayWidth=dp(Math.min(68,46*scale)),totalWidth=dp(Math.min(38,26*scale));
+        heads.addView(centered("节次",11,ui.muted,false),ui.lp(dayWidth,-2));
         heads.addView(new Bands(null,false),ui.flex(dp(20)));
-        heads.addView(centered("空",11,ui.muted,false),ui.lp(dp(26),dp(20)));
+        heads.addView(centered("空",11,ui.muted,false),ui.lp(totalWidth,-2));
         ui.place(box,heads,9);
         JSONArray choices=data.optJSONArray("choices");
         for(int i=0;choices!=null&&i<choices.length();i++){
@@ -104,11 +106,12 @@ final class WeekTools {
             LinearLayout choice=ui.row();ui.pad(choice,2,0);
             if(active)choice.setBackground(ui.round(NativeUI.alpha(ui.blue,ui.night()?35:22),13,0));
             LinearLayout name=ui.column();
-            name.addView(centered(day.optString("title"),13,day.optBoolean("today")?ui.blue:ui.ink,true),ui.lp(-1,dp(19)));
-            name.addView(centered(day.optString("sub"),10.5f,ui.muted,false),ui.lp(-1,dp(15)));
-            choice.addView(name,ui.lp(dp(46),-2));
-            choice.addView(new Bands(day.optJSONArray("cells"),active),ui.flex(dp(45)));
-            choice.addView(centered(day.optString("count"),13,ui.ink,true),ui.lp(dp(26),dp(30)));
+            ui.pad(name,0,4);
+            ui.place(name,centered(day.optString("title"),13,day.optBoolean("today")?ui.blue:ui.ink,true),0);
+            ui.place(name,centered(day.optString("sub"),10.5f,ui.muted,false),1);
+            choice.addView(name,ui.lp(dayWidth,-2));
+            choice.addView(new Bands(day.optJSONArray("cells"),active),ui.flex(dp(48)));
+            choice.addView(centered(day.optString("count"),13,ui.ink,true),ui.lp(totalWidth,-2));
             choice.setSelected(active);
             choice.setContentDescription(day.optString("title")+" "+day.optString("sub")+"，空闲 "+day.optString("count")+" 节");
             ui.tap(choice,day.optString("action"));ui.place(box,choice,1);
@@ -130,21 +133,22 @@ final class WeekTools {
     View ranges(JSONObject data){
         LinearLayout stack=ui.column();JSONArray slots=data.optJSONArray("choices");
         if(slots==null)return stack;
-        int width=ui.components.available(),count=Math.max(2,Math.min(4,(width+dp(6))/dp(108)));
-        if(ui.getResources().getConfiguration().fontScale>1.22f)count=2;
+        int width=ui.components.available();
+        int count=TimetableMetrics.columns(width,dp(102*Math.max(1,ui.getResources().getConfiguration().fontScale)),dp(7));
         for(int start=0;start<slots.length();start+=count){
             LinearLayout row=ui.row();ui.place(stack,row,start==0?0:8);
             for(int i=start;i<start+count;i++){
                 JSONObject slot=slots.optJSONObject(i);
-                LinearLayout.LayoutParams p=ui.flex(dp(57));
+                LinearLayout.LayoutParams p=ui.flex(-2);
                 if(i>start)p.leftMargin=dp(7);
                 if(slot==null){row.addView(new Space(ui.host),p);continue;}
                 boolean active=slot.optBoolean("on");
                 LinearLayout tile=ui.column();tile.setGravity(Gravity.CENTER);ui.pad(tile,5,4);
+                tile.setMinimumHeight(dp(57));
                 tile.setBackground(active?ui.round(ui.pale(1),17,0):new GlassMaterial.Shell(ui,17,false));
                 TextView caption=centered(slot.optString("title"),13,active?ui.front(1):ui.ink,true);
-                Glyph.prefix(caption,"clock",dp(14),dp(4));tile.addView(caption,ui.lp(-2,dp(22)));
-                tile.addView(centered(slot.optString("sub"),11.5f,active?ui.front(1):ui.muted,false),ui.lp(-1,dp(19)));
+                Glyph.prefix(caption,"clock",dp(14),dp(4));tile.addView(caption,ui.lp(-2,-2));
+                ui.place(tile,centered(slot.optString("sub"),11.5f,active?ui.front(1):ui.muted,false),3);
                 tile.setSelected(active);tile.setContentDescription(slot.optString("title")+" "+slot.optString("sub"));
                 ui.tap(tile,slot.optString("action"));row.addView(tile,p);
             }

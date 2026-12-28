@@ -37,15 +37,16 @@
   const seen=new Set()
   for(const e of performanceOf(grades)?.all.entries||[]){
    const r=e.row,meta=norm([r.examType,r.flag].join(' ')),mark=norm(r.score)
-   if(/不计入|无效|原始成绩|作废/.test(meta))continue
-   if(/缓考/.test(meta+mark)&&!mark.match(/^\d/)&&!/^(合格|及格|[优良中])/.test(mark)){output.delayed.push(r);continue}
-   const fail=e.mark!=null?e.mark<60:/不及格|不合格|未通过|未及格|未合格|缺考/.test(mark+meta)
+   const state=S.gradeState(r)
+   if(state==='invalid')continue
+   if(/缓考/.test(meta+mark)&&state!=='passed'&&state!=='failed'){output.delayed.push(r);continue}
+   if(state==='pending')continue
    // Before 2026 an otherwise passing repeat can legitimately carry zero points.
-   if(fail){
+   if(state==='failed'){
     const key=JSON.stringify([r.code,r.name,r.term,mark,meta])
     if(!seen.has(key)){seen.add(key);output.failed.push(r)}
    }else if(/补考|重修|重考/.test(meta))output.history.push(r)
-   else if(e.points===0&&e.mark==null&&!/^(合格|及格|通过|[优良中])/.test(mark))output.unknown.push(r)
+   else if(e.points===0&&e.mark==null&&state!=='passed')output.unknown.push(r)
   }
   return output
  }
