@@ -64,15 +64,15 @@ final class GridTheme {
         {0xff50396d,0xff853d58,0xff865134}
     };
     private final boolean horizontal,vertical,strong;
-    private final int wall,paper,cover,muted;
+    private final int wall,paper,muted;
     private final float unit;
     private final Paint brush=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final Rect crop=new Rect(),area=new Rect();
     private final Bitmap photo;
     private final int[] colors;
-    private Shader sky,light;
+    private Shader sky,light,axisLight;
     private final boolean dark;
-    private final int intensity;
+    private int intensity,cover;
 
     GridTheme(NativeUI ui,JSONObject style){
         this(ui,style,style.optInt("wall")==4?ui.wallpaper.current():null);
@@ -85,7 +85,10 @@ final class GridTheme {
         paper=ui.night()?0xff101b2e:Color.WHITE;
         photo=wall==5?ui.wallpaper.lake():wall==4?image:null;
         colors=wall>=1&&wall<=3?(ui.night()?NIGHTS:SKIES)[wall-1]:null;
-        intensity=Math.max(0,Math.min(100,style.optInt("veil",50)));
+        setVeil(style.optInt("veil",50));
+    }
+    void setVeil(int amount){
+        intensity=Math.max(0,Math.min(100,amount));
         float veil=intensity/100f;
         if(wall==4||wall==5)veil=dark?.24f+.76f*veil:.14f+.86f*veil;
         cover=NativeUI.alpha(paper,Math.round(255*veil));
@@ -108,6 +111,11 @@ final class GridTheme {
             if(window){
                 float top=Math.min(.38f,unit*145/height),end=Math.min(.33f,unit*114/height);
                 int clear=NativeUI.alpha(paper,0);
+                // Fade the edge of photographs gently through the time labels.
+                // Keep the underlying texture continuous across the whole page.
+                if(photo!=null)axisLight=new LinearGradient(0,0,Math.min(width*.33f,unit*108),0,
+                    new int[]{NativeUI.alpha(paper,85),NativeUI.alpha(paper,68),clear},
+                    new float[]{0,.35f,1},Shader.TileMode.CLAMP);
                 light=new LinearGradient(0,0,0,height,
                     new int[]{NativeUI.alpha(paper,118),NativeUI.alpha(paper,84),clear,clear,NativeUI.alpha(paper,28)},
                     new float[]{0,.48f*top,top,1f-end,1f},Shader.TileMode.CLAMP);
@@ -122,6 +130,11 @@ final class GridTheme {
         if(window&&light!=null){
             brush.setAlpha(255);brush.setShader(light);
             canvas.drawRect(area,brush);brush.setShader(null);
+            if(axisLight!=null){
+                brush.setShader(axisLight);
+                canvas.drawRect(0,0,Math.min(width*.33f,unit*108),height,brush);
+                brush.setShader(null);
+            }
         }
     }
     void divider(Canvas canvas,boolean across,float x,float y,float end,boolean cut){

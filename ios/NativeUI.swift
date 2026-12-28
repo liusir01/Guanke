@@ -1958,14 +1958,14 @@ private struct ScreenToolbar: ToolbarContent {
         if !week.empty {
             ToolbarItem(placement:.navigationBarLeading) {
                 Button { app.tap("weeks") } label: {
-                    HStack(spacing:6) {
-                        Image(systemName:"calendar").font(.body)
-                        VStack(alignment:.leading,spacing:1) {
-                            Text(screen["title"]).font(.headline)
-                            Text(screen["sub"]).font(.caption2).foregroundStyle(.secondary).monospacedDigit()
-                        }.lineLimit(1).minimumScaleFactor(0.74)
+                    VStack(alignment:.leading,spacing:1) {
+                        Text(screen["title"]).font(.headline)
+                        Text(screen["sub"]).font(.caption2).foregroundStyle(.secondary).monospacedDigit()
                     }
-                }.accessibilityLabel("选择教学周，当前"+screen["title"])
+                    .lineLimit(1).minimumScaleFactor(0.74)
+                    .frame(minWidth:44,minHeight:44,alignment:.leading)
+                    .interactionContour(RoundedRectangle(cornerRadius:12,style:.continuous))
+                }.buttonStyle(.plain).accessibilityLabel("选择教学周，当前"+screen["title"])
             }
             ToolbarItemGroup(placement:.navigationBarTrailing) {
                 Menu {

@@ -133,6 +133,9 @@ final class GlassMaterial {
     }
 
     static Bitmap backdrop(NativeUI ui, View view) {
+        // A full-screen editor samples its own live page with PaperTray.
+        // Never project a parked settings sheet or a previous photograph.
+        if(ui.inPaperWindow(view))return null;
         if (ui.sheetImage != null && !onMainPage(ui, view)) return ui.sheetImage;
         return ui.getBackground() instanceof Sky ? ((Sky)ui.getBackground()).backdrop : null;
     }
@@ -372,7 +375,7 @@ final class GlassMaterial {
         private void underlay(Canvas c, float curve) {
             if (!c.isHardwareAccelerated() || !(getCallback() instanceof View)) return;
             View v = (View)getCallback();
-            if (!v.isAttachedToWindow() || (!dense && !compact && flash <= .01f)) return;
+            if (!v.isAttachedToWindow() || owner.inPaperWindow(v) || (!dense && !compact && flash <= .01f)) return;
             boolean top = !dense && onMainPage(owner, v);
             Bitmap image;
             if (compact && !top && owner.sheetImage != null)

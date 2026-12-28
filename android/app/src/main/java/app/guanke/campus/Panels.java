@@ -498,16 +498,18 @@ final class Panels {
         slider.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(NativeUI.alpha(ui.muted,60)));
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             boolean dragging;
+            int saved=value;
             public void onProgressChanged(SeekBar bar,int n,boolean touch){
                 result.setText(Integer.toString(n));
                 String action=data.optString("action");
                 if(touch&&("grid:veil:".equals(action)||"grid:fill:".equals(action)))
-                    PaperPreview.adjust(ui,action.substring(5,9),n);
-                if(touch&&!dragging)ui.send(action+n);
+                    PaperPreview.adjust(bar.getRootView(),action.substring(5,9),n);
+                if(touch&&!dragging){saved=n;ui.send(action+n);}
             }
             public void onStartTrackingTouch(SeekBar bar){dragging=true;}
             public void onStopTrackingTouch(SeekBar bar){
-                dragging=false;if(bar.getProgress()!=value)ui.send(data.optString("action")+bar.getProgress());
+                dragging=false;
+                if(bar.getProgress()!=saved){saved=bar.getProgress();ui.send(data.optString("action")+saved);}
             }
         });
         if(!stacked)tray.addView(slider,ui.flex(dp(50)));

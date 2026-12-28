@@ -9,47 +9,134 @@ import android.view.*;
 import android.widget.*;
 import org.json.*;
 
-/** A read-only, scaled week. The wallpaper belongs to the frame, never to the scroll content. */
+/** One window for the entire draft. The controls float on the actual-size
+ * timetable. A change to the photo, tint or sliders does not replace the week. */
 final class PaperPreview extends FrameLayout {
     private static final Object TAG=new Object();
     private final NativeUI ui;
     private final JSONObject style;
-    private final boolean expanded;
+    private final Dialog dialog;
     private final Window previewWindow;
-    private final boolean immersive;
+    private final boolean immersive,night;
     private final FrameLayout screen;
     private final LinearLayout page;
-    private final ScrollView scroll;
+    private final ScrollView scroll,tools;
     private final GlassBar dock;
     private final WeekPager pager;
+    private final PaperTray tray;
+    private final TextView fold,apply;
+    private final LinearLayout controls;
+    private final String boardId;
+    private final int viewport,viewHeight;
     private GridTheme paper;
-    private Dialog dialog;
-
-    static View create(NativeUI ui,JSONObject row){
-        LinearLayout box=ui.column();
-        box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setPadding(0,ui.dp(8),0,ui.dp(6));
-        // Keep both sliders above the sticky actions on phones. Short
-        // windows can still scroll the sheet and open the actual-size view.
-        int space=ui.getHeightLimit()-ui.dp(366);
-        int h=Math.max(ui.dp(184),Math.min(space,Math.min(ui.dp(320),ui.safeHeight()/3)));
-        int small=Math.min(ui.getWidth(),ui.getHeight()),large=Math.max(ui.getWidth(),ui.getHeight());
-        float ratio=large>0?Math.max(.44f,Math.min(.57f,small/(float)large)):.48f;
-        PaperPreview sample=new PaperPreview(ui,row,null);
-        sample.setTag(TAG);
-        box.addView(sample,ui.lp(Math.round(h*ratio),h));
-        TextView hint=ui.label("点按放大",12,ui.blue,true,Gravity.CENTER);
-        Glyph.prefix(hint,"search",ui.dp(14),ui.dp(4));
-        hint.setPadding(0,ui.dp(9),0,ui.dp(2));
-        hint.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        box.addView(hint,ui.lp(-2,-2));
-        box.setContentDescription("放大查看课表壁纸预览");
-        box.setFocusable(true);
-        box.setOnClickListener(v->sample.open(row));
-        ui.touchFeedback(box);
-        return box;
+    private Bitmap lastPhoto;
+    private boolean opened=true,missing;
+    private int selected=-1;
+    private TextView status;
+    private final Runnable clearStatus=this::hideStatus;
+    private void hideStatus(){
+        if(status!=null){screen.removeView(status);status=null;}
     }
 
+    static PaperPreview present(PaperPreview current,NativeUI ui,JSONObject panel){
+        JSONArray rows=panel.optJSONArray("rows");
+        JSONObject row=rows==null?null:rows.optJSONObject(0);
+        if(row==null||!"paperPreview".equals(row.optString("type"))||row.optJSONObject("style")==null){
+            ui.send("grid:paperCancel");
+            return current;
+        }
+        if(ui.host.isFinishing()||ui.host.isDestroyed())return current;
+        boolean expanded=current==null||current.opened;
+        int y=0;
+        if(current!=null){
+            if(current.night==ui.night()&&current.viewport==ui.safeWidth()&&current.viewHeight==ui.safeHeight()
+                    &&current.immersive==ui.displayMode.previewImmersive()&&current.boardId.equals(identity(row))){
+                current.bind(rows,panel.optBoolean("paperSaving"));
+                return current;
+            }
+            y=current.scroll.getScrollY();
+            current.close();
+        }
+        Dialog owner=new Dialog(ui.host,ui.night()?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar){
+            @Override public void cancel(){
+                // Back, keyboard escape and a predictive back gesture all
+                // unwind the very same draft through the native bridge.
+                if(isShowing()&&!ui.applyingPaper())ui.send("grid:paperCancel");
+            }
+        };
+        owner.setOwnerActivity(ui.host);
+        owner.setTitle("课表壁纸");
+        owner.setCancelable(true);
+        owner.setCanceledOnTouchOutside(false);
+        PaperPreview view=new PaperPreview(ui,row,owner);
+        view.opened=expanded;
+        view.bind(rows,panel.optBoolean("paperSaving"));
+        view.open();
+        if(y>0){int offset=y;view.scroll.post(()->view.scroll.scrollTo(0,offset));}
+        return view;
+    }
+
+    private static String identity(JSONObject row){
+        JSONObject week=row.optJSONObject("week");
+        return week==null?"":week.optString("boards")+"|"+week.optString("times");
+    }
+    void close(){
+        removeCallbacks(clearStatus);
+        if(dialog.isShowing())dialog.dismiss();
+    }
+    void message(String value){
+        removeCallbacks(clearStatus);
+        clearStatus.run();
+        status=ui.label(value,14,Color.WHITE,false,Gravity.CENTER);
+        ui.pad(status,16,10);status.setElevation(ui.dp(12));status.setBackground(ui.round(0xf221304a,22,0));
+        LayoutParams lp=new LayoutParams(-2,-2,Gravity.CENTER);
+        lp.setMargins(ui.dp(18),0,ui.dp(18),0);
+        screen.addView(status,lp);status.announceForAccessibility(value);
+        postDelayed(clearStatus,2900);
+    }
+
+    private void bind(JSONArray rows,boolean saving){
+        JSONObject next=rows.optJSONObject(0).optJSONObject("style");
+        int wall=next.optInt("wall");
+        Bitmap photo=ui.wallpaper.preview();
+        boolean unavailable=wall==4&&ui.wallpaper.missing();
+        boolean refresh=selected!=wall||photo!=lastPhoto||missing!=unavailable;
+        lastPhoto=photo;selected=wall;missing=unavailable;
+        try{style.put("wall",wall);}catch(JSONException ignored){}
+        apply.setEnabled(!saving&&!unavailable);
+        apply.setAlpha(apply.isEnabled()?1f:.58f);
+        if(refresh){
+            controls.removeAllViews();
+            for(int i=1;i<rows.length();i++){
+                JSONObject data=rows.optJSONObject(i);
+                if(data==null||"paper-actions".equals(data.optString("rowKey")))continue;
+                String type=data.optString("type");
+                if(!"strip".equals(type)&&!"wallpaper".equals(type)&&!"slider".equals(type))continue;
+                ui.place(controls,ui.makeRow(data),i==1?0:3);
+            }
+            page.setBackground(wall==0?new GlassMaterial.Sky(night):ui.round(ui.canvasBg,0,0));
+        }
+        adjust(this,"veil",next.optInt("veil",50));
+        adjust(this,"fill",next.optInt("fill",100));
+        if(refresh||paper==null||wall==5&&!paper.matches(wall,style.optInt("veil",50),ui.wallpaper.lake()))updatePaper();
+        fold(false);
+    }
+
+    private void fold(boolean animate){
+        fold.setText(opened?"收起":"调节");
+        fold.setContentDescription(opened?"收起调节面板":"展开调节面板");
+        Glyph.prefix(fold,opened?"chevron-down":"settings-2",ui.dp(16),ui.dp(4));
+        if(!animate){tray.setVisibility(opened?VISIBLE:GONE);return;}
+        tray.animate().cancel();tray.setVisibility(VISIBLE);
+        if(!ui.motion()){tray.setVisibility(opened?VISIBLE:GONE);return;}
+        if(opened){tray.setTranslationY(ui.dp(32));tray.setAlpha(0);}
+        tray.animate().alpha(opened?1f:0).translationY(opened?0:ui.dp(32))
+            .setDuration(opened?235:175).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+            .setUpdateListener(a->tray.refresh()).withEndAction(()->{
+                if(!opened)tray.setVisibility(GONE);
+                tray.setTranslationY(0);tray.setAlpha(1);tray.refresh();
+            }).start();
+    }
     // Only the local style copy changes during dragging. The sheet commits on release.
     static void adjust(View parent,String field,int value){
         if(parent==null)return;
@@ -61,7 +148,11 @@ final class PaperPreview extends FrameLayout {
         if(amount==sample.style.optInt(field,fill?100:50))return;
         try{sample.style.put(field,amount);}catch(JSONException e){return;}
         if(!fill){
-            sample.updatePaper();
+            // Reuse the decoded image, crop and shaders for the entire drag.
+            if(sample.paper!=null){
+                sample.paper.setVeil(amount);
+                sample.page.invalidate();sample.dock.requestSample();sample.tray.refresh();
+            }else sample.updatePaper();
         }else if(sample.pager!=null){
             // Pane assigns [column, period, span] to every cell. Leave text and live borders intact.
             ViewGroup pane=(ViewGroup)sample.pager.panes[1];
@@ -74,14 +165,14 @@ final class PaperPreview extends FrameLayout {
                 if(paint.getColor()!=null)
                     paint.setColor(NativeUI.alpha(paint.getColor().getDefaultColor(),Math.round(amount*2.55f)));
             }
-            sample.dock.requestSample();
+            sample.dock.requestSample();sample.tray.refresh();
         }
     }
 
     private void updatePaper(){
         paper=new GridTheme(ui,style,ui.wallpaper.preview());
         page.invalidate();
-        dock.requestSample();
+        dock.requestSample();tray.refresh();
     }
 
     private static JSONObject copy(JSONObject source){
@@ -95,47 +186,37 @@ final class PaperPreview extends FrameLayout {
         return result;
     }
 
+
     private PaperPreview(NativeUI app,JSONObject row,Dialog owner){
         super(app.host);
-        ui=app;expanded=owner!=null;
-        previewWindow=expanded?owner.getWindow():null;
+        ui=app;dialog=owner;previewWindow=dialog.getWindow();
+        viewport=ui.safeWidth();viewHeight=ui.safeHeight();night=ui.night();
+        boardId=identity(row);
         JSONObject week=copy(row.optJSONObject("week"));
         style=copy(row.optJSONObject("style"));
-        immersive=expanded&&ui.displayMode.previewImmersive();
+        immersive=ui.displayMode.previewImmersive();
         JSONArray boards=week.optJSONArray("boards"),times=week.optJSONArray("times");
         JSONObject board=boards==null?null:boards.optJSONObject(1);
         try{week.put("style",style);}catch(JSONException e){throw new IllegalArgumentException(e);}
         pager=valid(board,times)?new WeekPager(ui,week):null;
+        setTag(TAG);
         setClipToPadding(false);
-        if(!expanded){
-            setOutlineProvider(new ViewOutlineProvider(){
-                @Override public void getOutline(View view,Outline out){
-                    out.setRoundRect(0,0,getWidth(),getHeight(),ui.dp(17));
-                }
-            });
-            setClipToOutline(true);
-            setElevation(ui.dp(3));
-            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
-        }
-        // The page and the glass share the same coordinate system even when
-        // their common parent is scaled down to the size of the miniature.
         screen=new FrameLayout(ui.host);
-        screen.setPivotX(0);screen.setPivotY(0);
         page=new LinearLayout(ui.host){
             @Override protected void onDraw(Canvas canvas){
                 super.onDraw(canvas);
-                drawPaper(canvas);
+                if(paper!=null)paper.background(canvas,getWidth(),getHeight(),true);
             }
         };
         page.setOrientation(LinearLayout.VERTICAL);
         page.setWillNotDraw(false);
-        page.setBackground(style.optInt("wall")==0?new GlassMaterial.Sky(ui.night()):ui.round(ui.canvasBg,0,0));
-        page.addView(header(board,owner),ui.lp(-1,ui.dp(56)));
-        // The actual pager supplies all dates, times and course typography. Keep its tap,
-        // drag and accessibility actions unreachable even in the enlarged preview.
+        fold=command("收起","chevron-down",false);
+        apply=command("应用","check",true);
+        page.addView(header(board),ui.lp(-1,ui.dp(ui.landscapeTablet()?80:58)));
+        // Let the week scroll through the glass without opening an item or
+        // changing the selected page in the user's real timetable.
         scroll=new ScrollView(ui.host){
-            @Override public boolean dispatchTouchEvent(MotionEvent event){return expanded&&onTouchEvent(event);}
+            @Override public boolean dispatchTouchEvent(MotionEvent event){return onTouchEvent(event);}
         };
         scroll.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         scroll.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
@@ -154,8 +235,16 @@ final class PaperPreview extends FrameLayout {
         dock.setFocusable(false);
         dock.choose(java.util.Arrays.asList(ui.tabs).indexOf("table"),ui.night());
         screen.addView(dock,new LayoutParams(-1,ui.dp(80),Gravity.BOTTOM|Gravity.LEFT));
-        scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->dock.requestSample());
-        updatePaper();
+        tray=new PaperTray(ui,page);
+        tray.setClickable(true);
+        controls=ui.column();controls.setPadding(ui.dp(12),ui.dp(12),ui.dp(12),ui.dp(9));
+        tools=new ScrollView(ui.host);
+        tools.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);
+        tools.setVerticalScrollBarEnabled(true);
+        tools.addView(controls,new ScrollView.LayoutParams(-1,-2));
+        tray.addView(tools,new LayoutParams(-1,-2));
+        screen.addView(tray,new LayoutParams(-1,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL));
+        scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{dock.requestSample();tray.refresh();});
         addView(screen);
     }
 
@@ -168,92 +257,72 @@ final class PaperPreview extends FrameLayout {
         return true;
     }
 
-    private TextView text(String value,float dp,int color,boolean bold,int gravity){
-        TextView label=ui.label(value,dp,color,bold,gravity);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_DIP,dp);
-        label.setSingleLine();
-        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        return label;
+
+    private TextView command(String name,String glyph,boolean primary){
+        TextView b=ui.label(name,14,primary?Color.WHITE:ui.blue,true,Gravity.CENTER);
+        b.setSingleLine();b.setMinWidth(ui.dp(48));b.setMinimumHeight(ui.dp(46));
+        b.setAutoSizeTextTypeUniformWithConfiguration(12,Math.max(14,Math.min(19,
+            Math.round(14*getResources().getConfiguration().fontScale))),1,TypedValue.COMPLEX_UNIT_DIP);
+        Glyph.prefix(b,glyph,ui.dp(16),ui.dp(4));
+        ui.pad(b,10,3);
+        b.setBackground(GlassMaterial.Shell.action(ui,23,primary));
+        ui.touchFeedback(b);
+        return b;
     }
 
-    private int glass(){return ui.night()?0xd123334a:0xdfffffff;}
-
-    private LinearLayout header(JSONObject board,Dialog owner){
-        LinearLayout bar=ui.row();
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(ui.dp(8),0,ui.dp(4),0);
+    private LinearLayout header(JSONObject board){
+        LinearLayout row=ui.row();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView cancel=command("取消","x",false);
+        ui.tap(cancel,"grid:paperCancel");ui.tap(apply,"grid:paperApply");
+        boolean narrow=ui.safeWidth()<ui.dp(353);
+        int width=ui.dp(narrow?65:80);
+        row.addView(cancel,ui.lp(width,ui.dp(48)));
         LinearLayout title=ui.column();
-        title.addView(text(board==null?"课表":board.optString("title"),20,ui.ink,true,Gravity.START));
-        if(board!=null)title.addView(text(board.optString("sub"),12,ui.ink,false,Gravity.START));
-        bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        TextView mode=text("周课表",13,ui.blue,true,Gravity.CENTER);
-        mode.setBackground(ui.round(glass(),21,ui.edge));
-        bar.addView(mode,ui.lp(ui.dp(70),ui.dp(40)));
-        String[] glyphs=expanded?new String[]{"x"}:new String[]{"refresh-cw","settings-2"};
-        for(String name:glyphs){
-            ImageView icon=new ImageView(ui.host);
-            icon.setImageDrawable(Glyph.from(ui.host,name,ui.ink,ui.dp(21)));
-            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            int p=ui.dp(expanded?13:10);
-            icon.setPadding(p,p,p,p);
-            icon.setBackground(ui.round(glass(),24,ui.edge));
-            LinearLayout.LayoutParams lp=ui.lp(ui.dp(expanded?48:40),ui.dp(expanded?48:40));
-            lp.leftMargin=ui.dp(6);
-            bar.addView(icon,lp);
-            if(expanded){
-                icon.setContentDescription("关闭壁纸预览");
-                icon.setFocusable(true);
-                icon.setOnClickListener(v->owner.dismiss());
-                ui.touchFeedback(icon);
-            }
-        }
-        return bar;
+        TextView week=ui.bounded(board==null?"课表":board.optString("title"),18,ui.ink,true,1);
+        TextView date=ui.bounded(board==null?"课表壁纸":board.optString("sub"),12,ui.muted,false,1);
+        int anchor=ui.landscapeTablet()?Gravity.START|Gravity.CENTER_VERTICAL:Gravity.CENTER;
+        week.setGravity(anchor);date.setGravity(anchor);
+        if(ui.landscapeTablet())title.setPadding(ui.dp(16),0,0,0);
+        week.setAutoSizeTextTypeUniformWithConfiguration(12,20,1,TypedValue.COMPLEX_UNIT_DIP);
+        date.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,TypedValue.COMPLEX_UNIT_DIP);
+        title.addView(week,ui.lp(-1,ui.dp(27)));title.addView(date,ui.lp(-1,ui.dp(20)));
+        title.setContentDescription("课表壁纸，"+week.getText()+"，"+date.getText());
+        row.addView(title,ui.flex(-2));
+        fold.setOnClickListener(v->{opened=!opened;fold(true);});
+        row.addView(fold,ui.lp(width,ui.dp(48)));
+        LinearLayout.LayoutParams a=ui.lp(width,ui.dp(48));a.leftMargin=ui.dp(6);row.addView(apply,a);
+        return row;
     }
 
     @Override protected void onMeasure(int ws,int hs){
-        int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);
-        setMeasuredDimension(w,h);
-        int width=expanded?w:Math.max(ui.dp(340),Math.min(ui.dp(430),Math.min(ui.getWidth(),ui.getHeight())));
-        int height=expanded?h:Math.max(Math.round(width*h/(float)Math.max(1,w)),
-            ui.dp(181)+(pager==null?0:pager.header+11*pager.line));
-        page.setPadding(getPaddingLeft()+ui.dp(8),expanded?getPaddingTop()+ui.dp(4):ui.dp(25),
-            getPaddingRight()+ui.dp(8),0);
-        int bottom=expanded?getPaddingBottom()+ui.dp(2):ui.dp(10);
-        // Let real lessons scroll beneath the lens, with room to bring the
-        // last period fully above it at the end of the scroll range.
-        scroll.setPadding(0,0,0,bottom+ui.dp(84));
-        LayoutParams p=(LayoutParams)dock.getLayoutParams();
-        int available=width-getPaddingLeft()-getPaddingRight();
-        int side=available>ui.dp(630)?(available-ui.dp(435))/2:ui.dp(9);
-        p.setMargins(getPaddingLeft()+side,0,getPaddingRight()+side,bottom);
+        int width=MeasureSpec.getSize(ws),height=MeasureSpec.getSize(hs);
+        setMeasuredDimension(width,height);
+        int left=getPaddingLeft(),right=getPaddingRight(),top=getPaddingTop();
+        int available=width-left-right,bottom=getPaddingBottom()+ui.dp(2);
+        boolean high=ui.landscapeTablet(),wide=available>=ui.dp(740)&&width>height;
+        int gutter=ui.dp(wide?17:9);
+        page.setPadding(left+gutter,top+ui.dp(high?0:4),right+gutter,0);
+        int offset=high?ui.dp(10):ui.dp(84);
+        scroll.setPadding(0,0,0,bottom+offset);
+        LayoutParams bar=(LayoutParams)dock.getLayoutParams();
+        int side=available>ui.dp(630)?(available-ui.dp(high?368:435))/2:ui.dp(9);
+        bar.gravity=(high?Gravity.TOP:Gravity.BOTTOM)|Gravity.LEFT;
+        bar.setMargins(left+side,high?top:0,right+side,high?0:bottom);
+        int padding=ui.dp(wide?19:12);
+        LayoutParams pane=(LayoutParams)tray.getLayoutParams();
+        pane.gravity=Gravity.BOTTOM|(wide?Gravity.RIGHT:Gravity.CENTER_HORIZONTAL);
+        pane.width=Math.max(1,Math.min(available-2*padding,ui.dp(wide?393:486)));
+        int maxArea=Math.max(ui.dp(114),Math.round((height-top-bottom)*(wide?.68f:.46f)));
+        int gap=bottom+(high?padding:ui.dp(84));
+        pane.setMargins(wide?left+padding:0,Math.max(top+ui.dp(high?90:65),height-gap-maxArea),wide?right+padding:0,gap);
         screen.measure(MeasureSpec.makeMeasureSpec(width,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(height,MeasureSpec.EXACTLY));
-        if(!expanded){
-            screen.setScaleX(w/(float)Math.max(1,width));
-            screen.setScaleY(h/(float)Math.max(1,height));
-        }
     }
 
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
         screen.layout(0,0,screen.getMeasuredWidth(),screen.getMeasuredHeight());
-        if(changed)dock.requestSample();
+        if(changed){dock.requestSample();tray.refresh();}
     }
-
-    private void drawPaper(Canvas canvas){
-        if(expanded){
-            paper.background(canvas,getWidth(),getHeight(),true);
-        }else if(getWidth()>0&&getHeight()>0){
-            // Preserve the phone crop and physical header lighting even if a tall
-            // week needs slightly more vertical compression than its backdrop.
-            int w=screen.getWidth(),h=Math.round(w*(float)getHeight()/getWidth());
-            if(w<1||h<1)return;
-            int save=canvas.save();
-            canvas.scale(1f,screen.getHeight()/(float)h);
-            paper.background(canvas,w,h,true);
-            canvas.restoreToCount(save);
-        }
-    }
-
-    @Override public boolean onInterceptTouchEvent(MotionEvent e){return !expanded;}
 
     // All bar requests belong to the independent dialog. Dismissing it returns
     // control to the settings window without touching the saved preference.
@@ -280,12 +349,12 @@ final class PaperPreview extends FrameLayout {
 
     @Override public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
-        if(expanded&&focus)previewBars();
+        if(focus)previewBars();
     }
 
     @Override protected void onConfigurationChanged(android.content.res.Configuration config){
         super.onConfigurationChanged(config);
-        if(expanded&&hasWindowFocus()){
+        if(hasWindowFocus()){
             previewBars();
             requestApplyInsets();
         }
@@ -316,16 +385,8 @@ final class PaperPreview extends FrameLayout {
         return insets;
     }
 
-    private void open(JSONObject row){
-        if(dialog!=null||ui.host.isFinishing()||ui.host.isDestroyed()||!isAttachedToWindow())return;
-        Dialog full=new Dialog(ui.host,ui.night()?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
-        full.setOwnerActivity(ui.host);
-        full.setTitle("壁纸预览");
-        full.setCancelable(true);
-        JSONObject local=copy(row);
-        try{local.put("style",style);}catch(JSONException e){return;}
-        PaperPreview view=new PaperPreview(ui,local,full);
-        Window window=full.getWindow();
+    private void open(){
+        Window window=previewWindow;
         if(window==null)return;
         window.setWindowAnimations(0);
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
@@ -344,19 +405,18 @@ final class PaperPreview extends FrameLayout {
             window.setStatusBarContrastEnforced(false);
         }
         if(Build.VERSION.SDK_INT>=30)window.setDecorFitsSystemWindows(false);
-        else view.previewBars();
-        view.setOnApplyWindowInsetsListener(view::previewInsets);
-        full.setContentView(view);
-        full.setOnDismissListener(d->{if(dialog==full)dialog=null;});
-        dialog=full;
-        full.show();
+        else previewBars();
+        setOnApplyWindowInsetsListener(this::previewInsets);
+        dialog.setContentView(this);
+        dialog.show();
         window.setLayout(-1,-1);
-        if(Build.VERSION.SDK_INT>=30)view.previewBars();
-        WindowGlass.enter(view.screen,ui.motion());
+        if(Build.VERSION.SDK_INT>=30)previewBars();
+        WindowGlass.enter(screen,ui.motion());
     }
 
     @Override protected void onDetachedFromWindow(){
-        if(dialog!=null){dialog.dismiss();dialog=null;}
+        removeCallbacks(clearStatus);
+        tray.animate().cancel();
         dock.release();
         super.onDetachedFromWindow();
     }

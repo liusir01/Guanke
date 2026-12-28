@@ -75,7 +75,7 @@ final class WeekPager extends FrameLayout {
     // Only the glyphs travel with the pager. The wallpaper belongs to the window.
     private int axisInk(){return ui.night()?Color.WHITE:0xff09172b;}
     private int haloColor(){return ui.night()?0xff020916:Color.WHITE;}
-    private float haloRadius(){return Math.max(1f,ui.density*1.15f);}
+    private float haloRadius(){return Math.max(1f,ui.density*.86f);}
     private void protectText(TextView v){
         if(customPaper())v.setShadowLayer(haloRadius(),0,0,haloColor());
     }
@@ -84,6 +84,7 @@ final class WeekPager extends FrameLayout {
         float size=number?(tablet?13:11.5f):(tablet?10.5f:9.5f);
         label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,size*scale);
         label.setFontFeatureSettings("tnum");label.setMaxLines(1);
+        if(!number&&customPaper())label.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         protectText(label);
         return label;
     }

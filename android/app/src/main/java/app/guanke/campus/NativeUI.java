@@ -35,6 +35,7 @@ final class NativeUI extends FrameLayout {
     final GridWallpaper wallpaper=new GridWallpaper(this);
     private final StudyRows studyRows=new StudyRows(this);
     private boolean updatingQuery,paperCommit;
+    private PaperPreview paperEditor;
     private int paperSelection=-1, paperErrors, paperTarget=-1;
     int gradeScroll;
     final GlassPage pageHost;
@@ -246,6 +247,7 @@ final class NativeUI extends FrameLayout {
         }
         else if(body!=null&&body.findViewWithTag(WIDGET_STATUS)!=null)widgetMessage(widgetSummary());
     }
+    boolean inPaperWindow(View v){return paperEditor!=null&&paperEditor.getRootView()==v.getRootView();}
     boolean applyingPaper(){return paperCommit||wallpaper.applying();}
     private final Runnable paperDeadline=()->{
         if(!applyingPaper())return;
@@ -510,14 +512,9 @@ final class NativeUI extends FrameLayout {
             TextView dates=bounded(model.optString("sub"),12,muted,false,1);
             dates.setFontFeatureSettings("tnum");dates.setAutoSizeTextTypeUniformWithConfiguration(dp(9),dp(12),1,TypedValue.COMPLEX_UNIT_PX);
             weekName.addView(dates,lp(-1,dp(18)));
-            LinearLayout stamp=row();
-            if(safeWidth()>=dp(355)&&(!wk.optBoolean("canToday")||safeWidth()>=dp(429))){
-                IconView calendar=new IconView(host,"weeks",blue);
-                calendar.setBackground(new GlassMaterial.Shell(this,13,false));
-                LinearLayout.LayoutParams p=lp(dp(high?42:34),dp(high?42:34));p.rightMargin=dp(high?11:7);stamp.addView(calendar,p);
-            }
-            stamp.addView(weekName,flex(-2));tap(stamp,"weeks");stamp.setContentDescription("选择教学周，当前"+title);
-            lead=stamp;
+            weekName.setContentDescription("选择教学周，当前"+title);
+            tap(weekName,"weeks");
+            lead=weekName;
         }else {
             lead=titleBlock(title,model.optString("sub"),23);
             lead.setMinimumHeight(dp(high?56:52));
@@ -719,7 +716,6 @@ final class NativeUI extends FrameLayout {
             case "styleSwitch":return components.settingSwitch(data);
             case "preview":return components.preview(data);
             case "courseColors":return new GridEditor(this,data).colors();
-            case "paperPreview":return PaperPreview.create(this,data);
             case "wallpaper":return new GridEditor(this,data).wallpaper();
             case "filters":return components.filters(data);
             case "inline":return components.inline(data);
@@ -1084,6 +1080,11 @@ final class NativeUI extends FrameLayout {
                 paperTarget=paperSelection;paperErrors=errors;
                 wallpaper.beginDraft();
             }
+            // Keep the settings route parked underneath a single editor.
+            // The draft (including a picked image) outlives a resize.
+            panelKey=key;
+            paperEditor=PaperPreview.present(paperEditor,this,panel);
+            return;
         }
         if(query&&!fresh&&!replace&&!theme&&body!=null&&sheetScroll!=null&&
                 sheet.getLayoutParams().width==Math.min(safeWidth()-dp(14),dp(565))){
@@ -1201,7 +1202,11 @@ final class NativeUI extends FrameLayout {
         }
     }
     int getHeightLimit(){return Math.round((getHeight()-getPaddingTop()-sheetBottom())*.96f)-dp(83);}
+    private void closePaperEditor(){
+        if(paperEditor!=null){paperEditor.close();paperEditor=null;}
+    }
     private void finishPaper(boolean acknowledged){
+        closePaperEditor();
         boolean applied=paperCommit&&acknowledged;
         removeCallbacks(paperDeadline);
         if(applied)wallpaper.confirmDraft();else wallpaper.cancelDraft();
@@ -1230,6 +1235,7 @@ final class NativeUI extends FrameLayout {
         requestFocus();
     }
     void notice(String msg){
+        if(paperEditor!=null){paperEditor.message(msg);return;}
         if(toaster!=null)removeView(toaster);
         TextView v=label(msg,14,Color.WHITE,false,Gravity.CENTER);toaster=v;pad(v,18,12);
         v.setBackground(round(0xf2203049,24,0));v.setElevation(dp(11));v.setMaxWidth(Math.min(getWidth()-dp(36),dp(450)));
@@ -1245,7 +1251,7 @@ final class NativeUI extends FrameLayout {
         super.onSizeChanged(w,h,ow,oh);
         if(w!=ow||h!=oh&&keyboard==0){dropHome();sheetImage=buttonImage=null;}
         if(w>0&&(w!=ow||h!=oh))positionBar();
-        if(last!=null&&w>0&&(w!=ow||h!=oh&&sheet==null)){signature="";panelSignature="";post(()->{if(!destroyed)apply(last);});}
+        if(last!=null&&w>0&&(w!=ow||h!=oh&&(sheet==null||paperEditor!=null))){signature="";panelSignature="";post(()->{if(!destroyed)apply(last);});}
     }
-    void dispose(){destroyed=true;removeCallbacks(paperDeadline);displayMode.covered(true);wallpaper.dispose();pauseWidget();dropHome();studyRows.clear();bar.release();last=null;sheetImage=buttonImage=null;}
+    void dispose(){destroyed=true;closePaperEditor();removeCallbacks(paperDeadline);displayMode.covered(true);wallpaper.dispose();pauseWidget();dropHome();studyRows.clear();bar.release();last=null;sheetImage=buttonImage=null;}
 }
