@@ -112,8 +112,8 @@ final class NativeUI extends FrameLayout {
         JSONObject style=week==null?null:week.optJSONObject("style");
         int wall=style==null?0:style.optInt("wall");
         int shade=style==null?0:style.optInt("veil",50);
-        Bitmap photo=wall==4?wallpaper.current():null;
-        if(wall==4&&photo==null)wall=0;
+        Bitmap photo=wall==4?wallpaper.current():wall==5?wallpaper.lake():null;
+        if((wall==4||wall==5)&&photo==null)wall=0;
         GridTheme paper=getBackground() instanceof GlassMaterial.Sky?
                 ((GlassMaterial.Sky)getBackground()).paper:null;
         if(paper==null?wall==0:paper.matches(wall,shade,photo))return;
@@ -176,7 +176,7 @@ final class NativeUI extends FrameLayout {
         if(destroyed||last==null)return;
         // Replacing a photo keeps wall=4, so JSON signatures alone cannot
         // invalidate the existing preview and measured week panes.
-        if(weekPager!=null&&weekPager.style.optInt("wall")==4)signature="";
+        if(weekPager!=null&&weekPager.style.optInt("wall")>=4)signature="";
         if(panelKey.startsWith("gridStyle|")||panelKey.startsWith("gridPaper|"))panelSignature="";
         sheetImage=buttonImage=null;
         apply(last);
@@ -280,7 +280,7 @@ final class NativeUI extends FrameLayout {
             if(wallpaper.applying()&&!paperCommit)postDelayed(paperDeadline,30000);
             return;
         }
-        if(panelKey.startsWith("gridPaper|")&&action.matches("grid:wall:[0-4]")){
+        if(panelKey.startsWith("gridPaper|")&&action.matches("grid:wall:[0-5]")){
             paperTarget=action.charAt(action.length()-1)-'0';
             if(paperTarget!=4)wallpaper.preferPreset();
         }

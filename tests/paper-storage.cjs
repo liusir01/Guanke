@@ -6,7 +6,7 @@ const source=name=>fs.readFileSync(path.join(__dirname,'../android/app/src/main/
 const wall=source('GridWallpaper'),theme=source('GridTheme')
 test('安卓 · 草稿和课表分别读取照片，桥接消息只含选项',()=>{
  assert.match(theme,/this\(ui,style,style\.optInt\("wall"\)==4\?ui\.wallpaper\.current\(\):null\)/)
- assert.match(theme,/GridTheme\(NativeUI ui,JSONObject style,Bitmap image\)[\s\S]*photo=wall==4\?image:null/)
+ assert.match(theme,/GridTheme\(NativeUI ui,JSONObject style,Bitmap image\)[\s\S]*photo=wall==5\?ui\.wallpaper\.lake\(\):wall==4\?image:null/)
  assert.deepEqual([...wall.matchAll(/ui\.send\(([^)]+)\)/g)].map(m=>m[1]),['"grid:wall:0"','"grid:wall:4"'])
  assert.doesNotMatch(wall,/Base64|evaluateJavascript|takePersistableUriPermission/)
 })

@@ -182,7 +182,7 @@ final class GridWallpaper {
         }
     }
     void applyDraft(int chosenWall){
-        if(!editing||saving||disposed||chosenWall<0||chosenWall>4)return;
+        if(!editing||saving||disposed||chosenWall<0||chosenWall>5)return;
         if(reading!=null||pendingSelection!=null||loading){
             ui.notice("正在处理照片，请稍后再点应用");return;
         }
@@ -315,5 +315,28 @@ final class GridWallpaper {
             canvas.drawBitmap(source,transform,new Paint(Paint.FILTER_BITMAP_FLAG));
             return clean;
         }finally{source.recycle();}
+    }
+
+    // Shipped independently of the one local photograph. Decode on first
+    // selection only, on the file worker, never inside draw() or a gesture.
+    private Bitmap lake;
+    private boolean lakeRequested;
+    Bitmap lake(){
+        if(!lakeRequested&&!disposed){
+            lakeRequested=true;
+            files.execute(()->{
+                Bitmap decoded=null;
+                try(InputStream input=ui.host.getAssets().open("web/lake.jpg")){
+                    decoded=BitmapFactory.decodeStream(input);
+                }catch(IOException|RuntimeException|OutOfMemoryError ignored){/* Retain the theme background. */}
+                Bitmap image=decoded;
+                ui.host.runOnUiThread(()->{
+                    if(disposed)return;
+                    if(image==null){ui.notice("暂时无法载入湖畔，请重新打开应用");return;}
+                    lake=image;ui.wallpaperChanged();
+                });
+            });
+        }
+        return lake;
     }
 }

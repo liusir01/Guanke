@@ -36,7 +36,7 @@ window.GKGrid=(()=>{
   ['depth','底色','brush','paintbrush',[[0,'淡雅'],[1,'柔和'],[2,'鲜明']]],
   ['room','教室','map-pin','mappin.and.ellipse',[[1,'显示'],[0,'隐藏']]],
   ['teacher','教师','user-round','person',[[1,'显示'],[2,'隐藏'],[0,'自动']]],
-  ['wall','壁纸','cloud-sun','photo',[[0,'默认'],[1,'天空'],[2,'青绿'],[3,'晚霞'],[4,'本机照片']]],
+  ['wall','壁纸','cloud-sun','photo',[[0,'默认'],[1,'天空'],[2,'青绿'],[3,'晚霞'],[4,'本机照片'],[5,'湖畔']]],
   ['veil','遮罩强度','brush','circle.lefthalf.filled',values(0,100)],
   ['fill','卡片不透明度','palette','square.fill',values(60,100)],
   ['stretch','行高','rows-3','arrow.up.and.down',[[-1,'紧凑'],[0,'标准'],[1,'舒展'],[2,'加高']]],
@@ -85,7 +85,7 @@ window.GKGrid=(()=>{
    result.push(entry('layout','排版','行高、间距和对齐方式',label('stretch'),'columns-3','rectangle.split.3x1'),
     entry('text','内容','课名、教师、教室和时间',label('font'),'notebook-text','textformat'),
     entry('paint','配色','课程色、圆角和分隔线',label('palette'),'palette','paintpalette'),
-    entry('wall','壁纸','全屏预览、遮罩和卡片透明度',label('wall'),'cloud-sun','photo'))
+    entry('wall','壁纸','全屏调节壁纸和卡片透明度',label('wall'),'cloud-sun','photo'))
   }else{
    const addMenus=keys=>{
     result.push({type:'filters',choices:keys.map(key=>{
@@ -112,9 +112,9 @@ window.GKGrid=(()=>{
     result.push(toggle('past'))
    }
    else if(tab==='wall'){
-    const builtins=controls.find(c=>c[0]==='wall')[4].slice(0,4)
+    const builtins=controls.find(c=>c[0]==='wall')[4].filter(([value])=>value!==4)
     result.push({type:'strip',choices:builtins.map(([v,title],i)=>choice(title,'grid:wall:'+v,style.wall===v,
-     ['shapes','cloud-sun','activity','palette'][i],['square','cloud.sun','leaf','sunset'][i],[0,0,1,2][i]))})
+     ['shapes','cloud-sun','activity','palette','sailboat'][i],['square','cloud.sun','leaf','sunset','sailboat'][i],[0,0,1,2,0][i]))})
     result.push({type:'wallpaper',rowKey:'grid-photo',style})
     addRange('veil')
     addRange('fill')

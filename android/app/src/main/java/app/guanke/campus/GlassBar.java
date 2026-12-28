@@ -46,11 +46,15 @@ final class GlassBar extends FrameLayout {
     float pos,pulse,down,downY;
     private final int touchSlop;
     private boolean cancelled;
+    private int dockOffset;
     ValueAnimator glide,pressure;
     LinearGradient veil;
     GlassBar(NativeUI app){this(app,null);}
     GlassBar(NativeUI app,View previewPage){
         super(app.getContext());ui=app;this.previewPage=previewPage;
+        // NativeUI moves the dock while opening and closing sheets. Keep that
+        // animator on the UI thread so both renderers see this frame's origin.
+        if(previewPage==null)animate().setUpdateListener(a->followDock());
         setClipChildren(false);setWillNotDraw(false);
         touchSlop=ViewConfiguration.get(getContext()).getScaledTouchSlop();
         // Only the lens paints a pressed state. Never let a theme's default
@@ -292,6 +296,26 @@ final class GlassBar extends FrameLayout {
     @Override protected void onAttachedToWindow(){
         super.onAttachedToWindow();pending=true;invalidate();
     }
+    private void followDock(){
+        int next=Math.round(getTranslationY());
+        if(released||next==dockOffset)return;
+        dockOffset=next;
+        // Unlike a page scroll, moving the lens changes even a linked field.
+        pending=true;invalidate();
+    }
+    int sampleTop(){return getTop()+dockOffset;}
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused||released)return;
+        // An interrupted gesture may lose its UP when a dialog takes focus.
+        removeCallbacks(rest);removeCallbacks(confirm);removeCallbacks(relax);
+        if(glide!=null)glide.cancel();
+        if(pressure!=null)pressure.cancel();
+        drag=false;cancelled=true;
+        pos=Math.max(0,chosen);
+        pulse=scaleX=scaleY=tilt=flow=0;
+        invalidate();
+    }
     private void warmInk(){
         if(!released&&isAttachedToWindow()&&ui.motion())ink.ready(slots,getWidth(),getHeight());
     }
@@ -315,8 +339,7 @@ final class GlassBar extends FrameLayout {
             GlassInk.filtered(shader);
         }
         sample.eraseColor(ui.canvasBg);
-        // Match final dock coordinates even if a sheet is fading out.
-        if(previewPage==null){ui.getLocationInWindow(origin);origin[0]+=getLeft();origin[1]+=getTop();}
+        if(previewPage==null){ui.getLocationInWindow(origin);origin[0]+=getLeft();origin[1]+=sampleTop();}
         Canvas c=recorder;
         int restore=c.save();
         c.scale(w/(float)fullW,h/(float)fullH);
@@ -459,6 +482,7 @@ final class GlassBar extends FrameLayout {
         if(!replay)fill(c,lens,radius,Color.WHITE,water);
     }
     void release(){
+        if(previewPage==null)animate().setUpdateListener(null);
         released=true;removeCallbacks(prepareInk);if(glide!=null)glide.cancel();if(pressure!=null)pressure.cancel();
         removeCallbacks(rest);removeCallbacks(confirm);removeCallbacks(relax);if(previewPage==null)ui.pageHost.release();
         trackLens=null;ink.release();shader=null;sample=null;recorder=null;replay=false;

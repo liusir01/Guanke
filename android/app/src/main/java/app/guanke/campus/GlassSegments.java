@@ -146,7 +146,11 @@ final class GlassSegments extends ViewGroup {
     @Override protected void onMeasure(int ws,int hs){
         int width=MeasureSpec.getSize(ws),usable=Math.max(1,width-2*inset);
         int count=getChildCount();
-        cols=columns(count,usable,preferred);
+        // The five two-character wallpaper names fit one row on regular
+        // phones. A narrower editor uses balanced rows instead of 4 + 1.
+        if(count==5&&key.contains("grid:wall:"))
+            cols=usable>=5*preferred?5:Math.min(3,columns(count,usable,preferred));
+        else cols=columns(count,usable,preferred);
         rowHeight=ui.dp(48);
         int natural=MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED);
         for(int i=0;i<count;i++){

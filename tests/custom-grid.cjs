@@ -16,7 +16,7 @@ test('旧课表保留原有选择，新字段按默认值补齐',()=>{
 })
 test('新选项接受整数边界，拒绝异常值，切换间距和预设不覆盖细节',()=>{
  let style=initial
- for(const [key,min,max] of [['wall',0,4],['veil',0,100],['fill',60,100],['stretch',-1,2],['meta',-1,1],['axis',0,2],['past',0,1],['time',0,2],['name',0,1],['location',0,2]]){
+ for(const [key,min,max] of [['wall',0,5],['veil',0,100],['fill',60,100],['stretch',-1,2],['meta',-1,1],['axis',0,2],['past',0,1],['time',0,2],['name',0,1],['location',0,2]]){
   for(const v of [min,max]){
    style=g.change(style,key,String(v))
    assert.equal(style[key],v,key)
@@ -51,7 +51,7 @@ test('菜单分组、照片入口与实际课表预览',()=>{
  const actions=data=>data.flatMap(r=>r.choices?actions(r.choices):[r.action])
  const wall=rows('wall')
  assert.equal(wall.find(r=>r.type==='wallpaper').rowKey,'grid-photo')
- assert.deepEqual(Array.from(actions(wall).filter(a=>a?.startsWith('grid:wall:'))),['grid:wall:0','grid:wall:1','grid:wall:2','grid:wall:3'])
+ assert.deepEqual(Array.from(actions(wall).filter(a=>a?.startsWith('grid:wall:'))),['grid:wall:0','grid:wall:1','grid:wall:2','grid:wall:3','grid:wall:5'])
  assert.equal(rows('paint').find(r=>r.type==='courseColors').rowKey,'grid-colors')
  assert.ok(!actions(rows('paint',{frame:0})).includes('grid:axis:1'))
  assert.ok(actions(rows('paint')).includes('grid:axis:1'))

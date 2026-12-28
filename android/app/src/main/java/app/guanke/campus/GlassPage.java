@@ -136,12 +136,14 @@ final class GlassPage extends FrameLayout {
         private void prepare(GlassPage host,GlassBar bar) {
             NativeUI ui=host.ui;
             final int width=bar.getWidth(),height=bar.getHeight();
-            if(width==w && height==h && bar.getLeft()==left && bar.getTop()==top &&
+            final int dockTop=bar.sampleTop();
+            boolean reusable=width==w && height==h && ui.density==density &&
+                    field.hasDisplayList() && carrier.hasDisplayList();
+            if(reusable && bar.getLeft()==left && dockTop==top &&
                     host.getLeft()==pageLeft && host.getTop()==pageTop && ui.getWidth()==screenW &&
-                    ui.getHeight()==screenH && sky==ui.getBackground() && ui.density==density &&
-                    dark==ui.night() && field.hasDisplayList() && carrier.hasDisplayList())return;
+                    ui.getHeight()==screenH && sky==ui.getBackground() && dark==ui.night())return;
 
-            w=width;h=height;left=bar.getLeft();top=bar.getTop();
+            w=width;h=height;left=bar.getLeft();top=dockTop;
             pageLeft=host.getLeft();pageTop=host.getTop();
             screenW=ui.getWidth();screenH=ui.getHeight();
             sky=ui.getBackground();density=ui.density;dark=ui.night();
@@ -165,6 +167,9 @@ final class GlassPage extends FrameLayout {
                 sample.drawRenderNode(page);
             } finally { field.endRecording(); }
 
+            // A moving dock needs a new source transform, but the same blur
+            // and carrier. track() still updates refraction when the rim moves.
+            if(reusable)return;
             ColorMatrix colour=new ColorMatrix();
             colour.setSaturation(1.5f);
             RenderEffect blur=RenderEffect.createBlurEffect(8f*density*scaleX,8f*density*scaleY,Shader.TileMode.CLAMP);

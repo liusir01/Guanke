@@ -100,6 +100,7 @@ struct Entry {
     @Published var scene = Entry()
     @Published var selected = "agenda"
     @Published var external = false
+    private(set) var paperParent:Entry?
     private var pages: [String:Entry] = [:]
     private var target: String?
     private let keys = ["agenda","table","school","me"]
@@ -140,6 +141,12 @@ struct Entry {
             } else if next.group("modal").flag("paperSaving") {
                 applyingPaper=true
             }
+        }
+        // Leave the originating sheet intact behind the full-screen editor.
+        if !next.group("modal")["key"].hasPrefix("gridPaper|") {
+            paperParent=nil
+        } else if scene.group("modal")["key"].hasPrefix("gridStyle|") {
+            paperParent=scene.group("modal")
         }
         scene = next
     }
@@ -2465,7 +2472,7 @@ private final class WeekController: UIViewController, UIScrollViewDelegate {
 }
 
 private extension Entry {
-    var hasGridWall:Bool {(1...4).contains(int("wall"))}
+    var hasGridWall:Bool {(1...5).contains(int("wall"))}
     var periodSpan:Int {
         let first=int("first"),last=int("last")
         guard (1...11).contains(first),last>=first,last<=11 else {return 2}
@@ -2494,12 +2501,18 @@ private struct GridBackdrop:View {
     let style:Entry
     var preview=false
     @Environment(\.colorScheme) private var scheme
-    @ObservedObject private var photo=WallpaperStore.shared
+    // Shared by the editor, the settings card and the timetable. Never
+    // promote a bundled preset into the user's private photo file.
+    private static let lake:UIImage? = {
+        guard let url=Bundle.main.url(forResource:"lake",withExtension:"jpg",subdirectory:"web") else {return nil}
+        return UIImage(contentsOfFile:url.path)
+    }()
     private var sky:[Color] {
         switch style.int("wall") {
         case 1:return [.blue,.cyan,.indigo]
         case 2:return [.teal,.mint,.green]
         case 3:return [.orange,.pink,.purple]
+        case 5:return [.cyan,.blue,.teal] // Fallback if the app bundle is incomplete.
         default:return []
         }
     }
@@ -2513,12 +2526,11 @@ private struct GridBackdrop:View {
         let base=Color(uiColor:.secondarySystemGroupedBackground)
         let wash:Color=scheme == .dark ? .black:.white
         ZStack {
-            if style.int("wall")==4,let image=(preview ? photo.previewImage:photo.image) {
-                GeometryReader { bounds in
-                    Image(uiImage:image).resizable().scaledToFill()
-                        .frame(width:bounds.size.width,height:bounds.size.height).clipped()
-                }.privacySensitive()
+            if style.int("wall")==5,let image=Self.lake {
+                WallpaperRaster(image:image)
                 wash.opacity(cover)
+            } else if style.int("wall")==4 {
+                PrivateWallpaper(preview:preview,wash:wash.opacity(cover))
             } else if !sky.isEmpty {
                 LinearGradient(colors:sky,startPoint:.topLeading,endPoint:.bottomTrailing)
                 wash.opacity(cover)
@@ -2527,6 +2539,29 @@ private struct GridBackdrop:View {
             }
         }
         .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+private struct PrivateWallpaper:View {
+    let preview:Bool
+    let wash:Color
+    @ObservedObject private var photo=WallpaperStore.shared
+    var body:some View {
+        if let image=(preview ? photo.previewImage:photo.image) {
+            WallpaperRaster(image:image).overlay(wash).privacySensitive()
+        } else {
+            Color(uiColor:.secondarySystemGroupedBackground).opacity(0.54)
+        }
+    }
+}
+
+private struct WallpaperRaster:View {
+    let image:UIImage
+    var body:some View {
+        GeometryReader { bounds in
+            Image(uiImage:image).resizable().scaledToFill()
+                .frame(width:bounds.size.width,height:bounds.size.height).clipped()
+        }
     }
 }
 
@@ -3472,7 +3507,7 @@ private struct WallpaperFile:Transferable {
     private var fileChanged=false
     private var writing=false
     private var restoring=false
-    private var expectedWall:Int?
+    @Published private(set) var expectedWall:Int?
     func expect(_ wall:Int) {
         expectedWall=wall
         if wall != 4 {stopPicking()}
@@ -3612,40 +3647,37 @@ private struct WallpaperRow:View {
     let style:Entry
     @EnvironmentObject private var app:Campus
     @ObservedObject private var store=WallpaperStore.shared
-    private var photoHint:String {
-        if !store.message.isEmpty {return store.message}
-        if !store.busy && store.previewImage == nil && style.int("wall")==4 {return "本机没有这张壁纸，请重新选择照片。"}
-        return "仅用于这台设备的课表，分享图片和小组件不显示照片。"
-    }
     @State private var selection:PhotosPickerItem?
     @State private var confirm=false
     @Environment(\.dynamicTypeSize) private var type
     var body:some View {
-        let layout=type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing:8)):AnyLayout(HStackLayout(spacing:8))
-        VStack(alignment:.leading,spacing:8) {
+        let layout=type >= .xxLarge ? AnyLayout(VStackLayout(spacing:4)):AnyLayout(HStackLayout(spacing:16))
+        VStack(spacing:4) {
             layout {
                 let photoAction=store.previewImage == nil ? "选择照片":"更换照片"
                 PhotosPicker(selection:$selection,matching:.images) {
-                    Label(photoAction,systemImage:"photo")
-                        .frame(minHeight:32)
-                }.actionMaterial()
-                if store.busy { ProgressView() }
+                    Text(photoAction).frame(minHeight:44)
+                }
+                .accessibilityHint("仅保存在本机，分享课表和小组件不显示照片。")
+                if store.busy {ProgressView()}
                 if store.previewImage != nil || style.int("wall")==4 {
                     if store.previewImage != nil && style.int("wall") != 4 {
-                        Button("使用") {app.tap("grid:wall:4")}.actionMaterial()
+                        Button("使用照片") {app.tap("grid:wall:4")}.frame(minHeight:44)
                     }
-                    Button(role:.destructive) {confirm=true} label:{
-                        Image(systemName:"trash").frame(minWidth:26,minHeight:32)
-                    }.actionMaterial().accessibilityLabel("移除本机壁纸")
-                    .confirmationDialog("应用后将移除本机壁纸并恢复默认背景，确定移除？",isPresented:$confirm,titleVisibility:.visible) {
-                        Button("移除壁纸",role:.destructive) {store.change(nil,app:app)}
-                        Button("取消",role:.cancel) {}
-                    }
+                    Button("移除",role:.destructive) {confirm=true}
+                        .frame(minHeight:44).accessibilityLabel("移除本机壁纸")
+                        .confirmationDialog("应用后将移除本机壁纸并恢复默认背景，确定移除？",isPresented:$confirm,titleVisibility:.visible) {
+                            Button("移除壁纸",role:.destructive) {store.change(nil,app:app)}
+                            Button("取消",role:.cancel) {}
+                        }
                 }
-            }.disabled(store.busy)
-            Text(photoHint).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }.font(.subheadline.weight(.medium)).disabled(store.busy)
+            if !store.message.isEmpty {
+                Text(store.message).font(.footnote).fixedSize(horizontal:false,vertical:true)
+            } else if !store.busy && store.previewImage == nil && style.int("wall")==4 {
+                Text("本机没有这张壁纸，请重新选择照片。").font(.footnote)
+            }
         }
-        .padding(12).surface()
         .onChange(of:selection) { item in
             guard let item else {return}
             selection=nil
@@ -3739,62 +3771,188 @@ private struct CourseColors:View {
     }
 }
 
-private struct PaperPreview:View {
-    let data:Entry
+private struct PaperRoute:Identifiable {
+    let id:String
+    let rows:[Entry]
+    init?(_ panel:Entry) {
+        guard panel["key"].hasPrefix("gridPaper|") else {return nil}
+        id=panel["key"]
+        rows=panel.items("rows")
+    }
+}
+
+private struct PaperEditor:View {
+    let route:PaperRoute
+    @EnvironmentObject private var app:Campus
     @Environment(\.horizontalSizeClass) private var size
+    @Environment(\.dynamicTypeSize) private var type
     @Environment(\.campusReducedMotion) private var reduced
-    @State private var expanded=false
-    private func present(_ value:Bool) {
-        var transaction=Transaction()
-        transaction.disablesAnimations=reduced
-        withTransaction(transaction) {expanded=value}
+    @ObservedObject private var store=WallpaperStore.shared
+    @State private var expanded=true
+    @State private var values:[String:Int]=[:]
+    @State private var measured:CGFloat=176
+
+    // Keep the current route alive while the cover dismisses. Changing
+    // a setting or presenting Photos must never create a second editor.
+    private var rows:[Entry] {
+        let modal=app.scene.group("modal")
+        return modal["key"]==route.id ? modal.items("rows"):route.rows
+    }
+    private func draft(_ source:Entry)->Entry {
+        var style=source
+        if let wall=store.expectedWall {style.raw["wall"]=wall}
+        for (key,value) in values {style.raw[key]=value}
+        return style
+    }
+    private func cancel() {
+        guard !app.applyingPaper else {return}
+        store.stopPicking()
+        app.tap("grid:paperCancel")
+    }
+    private func apply() {
+        // A slider writes directly to SwiftUI on every tick. Only send
+        // the final integers, in order, before committing the draft.
+        for key in ["veil","fill"] {
+            if let value=values[key] {app.tap("grid:\(key):\(value)")}
+        }
+        app.tap("grid:paperApply")
+    }
+    private func toggle() {
+        withAnimation(reduced ? nil:.easeInOut(duration:0.2)) {expanded.toggle()}
+    }
+    private func presets(_ choices:[Entry],wall:Int)->some View {
+        let count=type.isAccessibilitySize ? 2:(type >= .xxLarge ? 3:max(1,choices.count))
+        let columns=Array(repeating:GridItem(.flexible(),spacing:4),count:count)
+        return LazyVGrid(columns:columns,spacing:4) {
+            ForEach(choices.indices,id:\.self) { index in
+                let choice=choices[index]
+                let selected=choice["action"]=="grid:wall:\(wall)"
+                let lake=choice["action"]=="grid:wall:5"
+                Button {app.tap(choice["action"])} label:{
+                    Text(choice["title"]).font(.subheadline.weight(selected ? .bold:.regular))
+                        .frame(maxWidth:.infinity,minHeight:42)
+                        .background(Color.primary.opacity(selected ? 0.14:0),in:Capsule())
+                        .interactionContour(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected:[])
+                .accessibilityIdentifier(lake ? "gk-wall-lake":choice["action"]=="grid:wall:3" ? "gk-wall-sunset":"")
+            }
+        }
+    }
+    private func slider(_ row:Entry,style:Entry)->some View {
+        let key=row["action"]=="grid:veil:" ? "veil":"fill"
+        let binding=Binding<Double>(get:{Double(values[key] ?? style.int(key))},
+                                    set:{values[key]=Int($0.rounded())})
+        let layout=type.isAccessibilitySize || type >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment:.leading,spacing:0)):AnyLayout(HStackLayout(spacing:8))
+        return layout {
+            Text(row["title"]).frame(minWidth:94,alignment:.leading)
+            HStack(spacing:6) {
+                Slider(value:binding,in:Double(row.int("min"))...Double(row.int("max")),step:1)
+                    .accessibilityLabel(row["title"])
+                    .accessibilityValue("\(style.int(key))%")
+                Text("\(style.int(key))%").monospacedDigit().fixedSize().frame(minWidth:44,alignment:.trailing)
+                    .accessibilityHidden(true)
+            }
+        }.font(.subheadline).frame(minHeight:42)
+    }
+    private var actions:some View {
+        HStack {
+            Button("取消",action:cancel).frame(minHeight:44)
+            Spacer()
+            Button(action:toggle) {
+                Image(systemName:"chevron.down").frame(width:48,height:44).interactionContour(Capsule())
+            }.accessibilityLabel("收起调节面板")
+            Spacer()
+            if app.applyingPaper {
+                ProgressView().accessibilityLabel("正在应用")
+            } else {
+                Button("应用",action:apply).fontWeight(.semibold).frame(minHeight:44)
+                    .disabled(store.busy)
+            }
+        }.font(.body).padding(.horizontal,6)
+    }
+    private func controls(_ rows:[Entry],style:Entry,height:CGFloat)->some View {
+        let choices=rows.first(where:{$0["type"]=="strip" && $0["rowKey"] != "paper-actions"})?.items("choices") ?? []
+        let sliders=rows.filter {$0["type"]=="slider"}
+        return VStack(spacing:0) {
+            actions
+            ScrollView {
+                VStack(spacing:0) {
+                    presets(choices,wall:style.int("wall"))
+                    WallpaperRow(style:style)
+                    ForEach(sliders.indices,id:\.self) { i in slider(sliders[i],style:style) }
+                }
+                .background {
+                    GeometryReader { bounds in
+                        Color.clear.onAppear {measured=bounds.size.height}
+                            .onChange(of:bounds.size.height) { measured=$0 }
+                    }
+                }
+            }
+            .frame(height:min(measured,max(70,height-80)))
+        }
+        .padding(.horizontal,16).padding(.top,3).padding(.bottom,10)
+        .modifier(PaperGlass())
     }
     var body:some View {
-        let scale:CGFloat=size == .regular ? 0.47:0.40
-        VStack(spacing:8) {
-            PaperCanvas(data:data,wide:false,close:nil)
-                .frame(width:390,height:850)
-                .clipShape(RoundedRectangle(cornerRadius:40,style:.continuous))
-                .overlay(RoundedRectangle(cornerRadius:40,style:.continuous).strokeBorder(Color.primary.opacity(0.14),lineWidth:3))
-                .dynamicTypeSize(.medium)
-                .scaleEffect(scale)
-                .frame(width:390*scale,height:850*scale)
-                .allowsHitTesting(false).accessibilityHidden(true)
-                .overlay {
-                    Color.clear.interactionContour(RoundedRectangle(cornerRadius:40*scale,style:.continuous))
-                        .onTapGesture {present(true)}
-                        .accessibilityHidden(true)
+        let entries=rows
+        let preview=entries.first(where:{$0["type"]=="paperPreview"}) ?? Entry()
+        let style=draft(preview.group("style"))
+        GeometryReader { proxy in
+            let wide=size == .regular && proxy.size.width>=690
+            let side=proxy.size.width>proxy.size.height && proxy.size.width>=540
+            let inset:CGFloat=proxy.size.height>570 && !wide ? 74:8
+            let height=proxy.size.height-inset-8
+            PaperCanvas(data:preview,style:style,wide:wide)
+                .overlay(alignment:side ? .bottomTrailing:.bottom) {
+                    controls(entries,style:style,height:height)
+                        .frame(maxWidth:side ? 350:460)
+                        .padding(.horizontal,12).padding(.bottom,inset)
+                        .opacity(expanded ? 1:0)
+                        .allowsHitTesting(expanded).accessibilityHidden(!expanded)
                 }
-            Button {present(true)} label:{
-                Label("全屏预览",systemImage:"arrow.up.left.and.arrow.down.right")
-                    .font(.subheadline.weight(.medium)).frame(minHeight:28)
-            }.actionMaterial()
+                .overlay(alignment:.topTrailing) {
+                    Button(action:toggle) {
+                        Image(systemName:"slider.horizontal.3").frame(minWidth:26,minHeight:32)
+                    }.actionMaterial().accessibilityLabel(expanded ? "收起调节面板":"展开调节面板")
+                    .padding(.trailing,12).padding(.top,8)
+                }
         }
-        .frame(maxWidth:.infinity)
-        .fullScreenCover(isPresented:$expanded) {
-            FullPaperPreview(data:data,close:{present(false)})
+        .disabled(app.applyingPaper)
+        .overlay(alignment:.top) {Announcement()}
+        .interactiveDismissDisabled()
+        .accessibilityAction(.escape) {cancel()}
+    }
+}
+
+private struct PaperGlass:ViewModifier {
+    func body(content:Content)->some View {
+        let shape=RoundedRectangle(cornerRadius:30,style:.continuous)
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular,in:shape)
+        } else {
+            content.background(.regularMaterial,in:shape)
         }
     }
 }
 
-private struct FullPaperPreview:View {
-    let data:Entry
-    let close:()->Void
-    @Environment(\.horizontalSizeClass) private var size
-    var body:some View {
-        GeometryReader { proxy in
-            PaperCanvas(data:data,wide:size == .regular && proxy.size.width>=690,close:close)
-                .frame(width:proxy.size.width,height:proxy.size.height)
+private struct PaperCapsule:ViewModifier {
+    func body(content:Content)->some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular,in:.capsule)
+        } else {
+            content.background(.regularMaterial,in:Capsule())
         }
-        .accessibilityAction(.escape) {close()}
     }
 }
 
 private struct PaperCanvas:View {
     @EnvironmentObject private var app:Campus
     let data:Entry
+    let style:Entry
     let wide:Bool
-    let close:(()->Void)?
     private let symbols=["house.fill","calendar","graduationcap.fill","person.crop.circle"]
     private let names=["首页","课表","教务","我的"]
     private var topTabs:Bool {
@@ -3831,34 +3989,36 @@ private struct PaperCanvas:View {
             tabLabels.background(.regularMaterial,in:Capsule())
         }
     }
-    @ViewBuilder private func header(_ board:Entry,style:Entry) -> some View {
-        HStack {
-            Image(systemName:"calendar").dynamicTypeSize(...DynamicTypeSize.xLarge)
-            Text(board["title"]).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
-                .frame(maxWidth:topTabs ? 110:nil,alignment:.leading)
-            Spacer()
-            if let close {
-                Button(action:close) {
-                    Image(systemName:"xmark").font(.body.weight(.semibold)).frame(minWidth:34,minHeight:34)
-                }.actionMaterial().accessibilityLabel("关闭全屏预览")
-            } else {
-                Image(systemName:"arrow.clockwise")
-                Image(systemName:"ellipsis.circle")
-            }
-        }.padding(.horizontal,16).frame(minHeight:54).gridLabelContrast(style.hasGridWall)
+    @ViewBuilder private func header(_ board:Entry) -> some View {
+        HStack(spacing:8) {
+            HStack(spacing:6) {
+                Image(systemName:"calendar")
+                VStack(alignment:.leading,spacing:1) {
+                    Text(board["title"]).font(.headline)
+                    Text(board["sub"]).font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                }.lineLimit(1).minimumScaleFactor(0.74)
+            }.padding(.horizontal,12).frame(maxWidth:topTabs ? 154:nil,minHeight:44,alignment:.leading)
+            .modifier(PaperCapsule())
+            Spacer(minLength:0)
+            HStack(spacing:16) {
+                Image(systemName:"calendar.day.timeline.leading")
+                Image(systemName:"arrow.triangle.2.circlepath")
+            }.padding(.horizontal,14).frame(height:44).modifier(PaperCapsule())
+            .accessibilityHidden(true)
+            Color.clear.frame(width:48,height:36)
+        }.padding(.horizontal,16).frame(minHeight:54).dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
     var body:some View {
         let week=data.group("week")
-        let style=data.group("style")
         let boards=week.items("boards")
         let board=boards.count>1 ? boards[1]:Entry()
         let times=week.raw["times"] as? [[String]] ?? []
         GeometryReader { proxy in
             let width=max(1,proxy.size.width-(wide ? 38:14))
             let step=SwipeWeek.rowHeight(week:week,boards:boards,split:false,tall:wide,
-                                         availableWidth:width,availableHeight:proxy.size.height-(topTabs ? 38:close == nil ? 120:98))
+                                         availableWidth:width,availableHeight:proxy.size.height-(topTabs ? 38:98))
             VStack(spacing:0) {
-                header(board,style:style)
+                header(board)
                     .overlay {
                         if topTabs {
                             tabs.frame(width:328).allowsHitTesting(false).accessibilityHidden(true)
@@ -3876,12 +4036,12 @@ private struct PaperCanvas:View {
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            .padding(.vertical,close == nil ? 16:4)
+            .padding(.vertical,4)
             .frame(maxWidth:.infinity,maxHeight:.infinity)
         }
         .background {
             GridBackdrop(style:style,preview:true)
-                .ignoresSafeArea(.container,edges:close == nil ? Edge.Set():Edge.Set.all)
+                .ignoresSafeArea(.container,edges:.all)
         }
         .privacySensitive()
     }
@@ -4724,9 +4884,7 @@ private struct ListRows: View {
                 case "styleSwitch":SettingSwitch(row:row)
                 case "slider":SpacingControl(data:row).id(row["action"])
                 case "preview":StylePreview(data:row)
-                case "paperPreview":PaperPreview(data:row)
                 case "courseColors": CourseColors(style:row.group("style"))
-                case "wallpaper": WallpaperRow(style:row.group("style"))
                 case "figure":
                     StudyFigure(data:row)
                 case "weekPreview":WeekImagePreview(row:row)
@@ -5285,7 +5443,13 @@ private struct FormPanel: View {
     @Environment(\.dynamicTypeSize) private var type
     @EnvironmentObject var app: Campus
     var body: some View {
-        let data = app.scene.group("modal")
+        let modal=app.scene.group("modal")
+        let data=app.paperParent ?? modal
+        let paper=Binding<PaperRoute?>(get:{PaperRoute(app.scene.group("modal"))},set:{ route in
+            if route == nil && app.scene.group("modal")["key"]==modal["key"] && modal["key"].hasPrefix("gridPaper|") {
+                app.tap("grid:paperCancel")
+            }
+        })
         let panel = PanelLayout(data)
         let academic=data["key"].hasPrefix("academic")
         let gradePage=data.flag("query") && ["课程成绩","成绩明细","成绩分析"].contains(data["title"])
@@ -5349,6 +5513,9 @@ private struct FormPanel: View {
         .disabled(app.applyingPaper)
         .overlay(alignment:.top) { Announcement() }
         .accessibilityAction(.escape) { app.back() }
+        .fullScreenCover(item:paper) { route in
+            PaperEditor(route:route).environmentObject(app)
+        }
     }
 }
 

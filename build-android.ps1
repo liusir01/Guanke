@@ -26,7 +26,7 @@ $Dir=Join-Path $Work ('stage-'+[guid]::NewGuid().ToString('N'))
 Copy-Item -Path "$Src/res/*" -Destination "$Dir/res" -Recurse -Force
 Copy-Item -LiteralPath "$WebPath/icon-512.png" -Destination "$Dir/res/drawable-nodpi/guanke.png"
 Copy-Item -LiteralPath "$WebPath/icon-192.png" -Destination "$Dir/res/mipmap-xxxhdpi/ic_launcher.png"
-$WebFiles=@(Get-ChildItem -LiteralPath $WebPath -File | Where-Object { $_.Extension -in '.js','.html','.css','.svg','.png','.txt','.webmanifest' -and $_.Name -ne 'sw.js'})
+$WebFiles=@(Get-ChildItem -LiteralPath $WebPath -File | Where-Object { $_.Extension -in '.js','.html','.css','.svg','.png','.jpg','.txt','.webmanifest' -and $_.Name -ne 'sw.js'})
 Copy-Item -LiteralPath "$PSScriptRoot/bridge/read-school.js","$PSScriptRoot/bridge/open-menu.js","$PSScriptRoot/bridge/school-sync.js","$PSScriptRoot/bridge/locate.js","$PSScriptRoot/bridge/desktop.js" -Destination "$Dir/assets"
 Copy-Item -LiteralPath "$PSScriptRoot/android/Kyant-LICENSE.txt" -Destination "$Dir/assets"
 $Menu=Get-Content -LiteralPath "$WebPath/services.js" -Raw -Encoding utf8

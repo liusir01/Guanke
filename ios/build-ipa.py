@@ -91,7 +91,7 @@ def bundle(opts,data):
     files={'Guanke':data,'Info.plist':plistlib.dumps(info,fmt=plistlib.FMT_BINARY),'PkgInfo':b'APPL????'}
     for d in ('web','bridge'):
         for f in sorted((ROOT.parent/d).iterdir()):
-            if f.is_file() and f.name not in ('sw.js','app.webmanifest') and f.suffix in {'.txt','.png','.js','.css','.html','.svg'}:
+            if f.is_file() and f.name not in ('sw.js','app.webmanifest') and f.suffix in {'.txt','.png','.jpg','.js','.css','.html','.svg'}:
                 files[d+'/'+f.name]=f.read_bytes()
     for f in sorted((ROOT/'Icons').glob('AppIcon*.png')):files[f.name]=f.read_bytes()
     assert {'AppIcon76x76@2x.png','AppIcon83.5x83.5@2x.png','AppIcon60x60@3x.png','AppIcon60x60@2x.png','web/index.html','web/sync-ui.js','bridge/school-sync.js'}<=files.keys()

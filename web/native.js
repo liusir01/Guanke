@@ -650,7 +650,7 @@
   else if(modal==='weekImage'){
    const canvas=$('#weekPrint'),image=imagePreview(canvas),report=canvas?.dataset.semester==='1'
    if(image)nodes.push(image,tiles([['分享图片','shareImage','',0],android?['保存图片','saveImage','',3]:['关闭','close','',3]],true),info('点图片可放大',report?'报告不包含个人资料、课程名称和上课地点。':'已隐藏教师姓名和个人备注。'))
-   else nodes.push(info('未能生成预览','请关闭并重试。'))
+   else nodes.push(info('未能生成预览','请关闭预览后重试。如果仍无法生成，请重新启动莞课。'))
   }
   else if(modal==='holidays')nodes.push(...calendarRows())
   else if(modal==='reminders')nodes.push(...reminderRows())

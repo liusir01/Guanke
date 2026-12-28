@@ -83,18 +83,17 @@ final class GridTheme {
         horizontal=frame&&axis!=2;vertical=frame&&axis!=1;strong=style.optInt("lines")==1;
         wall=style.optInt("wall");unit=ui.density;muted=ui.muted;dark=ui.night();
         paper=ui.night()?0xff101b2e:Color.WHITE;
-        photo=wall==4?image:null;
+        photo=wall==5?ui.wallpaper.lake():wall==4?image:null;
         colors=wall>=1&&wall<=3?(ui.night()?NIGHTS:SKIES)[wall-1]:null;
         intensity=Math.max(0,Math.min(100,style.optInt("veil",50)));
         float veil=intensity/100f;
-        if(wall==4)veil=dark?.24f+.76f*veil:.14f+.86f*veil;
+        if(wall==4||wall==5)veil=dark?.24f+.76f*veil:.14f+.86f*veil;
         cover=NativeUI.alpha(paper,Math.round(255*veil));
     }
     boolean matches(int kind,int shade,Bitmap image){
         return kind==wall&&intensity==shade&&photo==image;
     }
-    // The background is stationary. Its only other consumer is the miniature
-    // preview. Both use the same aspect-fill crop and saved color strength.
+    // Use the same fixed crop in the editor, the timetable and its style sample.
     void background(Canvas canvas,int width,int height,boolean window){
         if(width<1||height<1||colors==null&&photo==null)return;
         if(area.width()!=width||area.height()!=height){
