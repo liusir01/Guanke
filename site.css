@@ -49,8 +49,7 @@ h1 svg{position:absolute;width:100%;left:4px;bottom:-10px;overflow:visible}
 .action small{display:block;font-size:12px;letter-spacing:.018em;font-weight:450;opacity:.91;margin-top:4px;line-height:1.4;font-variant-numeric:tabular-nums}
 .action.apple{color:#132944;background:#fff;box-shadow:0 12px 32px -10px #5a80ae42,inset 0 0 0 1px #dae8fa}
 .action.apple small{color:var(--sub)}
-.action:hover{box-shadow:0 17px 26px -10px #2464ad61;transform:translateY(-4px)}
-.action:active{transform:translateY(0) scale(.98)}
+@media(hover:hover){.action:hover{box-shadow:0 17px 26px -10px #2464ad61}}
 .notes{gap:15px;font-size:13px;color:#4b6280;font-weight:500}
 .notes>a,.openScreen,.more,.duo a{color:#195dc5;gap:5px;font-weight:600}
 .notes>a{display:inline-flex;align-items:center;border-left:1px solid #b4c8e2;padding-left:15px}
@@ -61,8 +60,6 @@ h1 svg{position:absolute;width:100%;left:4px;bottom:-10px;overflow:visible}
 .stage .device{position:absolute}
 .stage .is-android{z-index:1;width:41%;top:4%;right:4%;transform:rotate(9deg);background:#344865;box-shadow:0 30px 48px -13px #13346066,0 0 0 1.5px #50627c,0 0 0 3px #a8bed6}
 .stage .is-apple{z-index:2;left:12%;top:2%;transform:rotate(-7deg);border-radius:18% / 8.5%}
-.stage .is-android:hover,.stage .is-android:focus-visible{transform:rotate(5deg) translate(6%,-2%)}
-.stage .is-apple:hover,.stage .is-apple:focus-visible{transform:rotate(-3deg) translate(-5%,-2%)}
 .stage .orb{width:23%;aspect-ratio:1;border-radius:100%;position:absolute;background:linear-gradient(145deg,#fff0b7,#ffc964 60%,#ffa640);top:0;right:-4%;z-index:-1;box-shadow:0 0 68px #ffe1a69e}
 .trail{position:absolute;width:116%;left:-5%;top:-3%;z-index:-1}
 .flight{position:absolute;width:15%;top:8%;left:1.8%;transform:rotate(-8deg);filter:drop-shadow(0 10px 14px #297dde49);z-index:4;pointer-events:none}
@@ -78,6 +75,7 @@ h2{font-size:clamp(33px,3.25vw,47px);font-weight:780;line-height:1.25;letter-spa
 .feature{cursor:pointer;touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent}
 #view-free:focus-visible~.picker [for="view-free"],
 #view-grades:focus-visible~.picker [for="view-grades"],
+#view-gpa:focus-visible~.picker [for="view-gpa"],
 #view-alerts:focus-visible~.picker [for="view-alerts"],
 #view-outline:focus-visible~.picker [for="view-outline"],
 #view-analysis:focus-visible~.picker [for="view-analysis"]{outline:3px solid #1267d7;outline-offset:3px}
@@ -86,6 +84,7 @@ h2{font-size:clamp(33px,3.25vw,47px);font-weight:780;line-height:1.25;letter-spa
 .feature>svg{margin-left:auto;opacity:0;width:19px;transition:opacity .2s}
 #view-free:checked~.picker [for="view-free"],
 #view-grades:checked~.picker [for="view-grades"],
+#view-gpa:checked~.picker [for="view-gpa"],
 #view-alerts:checked~.picker [for="view-alerts"],
 #view-outline:checked~.picker [for="view-outline"],
 #view-analysis:checked~.picker [for="view-analysis"]{--icon-bg:var(--blue);--icon-ink:white;--arrow:1;color:var(--blue);background:white;box-shadow:0 12px 40px -13px #5074a230}
@@ -94,6 +93,7 @@ h2{font-size:clamp(33px,3.25vw,47px);font-weight:780;line-height:1.25;letter-spa
 .feature>svg{opacity:var(--arrow,0)}
 #view-free:checked~#display #panel-free,
 #view-grades:checked~#display #panel-grades,
+#view-gpa:checked~#display #panel-gpa,
 #view-alerts:checked~#display #panel-alerts,
 #view-outline:checked~#display #panel-outline,
 #view-analysis:checked~#display #panel-analysis{display:flex}
@@ -104,7 +104,6 @@ h3{font-size:clamp(25px,2.4vw,34px);line-height:1.4;letter-spacing:-.035em;text-
 .featureCopy p,.tablet>div>p:not(.eyebrow),.fine{margin-top:18px;font-size:16px}
 .openScreen,.more{width:fit-content;gap:7px;font-size:15px;margin-top:24px}
 .featureView .device{width:42%;max-width:232px;padding:5px;flex-shrink:0}
-.small:hover,.pad:hover{transform:translateY(-4px)}
 .tablet{display:grid;grid-template-columns:36% 57%;justify-content:space-between;align-items:center;padding-top:42px;padding-bottom:132px}
 .tablet p{max-width:355px}
 .pad{width:100%;padding:2.2%;border-radius:7% / 9%;background:#151e28}
@@ -231,7 +230,7 @@ html:has(dialog[open]){overflow:hidden}
  h3{font-size:25px}
  .eyebrow{font-size:14px;margin-bottom:10px}
  .tour{padding:34px 0 56px}
- .picker{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:0 -7px 19px}
+ .picker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:0 -7px 19px}
  .feature{flex-direction:column;gap:7px;font-size:12px;text-align:center;white-space:nowrap;border-radius:16px;padding:9px 2px}
  .featureView{flex-direction:column-reverse;gap:20px;padding:24px 6%;text-align:center;border-radius:30px}
  .featureCopy{width:100%;max-width:420px}
@@ -278,12 +277,92 @@ html:has(dialog[open]){overflow:hidden}
  .brand span{display:none}
  .notes,.notes>a{gap:4px}
 }
-@media(prefers-reduced-motion:no-preference){
- @keyframes intro{from{opacity:.03;translate:0 12px}to{opacity:1;translate:0}}
- @keyframes glide{from{translate:-12px 15px;rotate:-6deg}to{translate:0}}
- .copy,.stage,dialog[open],.featureView>*,details[open] p{animation:intro .48s backwards cubic-bezier(.22,.75,.25,1)}
- .stage{animation-delay:.09s}
- .flight{animation:glide .85s .12s backwards cubic-bezier(.2,.85,.3,1.3)}
- dialog[open],.featureView>*,details[open] p{animation-duration:.25s}
+.widgets{padding:0 0 112px;display:grid;grid-template-columns:1.18fr 1fr;align-items:center;gap:7%}
+.widgetPair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;padding-block:18px 44px}
+.widgetPair a{display:block;position:relative;overflow:hidden;aspect-ratio:654/582;border-radius:9.4% / 10.56%;box-shadow:0 20px 38px -11px #1b487e36,0 2px 6px #1b487e0a;transition:transform .25s}
+.widgetPair a:focus-visible{outline:3px solid #1267d7;outline-offset:6px}
+.widgetPair a:nth-child(2){transform:translateY(34px)}
+.widgetPair img{display:block;position:absolute;top:-16.15%;left:-5.81%;width:137.62%;max-width:none;height:auto}
+.widgets p:not(.eyebrow){font-size:16px;color:var(--sub);line-height:1.86;margin:15px 0 0}
+.widgets .hint{display:inline-flex;align-items:center;gap:8px;background:#e7f1ff;color:#11488e;font-size:14px;font-weight:600;padding:9px 16px;border-radius:22px;margin-top:17px}
+@media(max-width:920px){
+ .picker .feature{padding-inline:9px}
+ .widgets{gap:5%;padding-bottom:90px}
+ .widgetPair{gap:10px}
+ .widgets p:not(.eyebrow){font-size:15px}
 }
-@media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}*,*::before,*::after{transition:none!important}}
+@media(max-width:760px){
+ .widgets{display:flex;flex-direction:column-reverse;text-align:center;gap:16px;padding-bottom:60px}
+ .widgets p:not(.eyebrow){max-width:440px}
+ .widgetPair{width:100%;max-width:510px;padding-top:12px}
+ .picker .feature{flex-direction:row;justify-content:center;text-align:left;padding:9px 1px;font-size:13px}
+ .picker .ticon{width:27px;border-radius:10px}
+ .picker .ticon svg{width:17px}
+}
+@media(max-width:370px){.picker .feature{gap:4px;font-size:12px}.picker .ticon{width:22px}}
+@media(max-width:325px){.picker .feature{flex-direction:column;font-size:11px}}
+
+/* Animate from the resting layout. Individual transforms keep the phone angles
+   and the offset of the dark widget intact even during a hover transition. */
+@media(prefers-reduced-motion:no-preference){
+ :root{--settle:cubic-bezier(.2,.76,.24,1)}
+ @keyframes rise{from{opacity:.12;translate:0 var(--lift,12px)}}
+ @keyframes unfold{from{opacity:.1;translate:var(--inset) 8%;rotate:var(--tilt);scale:.95}}
+ @keyframes underline{from{transform:scaleX(0)}}
+ @keyframes sunrise{from{opacity:.3;transform:translateY(18%) scale(.77)}}
+ @keyframes glide{
+  from{opacity:0;translate:-85% 95%;rotate:12deg}
+  57%{opacity:1;translate:-16% 6%;rotate:-9deg}
+  82%{translate:1% -4%;rotate:2deg}
+  to{translate:0;rotate:0deg}
+ }
+ .copy>*{animation:rise .46s var(--settle) backwards}
+ .copy h1{animation-delay:.05s}
+ .copy>p{animation-delay:.1s}
+ .copy .actions{animation-delay:.15s}
+ .copy .notes{animation-delay:.2s}
+ h1 svg{transform-origin:left center;animation:underline .48s .28s var(--settle) backwards}
+ .orb{animation:sunrise .7s var(--settle) backwards}
+ .trail{animation:rise .62s var(--settle) backwards}
+ .stage .device{animation:unfold .65s var(--settle) backwards}
+ .stage .is-android{--inset:-12%;--tilt:-8deg;animation-delay:.08s}
+ .stage .is-apple{--inset:10%;--tilt:7deg;animation-delay:.16s}
+ .flight{animation:glide .86s .18s var(--settle) backwards}
+
+ /* The radio selection changes display, so keyboard and no-script use
+    replay the same short transition as a tap. */
+ @keyframes slideIn{from{opacity:.22;translate:16px 0}}
+ .featureCopy{animation:rise .29s var(--settle)}
+ .featureView .device{animation:slideIn .36s var(--settle)}
+ .feature .ticon{transition:background-color .2s,color .2s,transform .24s var(--settle)}
+ .feature>svg{transform:translateX(calc((var(--arrow,0) - 1)*7px));transition:opacity .2s,transform .26s var(--settle)}
+ .revealed:not(.widgetPair),.widgetPair.revealed a{--lift:22px;animation:rise .55s var(--settle) backwards}
+ .widgetPair.revealed a:nth-child(2){animation-delay:.1s}
+ .pad.revealed{animation-duration:.63s}
+ details[open] p,.bar nav.open{--lift:-6px;animation:rise .24s var(--settle)}
+ @keyframes enlarge{from{opacity:.3;transform:translateY(8px) scale(.94)}}
+ @keyframes shade{from{opacity:0}}
+ dialog[open] img{animation:enlarge .28s var(--settle)}
+ dialog[open]::backdrop{animation:shade .21s ease-out}
+ .close,.get,.duo a:first-child{transition:background-color .2s,color .2s,transform .22s var(--settle)}
+ .action svg:last-child,.get svg,.duo svg,.openScreen svg,.more svg,.notes svg,.version svg{transition:transform .25s var(--settle)}
+}
+@media(prefers-reduced-motion:no-preference) and (hover:hover) and (pointer:fine){
+ .stage .is-android:hover{transform:rotate(5deg) translate(6%,-2%)}
+ .stage .is-apple:hover{transform:rotate(-3deg) translate(-5%,-2%)}
+ .action:hover,.small:hover,.pad:hover,.widgetPair a:hover{transform:translateY(-4px)}
+ .widgetPair a:nth-child(2):hover{transform:translateY(30px)}
+ .get:hover,.duo a:first-child:hover,.feature:hover .ticon{transform:translateY(-2px)}
+ .action:hover svg:last-child,.get:hover svg,.duo a:first-child:hover svg{transform:translateY(3px)}
+ .openScreen:hover svg{transform:scale(1.14)}
+ .more:hover svg,.notes a:hover svg,.version:hover svg{transform:translateX(3px)}
+ .close:hover{transform:scale(1.06);background-color:#102440}
+}
+@media(prefers-reduced-motion:no-preference){
+ .action:active,.get:active,.duo a:first-child:active,.close:active,.feature:active .ticon{transform:scale(.96);transition-duration:.09s}
+ .copy>*:focus-within,.revealed:focus-within,.widgetPair.revealed a:focus-visible{animation:none}
+}
+@media(prefers-reduced-motion:reduce){
+ :root{scroll-behavior:auto}
+ *,*::before,*::after{transition:none!important}
+}

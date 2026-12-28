@@ -15,6 +15,17 @@
   dest.checked=true
   dest.focus({preventScroll:true})
  })
+ // Content is always visible. Enhance each block once, with no scroll listener.
+ if('IntersectionObserver' in window && window.matchMedia('(prefers-reduced-motion: no-preference)').matches){
+  const reveal=new IntersectionObserver((entries,observer)=>{
+   for(const entry of entries){
+    if(!entry.isIntersecting)continue
+    observer.unobserve(entry.target)
+    entry.target.classList.add('revealed')
+   }
+  },{threshold:.08})
+  for(const block of document.querySelectorAll('.tablet>*,.widgets>*'))reveal.observe(block)
+ }
  const modal=pick('dialog'),large=modal.querySelector('img')
  if(typeof modal.showModal!=='function')return
  const previews=new Map([...document.querySelectorAll('img[data-preview]')].map(img=>[img.dataset.preview,img]))
