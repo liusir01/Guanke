@@ -26,6 +26,60 @@
   },{threshold:.08})
   for(const block of document.querySelectorAll('.tablet>*,.widgets>*'))reveal.observe(block)
  }
+ // Reuse the embedded previews. The hero remains usable with no script,
+ // on slow connections and when loading a full screenshot fails.
+ const stage=pick('.stage'), deck=stage.querySelector('.tryout')
+ const target=stage.querySelector('.is-android'), screen=target.querySelector('img')
+ const first={src:screen.src,alt:screen.alt,href:target.href,name:target.getAttribute('aria-label')}
+ const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
+ const buttons=Array.from(deck.querySelectorAll('button'))
+ let blink=null
+ function present(button){
+  if(button.getAttribute('aria-pressed')==='true')return
+  const k=button.dataset.show
+  const img=pick('#display img[data-preview="'+k+'"]')
+  if(!img&&k!=='android')return
+  screen.src=img?img.src:first.src
+  screen.alt=img?img.alt:first.alt
+  target.href=img?img.closest('a').href:first.href
+  target.dataset.zoom=k
+  target.setAttribute('aria-label',img?img.closest('a').getAttribute('aria-label'):first.name)
+  deck.style.setProperty('--selection',buttons.indexOf(button))
+  for(const other of buttons)other.setAttribute('aria-pressed',String(button===other))
+  if(blink)blink.cancel()
+  if(!reduced.matches&&screen.animate){
+   blink=screen.animate([{opacity:.54,transform:'translateY(4px) scale(.978)'},{opacity:1,transform:'none'}],
+    {duration:340,easing:'cubic-bezier(.19,.83,.25,1)'})
+  }
+ }
+ for(const [i,b] of buttons.entries()){
+  b.addEventListener('click',()=>present(b))
+  b.addEventListener('keydown',e=>{
+   if(!['ArrowRight','ArrowLeft'].includes(e.key))return
+   e.preventDefault()
+   const item=buttons[(i+buttons.length+(e.key==='ArrowRight'?1:-1))%buttons.length]
+   item.focus({preventScroll:true})
+   present(item)
+  })
+ }
+ deck.hidden=false
+ // Pointer movement only affects the decorative sky, never the hit targets.
+ const sky=pick('.sky'),plane=pick('.flight'),sun=pick('.orb')
+ if(window.matchMedia('(hover:hover) and (pointer:fine)').matches){
+  let frame=0,x=0,y=0
+  const draw=()=>{
+   frame=0
+   const r=sky.getBoundingClientRect()
+   const u=x&&!reduced.matches?Math.min(1,Math.max(-1,(x-r.left)/r.width*2-1)):0
+   const v=y&&!reduced.matches?Math.min(1,Math.max(-1,(y-r.top)/r.height*2-1)):0
+   plane.style.transform='translate3d('+u*22+'px,'+v*16+'px,0) rotate('+(-8+u*10)+'deg)'
+   sun.style.translate=(-u*12)+'px '+(-v*10)+'px'
+  }
+  const move=(a,b)=>{x=a;y=b;if(!frame)frame=requestAnimationFrame(draw)}
+  sky.addEventListener('pointermove',e=>{if(!reduced.matches)move(e.clientX,e.clientY)},{passive:true})
+  sky.addEventListener('pointerleave',()=>move(0,0))
+  if(reduced.addEventListener)reduced.addEventListener('change',()=>move(0,0))
+ }
  const modal=pick('dialog'),large=modal.querySelector('img')
  if(typeof modal.showModal!=='function')return
  const previews=new Map([...document.querySelectorAll('img[data-preview]')].map(img=>[img.dataset.preview,img]))
