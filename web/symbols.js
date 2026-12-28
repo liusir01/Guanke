@@ -24,7 +24,7 @@ window.GKSymbols=(()=>{
   freeDay:'calendar-days calendar',freeSlot:'clock clock',freeMove:'calendar-days calendar',freeOpen:'list list.bullet',freeRoom:'school building.2',freeEvent:'calendar-plus calendar.badge.plus',
   weekImage:'share-2 photo',saveImage:'download square.and.arrow.down',theme:'sun-medium circle.lefthalf.filled',settings:'settings-2 slider.horizontal.3',
   about:'info info.circle',license:'shield-check checkmark.shield',nativeSubmit:'check checkmark',nativeExpand:'info info.circle',
-  version:'cloud-download arrow.down.circle',versionCheck:'refresh-cw arrow.clockwise',versionDownload:'download arrow.down.circle',versionAuto:'cog gearshape',versions:'list list.bullet',
+  version:'cloud-download arrow.down.circle',versionHash:'shield-check checkmark.shield',versionCheck:'refresh-cw arrow.clockwise',versionDownload:'download arrow.down.circle',versionAuto:'cog gearshape',versions:'list list.bullet',
   syncMain:'refresh-cw arrow.triangle.2.circlepath',syncNow:'refresh-cw arrow.triangle.2.circlepath',syncPanel:'clock-3 clock.arrow.circlepath',
   syncJump:'calendar-check calendar',syncTimes:'clock clock',syncStop:'x xmark.circle',syncOfficial:'school safari',
   syncSame:'check checkmark.circle',syncOther:'folder-sync folder.badge.plus',

@@ -166,7 +166,7 @@ final class GlassPage extends FrameLayout {
             } finally { field.endRecording(); }
 
             ColorMatrix colour=new ColorMatrix();
-            colour.setSaturation(dark?1.375f:1.5f);
+            colour.setSaturation(1.5f);
             RenderEffect blur=RenderEffect.createBlurEffect(8f*density*scaleX,8f*density*scaleY,Shader.TileMode.CLAMP);
             field.setRenderEffect(RenderEffect.createColorFilterEffect(new ColorMatrixColorFilter(colour),blur));
             // Keep the two low-resolution layers independent. The moving
@@ -195,7 +195,7 @@ final class GlassPage extends FrameLayout {
                           (rim.right+pad)*scaleX,(rim.bottom+pad)*scaleY);
                 try {
                     carrier.setRenderEffect(KyantLens.Filter.project(optics,local,local.height()*.5f,
-                            8f*density*scaleY,12f*density*scaleY,0));
+                            24f*density*scaleY,24f*density*scaleY,0));
                     last.set(rim);
                 } catch(RuntimeException | LinkageError unsupported) { noTrack=true;refract=false; }
             }

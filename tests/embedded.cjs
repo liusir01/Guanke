@@ -42,6 +42,7 @@ for(const type of ['webkit','chromium'])test(type+' · 内嵌课表离线冷启�
     if(memory)await page.waitForTimeout(120)
     const loaded=await page.evaluate(code)
     assert.equal(loaded,true)
+    await require('./fixtures.cjs').enterTable(page,'view',!restore)
     const check=await page.evaluate(()=>[window.gkEmbedded,window.gkReady,window.gkBootPart,window.view?.tab,window.view?.week?.boards?.length,!!window.view?.fault,!!window.view?.week?.demo,window.gkBootSnapshot===undefined])
     assert.deepEqual(check,[true,true,99,'table',3,false,!restore,true])
     const actions=()=>page.evaluate(()=>window.events.filter(x=>x==='school'||x==='sync'||x==='cache'))

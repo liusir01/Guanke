@@ -92,6 +92,8 @@ final class ReleaseSources {
             v=tag.substring(1);
             clean=new JSONObject().put("id",number(data,"id")).put("tag_name",tag)
                 .put("draft",false).put("prerelease",false);
+            Object notes=data.opt("body");
+            if(notes instanceof String&&((String)notes).length()<=12000)clean.put("body",notes);
             if(source!=0||data.has("published_at")){
                 String published=data.optString("published_at","");
                 if(published.length()>40)throw new Invalid();

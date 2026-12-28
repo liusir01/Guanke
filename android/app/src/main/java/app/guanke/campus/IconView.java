@@ -26,7 +26,9 @@ final class IconView extends View {
                 c.drawRoundRect(2.9f,4.9f,21.1f,21,4,4,p);c.drawLine(3,10,21,10,p);
                 c.drawLine(8,3,8,7,p);c.drawLine(16,3,16,7,p);c.drawLine(8,14,11,14,p);
                 c.drawLine(15,14,16,14,p);c.drawLine(8,17.5f,11,17.5f,p);break;
-            case "tab:agenda":case "study:attendance":case "study:result":
+            case "tab:agenda":
+                strokes(c,3,10,12,3,21,10,21,20,15,20,15,14,9,14,9,20,3,20,3,10);break;
+            case "study:attendance":case "study:result":
                 c.drawRoundRect(4,3,20,21,4,4,p);c.drawLine(8,8,15,8,p);
                 strokes(c,8,14,11,16.7f,16,11.5f);break;
             case "tab:school":

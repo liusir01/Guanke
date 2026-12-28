@@ -19,7 +19,7 @@ async function check(engine){
       else window.GuankeDevice={layout,sync:noop,school:noop,theme:noop,preview:noop}
     },ios)
     await page.goto(home)
-    await page.waitForFunction(()=>window.view?.week)
+    await require('./fixtures.cjs').enterTable(page,'view')
     await page.evaluate(()=>{
       const term=K.blank()
       term.start='2026-08-31';term.count=18
@@ -129,7 +129,9 @@ async function check(engine){
     for(const [action,type] of [['newCourse','课程'],['addCourse','课程'],['newEvent','活动'],['addEvent','活动'],['addExam','考试']]){
       await tap(action);assert.equal(field('kind').value,type);assert.equal(field('name').value,'');await tap('close')
     }
-    assert.equal((await tap('tab:agenda')).action,'add')
+    await tap('tab:agenda')
+    assert.equal((await tap('homePlans')).action,'add')
+    assert.equal(await page.evaluate(()=>window.view.home.expanded),true)
     assert.equal((await tap('filter:exams')).action,'addExam')
     // In a new profile, creating the term must preserve the chosen section.
     await page.evaluate(()=>{db.terms=[];db.current='';save();selectData();render()})

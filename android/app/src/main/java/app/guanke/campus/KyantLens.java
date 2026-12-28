@@ -22,9 +22,9 @@ import android.graphics.Shader;
 import android.os.Build;
 
 /**
- * Adapted for Guanke's Android Views from Kyant's Backdrop 2.0.2 Shaders.kt
- * (https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.2/backdrop).
- * Changes: a local destination rectangle, no radial depth, bounded bevels,
+ * Adapted for Guanke's Android Views from Kyant's Backdrop 2.0.0 Shaders.kt
+ * (https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.0/backdrop).
+ * Changes: a local destination rectangle, the default zero radial depth,
  * safe normals at the capsule axis and a single-tap path without dispersion.
  * See android/Kyant-LICENSE.txt. This object belongs to one visible surface.
  */
@@ -174,8 +174,8 @@ abstract class KyantLens {
             shader.setFloatUniform("size", box.width(), box.height());
             shader.setFloatUniform("offset", -box.left, -box.top);
             shader.setFloatUniform("cornerRadii", radius, radius, radius, radius);
-            shader.setFloatUniform("refractionHeight", Math.min(heightPx, minor * .5f));
-            shader.setFloatUniform("refractionAmount", -Math.min(amountPx, minor * .4f));
+            shader.setFloatUniform("refractionHeight", heightPx);
+            shader.setFloatUniform("refractionAmount", -amountPx);
             shader.setFloatUniform("chromaticAberration", Math.max(0f, Math.min(1f, dispersion)));
         }
     }

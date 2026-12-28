@@ -1,0 +1,130 @@
+'use strict'
+// Read-only dashboard projections. K.slots owns week parity, bell schedules,
+// substitutions, holidays with explicit transfers and personal overrides.
+;(function(root){
+ const core=typeof module!=='undefined'?require('./core.js'):root.K
+ const {week,day,md,mins,diff,DAYS}=core
+ function greeting(minutes){
+  return minutes<360?'凌晨好':minutes<720?'早上好':minutes<840?'中午好':minutes<1080?'下午好':'晚上好'
+ }
+ function duration(minutes){
+  const hours=Math.floor(minutes/60),part=minutes%60
+  return hours?hours+' 小时'+(part?' '+part+' 分':''):minutes+' 分钟'
+ }
+ function location(course){
+  const full=String(course.room||'').trim()
+  // A room code alone is not a campus identifier.
+  const found=full.match(/(?:东莞理工学院\s*)?(松山湖|莞城)(?:校区|(?=$|[\s·\-—,，:：/、()（）\dA-Za-z]|第|图书馆|体育|教学|实验|学术|行政|校内))/)
+  if(!found)return {room:full||'地点待定',campus:''}
+  const room=full.replace(found[0],'').replace(/[（(]\s*[）)]/g,'').replace(/^[\s·\-—,，:：/、]+|[\s·\-—,，:：/、]+$/g,'').trim()
+  return {room:room||'教室待定',campus:found[1]+'校区'}
+ }
+ // The term can contain thousands of slots. Find today's first index
+ // directly in the sorted projection instead of filtering it on every tick.
+ function onDate(items,date){
+  let low=0,high=items.length
+  while(low<high){
+   const mid=(low+high)>>>1
+   if(items[mid].date<date)low=mid+1;else high=mid
+  }
+  const courses=[]
+  for(let i=low;i<items.length;i++){
+   const x=items[i]
+   if(x.event)continue
+   if(x.date!==date)return {courses,next:x}
+   courses.push(x)
+  }
+  return {courses,next:null}
+ }
+ function nearestExam(term,study,stamp,period){
+  let best=null
+  function consider(x,local){
+   if(!x||!core.validDate(x.date)||!x.begin||!x.end||x.begin>=x.end||x.date<stamp.date||x.date===stamp.date&&x.end<=stamp.time)return
+   const n=week(term,x.date)
+   if(n<1||n>term.count&&!(period?.start===term.start&&x.date<=period.end))return
+   if(best&&(x.date>best.date||x.date===best.date&&x.begin>=best.begin))return
+   best={...x,action:local?'detail:'+x.id:x.source==='inclass'?'study:inclass':'study:exam'}
+  }
+  for(const event of term.events||[])if(event.kind==='考试')consider(event,true)
+  for(const exam of study.exams||[])consider(exam,false)
+  return best
+ }
+ const number=value=>Number.isFinite(value)?String(+value.toFixed(2)):''
+ function build({term,items,study,stamp=core.now(),calendar,demo=false,expanded=false,sync='',busy=false,syncAction='syncPanel',loginAction='syncNow',reading=''}){
+  const date=stamp.date,minute=mins(stamp.time)
+  const period=calendar?.schoolPeriod(date)
+  const mark=calendar?.lookup(date)||{}
+  const termName=demo?(period?(period.year+period.half)+' 年'+(period.half?'春季':'秋季')+'学期':''):term.title
+  const n=demo?(period?week(period,date):0):week(term,date)
+  const within=demo?!!period&&date<=period.end:n>=1&&n<=term.count
+  const session=within?'第 '+n+' 周':demo?(mark.campus||''):n<1?'学期未开始':'学期已结束'
+  const isExam=within&&period&&period.start===(demo?period.start:term.start)&&date<=period.end&&calendar?.academic?.(date)?.includes('复习考试')
+  const dayNote=mark.off?mark.holiday:mark.campus||''
+  const weekLabel=[session,dayNote&&dayNote!==session?dayNote:isExam?'复习考试':''].filter(Boolean).join(' · ')
+  const slots=demo?{courses:[],next:null}:onDate(items,date)
+  let firstUpcoming=true,remaining=0
+  const timeline=slots.courses.map(x=>{
+   const ended=x.end<=stamp.time,live=!ended&&x.begin<=stamp.time
+   const key=ended?'ended':live?'active':firstUpcoming?'next':'later'
+   if(!ended)remaining++
+   if(key==='next')firstUpcoming=false
+   return {name:x.name,begin:x.begin,end:x.end,...location(x),state:key,
+    label:({ended:'已结束',active:'上课中',next:'下一节',later:'待上课'})[key],
+    action:'detail:'+x.key,color:x.color,changed:!!(x.change||x.extra)}
+  })
+  const focus=slots.courses.find(x=>x.end>stamp.time)
+  const hero={state:'free',label:'今日无课',name:'今天没有课',teacher:'',time:'',room:'',campus:'',
+              countdown:'',hint:'',action:'tab:table'}
+  if(demo){
+   Object.assign(hero,{state:'login',label:'欢迎使用莞课',name:busy?'正在同步课表':loginAction==='import'?'导入课表，查看今天的课':'登录教务，查看今天的课',
+    hint:busy?'查看进度':loginAction==='import'?'导入课表':'登录教务',action:busy?syncAction:loginAction})
+  }else{
+   if(!within)Object.assign(hero,{state:'outside',label:session,name:n<1?md(term.start,true)+' 开学':'切换到其他学期',action:'terms'})
+   else if(focus){
+    const live=focus.begin<=stamp.time
+    const remainingTime=duration(mins(live?focus.end:focus.begin)-minute)
+    Object.assign(hero,{state:live?'active':'next',label:live?'正在上课':'即将上课',
+     countdown:(live?'距下课 ':'距上课 ')+remainingTime})
+   }else if(timeline.length)Object.assign(hero,{state:'ended',label:'今日课程结束',name:'今天的课已上完'})
+   else if(!term.courses.length)Object.assign(hero,{state:'manual',label:'我的课表',name:'还没有排课',hint:'添加课程',action:'newCourse'})
+   const target=focus||slots.next
+   if(target){
+    const when=target.date===date?'':diff(target.date,date)===1?'明天 ':'周'+DAYS[day(target.date)-1]+' '+md(target.date)+' '
+    Object.assign(hero,{name:target.name,teacher:target.teacher||'',...location(target),
+     time:target.begin+' – '+target.end,action:'detail:'+target.key,
+     countdown:when?'下次 · '+when.trim():hero.countdown,
+     hint:target.conflict?'时间冲突':target.extra?'补课':target.change?'已调课':''})
+   }else if(hero.state==='ended'){
+    hero.action='detail:'+slots.courses[slots.courses.length-1].key
+    hero.hint='查看最后一节'
+   }
+  }
+  const data=demo?{}:study||{}
+  const exam=demo?null:nearestExam(term,data,stamp,period)
+  const wait=exam?diff(exam.date,date):0
+  const examDetail=!exam?'查看考试安排':wait?'还有 '+wait+' 天 · '+md(exam.date):
+    exam.begin<=stamp.time?'考试中 · '+exam.end+' 结束':'距开考 '+duration(mins(exam.begin)-minute)
+  const credit=number(data.earned),goal=number(data.required)
+  const progress=credit&&goal&&data.required>0?Math.min(1,Math.max(0,data.earned/data.required)):-1
+  const points=Number.isFinite(data.gpa)?data.gpa.toFixed(3):''
+  const metrics=[
+   {id:'today',title:'今日课程',value:demo?'—':timeline.length+' 节',detail:demo?'查看课表':remaining?'剩余 '+remaining+' 节':timeline.length?'全部结束':'今天无课',
+    action:'homeToday',glyph:'calendar-days',symbol:'calendar',tone:0,progress:-1},
+   {id:'exam',title:'最近考试',value:exam?.name||'—',detail:examDetail,action:exam?.action||'study:exam',
+    glyph:'clipboard-check',symbol:'doc.text',tone:2,progress:-1},
+   {id:'credits',title:'已修学分',value:credit||'—',detail:goal?'毕业要求 '+goal+' 学分':'查看学业进度',progress,
+    action:'study:completion',glyph:'graduation-cap',symbol:'graduationcap',tone:1},
+   {id:'gpa',title:'当前绩点',value:points||'—',detail:points&&data.gradeCount?data.gradeCount+' 门 · '+number(data.pointCredits)+' 学分':'查看课程成绩',
+    action:'study:grade',glyph:'chart-column',symbol:'chart.bar.fill',tone:3,progress:-1}
+  ]
+  const fetching=metrics.find(x=>reading&&x.action==='study:'+reading&&x.value==='—')
+ if(fetching)fetching.detail='正在查询…'
+ const emptyTitle=demo?'等待同步课表':!within?'今天不在所选学期':dayNote?dayNote+' · 今日无课':'今天没有排课'
+  const emptySub=demo?'已有课表备份也可以直接恢复':!within?'可在「我的」切换学期':'空闲时间可以安排作业或活动'
+  return {greeting:greeting(minute),dateLabel:md(date,true)+'  星期'+DAYS[day(date)-1],term:termName,weekLabel,
+   sync,syncAction,demo,busy,expanded,hero,metrics,timeline,emptyTitle,emptySub}
+ }
+ const api={build,location,duration}
+ if(typeof module!=='undefined')module.exports=api
+ else root.GKDashboard=api
+})(globalThis)

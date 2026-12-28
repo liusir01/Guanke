@@ -73,13 +73,16 @@ struct Entry {
 
 @MainActor final class Campus: ObservableObject {
     @Published var scene = Entry()
-    @Published var selected = "table"
+    @Published var selected = "agenda"
     @Published var external = false
     private var pages: [String:Entry] = [:]
     private var target: String?
-    private let keys = ["table","agenda","school","me"]
+    private let keys = ["agenda","table","school","me"]
+    private var session = ""
+    private var pageDay = Date.distantPast
     func choose(_ key:String) {
         guard keys.contains(key), key != selected, !external else { return }
+        if !Calendar.autoupdatingCurrent.isDateInToday(pageDay) { pages.removeAll(keepingCapacity:true) }
         target = key
         selected = key
         dispatch("do","tab:"+key)
@@ -87,14 +90,19 @@ struct Entry {
     func accept(_ next:Entry) {
         let tab = next["tab"]
         guard keys.contains(tab) else { return }
+        // Keep warm tabs only while their data belongs to this session and day.
+        // The process-local revision never contains an account identifier.
+        let revision = next["session"]
+        if revision.isEmpty || revision != session || !Calendar.autoupdatingCurrent.isDateInToday(pageDay) || next.flag("fault") {
+            pages.removeAll(keepingCapacity:true)
+            session=revision
+            pageDay=Date()
+        }
         if let requested = target, tab != requested, !next.flag("fault") { return }
         target = nil
         var plain = next.raw
         plain.removeValue(forKey:"modal")
         plain.removeValue(forKey:"toast")
-        if next.group("week").flag("demo") && !(pages["table"]?.group("week").flag("demo") ?? true) {
-            pages.removeAll()
-        }
         pages[tab] = Entry(plain)
         if selected != tab { selected = tab }
         scene = next
@@ -168,7 +176,12 @@ struct Entry {
     }
     @objc public var followsSystem: Bool { campus.scene["theme"] == "auto" }
     @objc public var prefersNight: Bool { campus.scene.flag("dark") }
-    @objc public var ready: Bool { !campus.scene.empty && !campus.scene.flag("fault") }
+    @objc public var homeReady: Bool {
+        campus.scene["tab"]=="agenda" && !campus.scene.flag("fault") && !campus.scene.group("home").empty
+    }
+    @objc public var ready: Bool {
+        campus.scene["tab"]=="agenda" ? homeReady : !campus.scene.empty && !campus.scene.flag("fault")
+    }
     #if targetEnvironment(simulator)
     @objc public var currentTab: String { campus.scene["tab"] }
     @objc public var agendaSelection: String { campus.scene["filter"] }
@@ -279,10 +292,10 @@ private struct Home: View {
     var body: some View {
         let selected = Binding<String>(get:{ app.selected },set:{ app.choose($0) })
         TabView(selection:selected) {
+            TabScreen(key:"agenda")
+                .tabItem { Label("首页",systemImage:"house.fill") }.tag("agenda")
             TabScreen(key:"table")
                 .tabItem { Label("课表",systemImage:"calendar") }.tag("table")
-            TabScreen(key:"agenda")
-                .tabItem { Label("日程",systemImage:"checklist") }.tag("agenda")
             TabScreen(key:"school")
                 .tabItem { Label("教务",systemImage:"graduationcap.fill") }.tag("school")
             TabScreen(key:"me")
@@ -365,7 +378,7 @@ private struct TabScreen: View {
         let data = app.page(key)
         NavigationStack {
             if data.empty { ProgressView().controlSize(.large) }
-            else if key=="agenda" { AgendaPage(screen:data).modifier(Arrival()) }
+            else if key=="agenda" { Dashboard(screen:data).modifier(Arrival()) }
             else { Landing(screen:data).modifier(Arrival()) }
         }
     }
@@ -386,8 +399,303 @@ private struct Arrival: ViewModifier {
             }
     }
 }
+private struct Dashboard: View {
+    @Environment(\.horizontalSizeClass) private var size
+    @Environment(\.dynamicTypeSize) private var type
+    let screen:Entry
+    var body:some View {
+        let home=screen.group("home")
+        GeometryReader { geo in
+            let split=size == .regular && geo.size.width>=790 && !type.isAccessibilitySize
+            if split {
+                HStack(alignment:.top,spacing:24) {
+                    ScrollView {
+                        TodaySummary(home:home).padding(.vertical,16)
+                    }.frame(width:min(510,(geo.size.width-68)*0.47))
+                    ScrollView {
+                        TodaySchedule(home:home,screen:screen).padding(.vertical,16)
+                    }
+                }.padding(.horizontal,22).frame(maxWidth:1200).frame(maxWidth:.infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment:.leading,spacing:18) {
+                        TodaySummary(home:home)
+                        TodaySchedule(home:home,screen:screen)
+                    }.padding(.horizontal,16).padding(.top,10).padding(.bottom,24)
+                        .frame(maxWidth:680).frame(maxWidth:.infinity)
+                }
+            }
+        }
+        .background(Color(uiColor:.systemGroupedBackground))
+        .navigationTitle("首页").toolbar(.hidden,for:.navigationBar)
+    }
+}
+
+private struct TodaySummary: View {
+    @EnvironmentObject private var app:Campus
+    @Environment(\.dynamicTypeSize) private var type
+    let home:Entry
+    var body:some View {
+        let actions=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)) :
+            AnyLayout(HStackLayout(alignment:.center,spacing:8))
+        let term=[home["term"],home["weekLabel"]].filter{ !$0.isEmpty }.joined(separator:" · ")
+        let date=[home["dateLabel"],term].filter{ !$0.isEmpty }.joined(separator:" · ")
+        let metrics=home.items("metrics")
+        VStack(alignment:.leading,spacing:14) {
+            VStack(alignment:.leading,spacing:3) {
+                actions {
+                    Text(home["greeting"]).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                    HStack(spacing:8) {
+                        if !home["syncAction"].isEmpty {
+                            let sync=home["sync"].isEmpty ? "同步":home["sync"]
+                            Button { app.tap(home["syncAction"]) } label: {
+                                HStack(spacing:5) {
+                                    if home.flag("busy") { ProgressView().controlSize(.small) }
+                                    else { Image(systemName:"arrow.triangle.2.circlepath") }
+                                    Text(sync).lineLimit(2).fixedSize(horizontal:false,vertical:true)
+                                }.font(.subheadline.weight(.medium)).padding(.horizontal,12)
+                                    .frame(minWidth:44,minHeight:44)
+                            }.buttonStyle(.plain).bubble().accessibilityLabel(sync)
+                        }
+                        Button { app.tap("settings") } label: {
+                            Image(systemName:"gearshape").font(.headline).frame(width:44,height:44)
+                        }.buttonStyle(.plain).bubble().accessibilityLabel("设置")
+                    }.foregroundStyle(Color.accentColor)
+                }
+                if !date.isEmpty {
+                    ViewThatFits(in:.horizontal) {
+                        Text(date).fixedSize(horizontal:true,vertical:true)
+                        VStack(alignment:.leading,spacing:2) {
+                            Text(home["dateLabel"])
+                            if !term.isEmpty { Text(term) }
+                        }
+                    }.font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            let hero=home.group("hero")
+            if !hero.empty { TodayFocus(hero:hero) }
+            if !metrics.isEmpty {
+                let count=type.isAccessibilitySize ? 1:2
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:1),spacing:10),count:count),spacing:10) {
+                    ForEach(metrics.indices,id:\.self) { index in
+                        TodayMetric(metric:metrics[index])
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct TodayFocus: View {
+    @EnvironmentObject private var app:Campus
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var type
+    let hero:Entry
+    private var card:some View {
+        let stack=type >= .xxLarge
+        let line=stack ? AnyLayout(VStackLayout(alignment:.leading,spacing:6)) :
+            AnyLayout(HStackLayout(alignment:.center,spacing:8))
+        let place=[hero["room"],hero["campus"]].filter { !$0.isEmpty }.joined(separator:" · ")
+        let login=hero["state"]=="login"
+        let icon=login ? "building.columns" : "clock"
+        return VStack(alignment:.leading,spacing:10) {
+            line {
+                if !hero["label"].isEmpty {
+                    Label(hero["label"],systemImage:icon).font(.subheadline.bold())
+                        .padding(.horizontal,10).padding(.vertical,5)
+                        .background(Color.white.opacity(0.16),in:Capsule())
+                }
+                if !stack { Spacer(minLength:0) }
+                if !hero["countdown"].isEmpty {
+                    Text(hero["countdown"]).font(.subheadline.weight(.semibold)).monospacedDigit()
+                        .contentTransition(reduced ? .identity:.opacity)
+                        .animation(reduced ? nil:.easeOut(duration:0.18),value:hero["countdown"])
+                }
+                if !hero["action"].isEmpty && !stack {
+                    Image(systemName:"chevron.right").font(.footnote.bold()).accessibilityHidden(true)
+                }
+            }
+            if !hero["name"].isEmpty {
+                Text(hero["name"]).font(.title2.bold()).fixedSize(horizontal:false,vertical:true)
+            }
+            if !hero["teacher"].isEmpty { Label(hero["teacher"],systemImage:"person") }
+            if !hero["time"].isEmpty { Label(hero["time"],systemImage:"clock").monospacedDigit() }
+            if !place.isEmpty { Label(place,systemImage:"mappin.and.ellipse") }
+            if !hero["hint"].isEmpty { Text(hero["hint"]).font(.subheadline).lineSpacing(3) }
+        }.font(.subheadline).foregroundStyle(Color.white).multilineTextAlignment(.leading)
+            .padding(18).frame(maxWidth:.infinity,alignment:.leading)
+            .background(alignment:.bottomTrailing) {
+                Image(systemName:login ? "building.columns":"clock")
+                    .font(.system(size:132,weight:.ultraLight)).foregroundStyle(Color.white.opacity(0.11))
+                    .offset(x:24,y:29).accessibilityHidden(true)
+            }
+            .background(LinearGradient(colors:[Color(red:0.06,green:0.35,blue:0.76),
+                                               Color(red:0.25,green:0.20,blue:0.65)],
+                                       startPoint:.topLeading,endPoint:.bottomTrailing))
+            .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
+            .accessibilityElement(children:.combine)
+    }
+    var body:some View {
+        if hero["action"].isEmpty { card }
+        else {
+            Button { app.tap(hero["action"]) } label: { card }.buttonStyle(.plain)
+        }
+    }
+}
+
+private struct TodayMetric: View {
+    @EnvironmentObject private var app:Campus
+    @ScaledMetric(relativeTo:.subheadline) private var diameter:CGFloat=30
+    let metric:Entry
+    private var symbol:String {
+        if !metric["symbol"].isEmpty { return metric.icon }
+        switch metric["id"] {
+        case "today":return "calendar"
+        case "exam":return "doc.text"
+        case "credits":return "chart.pie.fill"
+        default:return "chart.bar.fill"
+        }
+    }
+    private var tile:some View {
+        let accent=metric.accent
+        let progress=metric.number("progress")
+        return VStack(alignment:.leading,spacing:5) {
+            HStack(spacing:6) {
+                Image(systemName:symbol).foregroundStyle(accent).font(.subheadline.weight(.semibold))
+                    .frame(width:diameter,height:diameter).background(accent.opacity(0.12),in:Circle())
+                Text(metric["title"]).font(.subheadline.weight(.medium))
+            }
+            Text(metric["value"]).font(.title3.bold()).monospacedDigit()
+            if !metric["detail"].isEmpty { Text(metric["detail"]).font(.caption).foregroundStyle(.secondary) }
+            if progress>=0 { ProgressView(value:min(1,progress)).tint(accent).controlSize(.small) }
+        }.multilineTextAlignment(.leading).padding(13)
+            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+            .surface(18).accessibilityElement(children:.combine)
+    }
+    var body:some View {
+        if metric["action"].isEmpty { tile }
+        else { Button { app.tap(metric["action"]) } label: { tile }.buttonStyle(.plain) }
+    }
+}
+
+private struct TodaySchedule: View {
+    @EnvironmentObject private var app:Campus
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var type
+    let home:Entry
+    let screen:Entry
+    var body:some View {
+        let timeline=home.items("timeline")
+        let expanded=home.flag("expanded")
+        let add=expanded && !screen["action"].isEmpty ? screen["action"]:"homeAdd"
+        let title=expanded && !screen["actionLabel"].isEmpty ? screen["actionLabel"]:"添加安排"
+        let line=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:6)) :
+            AnyLayout(HStackLayout(alignment:.center,spacing:10))
+        LazyVStack(alignment:.leading,spacing:12) {
+            line {
+                Text("课程时间轴").font(.headline).accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                Button { app.tap("homeTable") } label: {
+                    HStack(spacing:4) {
+                        Text("完整课表")
+                        Image(systemName:"chevron.right").font(.caption.bold())
+                    }.font(.subheadline.weight(.medium)).frame(minHeight:44)
+                }
+            }
+            if timeline.isEmpty {
+                HStack(spacing:12) {
+                    Image(systemName:"sun.max").font(.title).foregroundStyle(Color.orange)
+                        .frame(width:48,height:48).background(Color.orange.opacity(0.1),in:Circle())
+                        .accessibilityHidden(true)
+                    VStack(alignment:.leading,spacing:5) {
+                        Text(home["emptyTitle"]).font(.headline)
+                        if !home["emptySub"].isEmpty {
+                            Text(home["emptySub"]).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(16).surface()
+            } else {
+                VStack(spacing:0) {
+                    ForEach(timeline.indices,id:\.self) { i in
+                        TodayLesson(item:timeline[i],first:i==0,last:i==timeline.count-1)
+                    }
+                }.padding(.horizontal,15).padding(.vertical,5).surface()
+            }
+            line {
+                Button { app.tap("homePlans") } label: {
+                    Label(expanded ? "收起安排":"全部安排",systemImage:expanded ? "chevron.up":"chevron.down")
+                        .frame(maxWidth:.infinity,minHeight:34)
+                }.actionMaterial().accessibilityValue(expanded ? "已展开":"已收起")
+                Button { app.tap(add) } label: {
+                    Label(title,systemImage:"plus").frame(maxWidth:.infinity,minHeight:34)
+                }.actionMaterial(prominent:true)
+            }.font(.subheadline.weight(.semibold))
+            if expanded {
+                AgendaPage(screen:screen)
+                    .transition(reduced ? .identity:.opacity.combined(with:.offset(y:8)))
+            } else {
+                let warnings=screen.items("rows").filter { $0["type"]=="warning" }
+                ForEach(warnings.indices,id:\.self) { i in Note(item:warnings[i]) }
+            }
+        }.animation(reduced ? nil:.easeInOut(duration:0.21),value:expanded)
+    }
+}
+
+private struct TodayLesson: View {
+    @EnvironmentObject private var app:Campus
+    @Environment(\.dynamicTypeSize) private var type
+    let item:Entry
+    let first,last:Bool
+    private var color:Color {
+        switch item["state"] {
+        case "active":return .green
+        case "next":return .blue
+        case "ended":return .secondary
+        default:return Entry(["tone":item.int("color")]).accent
+        }
+    }
+    private var content:some View {
+        let place=[item["room"],item["campus"]].filter { !$0.isEmpty }.joined(separator:" · ")
+        let line=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:5)) :
+            AnyLayout(HStackLayout(alignment:.center,spacing:8))
+        let tint=color
+        return VStack(alignment:.leading,spacing:5) {
+            line {
+                Text([item["begin"],item["end"]].filter{ !$0.isEmpty }.joined(separator:" – "))
+                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                if !type.isAccessibilitySize { Spacer(minLength:0) }
+                if item.flag("changed") && !item["label"].contains("调") && !item["label"].contains("补") {
+                    Text("变动").font(.caption.bold()).foregroundStyle(.orange)
+                }
+                if !item["label"].isEmpty {
+                    Text(item["label"]).font(.caption.weight(.semibold)).foregroundStyle(tint)
+                        .padding(.horizontal,7).padding(.vertical,3).background(tint.opacity(0.11),in:Capsule())
+                }
+            }
+            Text(item["name"]).font(.headline).foregroundStyle(item["state"]=="ended" ? Color.secondary:Color.primary)
+            if !place.isEmpty { Text(place).font(.subheadline).foregroundStyle(.secondary) }
+        }.frame(maxWidth:.infinity,alignment:.leading).multilineTextAlignment(.leading)
+            .padding(.vertical,12).padding(.leading,23)
+            .background(alignment:.topLeading) {
+                ZStack(alignment:.top) {
+                    if !(first && last) {
+                        Rectangle().fill(Color.secondary.opacity(0.21)).frame(width:1,height:last ? 23:nil)
+                            .padding(.top,first ? 23:0)
+                    }
+                    Circle().fill(tint).frame(width:9,height:9)
+                        .background(Circle().fill(Color(uiColor:.secondarySystemGroupedBackground)).padding(-3))
+                        .padding(.top,18)
+                }.accessibilityHidden(true)
+            }.contentShape(Rectangle()).accessibilityElement(children:.combine)
+    }
+    var body:some View {
+        if item["action"].isEmpty { content }
+        else { Button { app.tap(item["action"]) } label: { content }.buttonStyle(.plain) }
+    }
+}
+
 private struct AgendaPage: View {
-    @EnvironmentObject var app:Campus
     @Environment(\.accessibilityReduceMotion) var reduced
     let screen:Entry
     var body:some View {
@@ -395,7 +703,7 @@ private struct AgendaPage: View {
         let filters=allRows.first(where:{ $0["type"]=="strip" })
         let rows=allRows.filter { $0["type"] != "strip" }
         let selected=screen["filter"]
-        VStack(alignment:.leading,spacing:6) {
+        LazyVStack(alignment:.leading,spacing:9) {
             if !screen["sub"].isEmpty {
                 Text(screen["sub"]).font(.subheadline).foregroundStyle(.secondary).padding(.horizontal,5)
             }
@@ -403,8 +711,7 @@ private struct AgendaPage: View {
                 AgendaFilters(entries:filters.items("choices")).accessibilityElement(children:.contain)
                     .accessibilityLabel("日程分类")
             }
-            ScrollView {
-                LazyVStack(alignment:.leading,spacing:9) {
+            LazyVStack(alignment:.leading,spacing:9) {
                     ForEach(rows.indices,id:\.self) { index in
                         let row=rows[index]
                         Group {
@@ -422,20 +729,13 @@ private struct AgendaPage: View {
                         .id(String(index)+row["action"]+row["title"])
                         .transition(reduced ? .identity:.opacity.combined(with:.offset(y:10)))
                     }
-                }
-                .padding(.horizontal,2).padding(.bottom,16)
-                .animation(reduced ? nil:.easeOut(duration:0.23),value:rows.count)
             }
-            .scrollIndicators(.hidden)
+            .padding(.horizontal,2).padding(.bottom,16)
+            .animation(reduced ? nil:.easeOut(duration:0.23),value:rows.count)
             .id(selected+"-"+(rows.first?["title"] ?? ""))
             .transition(reduced ? .identity:.asymmetric(insertion:.opacity.combined(with:.offset(y:10)),removal:.opacity))
         }
         .animation(reduced ? nil:.easeInOut(duration:0.23),value:selected)
-        .frame(maxWidth:800).padding(.horizontal,16).padding(.top,4)
-        .frame(maxWidth:.infinity)
-        .background(Color(uiColor:.systemGroupedBackground))
-        .navigationTitle("日程").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ScreenToolbar(screen:screen) }
     }
 }
 private struct AgendaFilters: View {
@@ -480,22 +780,29 @@ private struct AgendaFilters: View {
 
 private struct AgendaRow: View {
     @EnvironmentObject var app:Campus
+    @Environment(\.dynamicTypeSize) private var type
     let row: Entry
     var body: some View {
         let color=row.signal ?? row.accent
         let live=row.flag("live") && row.signal == nil
+        let line=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:6)) :
+            AnyLayout(HStackLayout(alignment:.center,spacing:10))
         HStack(spacing:6) {
           Button { app.tap(row["action"]) } label: {
-            HStack(spacing:10) {
-                VStack(spacing:5) {
-                    Text(row["begin"]).font(.subheadline.weight(.semibold))
-                    Text(row["end"]).font(.caption).foregroundStyle(.secondary)
-                }.monospacedDigit().fixedSize()
-                Circle().fill(row.accent).frame(width:8,height:8)
+            line {
+                if type.isAccessibilitySize {
+                    Text(row["begin"]+" – "+row["end"]).font(.subheadline.weight(.semibold)).monospacedDigit()
+                } else {
+                    VStack(spacing:5) {
+                        Text(row["begin"]).font(.subheadline.weight(.semibold))
+                        Text(row["end"]).font(.caption).foregroundStyle(.secondary)
+                    }.monospacedDigit().fixedSize()
+                    Circle().fill(row.accent).frame(width:8,height:8)
+                }
                 VStack(alignment:.leading,spacing:5) {
-                    Text(row["title"]).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
+                    Text(row["title"]).font(.body.weight(.medium)).foregroundStyle(.primary)
                     if !row["place"].isEmpty {
-                        Text(row["place"]).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                        Text(row["place"]).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading)
                 if !row["value"].isEmpty || live {
@@ -534,8 +841,8 @@ private struct Landing: View {
     @EnvironmentObject var app: Campus
     @Environment(\.horizontalSizeClass) var size
     let screen: Entry
-    var week: Entry { screen.group("week") }
     var body: some View {
+        let week = screen.group("week")
         let boards = week.items("boards")
         GeometryReader { geo in
             let regular = size == .regular && geo.size.width >= 690
@@ -546,8 +853,8 @@ private struct Landing: View {
                 ScrollView {
                     VStack(alignment:.leading,spacing:regular ? 12:8) {
                         if !week.empty {
-                            WeekBanner(week:week,split:split)
-                            SwipeWeek(week:week,split:split,availableHeight:geo.size.height)
+                            WeekBanner(week:week,boards:boards,split:split)
+                            SwipeWeek(week:week,boards:boards,split:split,availableHeight:geo.size.height)
                         } else if !screen["sub"].isEmpty {
                             Text(screen["sub"]).font(.subheadline).foregroundStyle(.secondary)
                                 .padding(.horizontal,5).padding(.bottom,4)
@@ -679,6 +986,8 @@ private struct DayInspector: View {
                 }.padding(3).background(Color.blue.opacity(0.06),in:Capsule())
                 .animation(reduced ? nil:.easeInOut(duration:0.17),value:day)
                 Text("当日安排 · \(items.count)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    .contentTransition(reduced ? .identity:.opacity)
+                    .animation(reduced ? nil:.easeOut(duration:0.16),value:day)
                 if items.isEmpty {
                     Label("这一天没有安排",systemImage:"sun.max").font(.subheadline).padding(.vertical,18)
                 } else {
@@ -716,7 +1025,7 @@ private struct DayInspector: View {
                                         in:RoundedRectangle(cornerRadius:10))
                             .accessibilityLabel("第 \(i) 节，"+(free.contains(i) ? "空闲":"有课"))
                     }
-                }
+                }.animation(reduced ? nil:.easeOut(duration:0.16),value:day)
                 Button { app.tap("study:classroom") } label: {
                     Label("找空闲教室",systemImage:"building.2")
                         .font(.subheadline.bold()).foregroundStyle(.blue)
@@ -734,9 +1043,9 @@ private struct DayInspector: View {
 private struct WeekBanner: View {
     @EnvironmentObject var app: Campus
     let week: Entry
+    let boards: [Entry]
     let split: Bool
     var body: some View {
-        let boards = week.items("boards")
         let demo = week.flag("demo")
         let busy = week.flag("busy")
         let next = week.group("next")
@@ -799,6 +1108,7 @@ private struct SwipeWeek: View {
     @EnvironmentObject var app: Campus
     @Environment(\.horizontalSizeClass) private var size
     let week: Entry
+    let boards: [Entry]
     let split: Bool
     let availableHeight: CGFloat
     private var tall: Bool { size == .regular }
@@ -808,7 +1118,7 @@ private struct SwipeWeek: View {
         let base:CGFloat = week.flag("short") ? max(42,min(ideal,tall ? 59:49)) :
             max(tall ? 49:46,min(ideal,tall ? 92:68))
         let style = week.group("style")
-        let single = week.items("boards").contains { b in
+        let single = boards.contains { b in
             b.items("courses").contains { c in c.int("first")==c.int("last") }
         }
         let hasTeacher = style.int("teacher")==1 ? 1:0
@@ -819,9 +1129,10 @@ private struct SwipeWeek: View {
     var body: some View {
         let daily = week.flag("daily")
         let header:CGFloat = tall ? 60:52
-        WeekPages(app:app,week:week,split:split,wide:tall,step:step,header:header)
+        let rowHeight = daily ? 0 : step
+        WeekPages(app:app,week:week,boards:boards,split:split,wide:tall,step:rowHeight,header:header)
             .frame(maxWidth:.infinity)
-            .frame(height:header+(daily ? 0:11*step+4))
+            .frame(height:header+(daily ? 0:11*rowHeight+4))
     }
 }
 
@@ -841,6 +1152,7 @@ private final class WeekScroll: UIScrollView {
 private struct WeekPages: UIViewControllerRepresentable {
     let app: Campus
     let week: Entry
+    let boards: [Entry]
     let split,wide: Bool
     let step,header: CGFloat
     // In week mode the selected weekday is content, not the page's identity.
@@ -849,7 +1161,6 @@ private struct WeekPages: UIViewControllerRepresentable {
         return week.flag("daily") ? board["action"]:"week:"+board["week"]
     }
     var center: String {
-        let boards=week.items("boards")
         return boards.count==3 ? pageID(boards[1]):""
     }
     func makeUIViewController(context:Context) -> WeekController {
@@ -937,7 +1248,7 @@ private final class WeekController: UIViewController, UIScrollViewDelegate {
         guard let model=current,!settling else {return}
         let size=view.bounds.size
         guard size.width>1,size.height>1 else {return}
-        let boards=model.week.items("boards").filter{ !$0.empty }
+        let boards=model.boards.filter{ !$0.empty }
         let keys=boards.map{model.pageID($0)}
         guard let center=keys.firstIndex(of:model.center) else {return}
         settling=true;generation+=1
@@ -958,13 +1269,15 @@ private final class WeekController: UIViewController, UIScrollViewDelegate {
             order=keys
             pager.contentSize=CGSize(width:size.width*CGFloat(keys.count),height:size.height)
             let times=model.week.raw["times"] as? [[String]] ?? []
+            let style=model.week.group("style")
+            let daily=model.week.flag("daily")
             for (index,board) in boards.enumerated() {
                 let id=keys[index]
-                let body=AnyView(Board(data:board,style:model.week.group("style"),times:times,split:model.split,
-                    daily:model.week.flag("daily"),short:model.week.flag("short"),wide:model.wide,
+                let body=AnyView(Board(app:model.app,data:board,cards:daily ? [] : board.items("courses"),style:style,times:times,split:model.split,
+                    daily:daily,short:model.week.flag("short"),wide:model.wide,
                     width:size.width,step:model.step,head:model.header)
                     .frame(width:size.width,height:size.height,alignment:.topLeading)
-                    .environmentObject(model.app).ignoresSafeArea())
+                    .ignoresSafeArea())
                 let host:Host
                 if let existing=hosts[id] {
                     host=existing
@@ -1018,7 +1331,7 @@ private final class WeekController: UIViewController, UIScrollViewDelegate {
         // A weekday tap may have arrived during tracking. Send its latest slot
         // action while retaining the visible week's existing hosting controller.
         let source=deferred ?? current
-        guard let destination=source.week.items("boards").first(where:{source.pageID($0)==key}),
+        guard let destination=source.boards.first(where:{source.pageID($0)==key}),
               !destination["action"].isEmpty else {returnToPage();return}
         waiting=key
         // Keep the already visible whole page in place until the new neighbors
@@ -1108,8 +1421,10 @@ private struct EmptySlotPress: UIViewRepresentable {
 }
 
 private struct Board: View {
-    @EnvironmentObject var app: Campus
+    // Only button actions use Campus. The pager supplies fresh board snapshots.
+    let app: Campus
     let data: Entry
+    let cards: [Entry]
     let style: Entry
     let times: [[String]]
     let split, daily, short, wide: Bool
@@ -1118,7 +1433,7 @@ private struct Board: View {
     var cell: CGFloat { max(1,(width-side-3)/CGFloat(max(1,data.int("cols")))) }
     private func openCell(_ day:Int,_ period:Int) -> Bool {
         guard !daily,day > 0,day <= data.int("cols"),(1...11).contains(period) else {return false}
-        return !data.items("courses").contains {
+        return !cards.contains {
             $0.int("day")==day && $0.int("first")<=period && $0.int("last")>=period
         }
     }
@@ -1129,7 +1444,6 @@ private struct Board: View {
     }
     var body: some View {
         let days = data.items("days")
-        let cards = data.items("courses")
         ZStack(alignment:.topLeading) {
             if !daily {
                 CalendarGrid(data:data,style:style,side:side,head:head,cell:cell,step:step,split:split)
@@ -2509,8 +2823,8 @@ private struct PanelLayout {
 private struct FormPanel: View {
     @Environment(\.accessibilityReduceMotion) var reduced
     @EnvironmentObject var app: Campus
-    var data: Entry { app.scene.group("modal") }
     var body: some View {
+        let data = app.scene.group("modal")
         let panel = PanelLayout(data)
         // Query controls animate locally. A result count, disclosure or filter
         // must not animate the entire sheet or displace the current editor.
@@ -2623,10 +2937,13 @@ private struct FormInput: View {
         self._text = State(initialValue:data["value"])
     }
     var kind: String { data["input"] }
-    var dateFormatter: DateFormatter {
+    private static let dayFormat = formatter("yyyy-MM-dd")
+    private static let timeFormat = formatter("HH:mm")
+    private static func formatter(_ pattern:String) -> DateFormatter {
         let f = DateFormatter()
         f.locale = Locale(identifier:"en_US_POSIX")
-        f.dateFormat = kind=="time" ? "HH:mm":"yyyy-MM-dd"
+        f.timeZone = .autoupdatingCurrent
+        f.dateFormat = pattern
         return f
     }
     var body: some View {
@@ -2652,6 +2969,7 @@ private struct FormInput: View {
                 Toggle(isOn:Binding(get:{ data.flag("on") },set:{ app.input(data,$0 ? "1":"0") })) { Label(name,systemImage:data.icon) }
                     .font(.subheadline).padding(.vertical,6)
             case "date","time":
+                let dateFormatter = kind=="time" ? Self.timeFormat:Self.dayFormat
                 let date = Binding<Date>(get:{ dateFormatter.date(from:data["value"]) ?? Date() },
                                          set:{ app.input(data,dateFormatter.string(from:$0)) })
                 Group {

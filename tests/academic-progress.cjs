@@ -46,7 +46,7 @@ async function run(engine){
    else window.GuankeDevice={sync,layout,school(){},theme(){},preview(){}}
   },ios)
   await page.goto(home)
-  await page.waitForFunction(()=>window.model?.week)
+  await require('./fixtures.cjs').enterTable(page,'model')
   const emit=(cmd,key,value='')=>page.evaluate(([ios,event])=>gkNativeEvent(ios?JSON.stringify(event):event),[ios,[cmd,String(key),value]])
   const tap=key=>emit('do',key)
   const panel=()=>page.evaluate(()=>model.modal)

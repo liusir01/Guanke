@@ -93,6 +93,7 @@ async function run(engine){
   // Windows WebKit can suspend animation frames when another test page is
   // foregrounded. The bridge is installed during script loading, independent of RAF.
   await p.waitForFunction(()=>typeof window.gkSyncReport==='function',null,{polling:50,timeout:5000})
+  await F.enterDomTable(p)
   await snap(p,'welcome-'+engine)
   assert.ok(await p.locator('.firstSync').isVisible())
   await p.evaluate(()=>window.addEventListener('gkTimetableReady',event=>{
@@ -136,6 +137,7 @@ async function run(engine){
   assert.equal((await get()).campus.error,'')
   await p.reload()
   await wait(()=>!!window.gkSyncReport)
+  await F.enterDomTable(p,false)
   await p.evaluate(()=>moveWeek(7))
   const old=db.campus.sheets[F.term].courseAt
   await p.waitForTimeout(1200)
@@ -175,6 +177,7 @@ async function run(engine){
   const initial=calls.filter(x=>x==='start').length
   await p.reload()
   await wait(()=>window.gkReady)
+  await F.enterDomTable(p,false)
   await p.evaluate(()=>{window.gkSyncResume();window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('offline'));window.dispatchEvent(new Event('online'))})
   await p.waitForTimeout(1200)
   assert.equal(calls.filter(x=>x==='start').length,initial,'no automatic timetable sync')

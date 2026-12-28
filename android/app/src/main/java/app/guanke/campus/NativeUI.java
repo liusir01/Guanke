@@ -25,7 +25,7 @@ final class NativeUI extends FrameLayout {
     final float density;
     final int[] accents={0xff367bf5,0xff079d83,0xffed793a,0xff8763e9,0xffe35580,0xff008cb1,0xff599124,0xffae7511};
     final int[] washes={0xffe4efff,0xffdef5ee,0xffffeddf,0xffefe9fc,0xffffe8ee,0xffe1f5fb,0xffedf6e3,0xfffff3d8};
-    final String[] tabs={"table","agenda","school","me"};
+    final String[] tabs={"agenda","table","school","me"};
     final Interpolator settle=new PathInterpolator(.18f,.82f,.22f,1);
     final Interpolator smooth=new PathInterpolator(.2f,.8f,.25f,1);
     final GlassBar bar;
@@ -36,7 +36,7 @@ final class NativeUI extends FrameLayout {
     final GlassPage pageHost;
     private JSONObject last;
     private View content,mask,sheet;
-    Bitmap sheetImage;
+    Bitmap sheetImage,buttonImage;
     private AgendaPane agenda;
     private String lastView="",lastSection="";
     private int lastDate;
@@ -159,10 +159,28 @@ final class NativeUI extends FrameLayout {
         v.setFocusable(true);
         v.setOnTouchListener((view,e)->{
             int type=e.getActionMasked();
-            if(motion()&&(type==MotionEvent.ACTION_DOWN||type==MotionEvent.ACTION_UP||type==MotionEvent.ACTION_CANCEL)){
-                boolean down=type==MotionEvent.ACTION_DOWN;
-                boolean lens=view.getBackground() instanceof GlassMaterial.Shell&&view.getHeight()<=dp(55)&&view.getWidth()<=dp(132);
-                float scale=down?(lens?1.068f:.969f):1f;
+            if(!motion())return false;
+            boolean down=type==MotionEvent.ACTION_DOWN,tracking=type==MotionEvent.ACTION_MOVE;
+            if(!down&&!tracking&&type!=MotionEvent.ACTION_UP&&type!=MotionEvent.ACTION_CANCEL)return false;
+            float w=view.getWidth(),h=view.getHeight();
+            boolean lens=view.getBackground() instanceof GlassMaterial.Shell&&h>0&&h<=dp(55)&&w>0&&w<=dp(164);
+            if(lens){
+                // Keep the label and the refracting button on the same layer.
+                float tx=0,ty=0,sx=1,sy=1;
+                if(down||tracking){
+                    float x=e.getX()-.5f*w,y=e.getY()-.5f*h;
+                    float minor=Math.min(w,h),major=Math.max(w,h),norm=Math.max(1f,(float)Math.hypot(x,y));
+                    tx=minor*(float)Math.tanh(.05f*x/minor);
+                    ty=minor*(float)Math.tanh(.05f*y/minor);
+                    float grow=4*density/h;
+                    sx+=grow*(1f+Math.min(1,w/h)*Math.min(.65f,x*x/(norm*major)));
+                    sy+=grow*(1f+Math.min(1,h/w)*Math.min(.65f,y*y/(norm*major)));
+                    view.drawableHotspotChanged(e.getX(),e.getY());
+                }
+                view.animate().translationX(tx).translationY(ty).scaleX(sx).scaleY(sy)
+                        .setDuration(tracking?65:down?120:285).setInterpolator(down||tracking?settle:new OvershootInterpolator(.6f)).start();
+            }else if(!tracking){
+                float scale=down?.969f:1f;
                 view.animate().scaleX(scale).scaleY(scale).setDuration(down?84:235).setInterpolator(down?smooth:new OvershootInterpolator(.85f)).start();
             }
             return false;
@@ -235,10 +253,17 @@ final class NativeUI extends FrameLayout {
         if(waiting!=null){removeView(waiting);waiting=null;}
         boolean changedTheme=dark!=model.optBoolean("dark");
         if(changedTheme)colors(!dark);
-        String tab=model.optString("tab","table");
+        String tab=model.optString("tab","agenda");
         JSONObject modal=model.optJSONObject("modal");
+        JSONObject home=model.optJSONObject("home");
         String id=tab+"|"+model.optString("title")+"|"+model.optString("sub")+"|"+model.optString("action")
             +"|"+model.optString("actionLabel")+"|"+model.optString("week")+"|"+model.optString("rows");
+        if(tab.equals("agenda")&&home!=null){
+            // A minute tick must not replace the list or interrupt a scroll.
+            id="agenda|"+home.optBoolean("expanded")+"|"+model.optString("action")+"|"+model.optString("actionLabel")
+                +"|"+(home.optBoolean("expanded")?model.optString("rows"):"");
+            if(agenda!=null&&!changedTheme&&id.equals(signature))agenda.refresh(home);
+        }
         if(!changedTheme&&!id.equals(signature)&&updateInspector(before,model))signature=id;
         if(!id.equals(signature)||changedTheme){
             int prev=Arrays.asList(tabs).indexOf(active),now=Arrays.asList(tabs).indexOf(tab);
@@ -295,9 +320,16 @@ final class NativeUI extends FrameLayout {
     private View mainPage(JSONObject model){
         boolean firstInspector=inspector==null;
         weekPager=null;inspector=null;dailyRows=null;
-        LinearLayout outer=column();String tab=model.optString("tab");int inset=dp(getWidth()>dp(680)?22:15);
+        LinearLayout outer=column();String tab=model.optString("tab","agenda");int inset=dp(getWidth()>dp(680)?22:15);
         JSONObject wk=model.optJSONObject("week");
         boolean high=landscapeTablet(),split=high&&wk!=null&&!wk.optBoolean("daily");
+        if(tab.equals("agenda")){
+            mainScroll=null;
+            agenda=new AgendaPane(this,model,inset,bottomSafe+dp(high?16:96),agenda);
+            FrameLayout centered=new FrameLayout(host);
+            centered.addView(agenda,new FrameLayout.LayoutParams(AgendaPane.pageWidth(this),-1,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+            return centered;
+        }
         boolean narrow=safeWidth()<dp(365);
         LinearLayout top=row();top.setPadding(inset,dp(high?13:5),inset,dp(high?13:3));
         String title=model.optString("title");
@@ -343,21 +375,14 @@ final class NativeUI extends FrameLayout {
             ImageView more=roundControl("settings-2","tableMenu","更多课表操作",22);
             more.setColorFilter(ink);addSpace(top,more,6);
         }else if(!model.optString("action").isEmpty()){
-            String fallback=tab.equals("school")?"教务系统":tab.equals("agenda")?"添加日程":"设置";
+            String fallback=tab.equals("school")?"教务系统":"设置";
             TextView b=pill(model.optString("actionLabel",fallback),model.optString("action"),false);
             b.setMaxWidth(Math.max(dp(106),safeWidth()/2));b.setMinHeight(dp(44));
             String action=model.optString("action");
-            String glyph=action.equals("allServices")?"search":tab.equals("agenda")?"plus":model.optString("glyph","settings-2");
+            String glyph=action.equals("allServices")?"search":model.optString("glyph","settings-2");
             Glyph.prefix(b,glyph,dp(17),dp(6));top.addView(b);
         }
         outer.addView(top,lp(-1,-2));
-        if(tab.equals("agenda")){
-            mainScroll=null;
-            agenda=new AgendaPane(this,model,inset,bottomSafe+dp(high?16:82),agenda);
-            FrameLayout centered=new FrameLayout(host);
-            centered.addView(agenda,new FrameLayout.LayoutParams(Math.min(dp(820),safeWidth()),-1,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
-            outer.addView(centered,new LinearLayout.LayoutParams(-1,0,1));return outer;
-        }
         mainScroll=new ScrollView(host);mainScroll.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);mainScroll.setVerticalScrollBarEnabled(false);
         mainScroll.setClipToPadding(false);mainScroll.setOnScrollChangeListener((v,x,y,px,py)->bar.requestSample());
         LinearLayout page=column();int gutter=wk!=null?dp(getWidth()>dp(680)?18:8):inset;
@@ -907,7 +932,7 @@ final class NativeUI extends FrameLayout {
         if(android.os.Build.VERSION.SDK_INT>=31)SheetBlur.set(pageHost,0);
         final View old=sheet,shade=mask;
         studyRows.clear();
-        sheet=null;sheetImage=null;mask=null;panelKey="";panelSignature="";sheetScroll=null;body=null;
+        sheet=null;sheetImage=buttonImage=null;mask=null;panelKey="";panelSignature="";sheetScroll=null;body=null;
         bar.animate().cancel();bar.setVisibility(VISIBLE);bar.animate().alpha(1f).translationY(0).setDuration(motion()?260:0).setInterpolator(settle).start();
         old.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);shade.setOnClickListener(null);
         if(motion()){
@@ -927,9 +952,9 @@ final class NativeUI extends FrameLayout {
     }
     @Override protected void onSizeChanged(int w,int h,int ow,int oh){
         super.onSizeChanged(w,h,ow,oh);
-        if(w!=ow||h!=oh&&keyboard==0)sheetImage=null;
+        if(w!=ow||h!=oh&&keyboard==0)sheetImage=buttonImage=null;
         if(w>0&&(w!=ow||h!=oh))positionBar();
         if(last!=null&&w>0&&(w!=ow||h!=oh&&sheet==null)){signature="";panelSignature="";post(()->{if(!destroyed)apply(last);});}
     }
-    void dispose(){destroyed=true;studyRows.clear();bar.release();last=null;sheetImage=null;}
+    void dispose(){destroyed=true;studyRows.clear();bar.release();last=null;sheetImage=buttonImage=null;}
 }

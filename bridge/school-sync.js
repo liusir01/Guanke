@@ -181,7 +181,8 @@
   if(hash.length>410000)return {type:'invalid'}
   if(mem.used===hash)return wait
   if(mem.previous!==hash){mem.previous=hash;mem.stableAt=Date.now()}
-  if(Date.now()-mem.stableAt<175)return {type:'wait',after:180}
+  const remaining=175-(Date.now()-mem.stableAt)
+  if(remaining>0)return {type:'wait',after:remaining+5}
   if(!next&&total!=null&&+total!==Number(options.seen||0)+rows.length)return {type:'incomplete'}
   if(!next&&total==null&&pagers.some(p=>/下一页/.test(label(p))&&!p.querySelector('.disabled,.layui-disabled,.is-disabled,[disabled],[aria-disabled=true]')))return {type:'incomplete'}
   if(next){
@@ -308,7 +309,7 @@ function courseSearch(doc,mem,container){
  if(container){
   if(!mem.tab){
    const tab=find(doc,'li, [role=tab]').filter(t=>label(t)==='课程课表查询')
-   if(tab.length===1&&click(tab[0]))mem.tab=true
+   if(tab.length===1&&click(tab[0])){mem.tab=true;return {type:'wait',after:70}}
   }
   return wait
  }
@@ -317,14 +318,16 @@ function courseSearch(doc,mem,container){
  if(!visible(input)){
   if(!mem.open){
    const expand=find(doc,'button').filter(b=>label(b).replace(/[\uE000-\uF8FF]/g,'')==='展开')
-   if(expand.length===1&&click(expand[0]))mem.open=true
+   if(expand.length===1&&click(expand[0])){mem.open=true;return {type:'wait',after:70}}
   }
   return wait
  }
  if(input.disabled||input.readOnly||input.type!=='text')return {type:'invalid'}
  input.value=needle
  for(const event of ['input','change'])input.dispatchEvent(new doc.defaultView.Event(event,{bubbles:true}))
- if(query(doc)){mem.queried=Date.now();return wait}
+ // studyTable cannot accept a catalogue response in the first 600 ms.
+ // Skip the otherwise guaranteed no-op poll, keeping the full check below.
+ if(query(doc)){mem.queried=Date.now();return {type:'wait',after:605}}
  return {type:'invalid'}
 }
 function teachingCalendar(doc,mem){

@@ -139,18 +139,27 @@ static NSDictionary *GKReleaseMetadata(NSData *body){
     NSArray *assets=item[@"assets"];
     if(!GKReleaseVersion(v)||![assets isKindOfClass:[NSArray class]])return nil;
     NSString *file=GKReleaseFile(v);
-    BOOL found=NO;
+    NSMutableArray *verifiedAssets=[NSMutableArray array];
     for(NSUInteger i=0;i<assets.count;i++){
         NSDictionary *entry=assets[i];
         if(![entry isKindOfClass:[NSDictionary class]])return nil;
         if(![str(entry[@"name"]) isEqualToString:file]||![str(entry[@"state"]) isEqualToString:@"uploaded"])continue;
         NSString *digest=str(entry[@"digest"]);
-        if(found||![str(entry[@"browser_download_url"]) isEqualToString:GKReleaseURL(v)]||
+        if(verifiedAssets.count||![str(entry[@"browser_download_url"]) isEqualToString:GKReleaseURL(v)]||
            !GKReleaseSize(GKReleaseNumber(entry[@"size"]))||![digest hasPrefix:@"sha256:"]||
            !GKReleaseHash([digest substringFromIndex:7]))return nil;
-        found=YES;
+        NSMutableDictionary *asset=[@{@"name":file,@"state":@"uploaded",@"size":entry[@"size"],
+            @"digest":digest,@"browser_download_url":GKReleaseURL(v)} mutableCopy];
+        if(GKReleaseNumber(entry[@"id"]))asset[@"id"]=entry[@"id"];
+        [verifiedAssets addObject:asset];
     }
-    return item;
+    NSMutableDictionary *clean=[@{@"tag_name":tag,@"draft":@NO,@"prerelease":@NO,@"assets":verifiedAssets} mutableCopy];
+    if(GKReleaseNumber(item[@"id"]))clean[@"id"]=item[@"id"];
+    NSString *published=str(item[@"published_at"]);
+    if(published.length&&published.length<=40)clean[@"published_at"]=published;
+    id notes=item[@"body"];
+    if([notes isKindOfClass:[NSString class]]&&[notes length]<=12000)clean[@"body"]=notes;
+    return clean;
 }
 
 typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
@@ -534,8 +543,13 @@ typedef void (^GKReleaseReply)(NSDictionary *,NSData *);
     NSURL *u=[self dataFile];
     NSString *snapshot=u?[NSString stringWithContentsOfFile:u.path encoding:NSUTF8StringEncoding error:0]:nil;
     if(snapshot.length>5000000)snapshot=nil;
+    NSString *engine=str(GKEmbeddedModel()[@"engine"]);
+#if TARGET_OS_SIMULATOR
+    if([NSProcessInfo.processInfo.environment[@"GUANKE_SMOKE"] isEqualToString:@"1"]&&!snapshot.length)
+        engine=[self gkSmokeEngine:engine];
+#endif
     // Pass the snapshot as data. It must never become executable code.
-    NSString *code=[NSString stringWithFormat:@"window.gkBootSnapshot=%@[0];\n%@",json(@[snapshot?:@""]),str(GKEmbeddedModel()[@"engine"])];
+    NSString *code=[NSString stringWithFormat:@"window.gkBootSnapshot=%@[0];\n%@",json(@[snapshot?:@""]),engine];
     [self.local evaluateJavaScript:code completionHandler:^(id ok,NSError *e){
         if(generation!=self.bootGeneration||nav!=self.localNavigation)return;
         if(!e&&[ok boolValue]){

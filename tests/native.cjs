@@ -20,7 +20,8 @@ async function check(engine){
    else window.GuankeDevice={save:(name,data)=>window.saves.push({name,data}),sync,layout,release,outline:x=>window.outlines.push(JSON.parse(x)),school(){},campusPage:x=>window.campus.push(x),theme(){},preview(){}}
   },ios)
   await page.goto(home)
-  await page.waitForFunction(()=>window.view,null,{timeout:8000})
+  const enterTable=demo=>require('./fixtures.cjs').enterTable(page,'view',demo)
+  await enterTable(true)
   const all=rows=>(rows||[]).flatMap(r=>[r,...all(r.choices)])
   const buttons=rows=>all(rows).filter(r=>r.action)
   const state=async()=>{const v=await page.evaluate(()=>window.view);assert.equal(!!v.fault,false,issues.join(' '));for(const item of buttons([...v.rows,...(v.modal?.rows||[])]))assert.ok(item.glyph&&item.symbol,'missing icons for '+item.action);return v}
@@ -42,7 +43,7 @@ async function check(engine){
   assert.equal(await page.evaluate(()=>window.calls.length),0)
   assert.equal((await tap('dismissWelcome')).week.welcome,false)
   await page.reload()
-  await page.waitForFunction(()=>window.view,null,{timeout:8000})
+  await enterTable(true)
   assert.equal((await state()).week.welcome,false)
   const profile=await tap('tab:me')
   assert.equal(buttons(profile.rows).filter(x=>x.action==='campusLinks').length,1)
@@ -237,21 +238,42 @@ async function check(engine){
    assert.equal(m.tab,name)
    if(name==='school')assert.ok(m.rows.some(row=>row.choices?.some(x=>x.action==='study:grade')))
    if(name==='agenda'){
+    assert.equal(m.home.expanded,false)
+    assert.equal(m.home.demo,true)
+    assert.deepEqual(m.home.timeline,[])
+    // The dashboard must not use the demo timetable. Instead, place an
+    // actual synthetic term in memory for the paging/detail scenario.
+    await page.evaluate(()=>{
+     window.savedAgenda={t,items,demo}
+     const term=K.blank()
+     term.start=K.plus(K.monday(today()),7);term.count=12
+     term.courses=Array.from({length:5},(_,i)=>({
+      id:uid(),name:'分页课程'+i,day:i+1,first:1,last:2,room:'测试教室',teacher:'',color:i,
+      weeks:Array.from({length:term.count},(_,j)=>j+1),note:'',bell:'auto'
+     }))
+     t=term;items=K.slots(t);demo=false;render()
+    })
+    const plans=await tap('homePlans')
+    assert.equal(plans.home.expanded,true)
+    assert.equal(plans.filter,'courses')
     for(const key of ['exams','tasks','courses','plans','courses']){
      const screen=await tap('filter:'+key)
      assert.equal(screen.filter,key)
-     assert.equal(screen.rows[0].choices.filter(x=>x.on).length,1)
+     const filters=screen.rows.find(r=>r.choices?.some(x=>x.action==='filter:courses'))
+     assert.deepEqual(filters.choices.filter(x=>x.on).map(x=>x.action),['filter:'+key])
      if(key==='courses'){
       const slots=screen.rows.filter(x=>x.type==='agendaSlot')
       assert.ok(slots.length>0&&slots.every(x=>x.begin&&x.end&&x.date))
       const next=await tap('agendaMore')
       const after=next.rows.filter(x=>x.type==='agendaSlot')
-      assert.ok(after.length>=slots.length)
+      assert.equal(after.length,60)
+      assert.ok(after.length>slots.length)
       assert.deepEqual(after.slice(0,slots.length),slots)
       assert.ok((await tap(after[0].action)).modal.rows.some(x=>x.type==='classHero'))
       assert.equal((await close()).filter,key)
      }
     }
+    await page.evaluate(()=>{({t,items,demo}=window.savedAgenda);delete window.savedAgenda;render()})
    }
   }
   // A ruled export must keep both the dates and the time gutter clear.
@@ -345,7 +367,7 @@ async function check(engine){
   m=await tap('nativeSubmit')
   assert.ok(m.week.daily&&m.rows.some(x=>x.title==='自习安排'&&x.sub.includes('16:20')&&x.sub.includes('17:10')))
   await page.reload()
-  await page.waitForFunction(()=>window.view?.week,null,{timeout:9000})
+  await enterTable(false)
   assert.equal((await state()).week.demo,false)
   assert.equal(await page.evaluate(()=>t.events[0].name),'自习安排')
   assert.equal(await page.evaluate(()=>t.courses[0].name),'交互测试课')
@@ -382,6 +404,64 @@ async function check(engine){
   await page.evaluate(()=>gkRelease(JSON.stringify({id:window.requests.at(-1).id,type:'timeout'})))
   await page.waitForFunction(()=>window.view.modal?.rows.some(r=>r.title==='检查超时'),null,{timeout:5100})
   assert.ok((await state()).modal.rows.some(r=>r.action==='versionCheck'))
+  // Drive the actual rows returned to both hosts. All release commands stop at
+  // the recording bridge above, including opening the release page and downloads.
+  const retry=(await state()).modal.rows.find(r=>r.action==='versionCheck')
+  assert.equal(retry.value,'重新检查')
+  assert.ok((await tap(retry.action)).modal.rows.some(r=>r.type==='loading'))
+  const checkJob=await page.evaluate(()=>window.requests.at(-1))
+  assert.equal(checkJob.cmd,'check')
+  const newer=version.replace(/\d+$/,n=>String(Number(n)+1))
+  const assets=['android.apk','ios-unsigned.ipa'].map((ext,i)=>{
+   const name='Guanke-'+newer+'-'+ext
+   return {id:910+i,name,state:'uploaded',size:1048576*(i+1),digest:'sha256:'+(i?'b':'a').repeat(64),
+    browser_download_url:'https://github.com/spark-official701/Guanke/releases/download/v'+newer+'/'+name}
+  })
+  const body='## 本次更新\n- 新增横屏课表\n- 改进[考试提醒](https://example.invalid/help)\n## 安装说明\n- 安装前先备份'
+  const reply={id:checkJob.id,type:'metadata',origin:ios?'github':'gitee',release:{tag_name:'v'+newer,draft:false,prerelease:false,body,assets}}
+  await page.evaluate(data=>gkRelease(data),ios?JSON.stringify(reply):reply)
+  const update=(await state()).modal
+  assert.equal(update.title,'应用更新')
+  const metric=update.rows.find(r=>r.type==='metric')
+  assert.equal(metric.title,'发现新版本 '+newer)
+  assert.equal(metric.value,ios?'2.00 MB':'1.00 MB')
+  const notes=update.rows.find(r=>r.type==='note'&&r.title==='更新日志')
+  assert.equal(notes.sub,'• 新增横屏课表\n• 改进考试提醒')
+  assert.ok(!notes.action&&notes.glyph&&notes.symbol)
+  assert.equal(update.rows.some(r=>r.title==='下载后请自行签名安装。'),ios)
+  const refresh=update.rows.find(r=>r.action==='versionCheck')
+  assert.equal(refresh.value,'立即检查');assert.ok(refresh.title.endsWith(ios?'GitHub':'Gitee'))
+  const controls=update.rows.find(r=>r.type==='actions').choices
+  assert.deepEqual(controls.map(r=>[r.title,r.action]),[['稍后','close'],[ios?'下载未签名 IPA':'下载并安装','versionDownload']])
+  const tools=update.rows.find(r=>r.type==='tools').choices
+  assert.deepEqual(tools.map(r=>[r.title,r.action]),[['校验信息','versionHash'],['发布页','versions']])
+  const later=await tap(controls[0].action)
+  assert.equal(later.modal,null)
+  const reopen=buttons(later.rows).find(r=>r.action==='version')
+  assert.ok(reopen.sub.includes('发现新版本 '+newer))
+  assert.ok((await tap(reopen.action)).modal.rows.some(r=>r.sub===notes.sub))
+  assert.ok(await page.evaluate(()=>window.requests.every(r=>r.cmd==='check')))
+  const digest=(await tap(tools[0].action)).modal
+  const target=assets[ios?1:0],hash=target.digest.slice(7)
+  assert.equal(digest.title,'校验信息')
+  assert.ok(digest.rows.some(r=>r.title==='SHA-256')&&digest.rows.some(r=>r.title===hash))
+  const back=buttons(digest.rows).find(r=>r.title==='返回应用更新')
+  assert.ok((await tap(back.action)).modal.rows.some(r=>r.sub===notes.sub))
+  await tap(tools[1].action)
+  assert.deepEqual(await page.evaluate(()=>window.requests.at(-1)),{cmd:'releases'})
+  const downloading=(await tap(controls[1].action)).modal
+  assert.ok(downloading.rows.some(r=>r.type==='loading'&&r.title==='正在下载并校验…'))
+  const job=await page.evaluate(()=>window.requests.at(-1))
+  assert.deepEqual(job,{cmd:'download',id:checkJob.id+1,v:newer,size:target.size,hash,assetId:target.id})
+  await page.evaluate(id=>gkRelease({id,type:'verify'}),job.id)
+  const failed=(await state()).modal.rows
+  assert.ok(failed.some(r=>r.type==='warning'&&r.title==='安装包校验失败，请重新下载。'))
+  await tap(buttons(failed).find(r=>r.action==='versionDownload').action)
+  const second=await page.evaluate(()=>window.requests.at(-1))
+  assert.deepEqual(second,{...job,id:job.id+1})
+  await page.evaluate(id=>gkRelease({id,type:'ready'}),second.id)
+  const prompt=ios?'请在分享菜单中保存或打开 IPA。':'请在系统提示中确认安装。'
+  assert.ok((await state()).modal.rows.some(r=>r.type==='note'&&r.title===prompt))
   await close()
   await tap('tab:table')
   await tap('syncMain')
@@ -432,12 +512,12 @@ async function check(engine){
   assert.deepEqual(afterCalendar.courses.map(x=>[x.day,x.first,x.flag]),[[6,1,'补课']])
   const count=await page.evaluate(()=>window.calls.filter(c=>c.cmd==='start').length)
   await page.reload()
-  await page.waitForFunction(()=>window.view?.week)
+  await enterTable(false)
   assert.equal((await tap('week:6')).week.boards[1].days[5].badge,'补')
   assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.cmd==='start').length),0)
   assert.equal(count,3)
   assert.deepEqual(issues,[])
-  console.log('PASS',engine,'native timetable, time pairs, adjacent week, panels, four tabs, update status and retry, manual sync and protected login return')
+  console.log('PASS',engine,'native timetable, time pairs, adjacent week, panels, four tabs, update status and retry, release notes, installer verification, manual sync and protected login return')
  }catch(e){console.error('bridge issues',issues);throw e}finally{await browser.close()}
 }
 ;(async()=>{for(const name of ['chromium','webkit'])await check(name)})().catch(e=>{console.error(e);process.exitCode=1})

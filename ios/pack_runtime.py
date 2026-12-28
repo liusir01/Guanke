@@ -19,7 +19,7 @@ def resources(root=ROOT):
                        (web / 'index.html').read_text('utf-8'))
     if len(names) != len(set(names)) or names[-2:] != ['native.js', 'app.js']:
         raise ValueError('Review script order')
-    if not {'core.js', 'planner.js', 'outline-data.js', 'symbols.js'} <= set(names):
+    if not {'core.js', 'planner.js', 'outline-data.js', 'dashboard.js', 'symbols.js'} <= set(names):
         raise ValueError('Missing model')
     code = ["(function(){'use strict';window.gkEmbedded=true;"]
     for i, name in enumerate(names, 1):

@@ -48,8 +48,24 @@ final class RotationTests: XCTestCase {
                               timeout:8) == .completed
     }
 
-    func testNotificationDelivery() {
+    private func homeSchedule() -> XCUIElement {
+        let schedule = app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@", "完整课表")).firstMatch
+        XCTAssertTrue(schedule.waitForExistence(timeout:25), "Native home did not finish loading")
+        XCTAssertTrue(labeled("等待同步课表").waitForExistence(timeout:8), "Expected an empty home in this simulator")
+        XCTAssertFalse(labeled("此页暂时无法显示").exists)
+        return schedule
+    }
+
+    private func openSchedule() {
+        let button=homeSchedule()
+        if !button.isHittable { app.swipeUp() }
+        XCTAssertTrue(tappable(button), "Full schedule action not reachable")
+        button.tap()
         XCTAssertTrue(labeled("选择教学周，当前").waitForExistence(timeout:25), "Timetable did not finish loading")
+    }
+
+    func testNotificationDelivery() {
+        openSchedule()
         // iPad can present the same native tab in a top bar or a sidebar.
         let profile = app.descendants(matching:.any)
             .matching(NSPredicate(format:"label == %@", "我的")).firstMatch
@@ -146,6 +162,16 @@ final class RotationTests: XCTestCase {
     }
 
     func testRotateAndInspectSchedule() {
+        let full=homeSchedule()
+        XCTAssertTrue(frameIsWide(false), "Expected an upright home")
+        device.orientation = .landscapeLeft
+        XCTAssertTrue(frameIsWide(true), "Home did not rotate")
+        XCTAssertTrue(tappable(full), "Landscape home is missing the schedule action")
+        XCTAssertGreaterThan(full.frame.midX, app.frame.midX, "Expected today's timeline on the right")
+        save("Guanke-iPad-home-wide")
+        device.orientation = .portrait
+        XCTAssertTrue(frameIsWide(false), "Failed to restore upright home")
+        openSchedule()
         let sync = labeled("手动同步课表和调停课")
         XCTAssertTrue(sync.waitForExistence(timeout: 25), "Native timetable missing on iPad")
         XCTAssertTrue(frameIsWide(false), "Expected an upright launch")

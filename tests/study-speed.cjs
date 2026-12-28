@@ -44,12 +44,105 @@ async function fixture(t,engine){
   window.flushModel=()=>new Promise(resolve=>setTimeout(resolve,0))
  },ios)
  await p.goto(home)
- await p.waitForFunction(()=>window.model?.week)
+ await require('./fixtures.cjs').enterTable(p,'model')
  t.after(()=>assert.deepEqual(errors,[]))
  return p
 }
 
 for(const engine of ['chromium','webkit']){
+ test(engine+' · 首页只使用当前会话完整查询，试算、取消、过期和切换互相隔离',async t=>{
+  const p=await fixture(t,engine)
+  await p.evaluate(async()=>{
+   const check=(ok,label)=>{if(!ok)throw Error(label)}
+   const home=()=>GKStudyUI.homeSnapshot()
+   const empty=()=>home().gpa===null&&home().pointCredits===null&&home().gradeCount===0&&
+      home().earned===null&&home().required===null&&!home().exams.length
+   const now=clock
+   const schedule=GKNative.schedule,timeout=window.setTimeout
+   let notifications=0,expire
+   GKNative.schedule=()=>{notifications++;schedule()}
+   window.setTimeout=(fn,delay,...args)=>{
+    if(delay===900080)expire=fn
+    return timeout(fn,delay,...args)
+   }
+   check(empty()&&!starts.length,'empty state must not query')
+   tap('tab:school');tap('study:grade')
+   const mark=(code,points,credit,extra={})=>({name:'测试学分'+code,code,term:termCode,score:'80',points,credit,...extra})
+   send([mark('cancel','5','2')],{total:2,more:true})
+   const cancelled=current()
+   check(empty(),'preview is not a GPA')
+   tap('studyCancel');reply('study',{term:termCode,rows:[mark('late','4','2')],total:2,more:false},cancelled)
+   check(empty(),'discard cancelled replies')
+   tap('study:grade')
+   send([mark('A','4','3'),mark('B','0','1',{score:'0'}),mark('D','5','3')],{total:6,more:true})
+   check(empty(),'no first-page totals')
+   send([mark('D','4','3',{term:'2025-2026-2'}),mark('E','5','1',{attribute:'课外学分'}),mark('F','','3')],{total:6})
+   tap('gradePick')
+   const include=document.querySelector('[data-include="0"]')
+   include.checked=false;include.dispatchEvent(new Event('change',{bubbles:true}))
+   const graded=home(),startCount=starts.length
+   check(graded.gpa===3&&graded.pointCredits===4&&graded.gradeCount===2,'full grades with duplicates, missing points and zero')
+   check(Object.isFrozen(graded)&&!JSON.stringify(graded).includes('测试学分'),'no course rows')
+   for(let i=0;i<100;i++)check(home()===graded,'reuse summary')
+   check(starts.length===startCount,'snapshot must never request')
+   tap('close');tap('study:completion')
+   const group=(name,got,need)=>({name,got,need,left:'0',status:'',courses:[]})
+   send([group('基础','40','50'),group('交叉','40','50')])
+   check(home().earned===null&&home().required===null,'overlapping groups cannot be added')
+   tap('studyRefresh');send([group('基础','12','40'),group('合计','0','１４０．５')])
+   check(home().earned===0&&home().required===140.5,'official totals, including zero')
+   tap('close');tap('study:exam')
+   const exam={name:'合成考试',room:'甲教室',when:'2026-12-30 09:00 - 10:00',seat:'私密座位',remark:'备注不可传递'}
+   send([exam,{...exam,when:'待定'}])
+   tap('close');tap('study:inclass')
+   const inclass={...exam,week:'18',day:'三',periods:'1-2'}
+   send([inclass,{...inclass,name:'合成随堂考',when:'2026-12-29 8:00 - 9:00'}])
+   const report=home()
+   check(report.exams.length===2&&report.exams[0].begin==='08:00'&&report.exams[1].date==='2026-12-30','parsed ordered unique exams')
+   check(Object.keys(report.exams[0]).sort().join(',')==='begin,date,end,name,room,source'&&report.exams[0].source==='inclass'&&Object.keys(report.exams[1]).sort().join(',')==='begin,date,end,name,room','only the requested exam fields and the section for in-class exams')
+   check(Object.isFrozen(report.exams)&&report.exams.every(Object.isFrozen),'immutable exam summaries')
+   tap('close');await flushModel()
+   check(notifications>0,'publication on completed results')
+   const n=notifications
+   clock=now+900081
+   check(home().gpa===3&&home().earned===null&&!home().exams.length,'expiry before timer callback')
+   expire();await flushModel()
+   check(notifications===n+1,'coalesced expiry publication')
+   clock=now+3600001;check(empty(),'grade expires separately')
+   tap('study:grade');send([mark('zero','0','1',{score:'0'})]);tap('close')
+   check(home().gpa===0&&home().pointCredits===1,'real zero GPA')
+   const id=t.id;t.id='other';check(empty(),'term isolation');t.id=id
+   window.gkSchoolSession('interactive')
+   check(empty(),'cleared on login interaction')
+   tap('study:grade');send([mark('new','4','1')])
+   check(home().gpa===4,'fresh session')
+   tap('studyClear');check(empty(),'manual clear')
+   check(!/测试学分|合成考试|合成随堂考|私密座位/.test(JSON.stringify(localStorage)),'no disk writes')
+  })
+ })
+ test(engine+' · 查询首屏一次填入，搜索和同帧筛选只更新一次列表',async t=>{
+  const p=await fixture(t,engine)
+  const result=await p.evaluate(async()=>{
+   tap('tab:school');tap('study:classroom')
+   const sheet=document.querySelector('#sheet')
+   const observed=[]
+   const changes=new MutationObserver(records=>observed.push(...records))
+   changes.observe(sheet,{subtree:true,childList:true})
+   rooms(5)
+   const writes=()=>observed.splice(0).concat(changes.takeRecords()).filter(r=>r.target.id==='studyResults').length
+   const separate=writes(),filled=sheet.querySelector('#studyResults').textContent.includes('示例教室5')
+   const search=sheet.querySelector('#studySearch')
+   search.value='不存在的教室';search.dispatchEvent(new Event('input',{bubbles:true}))
+   const day=sheet.querySelector('[data-study=roomDay]')
+   day.value=day.value==='1'?'2':'1';day.dispatchEvent(new Event('change',{bubbles:true}))
+   const first=writes()
+   await new Promise(resolve=>requestAnimationFrame(resolve))
+   const extra=writes()
+   changes.disconnect()
+   return {separate,filled,first,extra,requests:starts.length}
+  })
+  assert.deepEqual(result,{separate:0,filled:true,first:1,extra:0,requests:1})
+ })
  test(engine+' · 重开、同周重复选择、学业对比返回和成绩分页',async t=>{
   const p=await fixture(t,engine)
   const report=await p.evaluate(async()=>{

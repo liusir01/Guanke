@@ -133,7 +133,7 @@ window.GKOutline=(()=>{
     ['资料类型',category[x.kind]+' · '+x.ext.toUpperCase()]
    ].filter(([,v])=>v).map(([title,value])=>({title,value}))},
    group([tool('查看文件','outlineFile:'+x.id),tool('学院官网','outlinePage:'+x.page,3)]),
-   note(x.kind==='p'?'这是授课计划，课程要求请以正式大纲为准。':x.kind==='a'?'学院大纲页的公开附件，请核对文件中的课程和班级。':'请核对适用的专业、学期和班级。','文件从学院官网下载。若已更换，请查看学院官网。')]
+   note(x.kind==='p'?'课程要求见正式教学大纲。':x.kind==='a'?'请核对附件中的课程和班级。':'请核对专业、学期和班级。','最新版本见学院官网。')]
   }
   if(schoolList)return [note('按学院查看最新公布的教学大纲','部分学院使用校内网盘或整包发布。'),
    {type:'commands',choices:data.departments.map(([,name],i)=>tool(name,'outlineSchool:'+i,i%6))}]
@@ -145,12 +145,12 @@ window.GKOutline=(()=>{
      ...tool(name,'outlineCourse:'+i,i%6),sub:hint({name},t,true)
     }))})
    }
-   out.push(note('查找其他课程','输入课名或关键词，也可以浏览各学院公开的教学大纲。'))
+   out.push(note('查找其他课程','输入课名或关键词，或按学院查找。'))
    return out
   }
   const hits=lookup(query,t)
   if(!hits.length){
-   out.push(note('未找到“'+query+'”的公开资料','试试较短的关键词，或从学院目录查找。'))
+   out.push(note('未找到“'+query+'”的公开资料','换个短关键词，或查看学院目录。'))
    return out
   }
   const topic=peTopic(query)
@@ -159,7 +159,7 @@ window.GKOutline=(()=>{
    const books=hits.filter(x=>x.general)
    for(const book of books){
     const same=book.term===code
-    out.push(heading(same?'本学期 · 公共体育':'其他学期 · 仅供参考'),
+    out.push(heading(same?'本学期 · 公共体育':'其他学期'),
      item(fileTitle(book),audience(book)+'\n'+season(book.term)+' · 教育学院','outlinePick:'+book.id,book.ext.toUpperCase()))
    }
    if(topic.unknown){
@@ -190,7 +190,7 @@ window.GKOutline=(()=>{
   const seen=new Map()
   let prior=false
   for(const x of hits.slice(0,limit)){
-   if(topic&&x.term!==code&&!prior){out.push(heading('其他学期 · 仅供参考'));prior=true}
+   if(topic&&x.term!==code&&!prior){out.push(heading('其他学期'));prior=true}
    const desc=audience(x)+'\n'+season(x.term)+' · '+category[x.kind]+' · '+data.departments[x.school][1]
    const key=x.name+desc+x.kind+x.ext
    const n=(seen.get(key)||0)+1;seen.set(key,n)

@@ -59,7 +59,7 @@ async function test(engine){
    if(ios)Object.defineProperty(window,'webkit',{value:{messageHandlers:{sync:{postMessage:sync},layout:{postMessage:layout},school:{postMessage:school},dock:{postMessage(){}}}}})
    else window.GuankeDevice={sync,layout,school,theme(){},preview(){}}
   },ios)
-  await p.goto(home);await p.waitForFunction(()=>window.ui?.week)
+  await p.goto(home);await require('./fixtures.cjs').enterTable(p,'ui')
   const model=async()=>p.evaluate(()=>window.ui)
   const flatten=rows=>rows.flatMap(r=>[r,...flatten(r.choices||[])])
   const nodes=async()=>{const m=await model();assert.ok(!m.fault);return flatten(m.modal?.rows||m.rows)}

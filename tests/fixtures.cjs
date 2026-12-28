@@ -54,4 +54,45 @@ const changes=(mode='two')=>doc(`
  </div>
  ${mode==='two'?`<div class="layui-laypage">共 2 条<button class="layui-laypage-next" onclick="document.getElementById('rows').innerHTML='${tr(changeB)}';this.disabled=true;this.className='layui-laypage-next layui-disabled'">下一页</button></div>`:mode==='partial'?'<div class="layui-laypage">共 2 条</div>':''}
  </div>`, '调停课查询')
-module.exports={base,course,home,term,doc,timetable,portal,changes,wrapper,detail,titles,coded,changeA,changeB}
+// Cold starts and reloads open the dashboard. Exercise the same native
+// command as the dock before running the existing timetable contracts.
+async function enterTable(page,key,demo=true){
+ const assert=require('node:assert/strict')
+ await page.waitForFunction(key=>!!window[key]?.tab,key,{polling:50,timeout:9000})
+ const initial=await page.evaluate(key=>window[key],key)
+ assert.ok(!initial.fault)
+ assert.equal(initial.tab,'agenda')
+ const h=initial.home
+ assert.ok(h&&h.greeting&&typeof h.term==='string'&&typeof h.weekLabel==='string')
+ assert.equal(h.demo,demo)
+ assert.equal(h.expanded,false)
+ assert.ok(h.hero?.state&&h.hero.action)
+ assert.deepEqual(h.metrics.map(m=>m.id),['today','exam','credits','gpa'])
+ assert.ok(h.metrics.every(m=>m.action&&m.glyph&&m.symbol))
+ assert.ok(Array.isArray(h.timeline))
+ assert.ok(!initial.rows.some(r=>r.type==='agendaSlot'||r.choices?.some(c=>c.action==='filter:courses')))
+ if(demo){
+  assert.equal(h.hero.state,'login')
+  assert.deepEqual(h.timeline,[])
+  assert.deepEqual(h.metrics.map(m=>m.value),['—','—','—','—'],'no invented courses, exams or grades')
+ }
+ await page.evaluate(()=>window.gkNativeEvent(['do','tab:table','']))
+ await page.waitForFunction(key=>window[key]?.tab==='table'&&!!window[key]?.week,key,{polling:50,timeout:9000})
+ assert.equal(await page.evaluate(key=>window[key].week.demo,key),demo)
+}
+// The WebKit wrapper forwards dock actions to gkNativeTab when the DOM
+// navigation is hidden. Ordinary web installs click the visible tab.
+async function enterDomTable(page,demo=true){
+ const assert=require('node:assert/strict')
+ const active=()=>page.locator('#tabs [aria-current="page"]').getAttribute('data-a')
+ assert.equal(await active(),'tab:agenda')
+ assert.equal(await page.locator('#main.tableScreen').count(),0)
+ assert.ok(await page.locator('#main [data-a="homePlans"]').isVisible())
+ if(demo)assert.ok(await page.locator('#main [data-a="syncNow"]').first().isVisible())
+ const table=page.locator('#tabs [data-a="tab:table"]')
+ if(await table.isVisible())await table.click()
+ else await page.evaluate(()=>window.gkNativeTab('table'))
+ assert.equal(await active(),'tab:table')
+ assert.ok(await page.locator('#main.tableScreen').isVisible())
+}
+module.exports={base,course,home,term,doc,timetable,portal,changes,wrapper,detail,titles,coded,changeA,changeB,enterTable,enterDomTable}

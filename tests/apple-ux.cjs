@@ -42,7 +42,7 @@ test('WebKit follows displayed controls from saved agenda → edit → confirm o
       }}})
     })
     await page.goto(home)
-    await page.waitForFunction(()=>window.model?.week)
+    await require('./fixtures.cjs').enterTable(page,'model')
     await page.evaluate(()=>{
       const term=K.blank()
       term.start='2026-08-31';term.count=18
@@ -82,10 +82,14 @@ test('WebKit follows displayed controls from saved agenda → edit → confirm o
       }
     })
     assert.deepEqual(afterRemoval,[true,true,false,false,'2026-09-12'])
-    const screen=await tap('tab:agenda')
-    assert.deepEqual(screen.rows[0].choices.map(x=>x.action),['filter:courses','filter:exams','filter:tasks','filter:plans'])
+    const dashboard=await tap('tab:agenda')
+    assert.equal(dashboard.home.expanded,false)
+    const screen=await tap('homePlans')
+    assert.equal(screen.home.expanded,true)
+    const filters=screen.rows.find(r=>r.choices?.some(x=>x.action==='filter:courses'))
+    assert.deepEqual(filters.choices.map(x=>x.action),['filter:courses','filter:exams','filter:tasks','filter:plans'])
     assert.equal(screen.filter,'courses')
-    await tap(screen.rows[0].choices[3].action)
+    await tap(filters.choices[3].action)
     assert.equal(state.actionLabel,'添加活动')
     assert.equal(buttons(state).some(x=>x.action===state.action),false)
     await tap(state.action)

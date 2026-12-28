@@ -27,6 +27,7 @@ for sdk in iphoneos iphonesimulator; do
     test -s "$app/Assets.car"
     cmp "$app/web/index.html" web/index.html
     cmp "$app/web/native.js" web/native.js
+    cmp "$app/web/dashboard.js" web/dashboard.js
     cmp "$app/web/outline-data.js" web/outline-data.js
     cmp "$app/web/outline.js" web/outline.js
     cmp "$app/bridge/school-sync.js" bridge/school-sync.js
@@ -35,6 +36,7 @@ for sdk in iphoneos iphonesimulator; do
         test ! -e "$app/_CodeSignature"
         if codesign -dv "$app" 2>/dev/null; then echo "Expected an unsigned device app"; exit 1; fi
         if strings "$app/Guanke" | grep GUANKE_SMOKE >/dev/null; then echo "Unexpected simulator probe"; exit 1; fi
+        if strings "$app/Guanke" | grep __gkSmokeTerm >/dev/null; then echo "Unexpected simulator dashboard fixture"; exit 1; fi
         python3 -B ios/package_ipa.py "$app" "$tmp/device.ipa"
         # Verify a real extraction via macOS tools independently of Python.
         python3 -B tests/check_ipa.py "$tmp/device.ipa"
@@ -126,7 +128,7 @@ PY
         done
         if [[ "$run" == relaunch ]]; then grep -q 'embedded memory' "$result"; else grep -q 'embedded shell' "$result"; fi
         mv "$result" "$tmp/$kind-$run.txt"
-        for view in weeks course agenda style alerts calendar free image; do
+        for view in welcome dashboard weeks course agenda style alerts calendar free image; do
             frame="$container/Documents/gk-$view.png"
             test -s "$frame"
             if [[ "$run" == fresh ]]; then
@@ -176,7 +178,7 @@ manifest=directory/'manifest.json'
 if manifest.exists():
     for test in json.loads(manifest.read_text()):
         for entry in test.get('attachments',[]):
-            name = re.match(r'^(Guanke-iPad-(?:rotated-weeks|rotated|upright|notifications))(?=[._ -]|$)', entry.get('suggestedHumanReadableName',''))
+            name = re.match(r'^(Guanke-iPad-(?:home-wide|rotated-weeks|rotated|upright|notifications))(?=[._ -]|$)', entry.get('suggestedHumanReadableName',''))
             src = directory / entry.get('exportedFileName','')
             if name and src.is_file() and src.parent==directory:
                 subprocess.run(['sips','-s','format','png','-Z','1350',str(src),'--out',str(out/(name[1]+'.png'))], check=True)
@@ -187,10 +189,11 @@ PY
         if [[ -d "$rotdata" ]]; then
             grep -qx 'received' "$rotdata/Documents/gk-delivery.txt"
             echo "XCUITest: preview and scheduled iPad notification received"
-            for view in wide weeks; do
+            for view in home wide weeks; do
                 frame="$rotdata/Documents/gk-window-$view.png"
                 if [[ -s "$frame" ]]; then cp "$frame" "$out/iPad-window-$view.png"; fi
             done
+            test -s "$out/Guanke-iPad-home-wide.png" || test -s "$out/iPad-window-home.png"
         else
             echo "Missing notification test container"; exit 1
         fi

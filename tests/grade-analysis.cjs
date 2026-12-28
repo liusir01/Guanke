@@ -98,7 +98,7 @@ for(const engine of ['chromium','webkit'])test(engine+' · 两端原生成绩筛
   }
  },ios)
  await p.goto(home)
- await p.waitForFunction(()=>window.ui?.week)
+ await require('./fixtures.cjs').enterTable(p,'ui')
  const tap=action=>p.evaluate(a=>emit('do',a),action)
  const model=()=>p.evaluate(()=>ui.modal.rows)
  const value=async label=>(await model()).filter(n=>n.type==='stats').flatMap(n=>n.choices).find(x=>x.title===label)?.value

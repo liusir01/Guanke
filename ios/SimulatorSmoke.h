@@ -28,7 +28,7 @@
         [self gkSmokeWrite:[@"failed offline boot: " stringByAppendingString:self.bootLabel.text?:@""]];
         return;
     }
-    if(!self.started || !self.nativeUI.ready || !self.nativeUI.weekNumber) {
+    if(!self.started || !self.nativeUI.ready || !self.nativeUI.homeReady) {
         [self performSelector:@selector(gkSmokeCheck) withObject:nil afterDelay:0.5];
         return;
     }
@@ -36,12 +36,91 @@
         [self gkSmokeWrite:@"failed native tab controller or Liquid Glass availability"];return;
     }
     UIView *view=self.nativeUI.controller.view;
-    BOOL shown=self.nativeUI.ready && self.nativeUI.weekNumber>0 && view.window && !view.hidden &&
+    BOOL shown=self.nativeUI.ready && self.nativeUI.homeReady && view.window && !view.hidden &&
         view.bounds.size.width>240 && self.local.bounds.size.width<2 && self.local.accessibilityElementsHidden;
-    if(!shown) { [self gkSmokeWrite:@"failed initial native timetable"];return; }
+    if(!shown) { [self gkSmokeWrite:@"failed initial native home"];return; }
     [self.local evaluateJavaScript:@"Boolean(window.gkReady && window.gkEmbedded && window.gkBootPart===99 && window.GKNative && !document.querySelector('#board,script[src]'))" completionHandler:^(id ok,NSError *error) {
         if(error || ![ok boolValue]) { [self gkSmokeWrite:@"failed local data bridge"]; return; }
-        [self.nativeUI smoke:@"tab:agenda"];
+        [self gkSmokeWelcome];
+    }];
+}
+- (NSString *)gkSmokeEngine:(NSString *)engine {
+    // pack_runtime.py encloses all app state in an IIFE. Install this fixed
+    // test hook immediately before its return, only in an empty simulator.
+    NSString *tail=@"window.gkBootPart=99;return Boolean(window.gkReady && window.GKNative);})()";
+    if(![engine hasSuffix:tail])return engine;
+    NSString *hook=@";(()=>{if(!demo||broken||db.terms.length||GKPlanner.active())return;"
+        "let fixture=null,phase='dashboard';"
+        "window.__gkSmokeTerm=step=>{"
+        "if(step!==phase||broken||db.terms.length||tab!=='agenda'||GKPlanner.active())return false;"
+        "if(step==='finish'){"
+        "if(t!==fixture||demo)return false;"
+        "selectData();lastPreview=items;fixture=null;delete window.__gkSmokeTerm;return demo&&!db.terms.length;}"
+        "if(!demo||t.title!=='课表示例')return false;"
+        "if(step==='restore'){selectData();phase='agenda';return demo&&!db.terms.length;}"
+        "if(step==='agenda'){"
+        "t=fixture;items=K.slots(t);lastPreview=items;demo=false;"
+        "w=K.week(t);d=K.day(K.now().date);phase='finish';return true;}"
+        "const stamp=K.now(),date=stamp.date,term=K.blank(date);"
+        "Object.assign(term,{title:t.title,start:t.start,count:t.count});"
+        "const wk=K.week(term,date),weekday=K.day(date);if(wk<1||wk>term.count)return null;"
+        "term.courses=[0,2,1,5].map(i=>({...t.courses[i],day:weekday,weeks:[wk]}));"
+        "const lessons=K.slots(term);"
+        "if(lessons.length!==4||lessons.some(x=>x.date!==date||x.conflict||!x.name))return null;"
+        "const home=GKDashboard.build({term,items:lessons,study:{},stamp,calendar:GKCalendar,sync:'同步'});"
+        "if(home.demo||home.expanded||home.metrics.length!==4||home.timeline.length!==4||"
+        "!['active','next','ended'].includes(home.hero.state)||home.timeline.some((x,i)=>"
+        "x.name!==lessons[i].name||x.begin!==lessons[i].begin||x.end!==lessons[i].end||!x.action))return null;"
+        "fixture=term;phase='restore';"
+        "return JSON.stringify({version:3,tab:'agenda',filter:'smokeToday',home,rows:[],theme:db.theme||'auto'});"
+        "};})();";
+    return [engine stringByReplacingCharactersInRange:NSMakeRange(engine.length-tail.length,0) withString:hook];
+}
+- (void)gkSmokeWelcome {
+    [self.local evaluateJavaScript:@"window.__gkSmokeTerm('dashboard')" completionHandler:^(id raw,NSError *error) {
+        if(error||![raw isKindOfClass:NSString.class]||!self.nativeUI.homeReady){
+            [self gkSmokeWrite:@"failed empty welcome or daily course projection"];return;
+        }
+        [self gkSmokeCapture:@"gk-welcome.png"];
+        [self.nativeUI apply:raw];
+        [self performSelector:@selector(gkSmokeDashboard:) withObject:raw afterDelay:0.95];
+    }];
+}
+- (void)gkSmokeDashboard:(NSString *)raw {
+    // A launch callback may have refreshed the welcome screen during layout.
+    if(raw&&![self.nativeUI.agendaSelection isEqualToString:@"smokeToday"]){
+        [self.nativeUI apply:raw];
+        [self performSelector:@selector(gkSmokeDashboard:) withObject:nil afterDelay:0.85];
+        return;
+    }
+    if(!self.nativeUI.homeReady||![self.nativeUI.agendaSelection isEqualToString:@"smokeToday"]||
+       self.inSync||self.site||self.nativeUI.panelTitle.length){
+        [self gkSmokeWrite:@"failed native dashboard"];return;
+    }
+    [self gkSmokeCapture:@"gk-dashboard.png"];
+    [self.local evaluateJavaScript:@"window.__gkSmokeTerm('restore')" completionHandler:^(id ok,NSError *error){
+        if(error||![ok boolValue]){[self gkSmokeWrite:@"failed restore after dashboard"];return;}
+        [self.nativeUI smoke:@"tab:table"];
+        [self performSelector:@selector(gkSmokeInitialTable) withObject:nil afterDelay:1.0];
+    }];
+}
+- (void)gkSmokeInitialTable {
+    if(!self.nativeUI.ready||self.nativeUI.weekNumber<=0||![self.nativeUI.currentTab isEqualToString:@"table"]||
+       ![self gkNativeTabsAvailable]||self.nativeUI.controller.view.hidden){
+        [self gkSmokeWrite:@"failed initial native timetable"];return;
+    }
+    [self.nativeUI smoke:@"tab:agenda"];
+    [self performSelector:@selector(gkSmokeExpandAgenda) withObject:nil afterDelay:0.95];
+}
+- (void)gkSmokeExpandAgenda {
+    if(!self.nativeUI.homeReady||self.nativeUI.agendaHasRows){
+        [self gkSmokeWrite:@"failed collapsed native agenda"];return;
+    }
+    // Production deliberately hides example courses here. Exercise the real
+    // filters with the same temporary term. lastPreview blocks widget export.
+    [self.local evaluateJavaScript:@"window.__gkSmokeTerm('agenda')" completionHandler:^(id ok,NSError *error){
+        if(error||![ok boolValue]){[self gkSmokeWrite:@"failed isolated agenda setup"];return;}
+        [self.nativeUI smoke:@"homePlans"];
         [self performSelector:@selector(gkSmokeAgenda:) withObject:@0 afterDelay:0.95];
     }];
 }
@@ -57,8 +136,11 @@
     }else{
         if(!self.nativeUI.agendaHasRows){[self gkSmokeWrite:@"failed native timeline"];return;}
         [self gkSmokeCapture:@"gk-agenda.png"];
-        [self.nativeUI smoke:@"tab:school"];
-        [self performSelector:@selector(gkSmokeAfterTap) withObject:nil afterDelay:0.95];
+        [self.local evaluateJavaScript:@"window.__gkSmokeTerm('finish')" completionHandler:^(id ok,NSError *error){
+            if(error||![ok boolValue]){[self gkSmokeWrite:@"failed restore after agenda"];return;}
+            [self.nativeUI smoke:@"tab:school"];
+            [self performSelector:@selector(gkSmokeAfterTap) withObject:nil afterDelay:0.95];
+        }];
     }
 }
 - (void)gkSmokeAfterTap {
@@ -110,6 +192,8 @@
        !self.nativeUI.ready||self.site||self.inSync||!self.view.window||self.view.bounds.size.width<=self.view.bounds.size.height)return;
     if([self.nativeUI.panelKind isEqualToString:@"weekPicker"]&&self.view.window.rootViewController.presentedViewController)
         [self gkSmokeCapture:@"gk-window-weeks.png"];
+    else if(self.nativeUI.homeReady&&!self.nativeUI.panelTitle.length)
+        [self gkSmokeCapture:@"gk-window-home.png"];
     else if(!self.nativeUI.panelTitle.length)
         [self gkSmokeCapture:@"gk-window-wide.png"];
 }

@@ -75,7 +75,7 @@ async function test(engine){
   }
   const card=async()=>panel.evaluate(()=>window.model3.modal)
   await panel.goto(pathToFileURL(path.join(home,'index.html')).href)
-  await panel.waitForFunction(()=>window.model3?.week)
+  await require('./fixtures.cjs').enterTable(panel,'model3')
   await panel.evaluate(()=>{
    const term=K.blank();term.id='fixture1';term.start='2026-08-31';term.count=20
    term.title='测试学期';db.terms=[term];db.current=term.id;save();selectData();render()

@@ -65,6 +65,7 @@ async function test(engine){
   const visibleText=()=>panel.locator('#studyResults').innerText()
   await panel.goto(pathToFileURL(path.join(home,'index.html')).href)
   await panel.waitForFunction(()=>window.gkReady)
+  await F.enterDomTable(panel)
   await panel.evaluate(()=>{
    const term=K.blank();term.id='fixture1';term.start='2026-08-31';term.count=20
    term.title='测试学期';db.terms=[term];db.current=term.id;save();selectData();render()

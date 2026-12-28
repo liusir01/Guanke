@@ -1,0 +1,280 @@
+package app.guanke.campus;
+
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.view.*;
+import android.widget.*;
+import org.json.*;
+
+/** The model owns all academic and clock decisions. No device-side timer. */
+final class HomePane extends LinearLayout {
+    final LinearLayout summary;
+    private final NativeUI ui;
+    private final int width;
+    private final float scale;
+    private final boolean narrow;
+    private final LinearLayout intro,focus,stats,day;
+    private TextView countdown,phaseBadge;
+    private LinearLayout statusLine;
+    private String introKey,focusKey,statsKey,dayKey;
+
+    HomePane(NativeUI ui,JSONObject screen,JSONObject data,int width,boolean split){
+        super(ui.host);
+        this.ui=ui;this.width=width;
+        scale=getResources().getConfiguration().fontScale;
+        narrow=width<dp(322)||scale>1.23f;
+        setOrientation(VERTICAL);
+        summary=ui.column();
+        if(!split)addView(summary,ui.lp(-1,-2));
+        intro=ui.column();focus=ui.column();stats=ui.column();day=ui.column();
+        ui.place(summary,intro,split?0:6);
+        ui.place(summary,focus,14);
+        ui.place(summary,stats,13);
+        ui.place(this,day,split?0:11);
+        ui.place(this,arrangements(screen,data.optBoolean("expanded")),14);
+        setPadding(0,0,0,dp(12));
+        refresh(data);
+    }
+
+    private int dp(float n){return ui.dp(n);}
+    private static String join(String a,String b){
+        return a.isEmpty()?b:b.isEmpty()?a:a+" · "+b;
+    }
+    private TextView text(String title,float size,int color,boolean bold){
+        return ui.label(title,size,color,bold,Gravity.START|Gravity.CENTER_VERTICAL);
+    }
+    private void side(LinearLayout parent,View view,int gap){
+        LinearLayout.LayoutParams lp=ui.lp(-2,-2);lp.leftMargin=dp(gap);parent.addView(view,lp);
+    }
+    private void replace(LinearLayout parent,View view){
+        parent.removeAllViews();
+        parent.addView(view,ui.lp(-1,-2));
+    }
+
+    // Do not detach the hero (or any other controls) for the usual minute tick.
+    void refresh(JSONObject data){
+        String key=data.optString("greeting")+"|"+data.optString("dateLabel")+"|"+data.optString("term")+"|"
+            +data.optString("weekLabel")+"|"+data.optString("sync")+"|"+data.optString("syncAction")+"|"+data.optBoolean("busy");
+        if(!key.equals(introKey)){introKey=key;replace(intro,heading(data));}
+        JSONObject hero=data.optJSONObject("hero");
+        if(hero==null)hero=new JSONObject();
+        key=hero.optString("state")+"|"+hero.optString("label")+"|"+hero.optString("name")+"|"
+            +hero.optString("teacher")+"|"+hero.optString("time")+"|"+hero.optString("room")+"|"
+            +hero.optString("campus")+"|"+hero.optString("action")+"|"+hero.optString("hint");
+        if(!key.equals(focusKey)){focusKey=key;replace(focus,heroCard(hero));}
+        String remaining=hero.optString("countdown");
+        if(!TextUtils.equals(countdown.getText(),remaining))countdown.setText(remaining);
+        countdown.setVisibility(remaining.isEmpty()?GONE:VISIBLE);
+        if(statusLine!=null&&phaseBadge!=null){
+            float required=countdown.getPaint().measureText(remaining)+phaseBadge.getPaint().measureText(phaseBadge.getText().toString())+dp(44);
+            boolean wrap=!remaining.isEmpty()&&required>width-dp(narrow?32:40);
+            statusLine.setOrientation(wrap?VERTICAL:HORIZONTAL);
+            int limit=width-dp(narrow?32:40);
+            if(phaseBadge.getMaxWidth()!=limit)phaseBadge.setMaxWidth(limit);
+            countdown.setGravity((wrap?Gravity.START:Gravity.END)|Gravity.CENTER_VERTICAL);
+            countdown.setPadding(wrap?0:dp(7),wrap?dp(8):0,0,0);
+            LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)countdown.getLayoutParams();
+            if(lp.width!=(wrap?-1:0))countdown.setLayoutParams(wrap?ui.lp(-1,-2):ui.flex(-2));
+        }
+        key=data.optString("metrics");
+        if(!key.equals(statsKey)){statsKey=key;replace(stats,metrics(data.optJSONArray("metrics")));}
+        key=data.optString("timeline")+"|"+data.optString("emptyTitle")+"|"+data.optString("emptySub");
+        if(!key.equals(dayKey)){dayKey=key;replace(day,today(data));}
+    }
+
+    private View heading(JSONObject data){
+        LinearLayout box=ui.column(),line=ui.row();
+        TextView greeting=text(data.optString("greeting"),narrow?22:24,ui.ink,true);
+        line.addView(greeting,ui.flex(-2));
+        String sync=data.optString("sync"),action=data.optString("syncAction");
+        String icon=data.optBoolean("busy")?"hourglass":"refresh-cw";
+        if(!action.isEmpty()){
+            if(!narrow&&!sync.isEmpty()&&sync.length()<=10){
+                TextView link=ui.pill(sync,action,false);
+                link.setTextSize(13);link.setMinHeight(dp(44));
+                Glyph.prefix(link,icon,dp(16),dp(6));side(line,link,6);
+            }else side(line,ui.roundControl(icon,action,sync.isEmpty()?"同步课表":sync,18),6);
+        }
+        side(line,ui.roundControl("settings-2","settings","设置",19),7);
+        box.addView(line,ui.lp(-1,-2));
+        String term=join(data.optString("term"),data.optString("weekLabel"));
+        String date=data.optString("dateLabel");
+        String dates=join(date,term);
+        if(!term.isEmpty()&&text("",13,ui.muted,false).getPaint().measureText(dates)>width)dates=date+"\n"+term;
+        if(!dates.isEmpty())ui.place(box,text(dates,13,ui.muted,false),3);
+        if(!sync.isEmpty()&&(narrow||sync.length()>10)){
+            TextView state=text(sync,13,ui.blue,true);
+            ui.place(box,state,5);
+        }
+        return box;
+    }
+
+    private View heroCard(JSONObject hero){
+        FrameLayout shell=new FrameLayout(ui.host);
+        int[] colors=ui.night()?new int[]{0xff14498e,0xff273e93,0xff473580}:new int[]{0xff1561ca,0xff2653c3,0xff5044b7};
+        GradientDrawable gradient=new GradientDrawable(GradientDrawable.Orientation.TL_BR,colors);
+        gradient.setCornerRadius(dp(26));shell.setBackground(gradient);shell.setClipToOutline(true);
+        ImageView dial=Glyph.icon(ui,"clock-3",0x18ffffff,154);
+        FrameLayout.LayoutParams edge=new FrameLayout.LayoutParams(dp(154),dp(154),Gravity.BOTTOM|Gravity.END);
+        edge.rightMargin=-dp(33);edge.bottomMargin=-dp(41);shell.addView(dial,edge);
+        LinearLayout copy=ui.column();ui.pad(copy,narrow?16:20,18);
+        LinearLayout status=ui.row();status.setBaselineAligned(false);statusLine=status;phaseBadge=null;
+        String label=hero.optString("label");
+        if(!label.isEmpty()){
+            TextView badge=text(label,13,Color.WHITE,true);
+            badge.setBackground(ui.round(0x2effffff,16,0));ui.pad(badge,10,5);
+            phaseBadge=badge;status.addView(badge,ui.lp(-2,-2));
+        }
+        countdown=ui.label("",14,Color.WHITE,true,Gravity.END|Gravity.CENTER_VERTICAL);
+        countdown.setFontFeatureSettings("tnum");countdown.setPadding(dp(7),0,0,0);
+        status.addView(countdown,ui.flex(-2));copy.addView(status,ui.lp(-1,-2));
+        String title=hero.optString("name");
+        if(!title.isEmpty())ui.place(copy,text(title,narrow?21:23,Color.WHITE,true),11);
+        String teacher=hero.optString("teacher"),time=hero.optString("time");
+        if(!teacher.isEmpty())heroLine(copy,"user-round",teacher,10);
+        if(!time.isEmpty())heroLine(copy,"clock",time,8);
+        String where=join(hero.optString("room"),hero.optString("campus"));
+        if(!where.isEmpty())heroLine(copy,"map-pin",where,8);
+        String hint=hero.optString("hint");
+        if(!hint.isEmpty())ui.place(copy,text(hint,14,0xfff2f7ff,false),9);
+        shell.addView(copy,new FrameLayout.LayoutParams(-1,-2));
+        ui.tap(shell,hero.optString("action"));
+        return shell;
+    }
+    private void heroLine(LinearLayout parent,String glyph,String value,int gap){
+        TextView line=text(value,14,0xfff4f8ff,false);
+        Glyph.prefix(line,glyph,dp(16),dp(7));line.setFontFeatureSettings("tnum");
+        ui.place(parent,line,gap);
+    }
+
+    private View metrics(JSONArray items){
+        LinearLayout grid=ui.column();
+        if(items==null||items.length()==0)return grid;
+        ui.surface(grid,24);ui.pad(grid,5,5);
+        int divider=NativeUI.alpha(ui.muted,ui.night()?42:27);
+        boolean stacked=scale>=1.55f||width<dp(275);
+        for(int i=0;i<items.length();i+=stacked?1:2){
+            if(i>0){
+                View rule=new View(ui.host);rule.setBackgroundColor(divider);
+                LinearLayout.LayoutParams lp=ui.lp(-1,Math.max(1,dp(.8f)));lp.leftMargin=lp.rightMargin=dp(11);grid.addView(rule,lp);
+            }
+            LinearLayout row=ui.row();row.setBaselineAligned(false);
+            row.addView(metric(items.optJSONObject(i)),ui.flex(-2));
+            if(!stacked&&i+1<items.length()){
+                View rule=new View(ui.host);rule.setBackgroundColor(divider);
+                LinearLayout.LayoutParams lp=ui.lp(Math.max(1,dp(.8f)),-1);lp.topMargin=lp.bottomMargin=dp(10);row.addView(rule,lp);
+                row.addView(metric(items.optJSONObject(i+1)),ui.flex(-2));
+            }
+            grid.addView(row,ui.lp(-1,-2));
+        }
+        return grid;
+    }
+    private View metric(JSONObject info){
+        LinearLayout box=ui.column();if(info==null)return box;
+        ui.pad(box,narrow?9:13,11);box.setGravity(Gravity.CENTER_VERTICAL);
+        int tone=info.optInt("tone"),accent=ui.front(tone);
+        LinearLayout label=ui.row();
+        ImageView icon=Glyph.icon(ui,info.optString("glyph"),accent,16);
+        icon.setBackground(ui.round(ui.pale(tone),9,0));ui.pad(icon,5,5);
+        LinearLayout.LayoutParams lp=ui.lp(dp(26),dp(26));lp.rightMargin=dp(7);label.addView(icon,lp);
+        label.addView(text(info.optString("title"),13,ui.muted,true),ui.flex(-2));box.addView(label,ui.lp(-1,-2));
+        TextView value=text(info.optString("value"),narrow?18:21,ui.ink,true);
+        value.setFontFeatureSettings("tnum");ui.place(box,value,5);
+        String detail=info.optString("detail");
+        if(!detail.isEmpty())ui.place(box,text(detail,12,ui.muted,false),3);
+        double progress=info.optDouble("progress",-1);
+        if(progress>=0){
+            float fraction=(float)Math.min(1,progress);
+            LinearLayout track=ui.row();track.setWeightSum(1);track.setBackground(ui.round(ui.pale(tone),3,0));
+            View fill=new View(ui.host);fill.setBackground(ui.round(ui.tint(tone),3,0));
+            track.addView(fill,new LinearLayout.LayoutParams(0,dp(4),fraction));
+            ui.place(box,track,7);
+        }
+        ui.tap(box,info.optString("action"));
+        return box;
+    }
+
+    private View today(JSONObject data){
+        LinearLayout box=ui.column(),heading=ui.row();
+        heading.addView(text("课程时间轴",18,ui.ink,true),ui.flex(-2));
+        TextView full=text("完整课表",14,ui.blue,true);
+        full.setMinHeight(dp(44));full.setMaxWidth(width/2);
+        full.setCompoundDrawablesRelative(null,null,Glyph.from(ui.host,"chevron-right",ui.blue,dp(16)),null);
+        full.setCompoundDrawablePadding(dp(3));ui.tap(full,"homeTable");side(heading,full,8);
+        box.addView(heading,ui.lp(-1,-2));
+        LinearLayout schedule=ui.column();ui.surface(schedule,24);ui.pad(schedule,narrow?12:16,6);
+        JSONArray timeline=data.optJSONArray("timeline");
+        if(timeline==null||timeline.length()==0){
+            LinearLayout empty=ui.row();ui.pad(empty,2,16);
+            ImageView icon=Glyph.icon(ui,"coffee",ui.blue,23);
+            ui.pad(icon,11,11);icon.setBackground(ui.round(ui.pale(0),16,0));
+            LinearLayout.LayoutParams lp=ui.lp(dp(46),dp(46));lp.rightMargin=dp(13);empty.addView(icon,lp);
+            empty.addView(ui.titleBlock(data.optString("emptyTitle"),data.optString("emptySub"),16),ui.flex(-2));
+            schedule.addView(empty,ui.lp(-1,-2));
+        }else for(int i=0;i<timeline.length();i++){
+            JSONObject course=timeline.optJSONObject(i);
+            if(course!=null)schedule.addView(courseRow(course,i==0,i==timeline.length()-1),ui.lp(-1,-2));
+        }
+        ui.place(box,schedule,4);
+        return box;
+    }
+
+    private View courseRow(JSONObject data,boolean first,boolean last){
+        LinearLayout row=ui.row();row.setBaselineAligned(false);
+        String state=data.optString("state");
+        boolean ended=state.equals("ended"),active=state.equals("active"),next=state.equals("next");
+        int color=active?ui.front(1):next?ui.blue:ui.muted;
+        int dot=ended?NativeUI.alpha(ui.muted,115):active?ui.tint(1):next?ui.tint(0):ui.tint(data.optInt("color"));
+        LinearLayout time=ui.column();time.setGravity(Gravity.CENTER);
+        TextView begin=text(data.optString("begin"),15,ended?ui.muted:ui.ink,true);
+        begin.setFontFeatureSettings("tnum");time.addView(begin,ui.lp(-2,-2));
+        TextView end=text(data.optString("end"),12,ui.muted,false);
+        end.setFontFeatureSettings("tnum");LinearLayout.LayoutParams when=ui.lp(-2,-2);when.topMargin=dp(4);time.addView(end,when);
+        row.addView(time,ui.lp(-2,-2));
+        LinearLayout rail=ui.column();rail.setGravity(Gravity.CENTER_HORIZONTAL);
+        int line=NativeUI.alpha(ui.muted,52);
+        View before=new View(ui.host),after=new View(ui.host),point=new View(ui.host);
+        before.setBackgroundColor(first?Color.TRANSPARENT:line);after.setBackgroundColor(last?Color.TRANSPARENT:line);
+        int stroke=Math.max(1,dp(1));
+        rail.addView(before,new LinearLayout.LayoutParams(stroke,0,1));
+        point.setBackground(ui.round(dot,6,0));rail.addView(point,ui.lp(dp(9),dp(9)));
+        rail.addView(after,new LinearLayout.LayoutParams(stroke,0,1));row.addView(rail,ui.lp(dp(narrow?24:31),-1));
+        LinearLayout copy=ui.column();ui.pad(copy,0,13);
+        copy.addView(text(data.optString("name"),16,ended?ui.muted:ui.ink,true),ui.lp(-1,-2));
+        String where=join(data.optString("room"),data.optString("campus"));
+        if(!where.isEmpty())ui.place(copy,text(where,13,ui.muted,false),4);
+        row.addView(copy,ui.flex(-2));
+        String status=data.optString("label");
+        if(data.optBoolean("changed")&&!status.contains("调")&&!status.contains("补"))status=join(status,"变动");
+        if(!status.isEmpty()){
+            TextView badge=text(status,12,color,true);
+            ui.pad(badge,7,4);badge.setBackground(ui.round(NativeUI.alpha(color,ui.night()?28:17),12,0));
+            if(narrow||status.length()>5){
+                LinearLayout.LayoutParams lp=ui.lp(-2,-2);lp.topMargin=dp(5);copy.addView(badge,lp);
+            }else side(row,badge,5);
+        }
+        ui.tap(row,data.optString("action"));return row;
+    }
+
+    private View arrangements(JSONObject screen,boolean expanded){
+        LinearLayout group=ui.row();group.setBaselineAligned(false);
+        TextView all=ui.pill(expanded?"收起安排":"全部安排","homePlans",false);
+        Glyph.prefix(all,expanded?"chevron-up":"chevron-down",dp(17),dp(5));
+        TextView add=ui.pill(expanded?screen.optString("actionLabel","添加安排"):"添加安排",
+            expanded?screen.optString("action","homeAdd"):"homeAdd",true);
+        Glyph.prefix(add,"plus",dp(17),dp(5));
+        for(TextView button:new TextView[]{all,add}){
+            button.setMinHeight(dp(46));ui.pad(button,narrow?5:10,9);
+        }
+        // Both buttons must contribute their own height when the ListView measures
+        // its header with an unspecified height. MATCH_PARENT collapses to the spacer.
+        if(width>=dp(290*scale)){
+            ui.pad(all,16,9);ui.pad(add,16,9);
+            group.addView(all,ui.lp(-2,-2));group.addView(new Space(ui.host),ui.flex(1));group.addView(add,ui.lp(-2,-2));
+        }else{
+            group.addView(all,ui.flex(-2));group.addView(new Space(ui.host),ui.lp(dp(10),1));group.addView(add,ui.flex(-2));
+        }
+        return group;
+    }
+}

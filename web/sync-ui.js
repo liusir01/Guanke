@@ -89,13 +89,13 @@ function post(cmd,job=current,extra={}){
 }
 function brief(){
  if(current?.identity)return '等待确认本次登录'
- if(current?.study)return '正在查询'+GKStudyUI.title(current.phase)
- if(current)return current.waiting?'等待学校登录':current.phase==='changes'?(current.held?'正在核对调停课':'课表已同步 · 正在核对调停课'):'正在同步课表'
+ if(current?.study&&!current.homeSheet)return '正在查询'+GKStudyUI.title(current.phase)
+ if(current&&!current.homeSheet)return current.waiting?'等待学校登录':current.phase==='changes'?(current.held?'正在核对调停课':'课表已同步 · 正在核对调停课'):'正在同步课表'
  const c=db.campus
  if(c?.error==='login')return '登录已失效 · 重新登录'
  if(c?.error==='offline'||c?.error==='network'||!online)return demo?'连接未成功 · 查看原因':'连接未成功 · 已保留课表'
  if(c?.error&&!['cancel','keep-changes'].includes(c.error))return '同步未完成 · 查看原因'
- if(!active())return '点按同步课表和调停课'
+ if(!active())return '同步课表和调停课'
  const e=entry(t.id)
  if(!e)return '查看同步学期'
  if(e.issue)return '课表已保存 · 调停课待核对'
@@ -141,10 +141,10 @@ function panel(){
  show('教务同步',`<div class="syncPanel"><h3>${E(brief())}</h3><p class="muted">东莞理工学院 · ${E(names[0]||'学校统一身份认证')}</p>`+
  (e?`<div class="syncTimes"><span>学期课表</span><b>${E(stamp(e.courseAt))}</b><span>调停课查询</span><b>${E(stamp(e.changesAt))}</b></div>`:'')+
  (!current&&c.error&&c.error!=='cancel'&&c.error!=='blocked'?`<p class="note warn">${E(hint(c.error))}</p>`:'')+
- (e?.issue&&current?.phase!=='changes'?`<p class="note warn">课表已保存。调停课信息暂未更新，请在教务系统确认近期变动。</p>`:'')+
- `<p class="muted">账号和验证码只在学校登录页输入。点同步后，莞课才会查询课表和调停课。登录仍有效时无需再次验证，断网也能看已保存的课表。</p>`+
+ (e?.issue&&current?.phase!=='changes'?`<p class="note warn">调停课未更新，请到教务系统核对。</p>`:'')+
+ `<p class="muted">账号和验证码只在学校登录页输入。同步后可离线查看课表。</p>`+
  (current?btn('syncStop',current.phase==='changes'?'停止核对调停课':'取消本次同步','secondary block'):btn('syncNow',active()&&c.error!=='login'?'立即同步':'登录教务并同步','primary block'))+
- `<div class="group top">${row('changes','calendar-clock','调停课记录','学校变动和本地调整',2)}${row('syncOfficial','graduation-cap','打开校方调停课查询','以学校最新发布为准',1)}</div>`+
+ `<div class="group top">${row('changes','calendar-clock','调停课记录','学校变动和本地调整',2)}${row('syncOfficial','graduation-cap','打开校方调停课查询','查看最新变动',1)}</div>`+
  (active()&&!current?btn('syncOff','断开教务同步','text block top'):'')+`</div>`,'syncPanel')
 }
 function redraw(){
@@ -196,6 +196,13 @@ function ownsSheet(job){
 function error(job,code){
  if(current!==job)return
  if(job.study){
+  if(job.homeSheet){
+   end(job)
+   if(!['invalid','incomplete'].includes(code))skipHome()
+   if(code==='login')GKStudyUI.forget()
+   window.GKNative?.schedule()
+   return
+  }
   if(job.part){if(end(job))GKStudyUI.partFailed(hint(code));return}
   if(end(job))GKStudyUI.failed(job.phase,code==='invalid'||code==='incomplete'?'查询结果不完整，请刷新或打开教务系统查看。':hint(code),code)
   return
@@ -263,7 +270,10 @@ function presentTimetable(job,source,reuse){
   if(same){t=result.term;items=K.slots(t)}
   else{
    job.installing=true
-   try{selectData();focusMode=startFull();tab='table'}finally{job.installing=false}
+   try{
+    selectData()
+    if(tab!=='agenda'){focusMode=startFull();tab='table'}
+   }finally{job.installing=false}
   }
  }
  const sheet=db.campus.sheets[code]
@@ -326,6 +336,7 @@ function retryDelay(reply,fallback){
 }
 function pulse(job,delay=650){
  if(job!==current||job.committing||job.detached||job.identity)return
+ if(job.homeSheet&&Date.now()-job.started>18000)return error(job,'timeout')
  clearTimeout(job.timer);clearTimeout(job.watch)
  if(paused||document.hidden)return
  const timeout=job.waiting?600000:job.phase==='course'?65000:45000
@@ -340,6 +351,7 @@ function pulse(job,delay=650){
 function report(ticket,reply){
  const job=current
  if(!job||job.ticket!==ticket||job.detached||job.committing)return
+ if(job.homeSheet&&job.homeSheet!==linkedHome())return stopHome(tab!=='agenda'||!!modal||document.hidden||paused)
  if(typeof reply==='string')try{reply=JSON.parse(reply)}catch(_){reply={type:'invalid'}}
  if(reply?.phase&&reply.phase!==job.phase)return
  const type=reply?.type
@@ -347,6 +359,7 @@ function report(ticket,reply){
   if(['login','session','network','tls','blocked','cancel'].includes(type))error(job,'cancel')
   return
  }
+ if(job.homeSheet&&type==='session')return error(job,'login')
  if(type==='authInteraction'){
   if(job.interactive&&job.waiting)markSession('interactive')
   return
@@ -434,11 +447,15 @@ function report(ticket,reply){
     const snapshot={...job.pages[0],rows:job.pages.flatMap(s=>s.rows),more:false,at:Date.now()}
     if(!GKStudy.valid(job.phase,snapshot))return error(job,'incomplete')
     end(job)
+    if(job.homeSheet){
+     GKStudyUI.acceptHome(job.phase,snapshot)
+     return
+    }
     if(job.phase==='cal')applyCalendar(snapshot)
     GKStudyUI.loaded(job.phase,snapshot)
     return
    }
-   if(!job.part)GKStudyUI.progress(job.seen,data.total,job.pages[0])
+   if(!job.part&&!job.homeSheet)GKStudyUI.progress(job.seen,data.total,job.pages[0])
    job.since=Date.now()
   }
   const elapsed=Date.now()-job.since
@@ -472,7 +489,49 @@ function report(ticket,reply){
  const elapsed=Date.now()-job.since
  pulse(job,type==='trusted'?60:retryDelay(reply,elapsed<3300?190:elapsed<9000?360:650))
 }
-function queryStudy(kind,week=0,part=0,keyword='',choices=[]){
+// Read-only, at most one pass per linked timetable in this app session.
+// Never start authentication, resume in the background, or compete with an
+// explicit request. A course/adjustment read still requires the sync button.
+const overviewKinds=['exam','completion','grade']
+let idleTimer=0,overviewSheet=null,overviewTried=new Set()
+const interrupted=new Set()
+function linkedHome(){
+ if(!available||!window.GKNative||!online||paused||document.hidden||modal||tab!=='agenda'||
+   demo||broken||!active()||!canAttach()||db.campus.error)return null
+ const sheet=db.campus.sheets?.[db.campus.lastCode]
+ const currentWeek=week(t)
+ return sheet&&sheet.id===t.id&&sheet.courseAt&&!sheet.issue&&currentWeek>=1&&currentWeek<=t.count?sheet:null
+}
+function stopHome(resume=false){
+ clearTimeout(idleTimer);idleTimer=0
+ if(!current?.homeSheet)return
+ const k=current.phase
+ if(resume&&current.homeSheet===overviewSheet&&!interrupted.has(k)){
+  interrupted.add(k)
+  overviewTried.delete(k)
+ }
+ end(current)
+}
+function warmHome(){
+ const sheet=linkedHome()
+ if(!sheet||current?.homeSheet&&sheet!==current.homeSheet)stopHome(tab!=='agenda'||!!modal||document.hidden||paused)
+ if(!sheet||current||idleTimer)return
+ if(overviewSheet!==sheet){overviewSheet=sheet;overviewTried.clear();interrupted.clear()}
+ const kind=overviewKinds.find(k=>!overviewTried.has(k)&&GKStudyUI.homeNeeds(k))
+ if(!kind)return
+ idleTimer=setTimeout(()=>{
+  idleTimer=0
+  if(linkedHome()!==sheet||current||!GKStudyUI.homeNeeds(kind))return
+  overviewTried.add(kind)
+  queryStudy(kind,0,0,'',[],sheet)
+  window.GKNative?.schedule()
+ },overviewTried.size?240:1050)
+}
+function skipHome(){
+ stopHome()
+ overviewTried=new Set(overviewKinds)
+}
+function queryStudy(kind,week=0,part=0,keyword='',choices=[],homeSheet=null){
  if(!available||!GKStudy.kinds.includes(kind))return false
  if(kind==='comparison'&&!GKStudy.validChoices(choices))return false
  if(kind==='conclusion'&&(!Number.isInteger(week)||week<0||week>4))return false
@@ -480,7 +539,7 @@ function queryStudy(kind,week=0,part=0,keyword='',choices=[]){
   if(!current.study&&current.interactive)return false
   end(current)
  }
- const job=current={ticket:uid(),study:true,phase:kind,week,part,keyword,choices:kind==='comparison'?[...choices]:[],interactive:true,pages:[],seen:0,keys:new Set(),since:Date.now()}
+ const job=current={ticket:uid(),study:true,phase:kind,week,part,keyword,choices:kind==='comparison'?[...choices]:[],homeSheet,started:Date.now(),interactive:!homeSheet,pages:[],seen:0,keys:new Set(),since:Date.now()}
  try{post('start');pulse(job,110)}catch(_){error(job,'network')}
  return true
 }
@@ -495,6 +554,7 @@ function begin(){
 }
 function handle(k){
  if(!available)return false
+ if(k.startsWith('sync'))stopHome()
  if(k.startsWith('syncSame:')||k.startsWith('syncOther:')){
   if(current&&k.split(':')[1]===current.ticket)chooseIdentity(current,k.startsWith('syncSame:'))
   return true
@@ -505,7 +565,7 @@ function handle(k){
   case 'syncNow':if(current?.phase==='changes')end(current);current?panel():begin();break
   case 'syncStop':if(current)error(current,'cancel');close();redraw();break
   case 'syncOfficial':if(current)error(current,'cancel');close();live('reschedule');break
-  case 'syncOff':show('断开教务同步',`<p>将退出莞课里的教务账号，已有课表和日程会保留在本机。</p>${btn('syncDisconnect','断开并退出学校登录','primary block')}${btn('close','取消','text block top')}`);break
+  case 'syncOff':show('断开教务同步',`<p>退出教务账号后，本机保留课表和日程。</p>${btn('syncDisconnect','断开并退出学校登录','primary block')}${btn('close','取消','text block top')}`);break
   case 'syncDisconnect':
    window.GKStudyUI?.forget()
    if(current)error(current,'cancel')
@@ -523,10 +583,11 @@ function init(){
  if(!available)return
  window.gkSyncReport=report
  window.gkSchoolSession=externalSession
- window.gkSyncPause=()=>{paused=true;if(current&&!current.detached){clearTimeout(current.watch);clearTimeout(current.timer)}}
+ window.gkSyncPause=()=>{paused=true;stopHome(true);if(current&&!current.detached){clearTimeout(current.watch);clearTimeout(current.timer)}}
  window.gkSyncResume=()=>{
   paused=false
   if(current){current.since=Date.now();pulse(current,230);return}
+  if(window.gkReady)warmHome()
  }
  document.addEventListener('visibilitychange',()=>document.hidden?window.gkSyncPause():window.gkSyncResume())
  window.addEventListener('storage',e=>{if((current?.phase==='changes'||current?.identity)&&(e.key===null||e.key===DB))end(current)})
@@ -534,5 +595,5 @@ function init(){
  window.addEventListener('online',()=>{online=true;redraw()})
  window.gkSyncResume()
 }
-return {available,init,handle,queryStudy,cancelStudy,onTermSelection,cancelIdentity,canAttach,archived,status,welcome,preview,weekChanges,brief,entry,active,isBusy:()=>!!current}
+return {available,init,handle,queryStudy,cancelStudy,onTermSelection,cancelIdentity,canAttach,archived,status,welcome,preview,weekChanges,brief,entry,active,warmHome,skipHome,homeReading:()=>current?.homeSheet?current.phase:'',isBusy:()=>!!current&&!current.homeSheet}
 })()

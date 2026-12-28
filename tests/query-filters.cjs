@@ -31,7 +31,7 @@ async function test(engine){
    if(ios)Object.defineProperty(window,'webkit',{value:{messageHandlers:{sync:{postMessage:sync},layout:{postMessage:layout},school:{postMessage(){}},dock:{postMessage(){}}}}})
    else window.GuankeDevice={sync,layout,school(){},theme(){},preview(){}}
   },ios)
-  await p.goto(home);await p.waitForFunction(()=>window.ui?.week)
+  await p.goto(home);await require('./fixtures.cjs').enterTable(p,'ui')
   const emit=(cmd,k,v='')=>p.evaluate(([ios,m])=>gkNativeEvent(ios?JSON.stringify(m):m),[ios,[cmd,String(k),v]])
   const tap=k=>emit('do',k)
   const rows=()=>p.evaluate(()=>ui.modal.rows)

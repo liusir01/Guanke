@@ -28,7 +28,7 @@ for(const engine of ['chromium','webkit']){
    if(ios)Object.defineProperty(window,'webkit',{value:{messageHandlers:{sync:{postMessage:sync},layout:{postMessage:layout},school:{postMessage(){}},dock:{postMessage(){}}}}})
    else window.GuankeDevice={sync,layout,school(){},theme(){},preview(){}}
   },ios)
-  const ready=()=>p.waitForFunction(()=>window.model?.week)
+  const ready=demo=>require('./fixtures.cjs').enterTable(p,'model',demo)
   await p.goto(home);await ready()
   const tap=(key,cmd='do')=>p.evaluate(([ios,args])=>window.gkNativeEvent(ios?JSON.stringify(args):args),[ios,[cmd,key,'']])
   const last=()=>p.evaluate(()=>calls.filter(c=>c.cmd==='start').at(-1).ticket)
@@ -66,7 +66,7 @@ for(const engine of ['chromium','webkit']){
   const pending=await sync(true)
   await ask(pending);await tap('','back')
   assert.equal(await p.evaluate(()=>GKLink.isBusy()),false)
-  await p.reload();await ready()
+  await p.reload();await ready(false)
   const same=await sync()
   await ask(same);await tap('syncSame:'+same)
   await finish(same)

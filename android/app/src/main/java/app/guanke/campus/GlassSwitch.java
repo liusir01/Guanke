@@ -11,7 +11,7 @@ import org.json.JSONObject;
 final class GlassSwitch extends CompoundButton {
     interface Changed {void set(boolean on);}
     private static final float RAIL_W=64,RAIL_H=28,THUMB_W=40,THUMB_H=24,TRAVEL=20;
-    private static final float PRESS_MS=128,SETTLE_MS=380;
+    private static final float SETTLE_MS=600;
 
     // Rendering a changed setting replaces the row. Preserve its release, but
     // never keep a view, background texture or captured panel in this state.
@@ -19,13 +19,13 @@ final class GlassSwitch extends CompoundButton {
         private String id="";
         private boolean goal;
         private long time;
-        private float from,pressure,rise,lean,speed;
-        void begin(String key,boolean value,float from,float pressure,float lean,float speed,boolean activate){
+        private float from,pressure,rise,lean,speed,x,y;
+        void begin(String key,boolean value,float from,float pressure,float lean,float speed,float x,float y,boolean activate){
             id=key;goal=value;this.from=from;this.pressure=pressure;
-            this.lean=lean;this.speed=speed;
+            this.lean=lean;this.speed=speed;this.x=x;this.y=y;
             // A quick tap can end before the first frame. Finish the lift on
             // the replacement view instead of jumping to a full-sized knob.
-            rise=activate?(1-pressure)*94f:0;
+            rise=activate?(1-pressure)*120f:0;
             time=SystemClock.uptimeMillis();
         }
     }
@@ -38,6 +38,7 @@ final class GlassSwitch extends CompoundButton {
         final Canvas canvas=new Canvas(image);
         final BitmapShader shader=new BitmapShader(image,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
         final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final BlurMaskFilter[] blur=new BlurMaskFilter[33];
         final Matrix placement=new Matrix();
         private int oldColor,oldBase;
         private float oldPress=-1;
@@ -50,7 +51,12 @@ final class GlassSwitch extends CompoundButton {
             image.eraseColor(base);
             // Leave the exterior transparent so the actual panel, not the
             // green track, is visible at the two ends of the expanded lens.
-            float w=RAIL_W*(.66f+.09f*press),h=RAIL_H*.75f*press;
+            float w=RAIL_W*(2f/3f+press/12f),h=RAIL_H*.75f*press;
+            // The local rail is rendered at two pixels per dp. Its blur
+            // fades to zero before refraction, including on Android 8.
+            int level=Math.round(8f*(1-press)*4);
+            if(level>0&&blur[level]==null)blur[level]=new BlurMaskFilter(level*.5f,BlurMaskFilter.Blur.NORMAL);
+            pen.setMaskFilter(blur[level]);
             pen.setColor(color);
             canvas.drawRoundRect(W*.5f-w,H*.5f-h,W*.5f+w,H*.5f+h,h,h,pen);
         }
@@ -66,7 +72,8 @@ final class GlassSwitch extends CompoundButton {
     private final RectF rail=new RectF(),thumb=new RectF(),shadow=new RectF();
     private final Path cut=new Path();
     private final Matrix matrix=new Matrix();
-    private final Shader rim,inner,railShade;
+    private final Shader inner,railShade;
+    private final KyantHighlight edge=new KyantHighlight(true);
     private static final int COLS=30,ROWS=18;
     private float[] mesh;
     private RailTexture texture;
@@ -75,7 +82,7 @@ final class GlassSwitch extends CompoundButton {
     private final int[] location=new int[2];
     private int sceneX,sceneY;
     private boolean attempted,failed,held,dragging,thumbTouch,dragState;
-    private float downX,downY,origin,phase,pressure,lift,lean,speed,startPressure;
+    private float downX,downY,origin,phase,pressure,liftX,liftY,lean,speed,startPressure,startX,startY;
     private long touchTime,lastMove;
 
     GlassSwitch(NativeUI ui,JSONObject row,boolean setting,Transition spring,Changed changed){
@@ -94,11 +101,8 @@ final class GlassSwitch extends CompoundButton {
         setChecked(row.optBoolean("on"));phase=isChecked()?1:0;
         setFocusable(true);setClickable(true);
         slop=ViewConfiguration.get(ui.host).getScaledTouchSlop();
-        rim=new LinearGradient(-20*d,-15*d,20*d,15*d,
-            new int[]{0xffffffff,0x66ffffff,0x1a91c4d5,0xadffffff,0xffffffff},
-            new float[]{0,.27f,.53f,.77f,1},Shader.TileMode.CLAMP);
         inner=new LinearGradient(0,-18*d,0,18*d,
-            new int[]{0x6610273a,0x0a10273a,0x00000000,0x8cffffff},
+            new int[]{0x3610273a,0x0a10273a,0x00000000,0x0910273a},
             new float[]{0,.22f,.7f,1},Shader.TileMode.CLAMP);
         railShade=new LinearGradient(0,-14*d,0,14*d,
             new int[]{0x20102030,0x00000000,0x00ffffff,0x25ffffff},
@@ -122,16 +126,16 @@ final class GlassSwitch extends CompoundButton {
     }
     private void rebound(boolean value,boolean activate){
         if(ui.motion()){
-            spring.begin(key,value,phase,pressure,lean,speed,activate);
+            spring.begin(key,value,phase,pressure,lean,speed,liftX,liftY,activate);
             postInvalidateOnAnimation();
         }else{
-            phase=value?1:0;pressure=lift=lean=speed=0;invalidate();
+            phase=value?1:0;pressure=liftX=liftY=lean=speed=0;invalidate();
         }
     }
     private void moveThumb(float dx,float dy,long time){
         float next=unit(origin+(rtl()?-dx:dx)/(TRAVEL*d));
-        float velocity=(next-phase)*45f/Math.max(1L,time-lastMove);
-        speed=.38f*speed+.62f*Math.max(-1,Math.min(1,velocity));
+        float velocity=(next-phase)*1000f/Math.max(1L,time-lastMove);
+        speed=.38f*speed+.62f*Math.max(-50,Math.min(50,velocity));
         lastMove=time;phase=next;lean=Math.max(-1,Math.min(1,dy/(16*d)));
         boolean target=phase>=.5f;
         if(target!=dragState){dragState=target;feedback(target);}
@@ -153,6 +157,7 @@ final class GlassSwitch extends CompoundButton {
             case MotionEvent.ACTION_DOWN:
                 animateThumb();
                 touchTime=SystemClock.uptimeMillis();lastMove=e.getEventTime();startPressure=pressure;
+                startX=liftX;startY=liftY;
                 origin=phase;downX=x;downY=y;
                 thumbTouch=(rtl()?x:getWidth()-x)<side+(RAIL_W+10)*d;
                 held=true;dragging=false;dragState=isChecked();lean=speed=0;
@@ -177,41 +182,47 @@ final class GlassSwitch extends CompoundButton {
         }
         return true;
     }
-    private static float springResponse(float t,float loss,float frequency){
-        if(t>=1)return 0;
-        return (float)(Math.exp(-loss*t)*(Math.cos(frequency*t)+loss/frequency*Math.sin(frequency*t)));
+    // Unit mass, analytic response in seconds. Independent of refresh rate.
+    private static float residual(float seconds,float damping,float stiffness){
+        float omega=(float)Math.sqrt(stiffness),loss=omega*damping;
+        double decay=Math.exp(-loss*seconds);
+        if(damping==1)return (float)(decay*(1+omega*seconds));
+        double frequency=omega*Math.sqrt(1-damping*damping);
+        return (float)(decay*(Math.cos(frequency*seconds)+loss/frequency*Math.sin(frequency*seconds)));
+    }
+    private static float lift(float start,float t,float rise,float damping,float stiffness){
+        float peak=1-(1-start)*residual(Math.min(t,rise),damping,stiffness);
+        return t<=rise?peak:peak*residual(t-rise,damping,stiffness);
     }
     private void animateThumb(){
         long now=SystemClock.uptimeMillis();
         float goal=isChecked()?1:0;
         if(!ui.motion()){
             if(!held)phase=goal;
-            lift=pressure=lean=speed=0;return;
+            liftX=liftY=pressure=lean=speed=0;return;
         }
         if(held){
-            float remaining=1-unit((now-touchTime)/PRESS_MS);
-            lift=pressure=1-(1-startPressure)*remaining*remaining*remaining;
+            float t=(now-touchTime)*.001f;
+            pressure=1-(1-startPressure)*residual(t,1,1000);
+            liftX=1-(1-startX)*residual(t,.6f,250);
+            liftY=1-(1-startY)*residual(t,.7f,250);
             if(now-lastMove>35)speed*=.65f;
-            if(remaining>0||Math.abs(speed)>.005f)postInvalidateOnAnimation();
+            if(t>.6f)pressure=liftX=liftY=1;
+            if(t<=.6f||Math.abs(speed)>.05f)postInvalidateOnAnimation();
             return;
         }
         float elapsed=now-spring.time;
         if(elapsed>=SETTLE_MS+spring.rise||!key.equals(spring.id)||isChecked()!=spring.goal){
-            phase=goal;lift=pressure=lean=speed=0;return;
+            phase=goal;liftX=liftY=pressure=lean=speed=0;return;
         }
-        float t=elapsed/SETTLE_MS;
-        float settle=springResponse(t,6.9f,8f);
+        float t=elapsed*.001f,rise=spring.rise*.001f;
+        float settle=residual(t,.65f,770);
         phase=goal+(spring.from-goal)*settle;
-        speed=spring.speed*settle+(goal-spring.from)*(float)(Math.exp(-6*t)*Math.sin(8*t))*2;
+        speed=spring.speed*settle+(goal-spring.from)*(float)(Math.exp(-18.04*t)*Math.sin(21.09*t))*36.52f;
         lean=spring.lean*settle;
-        if(elapsed<spring.rise){
-            float tail=1-elapsed/spring.rise;
-            lift=1-(1-spring.pressure)*tail*tail;
-        }else{
-            float peak=spring.rise>0?1:spring.pressure;
-            lift=peak*springResponse((elapsed-spring.rise)/SETTLE_MS,5.7f,9.2f);
-        }
-        pressure=unit(lift);
+        pressure=unit(lift(spring.pressure,t,rise,1,1000));
+        liftX=lift(spring.x,t,rise,.6f,250);
+        liftY=lift(spring.y,t,rise,.7f,250);
         postInvalidateOnAnimation();
     }
     private void fill(Canvas c,RectF r,int color){
@@ -236,7 +247,7 @@ final class GlassSwitch extends CompoundButton {
                 texture.update(railColor,combined==texture.shader?ui.card:Color.TRANSPARENT,pressure,d,rail);
                 float radius=thumb.height()*.5f;
                 p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);
-                p.setShader(lens.refract(combined,thumb,radius,5*d*pressure,10*d*pressure,pressure));
+                p.setShader(lens.refract(combined,thumb,radius,5*d*pressure,10*d*pressure,1f));
                 c.drawRoundRect(thumb,radius,radius,p);
                 return;
             }catch(RuntimeException|LinkageError unsupported){
@@ -289,29 +300,23 @@ final class GlassSwitch extends CompoundButton {
 
         float cx=rail.centerX()+(rtl()?-1:1)*TRAVEL*(phase-.5f)*d;
         float cy=middle+lean*pressure*d*1.9f;
-        float stretch=Math.min(1,Math.abs(speed))*.047f*pressure;
-        float scale=1+.50f*lift;
-        float width=THUMB_W*.5f*d*scale*(1+stretch),height=THUMB_H*.5f*d*scale*(1-stretch);
+        float v=speed/50f;
+        float sx=(1+.5f*liftX)/(1-Math.max(-.2f,Math.min(.2f,v*.75f)));
+        float sy=(1+.5f*liftY)*(1-Math.max(-.2f,Math.min(.2f,v*.25f)));
+        float width=THUMB_W*.5f*d*sx,height=THUMB_H*.5f*d*sy;
         thumb.set(cx-width,cy-height,cx+width,cy+height);
         shadow.set(thumb);shadow.offset(0,d*(.85f+pressure*.75f));
         shadow.inset(-.65f*d,-.65f*d);fill(c,shadow,ui.night()?0x33000917:0x17203451);
         shadow.inset(-.8f*d,-.8f*d);fill(c,shadow,ui.night()?0x17000917:0x0c203451);
         if(pressure>.008f)refract(c,railColor);
-        else if(!held&&lift==0)clearLens();
+        else if(!held&&pressure==0)clearLens();
         int white=isEnabled()?Color.WHITE:ui.night()?0xffbdc5d1:0xfff1f3f7;
         fill(c,thumb,NativeUI.alpha(white,Math.round(255*(1-pressure))));
         if(pressure>.008f){
-            // Two different widths keep the inside light soft and the outer
-            // specular edge crisp. Both follow the actual deformed capsule.
             matrix.setTranslate(cx,cy);inner.setLocalMatrix(matrix);
-            float inset=1.6f*d*pressure;
-            shadow.set(thumb);shadow.inset(inset,inset);
-            p.setStyle(Paint.Style.STROKE);p.setShader(inner);
-            p.setStrokeWidth(2*inset);p.setAlpha(Math.round(208*pressure));
-            c.drawRoundRect(shadow,height-inset,height-inset,p);
-            matrix.setTranslate(cx+speed*5*d,cy+lean*3*d);rim.setLocalMatrix(matrix);
-            p.setShader(rim);p.setStrokeWidth(1.12f*d);p.setAlpha(Math.round(255*pressure));
+            p.setStyle(Paint.Style.FILL);p.setShader(inner);p.setAlpha(Math.round(255*pressure));
             c.drawRoundRect(thumb,height,height,p);p.setShader(null);
+            edge.draw(c,thumb,d,pressure);
         }
         if(isFocused()&&!isInTouchMode()){
             p.setColor(ui.blue);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.6f*d);

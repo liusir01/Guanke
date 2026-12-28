@@ -34,13 +34,39 @@
   if(!source.assets.some(x=>x?.name===filename(v,android)&&x.state==='uploaded'))return {v,waiting:true}
   return metadata(source,android)
  }
- if(typeof module!=='undefined'){module.exports={compare,metadata,version,inspect};return}
+ // Only the public change list is displayed. Links, markup and installation
+ // sections never become executable commands or download targets.
+ function releaseNotes(value){
+  if(typeof value!=='string'||value.length>12000)return []
+  const lines=value.replace(/\r\n?/g,'\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').split('\n')
+  const result=[]
+  let code=false
+  for(let line of lines){
+   line=line.trim()
+   if(/^(```|~~~)/.test(line)){code=!code;continue}
+   if(code||!line||/^[-*_]{3,}$/.test(line))continue
+   const heading=line.replace(/^#{1,6}\s*/,'').replace(/[*_]/g,'').trim()
+   if(/^(?:如何安装|安装(?:与更新|说明|方式|指南)?|下载(?:地址|说明|与安装)?|校验(?:值|信息)?|文件校验|注意事项|完整日志|install(?:ation)?|downloads?|assets?|checksums?|full changelog)\s*[:：]?\s*$/i.test(heading))break
+   if(/^#{1,6}\s/.test(line)||/^(?:本次更新|更新内容|更新日志|主要更新|变更记录|What's New|Release Notes|v?\d+\.\d+\.\d+)\s*[:：]?$/i.test(heading))continue
+   line=line.replace(/^([-+*•·]|\d{1,3}[.、)])\s*/,'')
+    .replace(/!?\[([^\]\n]{0,160})\]\([^)\n]{0,500}\)/g,'$1')
+    .replace(/<[^>\n]{0,240}>/g,'').replace(/https?:\/\/\S+/gi,'')
+    .replace(/[*`]/g,'').replace(/\s+/g,' ').trim()
+   if(!line||!/[A-Za-z0-9\u3400-\u9fff]/.test(line))continue
+   const chars=Array.from(line)
+   if(chars.length>180)line=chars.slice(0,179).join('')+'…'
+   if(!result.includes(line))result.push(line)
+   if(result.length===8)break
+  }
+  return result
+ }
+ if(typeof module!=='undefined'){module.exports={compare,metadata,version,inspect,releaseNotes};return}
  const android=!!root.GuankeDevice?.release
  const ios=!!root.webkit?.messageHandlers?.release
  const available=android||ios
  const key='guanke-updates-v1'
  const DAY=86400000
- let task='',message='',latest=null,last=0,userCheck=false
+ let task='',message='',latest=null,last=0,userCheck=false,notes=[],seen=''
  let trouble='',watch=null,id=0,origin='',initialized=false,checkedAtLaunch=false
  const newer=()=>!!latest&&compare(latest.v,version)>0
  const waiting=()=>newer()&&latest.waiting===true
@@ -57,10 +83,12 @@
    else if(typeof x.hash==='string'&&/^[a-f0-9]{64}$/.test(x.hash)&&Number.isSafeInteger(x.size)&&x.size>=10000&&x.size<=33554432)latest={v:x.v,hash:x.hash,size:x.size}
    else return
    if(latest.hash&&Number.isSafeInteger(x.assetId)&&x.assetId>0)latest.assetId=x.assetId
+   if(Array.isArray(s.notes)&&s.notes.length<=8&&s.notes.every(n=>typeof n==='string'&&n.length<=360))notes=releaseNotes(s.notes.join('\n'))
+   if(s.seen===x.v)seen=x.v
    last=s.at;origin=['github','gitee','snapshot'].includes(s.origin)?s.origin:''
   }catch(_){}
  }
- function write(){try{localStorage.setItem(key,JSON.stringify({version,at:last,latest,origin}))}catch(_){}}
+ function write(){if(!last||!latest)return;try{localStorage.setItem(key,JSON.stringify({version,at:last,latest,origin,notes,seen}))}catch(_){}}
  function title(){
   if(task==='check')return '正在检查更新'
   if(task==='download')return '正在下载安装包'
@@ -81,20 +109,31 @@
   if(android)root.GuankeDevice.release(raw)
   else root.webkit.messageHandlers.release.postMessage(raw)
  }
- function panel(){
+ function view(){
   const channel=origin==='gitee'?'Gitee':origin==='github'?'GitHub':origin==='snapshot'?'备用线路':''
-  const stamp=last?'上次检查 '+md(now(last).date)+' '+now(last).time+(channel?' · '+channel:''):'尚未完成检查'
-  const tip=android?'核对包名、签名、大小、版本号和 SHA-256 后，由系统确认安装。':'核对大小与 SHA-256 后，使用自己的签名工具签名安装通用 IPA。'
-  const info=pending()?'<p>安装包 '+(latest.size/1048576).toFixed(2)+' MB</p><details class="studyExplain"><summary>查看 SHA-256</summary><p style="overflow-wrap:anywhere">'+E(latest.hash)+'</p></details>':''
-  const detail=message||(waiting()?'新版正在上传，'+(android?'安卓 APK':'苹果 IPA')+' 暂时还不能下载。':pending()?tip:current()?'没有需要安装的更新。':'每次启动时自动检查一次，也可以手动检查。')
-  show('应用更新','<div class="studyTop"><b>'+E(title())+'</b><small>当前版本 '+version+'</small><strong>'+(!task&&!trouble&&current()?'✓':'')+'</strong></div>'+
-   '<small>'+E(stamp)+'</small>'+
+  const stamp=last?md(now(last).date)+' '+now(last).time+(channel?' · '+channel:''):''
+  const ready=pending()
+  const size=ready?(latest.size/1048576).toFixed(2)+' MB':''
+  const changes=latest&&compare(latest.v,version)>=0?notes.slice():[]
+  const detail=message||(waiting()?(android?'安卓版':'苹果版')+'还在上传。':ready&&!android?'下载后请自行签名安装。':'')
+  return {title:title(),version,stamp,detail,changes,task,ready,size,trouble,
+   noteTitle:newer()?'更新日志':'本版更新',check:trouble||waiting()?'重新检查':'立即检查',
+   download:android?'下载并安装':'下载未签名 IPA'}
+ }
+ function panel(){
+  const v=view()
+  if(pending())seen=latest.v
+  write()
+  const list=v.changes.length?'<section class="studyExplain"><h3>'+v.noteTitle+'</h3><ul>'+v.changes.map(s=>'<li>'+E(s)+'</li>').join('')+'</ul></section>':''
+  const more=v.ready?'<details class="studyExplain"><summary>'+v.size+' · SHA-256</summary><p style="overflow-wrap:anywhere">'+E(latest.hash)+'</p></details>':''
+  show('应用更新','<div class="studyTop"><b>'+E(v.title)+'</b><small>当前版本 '+version+'</small><strong>'+(!task&&!trouble&&current()?'✓':'')+'</strong></div>'+
+   (v.stamp?'<small>'+E(v.stamp)+'</small>':'')+
    (task?'<div class="studyLoading" role="status"><i></i>'+(task==='check'?'正在核对版本…':'正在下载并校验…')+'</div>':
-   '<p class="note'+(trouble?' warn':'')+'">'+E(detail)+'</p>'+info+
-   (pending()?btn('versionDownload',I('download',18)+(android?'下载并安装':'下载未签名 IPA'),'primary block'):'')+
-   btn('versionCheck',trouble||waiting()?'重新检查':'立即检查',(pending()?'text':'primary')+' block top'))+
-   '<p class="hint">启动时优先从 Gitee 检查一次。网络不通时会换用 GitHub 或官网。不会上传课表、成绩或登录信息。</p>'+
-   btn('versions',I('external-link',16)+'查看正式发布页','text block top'),'version')
+   (v.detail?'<p class="note'+(trouble?' warn':'')+'">'+E(v.detail)+'</p>':'')+
+   list+more+'<div class="columns">'+
+   (v.ready?btn('versionDownload',I('download',18)+v.download,'primary'):'')+
+   btn('versionCheck',I('refresh-cw',18)+v.check,v.ready?'text':'primary')+
+   btn('versions',I('external-link',16)+'发布页','text')+'</div>'),'version')
   root.GKNative?.schedule()
  }
  function check(manual){
@@ -115,7 +154,7 @@
   try{
    if(download){
     if(response?.type!=='ready')throw Error('download')
-    message=android?'校验通过，已交给系统安装。':'校验通过，请在分享菜单中存储或打开 IPA。'
+    message=android?'请在系统提示中确认安装。':'请在分享菜单中保存或打开 IPA。'
    }else{
     if(response?.type!=='metadata')throw Error('query')
     const candidate=inspect(response.release,android)
@@ -124,29 +163,34 @@
     if(backup&&compare(candidate.v,version)<0||latest&&compare(candidate.v,latest.v)<0||
        latest?.v===candidate.v&&latest.hash&&(candidate.waiting||candidate.hash!==latest.hash||candidate.size!==latest.size)){
      trouble='版本列表正在更新'
-     message='各下载渠道的版本信息尚未同步，请稍后再试。'
+     message='稍后再检查。'
      if(modal==='version')panel()
      else if(tab==='me'&&!modal){render();root.GKNative?.schedule()}
      if(userCheck&&!modal)toast(title())
      return
     }
+    const received=releaseNotes(response.release.body)
+    if(received.length||latest?.v!==candidate.v)notes=received
     latest=candidate;origin=['gitee','snapshot'].includes(response.origin)?response.origin:'github'
     last=Date.now()
     write()
-    if(pending()&&!userCheck&&!modal)toast('发现莞课 '+latest.v+'，前往「我的 → 应用更新」下载。')
+    if(pending()&&!userCheck&&!modal&&seen!==latest.v){
+     if(notes.length&&root.GKNative?.canShowUpdate?.()){panel();return}
+     toast('发现新版 '+latest.v+'，可在「我的」查看更新日志。')
+    }
    }
   }catch(_){
    const type=response?.type
    trouble=download?'下载未完成':type==='timeout'?'检查超时':type==='limited'?'检查受限':'检查失败'
-   message=type==='signature'?'安装包签名或版本与本机不匹配，已停止安装。':
-    type==='verify'?'安装包校验失败，下载文件已丢弃。':
-    type==='installer'?'系统未能启动安装，可在正式发布页下载安装包。':
-    type==='limited'?'下载服务暂时限制了查询频率，请稍后再试，或直接查看正式发布页。':
-    type==='timeout'?'更新线路响应超时，请检查网络后重试。':
-    type==='missing'?'仓库暂时没有可查询的正式版本。':
-    type==='busy'?'上一次请求还在结束，请稍后重试。':
-    type==='metadata'?'版本或安装包校验信息不完整，请稍后重试。':
-    '暂时无法连接更新服务，请检查网络后重试。'
+   message=type==='signature'?'安装包与当前签名或版本不匹配。':
+    type==='verify'?'安装包校验失败，请重新下载。':
+    type==='installer'?'请前往发布页下载安装。':
+    type==='limited'?'请稍后再试，或前往发布页。':
+    type==='timeout'?'请检查网络后重试。':
+    type==='missing'?'暂无正式版本。':
+    type==='busy'?'稍后再试。':
+    type==='metadata'?'安装包信息不完整。':
+    '无法连接更新服务。'
   }
   if(modal==='version')panel()
   else if(tab==='me'&&!modal){render();root.GKNative?.schedule()}
@@ -159,6 +203,9 @@
    case 'versionCheck':check(true);return true
    case 'versionDownload':
     if(!task&&pending()){task='download';message='';trouble='';userCheck=true;panel();try{post('download')}catch(_){result({type:'error'})}}
+    return true
+   case 'versionHash':
+    if(pending()&&!task)show('校验信息','<h3>SHA-256</h3><p style="overflow-wrap:anywhere">'+E(latest.hash)+'</p>'+btn('version','返回应用更新','primary'),'versionDigest')
     return true
    case 'versions':post('releases');return true
   }
@@ -173,5 +220,5 @@
   // Returning from a browser, reconnecting or leaving the app open never polls.
   setTimeout(()=>check(false),1600)
  }
- root.GKUpdate={available,version,action,summary,init}
+ root.GKUpdate={available,version,action,summary,view,init}
 })(globalThis)

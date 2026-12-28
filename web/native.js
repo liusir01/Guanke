@@ -373,7 +373,7 @@
    if(p.android&&!s.precise)rows.push(block('inline','系统可能推迟提醒','','remind:exact','允许准时提醒'))
   }
   if(p.active()||s.error||s.permission==='denied')rows.push(block('inline','系统通知权限','','remind:settings','打开设置'))
-  rows.push(info('按当前学期提醒','同步课表或修改安排后，提醒会随之更新。停课时自动取消提醒，节假日按课表执行。'+(p.android?'省电和勿扰设置可能影响送达。':'最多安排 60 条，优先保留考试，打开应用时续排。')))
+  rows.push(info('提醒随本学期课表更新',p.android?'停课自动取消，补课按新时间提醒。':'优先提醒考试，每次最多安排 60 条。'))
   return rows
  }
  let freeDay=0,freeStart=0,freeWeek=0
@@ -453,12 +453,25 @@
    for(const [group,entries] of schoolGroups[groupKey][1]){
     nodes.push(heading(group),{type:'commands',choices:entries.map(([title,action],i)=>item(title,'',action,'',[0,3,1,2][i%4]))})
    }
+  }else if(modal==='version'){
+   const v=GKUpdate.view()
+   const badge=v.ready?v.size:!v.trouble&&!v.task&&v.title==='已是最新版'?'✓':''
+   nodes.push({...block('metric',v.title,'当前版本 '+v.version,'',badge),signal:v.trouble?2:v.ready?0:badge?1:7})
+   if(v.task)nodes.push(block('loading',v.task==='check'?'核对版本信息…':'正在下载并校验…'))
+   else{
+    if(v.changes.length)nodes.push({...info(v.noteTitle,v.changes.map(s=>'• '+s).join('\n')),glyph:'notebook-text',symbol:'list.bullet.rectangle'})
+    if(v.detail)nodes.push(block(v.trouble?'warning':'note',v.detail))
+    if(v.ready)nodes.push({type:'actions',choices:[item('稍后','','close'),button(v.download,'versionDownload')]})
+    nodes.push(block('inline',v.stamp||'检查新版本','','versionCheck',v.check))
+    if(v.ready)nodes.push(tiles([['校验信息','versionHash','',0],['发布页','versions','',3]],true))
+    else nodes.push({type:'actions',choices:[item('查看发布页','','versions')]})
+   }
   }else if(modal==='dataTools'){
-   nodes.push(tiles([['备份学期','backup','保存到文件',1],['恢复课表','import','从备份或表格导入',5]]),info('备份不含学校账号和密码','文件中有课程、日程和个人备注，请妥善保管。'))
+   nodes.push(tiles([['备份学期','backup','保存到文件',1],['恢复课表','import','从备份或表格导入',5]]),info('备份含课表、日程和备注，请妥善保管。'))
   }else if(modal==='freeTime')nodes.push(...freeData().rows)
   else if(modal==='weekImage'){
    const image=imagePreview($('#weekPrint'))
-   if(image)nodes.push(image,tiles([['分享图片','shareImage','',0],android?['保存图片','saveImage','',3]:['关闭','close','',3]],true),info('分享前可点开大图','图片含课程、日程和地点，已隐藏教师姓名和个人备注。'))
+   if(image)nodes.push(image,tiles([['分享图片','shareImage','',0],android?['保存图片','saveImage','',3]:['关闭','close','',3]],true),info('点图片可放大','已隐藏教师姓名和个人备注。'))
    else nodes.push(info('未能生成预览','请关闭并重试，或减少本周的附加日程。'))
   }
   else if(modal==='holidays')nodes.push(...calendarRows())
@@ -475,7 +488,7 @@
    for(const [name,keys] of GKCampusGroups)nodes.push(heading(name),tiles(keys.map(k=>[GKLinks[k][0],'official:'+k,'',GKLinks[k][3]]),true))
   }else if(modal==='unscheduled'){
    if(t.notes.length){
-    nodes.push(heading('未指定上课时间'))
+    nodes.push(heading('无课表课程'))
     for(const note of t.notes)nodes.push({...info(note),glyph:'book-open',symbol:'book'})
     nodes.push({...button('添加课程','newCourse'),glyph:'calendar-plus',symbol:'calendar.badge.plus'})
    }else nodes.push({...info('暂时没有记录','教务课表中的课程备注会出现在这里。'),glyph:'notebook-text',symbol:'note.text'})
@@ -656,13 +669,16 @@
   if(view==='day'&&!count)out.rows.push(info('这一天没有安排','可以添加自习、作业或考试。'))
   if(!demo&&t.notes.length)out.rows.push(item('无课表课程','','notes',t.notes.length+' 条'))
  }
- function agenda(out){
-  const stamp=now(),slice=agendaItems(stamp)
+ function agenda(out,study){
+  const stamp=now()
+  out.home=dashboardData(stamp,study)
   const kind=agendaSections.find(([k])=>k===agendaFilter)?.[1]||'安排'
-  out.title='日程';out.sub=demo?'示例安排':t.title
+  out.title='首页';out.sub=out.home.dateLabel
   out.action=agendaFilter==='exams'?'addExam':'add'
   out.actionLabel='添加'+kind
   out.filter=agendaFilter
+  if(!homeExpanded)return
+  const slice=agendaItems(stamp)
   out.rows.push(options(agendaSections.map(([key,name])=>[name,'filter:'+key,agendaFilter===key])))
   if(slice.canSwitch)out.rows.push(block('inline',slice.history?'已结束的'+kind:'接下来的'+kind,'','agendaPast',slice.history?'看接下来':'已结束 '+slice.past+' 项'))
   else if(slice.history&&slice.rows.length)out.rows.push(heading('已结束的'+kind))
@@ -674,7 +690,7 @@
     type:'agendaSlot',begin:x.begin,end:x.end,place:shortRoom(x.room),date:x.date,...editLink(x),
     live:x.date===stamp.date&&x.begin<=stamp.time&&stamp.time<x.end})
   }
-  if(!slice.rows.length)out.rows.push(info('还没有'+kind,agendaFilter==='exams'?'在教务页查询考试安排，或点右上角的加号记录考试。':'点右上角的加号添加'+kind+'。'))
+  if(!slice.rows.length)out.rows.push(info('还没有'+kind,agendaFilter==='exams'?'可查询教务考试安排，或点「添加考试」记录。':'点「添加'+kind+'」记录新的安排。'))
   if(slice.rows.length>maxAgenda)out.rows.push(item('查看更多'+kind,'','agendaMore'))
  }
  const schoolGroups={
@@ -717,17 +733,23 @@
   out.rows.push(heading('数据与应用'),tiles([['备份与恢复','dataTools','备份或导入课表',1],['导出日历','export','选择课程与日程',5],
    ['应用更新','version',GKUpdate.summary(),0],['关于莞课','about','版本 '+GKUpdate.version,3]]))
  }
+ let sessionCounter=0,previousItems,previousStudy,previousActive
  function publish(){
   nextFrame=false
   if(!window.gkReady)return
   try{
    if(historyTab!==tab){maxAgenda=36;historyTab=tab}
+   GKLink.warmHome?.()
    fields.length=0
    const dark=document.documentElement.classList.contains('dark')
-   const out={version:3,tab,dark,theme:db.theme||'auto',rows:[],modal:panel(),toast:toastText}
+   const study=GKStudyUI.homeSnapshot(),active=GKLink.active()
+   if(items!==previousItems||study!==previousStudy||active!==previousActive){
+    previousItems=items;previousStudy=study;previousActive=active;sessionCounter++
+   }
+   const out={version:3,session:sessionCounter,tab,dark,theme:db.theme||'auto',rows:[],modal:panel(),toast:toastText}
    toastText=''
    if(broken)out.rows.push(block('warning',msg))
-   ;({table:scheduleHome,agenda,school,me:profile})[tab](out)
+   ;({table:scheduleHome,agenda,school,me:profile})[tab](out,study)
    GKPlanner.reconcile(items,demo,broken)
    const raw=JSON.stringify(GKSymbols.screen(out))
    if(raw.length>1700000)throw Error('length')
@@ -859,5 +881,5 @@
   else if(gridFrom==='外观与布局')settings()
   else close()
  }
- window.GKNative={schedule,toast,start,gridBack,tableBack:()=>utilityFromMenu?dispatch(['do','tableMenu','']):close()}
+ window.GKNative={schedule,toast,start,gridBack,canShowUpdate:()=>['agenda','table'].includes(tab)&&!modal&&!demo&&!broken&&!document.hidden&&!GKLink.isBusy(),tableBack:()=>utilityFromMenu?dispatch(['do','tableMenu','']):close()}
 })()

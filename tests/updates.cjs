@@ -53,6 +53,108 @@ test('每次冷启动检查一次，恢复联网与返回前台不轮询，只�
  a.match(again.GKUpdate.summary(),/3\.3\.0/);a.ok(jobs.every(x=>x.cmd==='check'))
  a.doesNotMatch([...saved.values()].join(''),/cookie|student|grade|teacher|course|password/i)
 })
+test('本次更新只保留去重的变更项，跳过代码、安装与校验段落',()=>{
+ for(const heading of ['## 安装说明','**下载与安装**','### 文件校验','## Installation']){
+  const body=['## 本次更新','- **课表切周更快**','- 课表切周更快','~~~','不要展示代码','~~~','2. 适配横屏',heading,'- 下载后自行签名'].join('\r\n')
+  a.deepEqual(U.releaseNotes(body),['课表切周更快','适配横屏'])
+ }
+})
+test('日志限制正文长度、条数和单条字符数，截断时保留完整的 Unicode 字符',()=>{
+ for(const body of [null,{},['更新说明'],'长'.repeat(12001)])a.deepEqual(U.releaseNotes(body),[])
+ a.deepEqual(U.releaseNotes('长'.repeat(12000)),['长'.repeat(179)+'…'])
+ const lines=Array.from({length:10},(_,i)=>'改进第'+i+'项')
+ lines[0]='课'+'📚'.repeat(180)
+ a.deepEqual(U.releaseNotes(lines.join('\n')),['课'+'📚'.repeat(178)+'…',...lines.slice(1,8)])
+})
+
+// Each VM represents one launch. Only the device's local storage survives.
+function updateSession(android,store=new Map()){
+ const jobs=[],panels=[],timers=[],notices=[]
+ const send=raw=>jobs.push(JSON.parse(raw))
+ const app={modal:'',tab:'table',navigator:{onLine:true},document:{hidden:false},
+  localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
+  setTimeout:fn=>timers.push(fn),clearTimeout(){},toast:text=>notices.push(text),
+  GKNative:{canShowUpdate:()=>true,schedule(){}},
+  E:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),
+  I:()=>'',btn:(id,label)=>label,md:()=>'',now:()=>({date:'',time:''}),
+  show(title,body,mode){panels.push(body);app.modal=mode}}
+ if(android)app.GuankeDevice={release:send}
+ else app.webkit={messageHandlers:{release:{postMessage:send}}}
+ vm.createContext(app);vm.runInContext(src('web/update.js'),app);app.GKUpdate.init()
+ function respond(origin,v,body){
+  const item=release(v)
+  if(body!==undefined)item.body=body
+  item.assets.forEach((x,i)=>x.id=4567+i)
+  const job=jobs.at(-1)
+  a.equal(job.cmd,'check')
+  const response={id:job.id,type:'metadata',origin,release:item}
+  app.gkRelease(android?response:JSON.stringify(response))
+ }
+ return {app,jobs,panels,notices,respond,launch:timers.shift(),...app.GKUpdate}
+}
+for(const android of [true,false])for(const origin of ['gitee','github']){
+ const channel=origin==='gitee'?'Gitee':'GitHub'
+ test((android?'Android':'iOS')+' 从 '+channel+' 读取新版日志，只自动弹出一次，下载仅传安装包信息',()=>{
+  const store=new Map(),session=updateSession(android,store)
+  const body='## 本次更新\n- [横屏课表](https://example.invalid/notes)\n- 提醒更准\n## 安装说明\n- 先备份数据'
+  const changes=['横屏课表','提醒更准']
+  session.launch()
+  session.respond(origin,'3.4.0',body)
+  a.equal(session.panels.length,1);a.equal(session.app.modal,'version')
+  a.deepEqual([...session.view().changes],changes)
+  a.ok(session.view().stamp.endsWith(channel))
+  a.match(session.panels[0],/更新日志.*<li>横屏课表<\/li><li>提醒更准<\/li>/)
+  a.doesNotMatch(session.panels[0],/先备份数据|example\.invalid/)
+  a.deepEqual(session.jobs,[{cmd:'check',id:1}])
+
+  const next=updateSession(android,store)
+  a.deepEqual([...next.view().changes],changes)
+  a.equal(next.jobs.length,0)
+  next.launch();next.respond(origin,'3.4.0',body)
+  a.deepEqual(next.panels,[]);a.deepEqual(next.notices,[])
+  next.action('version')
+  a.match(next.panels[0],android?/下载并安装/:/下载未签名 IPA/)
+  next.action('versionDownload')
+  a.deepEqual(next.jobs,[{cmd:'check',id:1},{cmd:'download',id:2,v:'3.4.0',hash:'a'.repeat(64),size:802400,assetId:android?4567:4568}])
+ })
+}
+test('后台更新不抢占当前表单，原生界面忙碌时也不弹窗，不把未读日志标成已读',()=>{
+ for(const form of [true,false]){
+  const store=new Map(),session=updateSession(true,store)
+  session.launch()
+  if(form)session.app.modal='editCourse'
+  else session.app.GKNative.canShowUpdate=()=>false
+  session.respond('gitee','3.4.0','- 新增课程提醒')
+  a.equal(session.app.modal,form?'editCourse':'');a.deepEqual(session.panels,[])
+  a.deepEqual([...session.view().changes],['新增课程提醒'])
+  const idle=updateSession(true,store)
+  idle.launch();idle.respond('github','3.4.0')
+  a.equal(idle.panels.length,1);a.match(idle.panels[0],/新增课程提醒/)
+ }
+})
+test('同版本空日志沿用缓存，跨版本清空旧内容，当前版本可手动查看本版更新',()=>{
+ const store=new Map(),session=updateSession(false,store)
+ session.launch();session.respond('github',U.version,'修复周次显示')
+ a.deepEqual(session.panels,[]);session.action('version')
+ a.match(session.panels[0],/本版更新.*修复周次显示/)
+ session.action('versionCheck');session.respond('gitee','3.4.0','改进成绩查询')
+ session.action('versionCheck');session.respond('github','3.4.0','')
+ a.deepEqual([...session.view().changes],['改进成绩查询'])
+ a.deepEqual([...updateSession(false,store).view().changes],['改进成绩查询'])
+ session.action('versionCheck');session.respond('gitee','3.4.1')
+ a.deepEqual([...session.view().changes],[])
+ a.doesNotMatch(session.panels.at(-1),/修复周次显示|改进成绩查询|更新日志/)
+ a.deepEqual([...updateSession(false,store).view().changes],[])
+})
+test('HTML、图片、Markdown 链接只作为文本展示，不产生可执行链接或下载命令',()=>{
+ const session=updateSession(true)
+ const body=['- <a href="https://example.invalid">课表</a><img src="x" onerror="bad">','- [查询](javascript:bad)','- ![预览](https://example.invalid/pic)','- 学分 < 10 & 提醒'].join('\n')
+ session.launch();session.respond('github','3.4.0',body)
+ a.deepEqual([...session.view().changes],['课表','查询','预览','学分 < 10 & 提醒'])
+ a.match(session.panels[0],/<li>学分 &lt; 10 &amp; 提醒<\/li>/)
+ a.doesNotMatch(session.panels[0],/<(?:a|img|script)\b|href=|onerror|javascript:|example\.invalid/i)
+ a.deepEqual(session.jobs,[{cmd:'check',id:1}])
+})
 test('Android 安装器校验应用标识、递增版本、文件摘要及签名，iOS 仅分享未签名文件',()=>{
  const aSrc=src('android/app/src/main/java/app/guanke/campus/ReleaseUpdate.java'),ios=src('ios/Guanke.m')
  for(const s of ['MessageDigest.getInstance("SHA-256")','installed.packageName.equals(next.packageName)','after>before','getApkContentsSigners','FLAG_GRANT_READ_URI_PERMISSION'])a.ok(aSrc.includes(s))

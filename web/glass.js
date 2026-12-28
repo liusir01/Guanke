@@ -47,7 +47,7 @@ function refraction(){
  }catch(_){dock.classList.remove('optical')}
 }
 
- let nav='table',dim=false,dark=false,sent='',drag=null,last=-1,press=null,rendered=false
+ let nav='agenda',dim=false,dark=false,sent='',drag=null,last=-1,press=null,rendered=false
  const lens=document.createElement('i')
  lens.className='glassLens';lens.setAttribute('aria-hidden','true')
  const clamp=(a,n,b)=>Math.max(a,Math.min(n,b))

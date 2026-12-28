@@ -6,8 +6,8 @@ import android.view.*;
 import android.widget.*;
 import org.json.*;
 
-/** The header stays fixed when filters change. Only visible days enter,
- * and loading more keeps the top visible entry at the same pixel offset. */
+/** One scroll surface for today's overview and the optional, recycled agenda.
+ * Landscape tablets keep the summary in a separately scrollable left column. */
 final class AgendaPane extends LinearLayout {
     private final NativeUI ui;
     private final JSONArray rows;
@@ -15,47 +15,102 @@ final class AgendaPane extends LinearLayout {
     private final int section;
     private final int previousSize;
     private final boolean append;
+    private final boolean expanded,compact;
+    private final int columnWidth;
+    private final HomePane home;
+    private ScrollView summary;
     private int dp(float n){return ui.dp(n);}
+    private static boolean splitColumns(NativeUI ui){
+        return ui.safeWidth()>=ui.dp(760)&&ui.safeWidth()>ui.safeHeight();
+    }
+    static int pageWidth(NativeUI ui){
+        return Math.min(ui.dp(splitColumns(ui)?1230:820),ui.safeWidth());
+    }
+    void refresh(JSONObject model){home.refresh(model);}
     AgendaPane(NativeUI ui,JSONObject model,int inset,int bottom,AgendaPane old){
         super(ui.host);this.ui=ui;
-        setOrientation(VERTICAL);setPadding(inset,dp(4),inset,0);
-        rows=model.optJSONArray("rows");
-        JSONArray filters=rows.optJSONObject(0).optJSONArray("choices");
+        boolean split=splitColumns(ui),topBar=ui.landscapeTablet();
+        setOrientation(HORIZONTAL);setPadding(inset,dp(topBar?80:0),inset,0);
+        int available=pageWidth(ui)-2*inset;
+        columnWidth=split?(available-dp(22))/2:available;
+        compact=columnWidth<dp(278+64*getResources().getConfiguration().fontScale)||getResources().getConfiguration().fontScale>1.25f;
+        JSONObject data=model.optJSONObject("home");
+        if(data==null)data=new JSONObject();
+        expanded=data.optBoolean("expanded");
+        rows=model.optJSONArray("rows")==null?new JSONArray():model.optJSONArray("rows");
+        JSONObject filterRow=rows.optJSONObject(0);
+        JSONArray filters=filterRow==null?null:filterRow.optJSONArray("choices");
         int selected=0;
-        for(int i=0;i<filters.length();i++)if(filters.optJSONObject(i).optBoolean("on"))selected=i;
+        if(filters!=null)for(int i=0;i<filters.length();i++)if(filters.optJSONObject(i).optBoolean("on"))selected=i;
         section=selected;
-        boolean same=old!=null&&old.section==section;
+        boolean same=old!=null&&old.expanded==expanded&&old.section==section;
         previousSize=same?old.rows.length():0;
-        append=same&&rows.length()>previousSize;
-        addView(header(filters,old),ui.lp(-1,-2));
+        append=same&&expanded&&rows.length()>previousSize;
+        home=new HomePane(ui,model,data,columnWidth,split);
+        if(split){
+            summary=new ScrollView(ui.host);summary.setVerticalScrollBarEnabled(false);
+            summary.setPadding(0,0,0,bottom);summary.setClipToPadding(false);
+            if(!topBar)summary.setOnScrollChangeListener((v,x,y,px,py)->ui.bar.requestSample());
+            summary.addView(home.summary,new ScrollView.LayoutParams(-1,-2));
+            if(old!=null&&old.summary!=null){
+                int offset=old.summary.getScrollY();
+                summary.addOnLayoutChangeListener(new OnLayoutChangeListener(){
+                    @Override public void onLayoutChange(View v,int l,int t,int r,int b,int ol,int ot,int or,int ob){
+                        v.removeOnLayoutChangeListener(this);v.scrollTo(0,offset);
+                    }
+                });
+            }
+            addView(summary,ui.lp(columnWidth,-1));
+            addView(new Space(ui.host),ui.lp(dp(22),1));
+        }
         list=new ListView(ui.host);
         list.setDivider(null);list.setDividerHeight(0);list.setVerticalScrollBarEnabled(false);
         list.setSelector(new ColorDrawable(Color.TRANSPARENT));list.setItemsCanFocus(true);
         list.setPadding(0,dp(2),0,bottom);list.setClipToPadding(false);
-        list.setOnScrollChangeListener((v,x,y,px,py)->ui.bar.requestSample());
+        list.setOnScrollListener(new AbsListView.OnScrollListener(){
+            public void onScrollStateChanged(AbsListView v,int state){}
+            public void onScroll(AbsListView v,int first,int count,int total){if(!topBar)ui.bar.requestSample();}
+        });
+        list.addHeaderView(home,null,false);
+        if(expanded&&filters!=null&&filters.length()>0)
+            list.addHeaderView(header(filters,old==null?section:old.section),null,false);
         list.setAdapter(new Timeline());
-        addView(list,new LayoutParams(-1,0,1));
-        if(same&&old.list.getChildCount()>0){
+        addView(list,ui.flex(-1));
+        if(old!=null&&old.list.getChildCount()>0){
             int at=old.list.getFirstVisiblePosition(),y=old.list.getChildAt(0).getTop()-old.list.getPaddingTop();
-            list.setSelectionFromTop(Math.min(at,Math.max(0,rows.length()-2)),y);
+            if(!same&&at>0){at=expanded?1:0;y=0;}
+            list.setSelectionFromTop(Math.min(at,list.getCount()-1),y);
         }
-        if(ui.motion())list.post(()->{
+        // Only an explicit expansion may move the viewport. Keep the two
+        // actions in reach while bringing the filters and first day into view.
+        if(expanded&&old!=null&&!old.expanded)list.post(()->{
+            if(!list.isAttachedToWindow()||list.getFirstVisiblePosition()!=0)return;
+            int target=Math.max(dp(84),(list.getHeight()-bottom)/3);
+            int delta=home.getBottom()-target;
+            if(delta>0){
+                if(ui.motion())list.smoothScrollBy(delta,260);
+                else list.scrollListBy(delta);
+            }
+        });
+        int sign=old==null?0:Integer.compare(section,old.section);
+        if(expanded&&ui.motion()&&(!same||append))list.post(()->{
             if(!list.isAttachedToWindow())return;
-            int sign=old==null?0:Integer.compare(section,old.section),count=0;
+            int count=0;
             for(int i=0;i<list.getChildCount();i++){
-                if(append&&list.getFirstVisiblePosition()+i<previousSize-3)continue;
+                int index=list.getFirstVisiblePosition()+i-list.getHeaderViewsCount();
+                if(index<0||append&&index<previousSize-2)continue;
                 View row=list.getChildAt(i);
                 row.setAlpha(.2f);row.setTranslationX(dp(sign*20));
-                row.setTranslationY(dp(same&&!append?5:12));
+                row.setTranslationY(dp(12));
                 row.animate().alpha(1f).translationX(0).translationY(0)
                     .setStartDelay(Math.min(count++,6)*17L).setDuration(265).setInterpolator(ui.settle).start();
             }
         });
     }
-    private View header(JSONArray filters,AgendaPane old){
+    private View header(JSONArray filters,int previous){
         final int amount=Math.max(1,filters.length());
         final float scale=getResources().getConfiguration().fontScale;
-        final int inner=Math.min(dp(820),ui.safeWidth())-getPaddingLeft()-getPaddingRight()-dp(6);
+        final int inner=columnWidth-dp(6);
         final boolean inline=inner/amount>=dp(34+40*scale);
         final int itemHeight=inline?dp(48):dp(36+17*Math.min(1.9f,scale));
         // A single highlight travels below all four labels. It never paints over a neighbour.
@@ -68,9 +123,9 @@ final class AgendaPane extends LinearLayout {
                 float width=(getWidth()-getPaddingLeft()-getPaddingRight())/(float)amount;
                 int x=getPaddingLeft()+Math.round(section*width);
                 marker.layout(x,getPaddingTop(),x+Math.round(width),getHeight()-getPaddingBottom());
-                if(!moved&&ui.motion()&&old!=null&&old.section!=section){
+                if(!moved&&ui.motion()&&previous!=section){
                     moved=true;
-                    marker.setTranslationX((old.section-section)*width);
+                    marker.setTranslationX((previous-section)*width);
                     marker.setScaleX(1.09f);
                     marker.animate().translationX(0).scaleX(1f).setDuration(286).setInterpolator(ui.settle).start();
                 }
@@ -99,7 +154,7 @@ final class AgendaPane extends LinearLayout {
         return tray;
     }
     private final class Timeline extends BaseAdapter {
-        @Override public int getCount(){return rows.length()-1;}
+        @Override public int getCount(){return expanded?Math.max(0,rows.length()-1):0;}
         @Override public JSONObject getItem(int position){return rows.optJSONObject(position+1);}
         @Override public long getItemId(int position){return position;}
         @Override public int getViewTypeCount(){return 3;}
@@ -139,11 +194,14 @@ final class AgendaPane extends LinearLayout {
             line.setBackground(ui.round(ui.card,21,0));ui.pad(line,10,13);
             LinearLayout time=ui.column();time.setGravity(Gravity.CENTER);
             start.setFontFeatureSettings("tnum");end.setFontFeatureSettings("tnum");
-            time.addView(start,ui.lp(-1,-2));ui.place(time,end,4);line.addView(time,ui.lp(dp(53),-2));
+            time.addView(start,ui.lp(-1,-2));ui.place(time,end,4);
+            line.addView(time,ui.lp(Math.max(dp(53),(int)Math.ceil(start.getPaint().measureText("00:00"))+dp(3)),-2));
             LinearLayout.LayoutParams mark=ui.lp(dp(8),dp(8));mark.leftMargin=dp(6);mark.rightMargin=dp(11);line.addView(dot,mark);
             LinearLayout content=ui.column();content.addView(title,ui.lp(-1,-2));ui.place(content,place,5);
             line.addView(content,ui.flex(-2));state.setMaxWidth(dp(88));ui.pad(state,7,4);
-            LinearLayout.LayoutParams tag=ui.lp(-2,-2);tag.leftMargin=dp(6);line.addView(state,tag);
+            LinearLayout.LayoutParams tag=ui.lp(-2,-2);
+            if(compact){tag.topMargin=dp(5);state.setMaxWidth(Integer.MAX_VALUE);content.addView(state,tag);}
+            else{tag.leftMargin=dp(6);line.addView(state,tag);}
             edit=ui.editEvent(new JSONObject());ui.addSpace(line,edit,5);
         }
         void bind(JSONObject data){

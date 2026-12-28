@@ -13,11 +13,14 @@ final class GlassMaterial {
     static final class Sky extends Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
         private final boolean night;
-        private Bitmap backdrop;
+        private Bitmap backdrop, buttons;
+        private boolean buttonsTried;
 
         Sky(boolean night) { this.night = night; }
 
         @Override protected void onBoundsChange(Rect r) {
+            buttons = null;
+            buttonsTried = false;
             int w = Math.max(2, r.width() / 5), h = Math.max(2, r.height() / 5);
             float unit = Math.min(w, h);
             backdrop = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
@@ -34,6 +37,28 @@ final class GlassMaterial {
             paint.setShader(new RadialGradient(x, y, size, tint, tint & 0xffffff, Shader.TileMode.CLAMP));
             canvas.drawPaint(paint);
         }
+        // Share the sky's lightly blurred texture. A button never samples
+        // itself or its siblings, including while the sheet is being captured.
+        private Bitmap buttons(float density) {
+            if (backdrop == null || getBounds().isEmpty()) return null;
+            if (buttonsTried) return buttons == null ? backdrop : buttons;
+            buttonsTried = true;
+            int w = backdrop.getWidth(), h = backdrop.getHeight();
+            try {
+                Bitmap input = backdrop;
+                if ((long)w*h > 176000) {
+                    float scale = (float)Math.sqrt(176000d / ((long)w*h));
+                    w = Math.max(2, (int)(w*scale));
+                    h = Math.max(2, (int)(h*scale));
+                    input = Bitmap.createScaledBitmap(backdrop, w, h, true);
+                }
+                buttons = buttonTexture(input, density * w / getBounds().width(),
+                        night, new int[w*h], new int[w*h]);
+            } catch (RuntimeException | OutOfMemoryError ignored) {
+                // Fall back to the existing low resolution sky once per size.
+            }
+            return buttons == null ? backdrop : buttons;
+        }
         @Override public void draw(Canvas c) {
             if (backdrop != null) c.drawBitmap(backdrop, null, getBounds(), paint);
         }
@@ -42,9 +67,18 @@ final class GlassMaterial {
         @Override public int getOpacity() { return PixelFormat.OPAQUE; }
     }
 
+    private static Bitmap buttonTexture(Bitmap original, float pixelsPerDp, boolean night,
+                                        int[] rgb, int[] scratch) {
+        int w = original.getWidth(), h = original.getHeight();
+        original.getPixels(rgb, 0, w, 0, 0, w, h);
+        GlassField.soften(rgb, scratch, w, h, Math.round(2f * pixelsPerDp), night);
+        return Bitmap.createBitmap(rgb, w, h, Bitmap.Config.ARGB_8888);
+    }
+
     // A sheet has a stationary underlay. Capture the current page once, before
     // adding the scrim, at a fixed pixel budget even in tablet landscape.
     static Bitmap capture(NativeUI ui) {
+        ui.buttonImage = null;
         int width = ui.getWidth(), height = ui.getHeight();
         if (width < 2 || height < 2 || ui.pageHost.getWidth() < 1) return null;
         float step = Math.max(Math.max(1f, ui.density * 1.65f),
@@ -59,9 +93,18 @@ final class GlassMaterial {
             c.translate(ui.pageHost.getLeft(), ui.pageHost.getTop());
             ui.pageHost.draw(c);
             int[] rgb = new int[w*h], scratch = new int[w*h];
+            // Every sheet has a close button. Use the very same unblurred
+            // frame and scratch arrays for the 2dp and 6dp variants.
+            Bitmap buttons = null;
+            try {
+                buttons = buttonTexture(page, ui.density / step, ui.night(), rgb, scratch);
+            } catch (RuntimeException | OutOfMemoryError ignored) {
+                // The 6dp image remains usable on memory-constrained devices.
+            }
             page.getPixels(rgb, 0, w, 0, 0, w, h);
             GlassField.soften(rgb, scratch, w, h, Math.round(6f * ui.density / step), ui.night());
             page.setPixels(rgb, 0, w, 0, 0, w, h);
+            ui.buttonImage = buttons;
             return page;
         } catch (RuntimeException | OutOfMemoryError e) {
             // A hardware-only drawable or a memory constrained device may
@@ -87,19 +130,21 @@ final class GlassMaterial {
         if (image == null || !target.isAttachedToWindow() || ui.getWidth() < 1 || ui.getHeight() < 1)
             return null;
         BitmapShader source = new BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-        align(ui, target, image, source, new Matrix(), new int[2]);
+        align(ui, target, image, source, new Matrix(), new int[2], null);
         return source;
     }
 
-    private static void align(NativeUI owner, View view, Bitmap image,
-                              BitmapShader source, Matrix matrix, int[] at) {
+    private static boolean align(NativeUI owner, View view, Bitmap image,
+                                 BitmapShader source, Matrix matrix, int[] at, Matrix previous) {
         owner.getLocationInWindow(at);
         int x = at[0], y = at[1];
         view.getLocationInWindow(at);
         matrix.setScale(owner.getWidth() / (float)image.getWidth(),
                         owner.getHeight() / (float)image.getHeight());
         matrix.postTranslate(x - at[0], y - at[1]);
+        if (previous != null && matrix.equals(previous)) return false;
         source.setLocalMatrix(matrix);
+        return true;
     }
 
     /**
@@ -154,6 +199,9 @@ final class GlassMaterial {
         private Bitmap last;
         private BitmapShader source;
         private KyantLens lens;
+        private KyantHighlight edge;
+        private Matrix alignment;
+        private Shader buttonGlass;
         private Shader rim, coat, spot;
         private ValueAnimator press;
         private boolean tried, held, compact;
@@ -172,8 +220,11 @@ final class GlassMaterial {
 
         @Override public void setHotspot(float x, float y) {
             if (spot == null) return;
-            touchX = Math.min(box.right, Math.max(box.left, x));
-            touchY = Math.min(box.bottom, Math.max(box.top, y));
+            float nextX = Math.min(box.right, Math.max(box.left, x));
+            float nextY = Math.min(box.bottom, Math.max(box.top, y));
+            if (nextX == touchX && nextY == touchY) return;
+            touchX = nextX;
+            touchY = nextY;
             transform.setTranslate(touchX, touchY);
             spot.setLocalMatrix(transform);
             if (flash > 0) invalidateSelf();
@@ -186,30 +237,41 @@ final class GlassMaterial {
             held = down;
             if (press != null) press.cancel();
             float goal = down ? 1 : 0;
-            if (!owner.motion() || getCallback() == null) {
+            if (!owner.motion() || !isVisible() || !(getCallback() instanceof View)
+                    || !((View)getCallback()).isAttachedToWindow()) {
                 flash = goal;
                 invalidateSelf();
                 return true;
             }
-            press = ValueAnimator.ofFloat(down ? Math.max(.23f, flash) : flash, goal);
+            if (press == null) {
+                press = new ValueAnimator();
+                press.addUpdateListener(a -> {
+                    flash = (float)a.getAnimatedValue();
+                    invalidateSelf();
+                });
+            }
+            press.setFloatValues(down ? Math.max(.23f, flash) : flash, goal);
             press.setDuration(down ? 125 : 280);
-            press.addUpdateListener(a -> {
-                flash = (float)a.getAnimatedValue();
-                invalidateSelf();
-            });
             press.start();
             return true;
         }
 
+        @Override public boolean setVisible(boolean visible, boolean restart) {
+            if (!visible && press != null && press.isStarted()) press.end();
+            return super.setVisible(visible, restart);
+        }
+
         @Override public void jumpToCurrentState() {
-            if (press != null) press.end();
+            if (press != null && press.isStarted()) press.end();
             super.jumpToCurrentState();
         }
 
         @Override protected void onBoundsChange(Rect bounds) {
+            buttonGlass = null;
             box.set(bounds);
             float w = Math.max(2, bounds.width()), h = Math.max(2, bounds.height());
-            compact = !dense && w < 150*d && h < 59*d;
+            compact = !dense && w <= owner.dp(164) && h <= owner.dp(55) && getCallback() instanceof View
+                    && ((View)getCallback()).isClickable();
             float margin = compact && Math.abs(w-h) < d && w >= 43*d ? 2*d : .48f*d;
             box.inset(margin, margin);
             boolean selected = compact && h <= 40*d;
@@ -225,14 +287,21 @@ final class GlassMaterial {
                 end = night ? 0x8022334b : 0x70f8faff;
             }
             coat = new LinearGradient(0, 0, w*.18f, h, start, end, Shader.TileMode.CLAMP);
-            rim = new LinearGradient(0, 0, w*.85f, h, night
+            rim = compact ? null : new LinearGradient(0, 0, w*.85f, h, night
                     ? new int[]{0x99ffffff,0x1acccfed,0x09352c46,0x75e5eeff}
                     : new int[]{0xffffffff,0x74ffffff,0x197a88a5,0xebffffff},
                     new float[]{0,.32f,.63f,1}, Shader.TileMode.CLAMP);
             if (!dense) {
-                spot = new RadialGradient(0, 0, Math.max(29*d, Math.min(w,h)),
-                    night ? 0x57c1d9ff : 0xafffffff, 0x00ffffff, Shader.TileMode.CLAMP);
-                setHotspot(.3f*w, .2f*h);
+                if (compact && edge == null) {
+                    edge = new KyantHighlight(false);
+                    alignment = new Matrix();
+                }
+                spot = compact ? new RadialGradient(0, 0, Math.max(24*d, Math.min(w,h)*.85f),
+                        0x66ffffff, 0x00ffffff, Shader.TileMode.CLAMP)
+                        : new RadialGradient(0, 0, Math.max(29*d, Math.min(w,h)),
+                            night ? 0x57c1d9ff : 0xafffffff, 0x00ffffff, Shader.TileMode.CLAMP);
+                touchX = touchY = Float.NaN;
+                setHotspot(compact ? box.centerX() : .3f*w, compact ? box.centerY() : .2f*h);
             }
         }
 
@@ -241,33 +310,39 @@ final class GlassMaterial {
             View v = (View)getCallback();
             if (!v.isAttachedToWindow() || (!dense && !compact && flash <= .01f)) return;
             boolean top = !dense && onMainPage(owner, v);
-            // Don't replace a resting card with an image of a different layer.
-            if (!dense && flash <= .01f) {
-                if (!top) return;
-                owner.getLocationInWindow(position);
-                int limit = position[1] + owner.getPaddingTop() + owner.dp(70);
-                v.getLocationInWindow(position);
-                if (position[1] > limit) return;
-            }
-            Bitmap image = backdrop(owner, v);
+            Bitmap image;
+            if (compact && !top && owner.sheetImage != null)
+                image = owner.buttonImage != null ? owner.buttonImage : owner.sheetImage;
+            else if (compact && owner.getBackground() instanceof Sky)
+                image = ((Sky)owner.getBackground()).buttons(d);
+            else image = backdrop(owner, v);
             if (image == null) return;
             if (image != last) {
                 last = image;
+                buttonGlass = null;
                 source = new BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
             }
-            align(owner, v, image, source, transform, position);
-            Shader glass = source;
+            // Pressure only changes the coat and hotspot. Do not rebind the
+            // lens while its texture, bounds and position are unchanged.
+            boolean changed = align(owner, v, image, source, transform, position,
+                    compact && buttonGlass != null ? alignment : null);
+            Shader glass = compact && !changed ? buttonGlass : source;
             if (!tried) { lens = KyantLens.create(); tried = true; }
-            if (lens != null) {
+            if (changed && lens != null) {
                 try {
-                    glass = lens.refract(source, box, curve, d*(dense ? 10 : 6+4*flash),
+                    glass = compact ? lens.refract(source, box, curve, 12*d, 24*d, 0f)
+                            : lens.refract(source, box, curve, d*(dense ? 10 : 6+4*flash),
                             d*(dense ? 14 : 8+7*flash), flash*.75f);
-                } catch (RuntimeException e) {
+                } catch (RuntimeException | LinkageError e) {
                     lens = null;
                 }
             }
+            if (compact && changed) {
+                alignment.set(transform);
+                buttonGlass = glass;
+            }
             p.setShader(glass);
-            p.setAlpha(Math.round(alpha*(dense ? .92f : top ? .68f : .34f*flash)));
+            p.setAlpha(Math.round(alpha*(dense ? .92f : top ? .68f : compact ? .25f+.09f*flash : .34f*flash)));
             c.drawRoundRect(box, curve, curve, p);
         }
 
@@ -281,17 +356,22 @@ final class GlassMaterial {
             c.drawRoundRect(box, curve, curve, p);
             if (flash > .01f && spot != null) {
                 p.setShader(spot);
-                p.setAlpha(Math.round(alpha*flash*.5f));
+                p.setAlpha(Math.round(alpha*flash*(compact ? .78f : .5f)));
                 c.drawRoundRect(box, curve, curve, p);
+            }
+            if (compact) {
+                p.setShader(null);
+                edge.draw(c, box, curve, d, (alpha / 255f)*(.78f+.22f*flash));
+                return;
             }
             if (!dense) {
                 transform.setTranslate((touchX-box.centerX())*.62f*flash, (touchY-box.centerY())*.66f*flash);
                 rim.setLocalMatrix(transform);
             }
             p.setShader(rim);
-            p.setAlpha(Math.round(alpha*(dense ? .64f : compact ? 1f : .52f)));
+            p.setAlpha(Math.round(alpha*(dense ? .64f : .52f)));
             p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(Math.max(1f,(compact ? .78f+.27f*flash : .56f)*d));
+            p.setStrokeWidth(Math.max(1f,.56f*d));
             c.drawRoundRect(box, curve, curve, p);
             p.setShader(null);
         }

@@ -29,7 +29,7 @@ final class GlassInk {
     // blur under a moving ink mesh. Neither path redraws text during a drag.
     private Bitmap legacy;
     private Canvas meshRecorder;
-    private int legacyVersion;
+    private int legacyVersion,legacyTint;
     private float[] mesh;
 
     GlassInk(float density){this.density=density;}
@@ -112,21 +112,21 @@ final class GlassInk {
 
         // The carrier image has already been diffused. This second, moving
         // piece is clear. A little pressure also raises just its active ink.
-        float depth=Math.min(1,Math.max(pressure,motion*.44f));
+        float depth=Math.min(1,Math.max(0,pressure));
         if(lens!=null&&canvas.isHardwareAccelerated()){
             try{
-                float expansion=1f+.068f*depth;
+                float expansion=1f+.2f*depth;
                 lift.setScale(expansion,expansion,box.centerX(),marks.getHeight()*.5f);
-                lift.postTranslate(0,box.centerY()-marks.getHeight()*.5f-.55f*density*depth);
-                float wall=Math.min(radius*.74f,density*depth*(12f+2.5f*motion));
-                float dispersion=Math.min(1,depth*.72f+motion*.69f);
+                lift.postTranslate(0,box.centerY()-marks.getHeight()*.5f);
+                float wall=10f*density*depth;
+                float dispersion=Math.min(1,depth*(.72f+motion*.69f));
                 // The two outer colour samples travel further than the
                 // central ray. Reserve their extra displacement as well, or
                 // a sliver of the selected caption repeats along the rim.
                 float half=box.width()*.5f;
                 float shoulder=Math.min(14f*density,Math.max(0,half-radius))/half;
-                float clearance=Math.max(0,radius-contentRadius*expansion-density*(.8f+.55f*depth));
-                float offset=Math.min(clearance/(1+dispersion*shoulder),density*depth*(18f+4f*motion));
+                float clearance=Math.max(0,radius-contentRadius*expansion-.5f*density);
+                float offset=Math.min(clearance/(1+dispersion*shoulder),14f*density*depth);
                 if(live!=null){
                     if(live.drawChip(canvas,cut,box,marks,lift,wash,tint,lens,radius,wall,offset,dispersion))return;
                 }else{
@@ -160,7 +160,8 @@ final class GlassInk {
     private void legacy(Canvas canvas,Bitmap pixels,BitmapShader scene,Shader wash,Shader tint,
                         RectF box,float depth,float motion){
         int width=marks.getWidth(),height=marks.getHeight(),version=pixels.getGenerationId();
-        if(legacy==null||legacyVersion!=version||oldWash!=wash||oldTint!=tint){
+        int tintStep=Math.round(depth*24);
+        if(legacy==null||legacyVersion!=version||legacyTint!=tintStep||oldWash!=wash||oldTint!=tint){
             if(legacy==null){
                 legacy=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
                 meshRecorder=new Canvas(legacy);
@@ -171,14 +172,14 @@ final class GlassInk {
             surface.setShader(wash);field.drawRect(sourceBounds,surface);
             surface.setShader(tint);field.drawRect(sourceBounds,surface);
             surface.setShader(null);field.drawBitmap(marks,null,sourceBounds,surface);
-            oldWash=wash;oldTint=tint;legacyVersion=version;
+            oldWash=wash;oldTint=tint;legacyVersion=version;legacyTint=tintStep;
         }
         warp(canvas,legacy,box,depth,motion);
     }
 
     private void warp(Canvas canvas,Bitmap layer,RectF box,float depth,float motion){
         GlassField.warp(mesh,box.centerX(),box.centerY(),box.width()*.5f,box.height()*.5f,
-            layer.getWidth(),layer.getHeight(),0,depth*(.29f+.12f*motion),1f+depth*.07f);
+            layer.getWidth(),layer.getHeight(),0,depth*(.19f+.06f*motion),1f+depth*.2f);
         int save=canvas.save();canvas.clipPath(cut);
         canvas.drawBitmapMesh(layer,GlassField.COLS,GlassField.ROWS,mesh,0,null,0,surface);
         canvas.restoreToCount(save);
