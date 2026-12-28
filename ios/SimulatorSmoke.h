@@ -258,14 +258,33 @@
     }else [self setOverrideTraitCollection:nil forChildViewController:child];
     [self.local evaluateJavaScript:@"window.__gkSmokeTerm('onlyPlan')" completionHandler:^(id raw,NSError *error){
         if(error||![raw isKindOfClass:NSString.class]){[self gkSmokeWrite:@"failed activity day projection"];return;}
-        [self.nativeUI apply:raw];
-        [self performSelector:@selector(gkSmokeOnlyPlan) withObject:nil afterDelay:1.0];
+        [self gkSmokeOnlyPlan:raw attempt:0];
     }];
 }
-- (void)gkSmokeOnlyPlan {
-    if(!self.nativeUI.homeReady||![self.nativeUI.agendaSelection isEqualToString:@"smokePlan"]){
-        [self gkSmokeWrite:@"failed home with a personal activity"];return;
+// The demo refresh and the appearance change can both publish a layout while
+// an offline fixture is presented. Rebind only this test's read-only model,
+// then require the correct native tab, selection and attached view together.
+- (void)gkSmokeOnlyPlan:(NSString *)frame attempt:(NSUInteger)attempt {
+    if(![self gkSmokeFresh]||self.inSync||self.site||!frame.length){
+        [self gkSmokeWrite:@"failed isolated personal activity"];return;
     }
+    if(!attempt||![self.nativeUI.agendaSelection isEqualToString:@"smokePlan"])
+        [self.nativeUI apply:frame];
+    NSTimeInterval settle=attempt?0.38:0.95;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(settle*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        BOOL active=self.nativeUI.homeReady&&[self.nativeUI.currentTab isEqualToString:@"agenda"];
+        BOOL selected=[self.nativeUI.agendaSelection isEqualToString:@"smokePlan"];
+        BOOL visible=self.nativeUI.controller.viewIfLoaded.window&&!self.nativeUI.controller.view.hidden&&
+            !self.nativeUI.panelTitle.length&&!self.view.window.rootViewController.presentedViewController;
+        if(!active||!selected||!visible||self.site||self.inSync){
+            if(attempt<26){[self gkSmokeOnlyPlan:frame attempt:attempt+1];return;}
+            [self gkSmokeWrite:[NSString stringWithFormat:@"failed home with a personal activity active=%d selected=%d visible=%d",active,selected,visible]];
+            return;
+        }
+        [self gkSmokePlanReady];
+    });
+}
+- (void)gkSmokePlanReady {
     [self gkSmokeCapture:@"gk-plan.png"];
     if(![self gkSmokeFresh]){[self gkSmokeResumeSchedule];return;}
     BOOL pad=UIDevice.currentDevice.userInterfaceIdiom==UIUserInterfaceIdiomPad;

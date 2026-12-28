@@ -172,6 +172,10 @@ test('Apple fresh simulator checks full-window sunset in both timetable modes an
   const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
   const smoke=readFileSync(path.resolve(__dirname,'../ios/SimulatorSmoke.h'),'utf8')
   const script=readFileSync(path.resolve(__dirname,'../ios/smoke.sh'),'utf8')
+  const isolated=smoke.slice(smoke.indexOf('- (void)gkSmokeOnlyPlan:'),smoke.indexOf('- (void)gkSmokeCloseCenter:'))
+  assert.match(isolated,/gkSmokeFresh[\s\S]*agendaSelection[\s\S]*apply:frame[\s\S]*self.nativeUI.homeReady/)
+  assert.match(isolated,/if\(attempt<26\)[\s\S]*failed home with a personal activity[\s\S]*gk-plan\.png/)
+  assert.doesNotMatch(isolated,/nativeUI smoke:|window\.gkNativeEvent/)
   const simulator=swift.split('#if targetEnvironment(simulator)')[1].split('#endif')[0]
   assert.match(simulator,/smokeGridWall:Int.*group\("week"\).group\("style"\).int\("wall"\)/)
   assert.match(simulator,/smokeGridVeil:Int.*group\("week"\).group\("style"\).int\("veil"\)/)
