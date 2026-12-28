@@ -86,7 +86,7 @@ finish_smoke() {
     # Never copy the container, web content, account windows or logs.
     if [[ "$status" != 0 && -n "$selected" && "$run" == fresh && -n "$container" ]]; then
         local view frame
-        for view in welcome dashboard accessible plan board guest me report school plans analysis grades trial parts weeks course agenda style alerts calendar free image; do
+        for view in welcome dashboard accessible plan board guest me report school plans analysis grades trial parts prefs paint wall weeks course agenda style alerts calendar free image; do
             frame="$container/Documents/gk-$view.png"
             if [[ -s "$frame" && ! -s "$out/$kind-fresh-$view.png" ]]; then
                 cp "$frame" "$out/$kind-fresh-$view.png" || true
@@ -229,7 +229,7 @@ PY
             fi
         done
         if [[ "$run" == fresh ]]; then
-            for view in accessible plan board guest me report school plans analysis grades trial parts; do
+            for view in accessible plan board guest me report school plans analysis grades trial parts prefs paint wall; do
                 frame="$container/Documents/gk-$view.png"
                 if [[ "$view" == board && ! -s "$frame" ]]; then continue; fi
                 test -s "$frame"

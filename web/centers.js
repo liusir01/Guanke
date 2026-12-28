@@ -67,7 +67,7 @@ window.GKCenters=(()=>{
   rows.push(groupOf('tools','profile-tools','常用',tools))
   if(r)rows.push({...item('学期报告','semesterReport','课次分布、空闲时段与学期对比',3),rowKey:'profile-report'})
   rows.push(groupOf('commands','profile-settings','偏好与数据',[
-   ['外观主题','settings','深浅色与课表样式',3],['课程时间','bells','上课与下课时间',0],
+   ['全局设置','settings','外观、启动页面与课表样式',3],['课程时间','bells','上课与下课时间',0],
    ['备份恢复','dataTools','导出或导入课表',1],['导出日历','export','课程与日程',5],
    ['隐私安全','centerPrivacy','个人资料与查询记录',2],['本地数据管理','centerData','学期、课程与调停课',0]
   ]),groupOf('commands','profile-links','更多',[

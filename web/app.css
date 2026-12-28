@@ -460,3 +460,4 @@ a.inline{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
  .homeBoard.arriving{animation:homeEnter .21s ease-out both}
  @keyframes homeEnter{from{transform:translateY(5px);opacity:.4}}
 }
+html.reduceMotion *,html.reduceMotion *::before,html.reduceMotion *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}

@@ -78,7 +78,8 @@ async function check(engine){
   assert.equal((await tap('grid:preset:solid')).week.style.frame,0)
   assert.equal((await tap('grid:frame:11')).week.style.frame,0)
   assert.equal((await tap('grid:frame:1')).week.style.frame,1)
-  const tweaked=await tap('grid:expand')
+  assert.deepEqual(buttons(prefs.rows).filter(x=>x.action.startsWith('grid:section:')).map(x=>x.title),['排版','内容','配色','壁纸'])
+  const tweaked=await tap('grid:section:layout')
   assert.equal(tweaked.modal.rows.filter(r=>r.type==='slider').length,3)
   const roomy=(await tap('grid:spacing:roomy')).week.style
   assert.deepEqual([roomy.gap,roomy.vertical,roomy.inset,roomy.frame],[7,8,6,1])
@@ -97,7 +98,7 @@ async function check(engine){
   assert.equal((await tap('grid:gap:999')).week.style.gap,7)
   assert.equal((await tap('grid:preset:bad')).week.style.gap,7)
   assert.equal((await tap('grid:reset')).week.style.gap,first.week.style.gap)
-  assert.equal((await close()).modal.title,'外观与布局')
+  assert.equal((await close()).modal.title,'全局设置')
   await close()
   // Apple may open these directly from the system Menu, without an Android panel behind them.
   for(const direct of ['alerts','calendarInfo']){

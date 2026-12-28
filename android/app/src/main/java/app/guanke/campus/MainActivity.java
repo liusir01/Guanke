@@ -339,6 +339,11 @@ public final class MainActivity extends BaseScreen {
         super.onActivityResult(code,result,data);
         Uri uri=result==RESULT_OK&&data!=null?data.getData():null;
         boolean valid=uri!=null&&"content".equals(uri.getScheme());
+        if(code==GridWallpaper.PICK){
+            if(valid&&ui!=null)ui.wallpaper.selected(uri);
+            else if(result==RESULT_OK&&ui!=null)ui.notice("无法读取这张照片");
+            return;
+        }
         if(code==RESTORE&&valid){
             io.execute(()->{
                 try(InputStream stream=getContentResolver().openInputStream(uri);ByteArrayOutputStream bytes=new ByteArrayOutputStream()){

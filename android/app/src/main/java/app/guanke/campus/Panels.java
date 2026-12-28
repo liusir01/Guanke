@@ -404,12 +404,9 @@ final class Panels {
         for(int i=start;i<end;i+=columns)
             ui.place(parent,gradePair(rows,i,Math.min(i+columns,end),columns),10);
     }
-    static GradientDrawable paint(NativeUI ui,JSONObject style,int tone,boolean live,float maxRadius){
-        int accent=ui.tint(tone),base=ui.pale(tone),depth=style.optInt("depth",1);
-        if(depth==0)base=NativeUI.mix(base,ui.night()?0xff1d2b40:Color.WHITE,.72f);
-        if(depth==2)base=NativeUI.mix(base,accent,ui.night()?.26f:.22f);
-        if(live)base=NativeUI.mix(base,accent,.10f);
-        return ui.round(base,Math.min(maxRadius,style.optInt("radius",10)),live?NativeUI.alpha(accent,116):0);
+    static int detailHeight(JSONObject style,boolean wide){
+        int count=(style.optInt("teacher")==1?1:0)+style.optInt("time")+(style.optInt("room",1)==1?1:0);
+        return count*((wide?16:14)+Math.max(0,style.optInt("meta"))*2);
     }
     View slider(JSONObject data){
         int min=data.optInt("min"),max=data.optInt("max"),value=data.optInt("value");
@@ -417,8 +414,11 @@ final class Panels {
         LinearLayout tray=ui.row();ui.pad(tray,6,0);
         TextView title=ui.bounded(label,15,ui.ink,true,2);
         Glyph.prefix(title,data.optString("glyph"),dp(16),dp(6));
-        tray.addView(title,ui.lp(dp(103),-2));
         TextView result=ui.label(Integer.toString(value),14,ui.blue,true,Gravity.CENTER);
+        int readout=Math.max(dp(34),dp(6)+(int)Math.ceil(result.getPaint().measureText(Integer.toString(max))));
+        int labelWidth=Math.max(dp(103),dp(26)+(int)Math.ceil(title.getPaint().measureText(label)));
+        boolean stacked=available()<labelWidth+readout+dp(135);
+        tray.addView(title,stacked?ui.flex(-2):ui.lp(labelWidth,-2));
         SeekBar slider=new SeekBar(host);slider.setMin(min);slider.setMax(max);slider.setProgress(value);slider.setContentDescription(label);
         android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(ui.blue);
         slider.setThumbTintList(tint);slider.setProgressTintList(tint);
@@ -434,7 +434,11 @@ final class Panels {
                 dragging=false;if(bar.getProgress()!=value)ui.send(data.optString("action")+bar.getProgress());
             }
         });
-        tray.addView(slider,ui.flex(dp(50)));tray.addView(result,ui.lp(dp(34),-2));return tray;
+        if(!stacked)tray.addView(slider,ui.flex(dp(50)));
+        tray.addView(result,ui.lp(readout,-2));
+        if(!stacked)return tray;
+        LinearLayout group=ui.column();ui.place(group,tray,2);group.addView(slider,ui.lp(-1,dp(48)));
+        return group;
     }
 
     // Short room identifiers need their final digits. Keep the original
@@ -480,14 +484,15 @@ final class Panels {
     // for each requested detail before measuring a long course title.
     LinearLayout course(JSONObject c,JSONObject style,boolean wide,boolean thin,
                         boolean compact,int cellWidth,int cellHeight,int span){
-        int tone=c.optInt("tone"),ink=ui.front(tone);
+        boolean past=GridTheme.faded(style,c);
+        int tone=c.optInt("tone"),ink=GridTheme.ink(ui,style,tone,past);
         String title=c.optString("title"),room=c.optString("sub"),teacher=c.optString("teacher"),flag=c.optString("flag");
         boolean single=span==1;
         int align=style.optInt("align"),anchor=style.optInt("anchor");
         int horizontal=align==1?Gravity.CENTER_HORIZONTAL:align==2?Gravity.END:Gravity.START;
         int vertical=anchor==2?Gravity.CENTER_VERTICAL:anchor==3?Gravity.BOTTOM:Gravity.TOP;
         LinearLayout card=ui.column();card.setGravity(horizontal|vertical);
-        card.setBackground(paint(ui,style,tone,c.optBoolean("live"),Math.min(cellHeight,cellWidth)/ui.density*.5f));
+        card.setBackground(GridTheme.paint(ui,style,tone,c.optBoolean("live"),past,Math.min(cellHeight,cellWidth)/ui.density*.5f));
         int inset=style.optInt("inset",5);
         int px=Math.max(0,Math.min(dp(wide?inset*1.6f:thin?inset*.65f:inset),Math.max(0,(cellWidth-dp(23))/2)));
         int py=dp(single?Math.min(2,inset):Math.min(wide?13:10,inset+(wide?4:2)));
@@ -497,7 +502,7 @@ final class Panels {
         boolean showTime=style.optInt("time")!=0&&!c.optString("time").isEmpty();
         boolean showFlag=!flag.isEmpty();
         float font=(wide?15:thin?11.6f:12.8f)+style.optInt("font");
-        float caption=single?10:wide?12:thin?10:10.8f;
+        float caption=(single?10:wide?12:thin?10:10.8f)+style.optInt("meta");
         int color=single&&!flag.isEmpty()?ui.statusInk(c,ink):NativeUI.mix(ink,ui.ink,ui.night()?.46f:.42f);
         TextView heading=courseText(title,font,color,style.optBoolean("bold",style.optInt("bold",1)>0),6,horizontal);
         heading.setLineSpacing(ui.dp(.7f),1.0f);
@@ -535,8 +540,17 @@ final class Panels {
         TextView tutor=showTeacher?courseText(teacher,caption,ink,false,1,horizontal):null;
         ArrayList<TextView> extra=new ArrayList<>(3);
         if(showTime){
-            TextView clock=courseText(c.optString("time").split(" ",2)[0],caption,ink,false,1,horizontal);
-            clock.setFontFeatureSettings("tnum");extra.add(clock);
+            String[] times=c.optString("time").split(" – ",2);
+            TextView clock=courseText(times[0],caption,ink,false,1,horizontal);
+            clock.setFontFeatureSettings("tnum");
+            if(style.optInt("time")==2&&times.length==2){
+                String range=times[0]+"–"+times[1];
+                if(clock.getPaint().measureText(range)<=inner)clock.setText(range);
+                else{clock.setMaxLines(2);clock.setText(times[0]+"\n"+times[1]);}
+            }
+            float clockWidth=clock.getPaint().measureText(times[0]);
+            if(clockWidth>inner)clock.setTextScaleX(Math.max(.65f,(inner-1)/clockWidth));
+            extra.add(clock);
         }
         if(tutor!=null)extra.add(tutor);
         if(place!=null){
@@ -603,11 +617,28 @@ final class Panels {
     }
     View preview(JSONObject data){
         JSONObject style=data.optJSONObject("style");JSONArray rows=data.optJSONArray("choices");
-        LinearLayout box=ui.column();ui.surface(box,22);ui.pad(box,9,9);
-        if(style==null||rows==null)return box;
-        if(style.optInt("frame",1)!=0)box.setBackground(ui.round(ui.card,22,NativeUI.alpha(ui.muted,64)));
+        if(style==null||rows==null||rows.length()==0)return ui.column();
+        int count=rows.length();
+        GridTheme theme=new GridTheme(ui,style);
         int gap=dp(style.optInt("gap",5)),gapV=dp(style.optInt("vertical",5));
-        int width=(available()-dp(18)-3*gap)/4,height=dp(116)-gapV/2;
+        int width=Math.max(1,(available()-dp(18)-(count-1)*gap)/count);
+        float scale=Math.min(ui.safeWidth()>=dp(650)?1.38f:1.24f,Math.max(1,ui.getResources().getConfiguration().fontScale));
+        int minimum=dp((58+detailHeight(style,false))*scale);
+        int height=GridTheme.stretched(Math.max(minimum,dp(style.optInt("stretch")==-1?96:116)-gapV/2),style.optInt("stretch"));
+        LinearLayout box=new LinearLayout(host){
+            @Override protected void onDraw(Canvas canvas){
+                super.onDraw(canvas);
+                theme.background(canvas,getWidth(),getHeight(),0,0);
+                float step=(getWidth()-dp(18)+gap)/(float)count;
+                for(int i=1;i<count;i++){
+                    float x=dp(9)+i*step-gap*.5f;
+                    theme.divider(canvas,false,x,dp(5),getHeight()-dp(5),false);
+                }
+                theme.divider(canvas,true,dp(5),dp(9)+height+gapV*.5f,getWidth()-dp(5),false);
+            }
+        };
+        box.setOrientation(LinearLayout.VERTICAL);box.setWillNotDraw(false);box.setClipToOutline(true);
+        ui.surface(box,22);ui.pad(box,9,9);
         LinearLayout strip=ui.row();box.addView(strip,ui.lp(-1,height));
         for(int i=0;i<rows.length();i++){
             LinearLayout.LayoutParams param=ui.flex(height);if(i>0)param.leftMargin=gap;
@@ -615,7 +646,8 @@ final class Panels {
         }
         LinearLayout markers=ui.row();
         for(int i=0;i<rows.length();i++){
-            View hint=new View(host);hint.setBackground(paint(ui,style,rows.optJSONObject((i+2)%4).optInt("tone"),false,5));
+            JSONObject next=rows.optJSONObject((i+2)%count);
+            View hint=new View(host);hint.setBackground(GridTheme.paint(ui,style,next.optInt("tone"),false,GridTheme.faded(style,next),5));
             LinearLayout.LayoutParams param=ui.flex(dp(9));if(i>0)param.leftMargin=gap;markers.addView(hint,param);
         }
         LinearLayout.LayoutParams params=ui.lp(-1,dp(9));params.topMargin=gapV;box.addView(markers,params);

@@ -2,6 +2,9 @@ import SwiftUI
 import UIKit
 import Foundation
 import UniformTypeIdentifiers
+import PhotosUI
+import CoreTransferable
+import ImageIO
 
 // The data channel accepts plain view models from the bundled local engine.
 // The separate education site has no script-message handler.
@@ -237,6 +240,9 @@ struct Entry {
         let lists=campus.scene.group("week").items("boards")
         if lists.count==3, let course=lists[1].items("courses").first { campus.tap(course["action"]) }
     }
+    @objc(smokeContainsRow:) public func smokeContainsRow(_ kind:String) -> Bool {
+        campus.scene.group("modal").items("rows").contains { $0["type"] == kind }
+    }
     @objc public var panelKind: String { campus.scene.group("modal").items("rows").first?["type"] ?? "" }
     @objc public var panelTitle: String { campus.scene.group("modal")["title"] }
     @objc public func smoke(_ key: String) {
@@ -305,7 +311,7 @@ private struct LocalImport: ViewModifier {
 }
 
 private struct Announcement: View {
-    @Environment(\.accessibilityReduceMotion) var reduced
+    @Environment(\.campusReducedMotion) var reduced
     @EnvironmentObject var app: Campus
     var body: some View {
         Group { if !app.toast.isEmpty {
@@ -317,6 +323,16 @@ private struct Announcement: View {
                 .allowsHitTesting(false)
                 .transition(reduced ? .identity:.opacity.combined(with:.move(edge:.top)))
         }}.animation(reduced ? nil:.easeOut(duration:0.235),value:app.toast)
+    }
+}
+
+private enum CampusMotionKey:EnvironmentKey {
+    static let defaultValue=false
+}
+private extension EnvironmentValues {
+    var campusReducedMotion:Bool {
+        get { accessibilityReduceMotion || self[CampusMotionKey.self] }
+        set { self[CampusMotionKey.self]=newValue }
     }
 }
 
@@ -357,6 +373,7 @@ private struct Home: View {
                 .presentationDragIndicator(.visible)
                 .interactiveDismissDisabled(app.scene.group("modal").flag("form"))
         }
+        .environment(\.campusReducedMotion,app.scene.flag("reduceMotion"))
         .environment(\.locale,Locale(identifier:"zh-Hans"))
         .preferredColorScheme(app.scene["theme"]=="dark" ? .dark : app.scene["theme"]=="light" ? .light:nil)
     }
@@ -439,7 +456,7 @@ private struct TabScreen: View {
 // Keep the filters in place while changing a timeline. IDs survive a
 // pagination append. System controls still provide their own press feedback.
 private struct Arrival: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) var reduced
+    @Environment(\.campusReducedMotion) var reduced
     @State private var visible = false
     func body(content:Content) -> some View {
         content.opacity(visible || reduced ? 1:0.72)
@@ -481,7 +498,7 @@ private struct Dashboard: View {
 // One scroll surface keeps the two columns aligned as a window is resized.
 // Only spacing depends on the viewport; content owns its natural height.
 private struct TabletDashboard:View {
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.campusReducedMotion) private var reduced
     let screen:Entry
     let home:Entry
     let space:CGSize
@@ -617,7 +634,7 @@ private struct TabletTimeline:View {
 private struct TodayNotice: View {
     @EnvironmentObject private var app:Campus
     @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.campusReducedMotion) private var reduced
     let notice:Entry
     var tablet=false
     var body:some View {
@@ -733,7 +750,7 @@ private struct TodaySummary: View {
 
 private struct TodayFocus: View {
     @EnvironmentObject private var app:Campus
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.campusReducedMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var type
     let hero:Entry
     var tabletGap:CGFloat?=nil
@@ -817,7 +834,7 @@ private struct TodayFocus: View {
 
 private struct TodayMetric: View {
     @EnvironmentObject private var app:Campus
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.campusReducedMotion) private var reduced
     @ScaledMetric(relativeTo:.subheadline) private var diameter:CGFloat=30
     let metric:Entry
     var tabletGap:CGFloat?=nil
@@ -885,7 +902,7 @@ private struct TodayActions:View {
 
 private struct TodaySchedule: View {
     @EnvironmentObject private var app:Campus
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.campusReducedMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var type
     let home:Entry
     let screen:Entry
@@ -1011,7 +1028,7 @@ private struct TodayLesson: View {
 }
 
 private struct AgendaPage: View {
-    @Environment(\.accessibilityReduceMotion) var reduced
+    @Environment(\.campusReducedMotion) var reduced
     let screen:Entry
     var body:some View {
         let allRows=screen.items("rows")
@@ -1056,7 +1073,7 @@ private struct AgendaPage: View {
 private struct AgendaFilters: View {
     @EnvironmentObject var app:Campus
     @Environment(\.dynamicTypeSize) var size
-    @Environment(\.accessibilityReduceMotion) var reduced
+    @Environment(\.campusReducedMotion) var reduced
     let entries:[Entry]
 
     private var buttons:some View {
@@ -1275,7 +1292,7 @@ private struct CampusAvatar:View {
 private struct AvatarEditor:View {
     @EnvironmentObject private var app:Campus
     @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.campusReducedMotion) private var reduced
     @State private var iconID:String
     @State private var toneID:String
     let icon:Entry
@@ -1432,7 +1449,7 @@ private struct ProfileIdentity:View {
 private struct SemesterCard:View {
     @EnvironmentObject private var app:Campus
     @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.campusReducedMotion) private var reduced
     let term:Entry
     let stats:[Entry]
     private var title:some View {
@@ -1751,7 +1768,7 @@ private struct SchoolPage:View {
 private struct SchoolOverview:View {
     @EnvironmentObject private var app:Campus
     @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.campusReducedMotion) private var reduced
     let data:Entry
     var body:some View {
         let values=data.items("choices")
@@ -1827,7 +1844,7 @@ private struct SchoolOverview:View {
 }
 
 private struct Landing: View {
-    @Environment(\.accessibilityReduceMotion) var reduced
+    @Environment(\.campusReducedMotion) var reduced
     @Environment(\.dynamicTypeSize) private var type
     @EnvironmentObject var app: Campus
     @Environment(\.horizontalSizeClass) var size
@@ -1947,7 +1964,7 @@ private struct DayInspector: View {
     let board: Entry
     let term: String
     let demo: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.campusReducedMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var type
     private var weekday: Binding<Int> {
         Binding(get:{ board.int("day") },set:{ day in
@@ -2141,8 +2158,9 @@ private struct SwipeWeek: View {
         }
         let hasTeacher = style.int("teacher")==1 ? 1:0
         let count = hasTeacher + style.int("time") + style.int("room")
-        let needed = CGFloat(single ? 25+14*count:(46+14*count)/2)
-        return max(base,needed+CGFloat(style.int("vertical")))
+        let detail=CGFloat(count)*((tall && !single ? 18:15)+style.detailDelta*1.4)
+        let needed=single ? 28+detail:(CGFloat(tall ? 64:55)+detail)/2
+        return max(base,needed+CGFloat(style.int("vertical")))*style.rowScale
     }
     var body: some View {
         let daily = week.flag("daily")
@@ -2381,19 +2399,82 @@ private final class WeekController: UIViewController, UIScrollViewDelegate {
     }
 }
 
+private extension Entry {
+    var rowScale:CGFloat {
+        switch int("stretch") { case 1:return 1.12; case 2:return 1.25; default:return 1 }
+    }
+    var detailDelta:CGFloat { CGFloat(max(-1,min(1,int("meta")))) }
+    var courseOpacity:Double { raw["fill"] == nil ? 1:Double(max(60,min(100,int("fill"))))/100 }
+    var horizontalRules:Bool { flag("frame") && int("axis") != 2 }
+    var verticalRules:Bool { flag("frame") && int("axis") != 1 }
+    func swatch(_ index:Int) -> Color? {
+        guard let colors=raw["colors"] as? [String],colors.count==8,colors.indices.contains(index),
+              colors[index].utf8.count==6,colors[index].allSatisfy({$0.isHexDigit}),
+              let rgb=Int(colors[index],radix:16) else {return nil}
+        return Color(.sRGB,red:Double(rgb >> 16)/255,green:Double((rgb >> 8)&255)/255,blue:Double(rgb&255)/255)
+    }
+    func courseColor(_ item:Entry) -> Color {
+        if self["palette"]=="custom",let value=swatch(item.int("tone")) { return value }
+        return item.accent
+    }
+}
+
+private struct GridBackdrop:View {
+    let style:Entry
+    @Environment(\.colorScheme) private var scheme
+    @ObservedObject private var photo=WallpaperStore.shared
+    private var sky:[Color] {
+        switch style.int("wall") {
+        case 1:return [.blue,.cyan,.indigo]
+        case 2:return [.teal,.mint,.green]
+        case 3:return [.orange,.pink,.purple]
+        default:return []
+        }
+    }
+    private var cover:Double {
+        let veil=style.raw["veil"] == nil ? 50:max(0,min(100,style.int("veil")))
+        // Preserve a contrast floor for the time axis, even over a white night-mode photo.
+        let base=scheme == .dark ? 0.74:0.64
+        return base+(1-base)*Double(veil)/100
+    }
+    var body:some View {
+        let base=Color(uiColor:.secondarySystemGroupedBackground)
+        ZStack {
+            base.opacity(0.54)
+            if style.int("wall")==4,let image=photo.image {
+                GeometryReader { bounds in
+                    Image(uiImage:image).resizable().scaledToFill()
+                        .frame(width:bounds.size.width,height:bounds.size.height).clipped()
+                }.privacySensitive()
+                base.opacity(cover)
+            } else if !sky.isEmpty {
+                LinearGradient(colors:sky,startPoint:.topLeading,endPoint:.bottomTrailing)
+                base.opacity(cover)
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 private struct CourseSurface: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
     let item: Entry
     let style: Entry
     let thin: Bool
     func body(content:Content) -> some View {
-        let color = item.accent
+        let muted = style.int("past")==1 && item.flag("past")
+        let color = muted ? Color.gray:style.courseColor(item)
         let live = item.flag("live")
         let radius = min(style.int("radius"),thin ? 16:20)
         let shape = RoundedRectangle(cornerRadius:CGFloat(radius),style:.continuous)
         let tint = [0.075,0.155,0.28][max(0,min(2,style.int("depth")))]
-        content.background(color.opacity(tint + (live ? 0.09:0)),in:shape)
-            .background(Color(uiColor:.secondarySystemGroupedBackground),in:shape)
-            .clipShape(shape).interactionContour(shape)
+        let strength = muted ? 0.085:min(scheme == .dark ? 0.28:0.37,tint + (live ? 0.09:0))
+        content.background {
+            Color(uiColor:.secondarySystemGroupedBackground)
+                .overlay(color.opacity(strength))
+                .compositingGroup().opacity(style.courseOpacity)
+        }
+        .clipShape(shape).interactionContour(shape)
     }
 }
 
@@ -2414,11 +2495,13 @@ private struct CalendarGrid: View {
                 let band=CGRect(x:x+0.8,y:4,width:max(1,cell-1.6),height:head+11*step-4)
                 context.fill(Path(roundedRect:band,cornerRadius:14),with:.color(hue))
             }
-            if style.flag("frame") {
+            if style.verticalRules {
                 for i in days.indices.dropFirst() {
                     let x=side+CGFloat(i)*cell
-                    context.fill(Path(CGRect(x:x,y:head,width:0.55,height:11*step)),with:.color(Color.secondary.opacity(0.18)))
+                    context.fill(Path(CGRect(x:x,y:head,width:0.55,height:11*step)),with:.color(Color.secondary.opacity(style.flag("lines") ? 0.31:0.18)))
                 }
+            }
+            if style.horizontalRules {
                 for i in 1..<11 {
                     let key=i==4 || i==8
                     let line=CGRect(x:side,y:head+CGFloat(i)*step,width:CGFloat(days.count)*cell,height:key ? 0.8:0.55)
@@ -2504,8 +2587,9 @@ private struct Board: View {
             }
         }
         .frame(width:width,height:head+(daily ? 0:11*step+4),alignment:.topLeading)
-        .background(Color(uiColor:.secondarySystemGroupedBackground).opacity(0.54),
-                    in:RoundedRectangle(cornerRadius:22,style:.continuous))
+        .background {
+            GridBackdrop(style:style).clipShape(RoundedRectangle(cornerRadius:22,style:.continuous))
+        }
     }
     func dayLabel(_ day: Entry,_ index: Int) -> some View {
         let today=day.flag("today")
@@ -2594,13 +2678,20 @@ private struct CourseText: View {
         let pref=style.int("teacher")
         return !row["teacher"].isEmpty && (pref==1 || (pref==0 && (span>2 || wide && span>1 && !short)))
     }
-    private var showTime:Bool {style.int("time")==1 && !row["time"].isEmpty}
+    private var showTime:Bool {style.int("time")>0 && !row["time"].isEmpty}
+    private var rangeTime:Bool {style.int("time")==2 && row["time"].count>=11}
+    private var splitTime:Bool {rangeTime && width-2*padX < caption*6.6}
+    private var clock:String {
+        let first=String(row["time"].prefix(5))
+        guard rangeTime else {return first}
+        return first+(splitTime ? "\n":"–")+String(row["time"].suffix(5))
+    }
     private var showRoom:Bool {style.int("room")==1 && !row["sub"].isEmpty}
     private var inset:CGFloat { CGFloat(style.int("inset")) }
     private var padX:CGFloat { max(0,min(inset * (wide ? 1.6:thin ? 0.65:1),max(0,(width-23)/2))) }
     private var padY:CGFloat { single ? min(2,inset):min(wide ? 13:10,inset+(wide ? 4:2)) }
     private var font:CGFloat { (wide ? 15:thin ? 11.6:12.8)+CGFloat(style.int("font")) }
-    private var caption:CGFloat { single ? 10:wide ? 12:thin ? 10:10.8 }
+    private var caption:CGFloat { (single ? 10:wide ? 12:thin ? 10:10.8)+style.detailDelta }
     private var align:HorizontalAlignment {
         style.int("align")==1 ? .center : style.int("align")==2 ? .trailing : .leading
     }
@@ -2613,7 +2704,7 @@ private struct CourseText: View {
         return !wide && names.indices.contains(capacity-2) ? names[capacity-2]:row["title"]
     }
     private var lines:Int {
-        let count = [showTeacher,showTime,showRoom].filter { $0 }.count
+        let count = [showTeacher,showTime,splitTime,showRoom].filter { $0 }.count
         let reserved = CGFloat(count) * (caption*1.3 + (single ? 0:2))
         let flag = !row["flag"].isEmpty && !single ? CGFloat(17):0
         return min(6,max(1,Int((height-2*padY-reserved-flag)/(font*1.23+1))))
@@ -2630,8 +2721,9 @@ private struct CourseText: View {
                 .lineLimit(lines).minimumScaleFactor(0.86).lineSpacing(0.7)
             if style.int("anchor")==0 { Spacer(minLength:0) }
             if showTime {
-                Text(String(row["time"].prefix(5))).font(.system(size:caption,design:.rounded))
-                    .lineLimit(1).monospacedDigit().minimumScaleFactor(0.78)
+                Text(clock).font(.system(size:caption,design:.rounded))
+                    .lineLimit(splitTime ? 2:1).monospacedDigit().minimumScaleFactor(0.70)
+                    .frame(maxWidth:.infinity,alignment:Alignment(horizontal:align,vertical:.center))
             }
             if showTeacher {
                 Text(row["teacher"]).font(.system(size:caption)).foregroundStyle(.primary.opacity(0.78))
@@ -2873,7 +2965,7 @@ private struct ReportFacts:View {
 
 private struct ReportChart:View {
     @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.campusReducedMotion) private var reduced
     let data:Entry
     private var vertical:Bool {
         !type.isAccessibilitySize && ["report-weeks","report-days"].contains(data["rowKey"])
@@ -3204,6 +3296,212 @@ private struct Caption: View {
     }
 }
 
+// Read only the file granted by the system picker. Bound the transfer before
+// copying the bytes, then let ImageIO rotate and downsample off the main actor.
+private struct WallpaperFile:Transferable {
+    let data:Data
+    static func read(_ url:URL) throws -> Data {
+        let info=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey])
+        guard info.isRegularFile==true,let size=info.fileSize,(1...33_554_432).contains(size)
+        else {throw CocoaError(.fileReadTooLarge)}
+        let data=try Data(contentsOf:url)
+        guard data.count==size else {throw CocoaError(.fileReadCorruptFile)}
+        return data
+    }
+    static var transferRepresentation:some TransferRepresentation {
+        FileRepresentation(importedContentType:.image) { received in
+            WallpaperFile(data:try read(received.file))
+        }
+    }
+    static func decode(_ data:Data) throws -> UIImage {
+        let options:[CFString:Any]=[kCGImageSourceShouldCache:false]
+        guard let src=CGImageSourceCreateWithData(data as CFData,options as CFDictionary),
+              CGImageSourceGetStatus(src) == .statusComplete,
+              let properties=CGImageSourceCopyPropertiesAtIndex(src,0,nil) as? [String:Any],
+              let width=properties[kCGImagePropertyPixelWidth as String] as? Int,
+              let height=properties[kCGImagePropertyPixelHeight as String] as? Int,
+              (1...20000).contains(width),(1...20000).contains(height),width*height<=100_000_000
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let settings:[CFString:Any]=[kCGImageSourceCreateThumbnailFromImageAlways:true,
+                                     kCGImageSourceCreateThumbnailWithTransform:true,
+                                     kCGImageSourceShouldCacheImmediately:true,
+                                     kCGImageSourceThumbnailMaxPixelSize:2048]
+        guard let pixels=CGImageSourceCreateThumbnailAtIndex(src,0,settings as CFDictionary)
+        else {throw CocoaError(.fileReadCorruptFile)}
+        return UIImage(cgImage:pixels)
+    }
+    static func location() throws -> URL {
+        let fm=FileManager.default
+        let base=try fm.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
+        var folder=base.appendingPathComponent("GridBackground",isDirectory:true)
+        try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+        var flags=URLResourceValues()
+        flags.isExcludedFromBackup=true
+        try folder.setResourceValues(flags)
+        return folder.appendingPathComponent("wall.jpg")
+    }
+    static func restore() throws -> UIImage? {
+        let url=try location()
+        guard FileManager.default.fileExists(atPath:url.path) else {return nil}
+        return try decode(read(url))
+    }
+    func save() throws -> UIImage {
+        let image=try Self.decode(data)
+        // Encode a fresh raster without copying source EXIF or location tags.
+        guard let jpeg=image.jpegData(compressionQuality:0.86) else {throw CocoaError(.fileWriteUnknown)}
+        do {try jpeg.write(to:Self.location(),options:[.atomic,.completeFileProtection])}
+        catch {throw CocoaError(.fileWriteUnknown)}
+        return image
+    }
+    static func remove() throws {
+        let url=try location()
+        if FileManager.default.fileExists(atPath:url.path) {try FileManager.default.removeItem(at:url)}
+    }
+}
+
+// One decoded raster shared by the preview and all three week hosting controllers.
+@MainActor private final class WallpaperStore:ObservableObject {
+    static let shared=WallpaperStore()
+    @Published private(set) var image:UIImage?
+    @Published private(set) var busy=true
+    @Published private(set) var message=""
+    private init() {
+        Task {
+            defer {busy=false}
+            do { image=try await Task.detached {try WallpaperFile.restore()}.value }
+            catch {message="本机壁纸暂时无法读取，可重新选择。"}
+        }
+    }
+    func change(_ picked:PhotosPickerItem?,app:Campus) {
+        guard !busy else {return}
+        busy=true
+        message=""
+        Task {
+            defer {busy=false}
+            do {
+                if let picked {
+                    guard let file=try await picked.loadTransferable(type:WallpaperFile.self) else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    let replacement=try await Task.detached(priority:.userInitiated) {try file.save()}.value
+                    image=replacement
+                    app.tap("grid:wall:4")
+                } else {
+                    try await Task.detached {try WallpaperFile.remove()}.value
+                    image=nil
+                    app.tap("grid:wall:0")
+                }
+            } catch is CancellationError {
+                return
+            } catch let error as CocoaError where error.code == .fileWriteUnknown {
+                message=picked == nil ? "无法移除壁纸，请稍后重试。":"壁纸保存失败，原设置已保留。请检查可用空间后重试。"
+            } catch {
+                message=picked == nil ? "无法移除壁纸，请重试。":"原设置已保留，请选择 32 MB 以内的有效照片。"
+            }
+        }
+    }
+}
+
+private struct WallpaperRow:View {
+    let style:Entry
+    @EnvironmentObject private var app:Campus
+    @ObservedObject private var store=WallpaperStore.shared
+    private var photoHint:String {
+        if !store.message.isEmpty {return store.message}
+        if !store.busy && store.image == nil && style.int("wall")==4 {return "本机没有这张壁纸，请重新选择照片。"}
+        return "仅用于这台设备的课表，分享图片和小组件不显示照片。"
+    }
+    @State private var selection:PhotosPickerItem?
+    @State private var confirm=false
+    @Environment(\.dynamicTypeSize) private var type
+    var body:some View {
+        let layout=type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing:8)):AnyLayout(HStackLayout(spacing:8))
+        VStack(alignment:.leading,spacing:8) {
+            layout {
+                PhotosPicker(selection:$selection,matching:.images) {
+                    Label(store.image == nil ? "选择照片":"更换照片",systemImage:"photo")
+                        .frame(minHeight:32)
+                }.actionMaterial()
+                if store.busy { ProgressView() }
+                if store.image != nil || style.int("wall")==4 {
+                    if store.image != nil && style.int("wall") != 4 {
+                        Button("使用") {app.tap("grid:wall:4")}.actionMaterial()
+                    }
+                    Button(role:.destructive) {confirm=true} label:{
+                        Image(systemName:"trash").frame(minWidth:26,minHeight:32)
+                    }.actionMaterial().accessibilityLabel("移除本机壁纸")
+                    .confirmationDialog("移除本机壁纸并恢复默认背景？",isPresented:$confirm,titleVisibility:.visible) {
+                        Button("移除壁纸",role:.destructive) {store.change(nil,app:app)}
+                        Button("取消",role:.cancel) {}
+                    }
+                }
+            }.disabled(store.busy)
+            Text(photoHint).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        }
+        .padding(12).surface()
+        .onChange(of:selection) { item in
+            guard let item else {return}
+            selection=nil
+            store.change(item,app:app)
+        }
+    }
+}
+
+private struct TonePicker:View {
+    let index:Int
+    let initial:Color
+    @EnvironmentObject private var app:Campus
+    @State private var draft:Color?
+    @State private var pending:Task<Void,Never>?
+    private func rgb(_ color:Color) -> String? {
+        var red:CGFloat=0, green:CGFloat=0, blue:CGFloat=0, alpha:CGFloat=0
+        guard UIColor(color).getRed(&red,green:&green,blue:&blue,alpha:&alpha) else {return nil}
+        func byte(_ c:CGFloat) -> Int {Int((255*max(0,min(1,c))).rounded())}
+        return String(format:"%02X%02X%02X",byte(red),byte(green),byte(blue))
+    }
+    private func choose(_ color:Color) {
+        pending?.cancel()
+        guard let code=rgb(color) else {return}
+        draft=color
+        pending=Task { @MainActor in
+            try? await Task.sleep(nanoseconds:220_000_000)
+            guard !Task.isCancelled else {return}
+            pending=nil
+            if rgb(initial) != code { app.tap("grid:color:\(index):\(code)") }
+            else {draft=nil}
+        }
+    }
+    var body:some View {
+        ColorPicker("课程颜色 \(index+1)",selection:Binding(get:{draft ?? initial},set:choose),supportsOpacity:false)
+            .labelsHidden().frame(minWidth:44,maxWidth:.infinity,minHeight:44)
+            .accessibilityLabel("课程颜色 \(index+1)")
+            .onChange(of:initial) { _ in
+                if pending == nil {draft=nil}
+            }
+            .onDisappear {pending?.cancel();draft=nil}
+    }
+}
+
+private struct CourseColors:View {
+    let style:Entry
+    private func palette(_ count:Int) -> some View {
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:44),spacing:2),count:count),spacing:2) {
+            ForEach(0..<8,id:\.self) { index in
+                TonePicker(index:index,initial:style.swatch(index) ?? .blue)
+            }
+        }
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text("自定义课程颜色").font(.subheadline.weight(.medium))
+            ViewThatFits(in:.horizontal) {
+                palette(8).frame(minWidth:366)
+                palette(4)
+            }
+        }.padding(12).surface()
+    }
+}
+
 private struct StylePreview: View {
     let data: Entry
     var body: some View {
@@ -3211,33 +3509,48 @@ private struct StylePreview: View {
         let style = data.group("style")
         let x = CGFloat(style.int("gap"))
         let y = CGFloat(style.int("vertical"))
+        let compact=style.int("stretch") == -1
+        let extra:CGFloat=style.int("time")==2 ? 26:0
+        let h=((compact ? 88:100)+extra-y/2)*style.rowScale
         GeometryReader { proxy in
-            let w = max(1,(proxy.size.width-3*x)/4)
-            let h = 99-y/2
+            let n = CGFloat(max(1,items.count))
+            let w = max(1,(proxy.size.width-(n-1)*x)/n)
             HStack(alignment:.top,spacing:x) {
                 ForEach(items.indices,id:\.self) { index in
                     let c=items[index]
                     VStack(spacing:y) {
-                        CourseText(row:c,style:style,span:2,width:w,height:h,thin:false,wide:false,short:false)
+                        CourseText(row:c,style:style,span:2,width:w,height:h,thin:false,wide:false,short:compact)
                             .modifier(CourseSurface(item:c,style:style,thin:false))
-                        RoundedRectangle(cornerRadius:4).fill(items[(index+2)%items.count].accent.opacity(0.19))
+                        RoundedRectangle(cornerRadius:4).fill(style.courseColor(c).opacity(0.19*style.courseOpacity))
                             .frame(width:w,height:9)
                     }
                 }
             }
         }
-        .frame(height:108+y/2)
-        .padding(9).surface()
-        .overlay {
-            if style.flag("frame") {
-                RoundedRectangle(cornerRadius:19,style:.continuous).strokeBorder(Color.secondary.opacity(0.27),lineWidth:0.8)
+        .frame(height:h+y+9)
+        .background {
+            Canvas { context,size in
+                let ink=Color.secondary.opacity(style.flag("lines") ? 0.39:0.22)
+                if style.horizontalRules {
+                    context.fill(Path(CGRect(x:0,y:h+y/2,width:size.width,height:0.8)),with:.color(ink))
+                }
+                if style.verticalRules && items.count>1 {
+                    let pitch=(size.width+x)/CGFloat(items.count)
+                    for i in 1..<items.count {
+                        let rule=CGRect(x:CGFloat(i)*pitch-x/2,y:0,width:0.8,height:size.height)
+                        context.fill(Path(rule),with:.color(ink))
+                    }
+                }
             }
         }
+        .padding(9)
+        .background {GridBackdrop(style:style).clipShape(RoundedRectangle(cornerRadius:19,style:.continuous))}
         .accessibilityElement(children:.combine).accessibilityLabel("课表格子预览")
     }
 }
 
 private struct SpacingControl: View {
+    @Environment(\.dynamicTypeSize) private var type
     @EnvironmentObject var app:Campus
     @State private var number:Double
     @State private var editing=false
@@ -3247,9 +3560,17 @@ private struct SpacingControl: View {
         _number=State(initialValue:Double(data.int("value")))
     }
     var body:some View {
-        HStack(spacing:10) {
+        let layout=type.isAccessibilitySize || data["title"].count>5 ?
+            AnyLayout(VStackLayout(alignment:.leading,spacing:2)):AnyLayout(HStackLayout(spacing:10))
+        layout {
             Label(data["title"],systemImage:data.icon)
                 .font(.subheadline.weight(.medium)).frame(minWidth:90,alignment:.leading)
+            slider
+        }.frame(minHeight:44).padding(.horizontal,6)
+        .onChange(of:data["value"]) { _ in if !editing { number=Double(data.int("value")) } }
+    }
+    private var slider:some View {
+        HStack(spacing:8) {
             Slider(value:$number,in:Double(data.int("min"))...Double(data.int("max")),step:1) { dragging in
                 editing=dragging
                 if !dragging && Int(number) != data.int("value") { app.tap(data["action"]+String(Int(number))) }
@@ -3259,9 +3580,8 @@ private struct SpacingControl: View {
                 let n=Int(number)+(direction == .increment ? 1:-1)
                 app.tap(data["action"]+String(max(data.int("min"),min(data.int("max"),n))))
             }
-            Text("\(Int(number))").font(.subheadline.monospacedDigit()).frame(width:26)
-        }.frame(minHeight:44).padding(.horizontal,6)
-        .onChange(of:data["value"]) { _ in if !editing { number=Double(data.int("value")) } }
+            Text("\(Int(number))").font(.subheadline.monospacedDigit()).fixedSize().frame(minWidth:34)
+        }
     }
 }
 
@@ -3429,7 +3749,7 @@ private struct SmallAction: View {
 
 private struct Marks: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.campusReducedMotion) private var reduced
     let grades:[Entry]
     var body:some View {
         // Keep the first skeleton, partial results and final list in the same
@@ -3597,7 +3917,7 @@ private struct SettingSwitch: View {
 
 private struct Availability: View {
     @EnvironmentObject var app: Campus
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.campusReducedMotion) private var reduced
     let data: Entry
     private func move(_ next: Bool) -> some View {
         let action = data[next ? "next":"prev"]
@@ -3695,7 +4015,7 @@ private struct Availability: View {
 
 private struct AvailableTimes: View {
     @EnvironmentObject var app: Campus
-    @Environment(\.accessibilityReduceMotion) var reduced
+    @Environment(\.campusReducedMotion) var reduced
     let data: Entry
     var body: some View {
         let choices = data.items("choices")
@@ -3717,8 +4037,10 @@ private struct AvailableTimes: View {
 }
 
 private struct PreviewScroll: UIViewRepresentable {
+    @Environment(\.campusReducedMotion) private var reduced
     let image: UIImage
     final class ZoomView: UIScrollView, UIScrollViewDelegate {
+        var reduced=false
         let picture = UIImageView()
         var measured = CGSize.zero
         init(_ image: UIImage) {
@@ -3751,14 +4073,14 @@ private struct PreviewScroll: UIViewRepresentable {
         }
         func viewForZooming(in scrollView:UIScrollView) -> UIView? { picture }
         @objc private func toggle(_ sender:UITapGestureRecognizer) {
-            if zoomScale>1.05 { setZoomScale(1,animated:true);return }
+            if zoomScale>1.05 { setZoomScale(1,animated:!reduced);return }
             let point=sender.location(in:picture)
             let w=bounds.width/2.7,h=bounds.height/2.7
-            zoom(to:CGRect(x:point.x-w/2,y:point.y-h/2,width:w,height:h),animated:true)
+            zoom(to:CGRect(x:point.x-w/2,y:point.y-h/2,width:w,height:h),animated:!reduced)
         }
     }
     func makeUIView(context:Context) -> ZoomView { ZoomView(image) }
-    func updateUIView(_ view:ZoomView,context:Context) {}
+    func updateUIView(_ view:ZoomView,context:Context) { view.reduced=reduced }
 }
 
 private struct WeekImagePreview: View {
@@ -3809,7 +4131,7 @@ private struct WeekImagePreview: View {
 // identity of a neighbour, even with duplicate course names in different plans.
 private struct CreditRow: View {
     @EnvironmentObject var app: Campus
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.campusReducedMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var visible=false
     let item:Entry
@@ -3987,6 +4309,8 @@ private struct ListRows: View {
                 case "styleSwitch":SettingSwitch(row:row)
                 case "slider":SpacingControl(data:row).id(row["action"])
                 case "preview":StylePreview(data:row)
+                case "courseColors": CourseColors(style:row.group("style"))
+                case "wallpaper": WallpaperRow(style:row.group("style"))
                 case "figure":
                     StudyFigure(data:row)
                 case "weekPreview":WeekImagePreview(row:row)
@@ -4169,7 +4493,7 @@ private struct LineItem: View {
 }
 
 private struct Options: View {
-    @Environment(\.accessibilityReduceMotion) var reduced
+    @Environment(\.campusReducedMotion) var reduced
     @EnvironmentObject var app: Campus
     @Environment(\.horizontalSizeClass) var size
     let data: Entry
@@ -4340,7 +4664,7 @@ private struct PanelLayout {
 }
 
 private struct FormPanel: View {
-    @Environment(\.accessibilityReduceMotion) var reduced
+    @Environment(\.campusReducedMotion) var reduced
     @Environment(\.dynamicTypeSize) private var type
     @EnvironmentObject var app: Campus
     var body: some View {

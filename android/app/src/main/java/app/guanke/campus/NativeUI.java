@@ -30,6 +30,7 @@ final class NativeUI extends FrameLayout {
     final Interpolator smooth=new PathInterpolator(.2f,.8f,.25f,1);
     final GlassBar bar;
     final Panels components;
+    final GridWallpaper wallpaper=new GridWallpaper(this);
     private final StudyRows studyRows=new StudyRows(this);
     private boolean updatingQuery;
     int gradeScroll;
@@ -148,7 +149,16 @@ final class NativeUI extends FrameLayout {
     }
     void pad(View v,int h,int vertical){v.setPadding(dp(h),dp(vertical),dp(h),dp(vertical));}
     boolean night(){return dark;}
-    boolean motion(){return ValueAnimator.areAnimatorsEnabled();}
+    boolean motion(){return ValueAnimator.areAnimatorsEnabled()&&(last==null||!last.optBoolean("reduceMotion"));}
+    void wallpaperChanged(){
+        if(destroyed||last==null)return;
+        // Replacing a photo keeps wall=4, so JSON signatures alone cannot
+        // invalidate the existing preview and measured week panes.
+        if(weekPager!=null&&weekPager.style.optInt("wall")==4)signature="";
+        if(panelKey.startsWith("gridStyle|"))panelSignature="";
+        sheetImage=buttonImage=null;
+        apply(last);
+    }
     private static final String WIDGET_STATUS="widgetHelpStatus";
     private int[] previousWidgets;
     private long pinDeadline;
@@ -644,6 +654,8 @@ final class NativeUI extends FrameLayout {
             case "slider":return components.slider(data);
             case "styleSwitch":return components.settingSwitch(data);
             case "preview":return components.preview(data);
+            case "courseColors":return new GridEditor(this,data).colors();
+            case "wallpaper":return new GridEditor(this,data).wallpaper();
             case "filters":return components.filters(data);
             case "inline":return components.inline(data);
             case "commands":return choices(data);
@@ -1100,7 +1112,11 @@ final class NativeUI extends FrameLayout {
         v.setBackground(round(0xf2203049,24,0));v.setElevation(dp(11));v.setMaxWidth(Math.min(getWidth()-dp(36),dp(450)));
         FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         p.bottomMargin=Math.max(bottomSafe+dp(94),keyboard+dp(8));addView(v,p);animateIn(v,0,12,.95f,215);v.announceForAccessibility(msg);
-        v.postDelayed(()->{if(v==toaster){v.animate().alpha(0).translationY(dp(9)).setDuration(180).withEndAction(()->removeView(v)).start();toaster=null;}},2750);
+        v.postDelayed(()->{if(v==toaster){
+            if(motion())v.animate().alpha(0).translationY(dp(9)).setDuration(180).withEndAction(()->removeView(v)).start();
+            else removeView(v);
+            toaster=null;
+        }},2750);
     }
     @Override protected void onSizeChanged(int w,int h,int ow,int oh){
         super.onSizeChanged(w,h,ow,oh);
@@ -1108,5 +1124,5 @@ final class NativeUI extends FrameLayout {
         if(w>0&&(w!=ow||h!=oh))positionBar();
         if(last!=null&&w>0&&(w!=ow||h!=oh&&sheet==null)){signature="";panelSignature="";post(()->{if(!destroyed)apply(last);});}
     }
-    void dispose(){destroyed=true;pauseWidget();dropHome();studyRows.clear();bar.release();last=null;sheetImage=buttonImage=null;}
+    void dispose(){destroyed=true;wallpaper.dispose();pauseWidget();dropHome();studyRows.clear();bar.release();last=null;sheetImage=buttonImage=null;}
 }

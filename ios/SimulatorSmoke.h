@@ -23,6 +23,27 @@
 - (BOOL)gkSmokeHasSheet {
     return self.nativeUI.panelTitle.length>0 && self.view.window.rootViewController.presentedViewController!=nil;
 }
+// Wait for the actual model and UIKit presentation. A busy simulator can
+// be encoding a PNG while the main thread is already free to fire timers.
+// Never replay a tap or dismiss a sheet on behalf of the app.
+- (void)gkSmokeAwaitRow:(NSString *)kind then:(SEL)next attempt:(NSUInteger)attempt {
+    UIViewController *root=self.view.window.rootViewController;
+    UIViewController *sheet=root.presentedViewController;
+    BOOL visible=sheet && !sheet.isBeingDismissed && !sheet.isBeingPresented && sheet.viewIfLoaded.window;
+    BOOL ready=root && (kind.length?(visible && [self.nativeUI smokeContainsRow:kind]):
+        (!sheet&&!self.nativeUI.panelTitle.length));
+    if(ready){
+        [self performSelector:next withObject:nil afterDelay:kind.length?0.38:0.15];
+        return;
+    }
+    if(attempt>=88 || self.inSync || self.site){
+        [self gkSmokeWrite:[NSString stringWithFormat:@"failed UI transition expected=%@ first=%@ shown=%d sheet=%d",kind.length?kind:@"dismissed",self.nativeUI.panelKind,visible,sheet!=nil]];
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.25*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        [self gkSmokeAwaitRow:kind then:next attempt:attempt+1];
+    });
+}
 - (void)gkSmokeCheck {
     if(!self.retryLocal.hidden) {
         [self gkSmokeWrite:[@"failed offline boot: " stringByAppendingString:self.bootLabel.text?:@""]];
@@ -340,7 +361,7 @@
         [self gkSmokeWrite:@"failed time panel"]; return;
     }
     [self.nativeUI smoke:@"close"];
-    [self performSelector:@selector(gkSmokeHome) withObject:nil afterDelay:0.75];
+    [self gkSmokeAwaitRow:@"" then:@selector(gkSmokeHome) attempt:0];
 }
 - (void)gkSmokeHome {
     if(self.nativeUI.panelTitle.length || ![self gkNativeTabsAvailable]){[self gkSmokeWrite:@"failed dismiss system sheet"];return;}
@@ -357,7 +378,7 @@
 - (void)gkSmokeDay {
     if(self.nativeUI.selectedDay!=3){[self gkSmokeWrite:@"failed day selection"];return;}
     [self.nativeUI smoke:@"weeks"];
-    [self performSelector:@selector(gkSmokePicker) withObject:nil afterDelay:1.0];
+    [self gkSmokeAwaitRow:@"weekPicker" then:@selector(gkSmokePicker) attempt:0];
 }
 - (void)gkSmokeCapture:(NSString *)slug {
     if(self.site||self.inSync)return;
@@ -424,11 +445,11 @@
     }
     [self gkSmokeCapture:@"gk-weeks.png"];
     [self.nativeUI smoke:@"close"];
-    [self performSelector:@selector(gkSmokeCourse) withObject:nil afterDelay:0.85];
+    [self gkSmokeAwaitRow:@"" then:@selector(gkSmokeCourse) attempt:0];
 }
 - (void)gkSmokeCourse {
     [self.nativeUI smokeCourse];
-    [self performSelector:@selector(gkSmokeDetails) withObject:nil afterDelay:2.05];
+    [self gkSmokeAwaitRow:@"classHero" then:@selector(gkSmokeDetails) attempt:0];
 }
 - (void)gkSmokeDetails {
     if(![self.nativeUI.panelKind isEqualToString:@"classHero"] || ![self gkSmokeHasSheet]){
@@ -436,25 +457,51 @@
     }
     [self gkSmokeCapture:@"gk-course.png"];
     [self.nativeUI smoke:@"close"];
-    [self performSelector:@selector(gkSmokeStyle) withObject:nil afterDelay:0.87];
+    [self gkSmokeAwaitRow:@"" then:@selector(gkSmokeStyle) attempt:0];
 }
 // Leave the system sheet enough time to finish the dismissal and subsequent
 // appearance before taking its screenshot on a loaded CI simulator.
 - (void)gkSmokeStyle {
+    if([self gkSmokeFresh]){
+        [self.nativeUI smoke:@"settings"];
+        [self gkSmokeAwaitRow:@"styleSwitch" then:@selector(gkSmokePreferences) attempt:0];
+    }else [self gkSmokeOpenGrid];
+}
+- (void)gkSmokePreferences {
+    if(![self.nativeUI.panelTitle isEqualToString:@"全局设置"]){[self gkSmokeWrite:@"failed global settings"];return;}
+    [self gkSmokeCapture:@"gk-prefs.png"];
+    [self gkSmokeOpenGrid];
+}
+- (void)gkSmokeOpenGrid {
     [self.nativeUI smoke:@"grid:open"];
-    [self performSelector:@selector(gkSmokeStyleDetail) withObject:nil afterDelay:1.10];
+    [self gkSmokeAwaitRow:@"preview" then:@selector(gkSmokeStyleDetail) attempt:0];
 }
 - (void)gkSmokeStyleDetail {
     if(![self.nativeUI.panelKind isEqualToString:@"preview"]||![self gkSmokeHasSheet]){
         [self gkSmokeWrite:@"failed native grid controls"];return;
     }
-    [self.nativeUI smoke:@"grid:expand"];
-    [self performSelector:@selector(gkSmokeCloseStyle) withObject:nil afterDelay:2.1];
+    [self.nativeUI smoke:@"grid:section:layout"];
+    [self gkSmokeAwaitRow:@"slider" then:@selector(gkSmokeCloseStyle) attempt:0];
 }
 - (void)gkSmokeCloseStyle {
     [self gkSmokeCapture:@"gk-style.png"];
+    if([self gkSmokeFresh]){
+        [self.nativeUI smoke:@"grid:section:paint"];
+        [self gkSmokeAwaitRow:@"courseColors" then:@selector(gkSmokePaint) attempt:0];
+    }else [self gkSmokeDismissGrid];
+}
+- (void)gkSmokePaint {
+    [self gkSmokeCapture:@"gk-paint.png"];
+    [self.nativeUI smoke:@"grid:section:wall"];
+    [self gkSmokeAwaitRow:@"wallpaper" then:@selector(gkSmokeWall) attempt:0];
+}
+- (void)gkSmokeWall {
+    [self gkSmokeCapture:@"gk-wall.png"];
+    [self gkSmokeDismissGrid];
+}
+- (void)gkSmokeDismissGrid {
     [self.nativeUI smoke:@"close"];
-    [self performSelector:@selector(gkSmokeReminders) withObject:nil afterDelay:1.65];
+    [self gkSmokeAwaitRow:@"" then:@selector(gkSmokeReminders) attempt:0];
 }
 - (void)gkSmokeReminders {
     NSTimeInterval now=NSDate.date.timeIntervalSince1970;
@@ -464,7 +511,7 @@
         [self gkSmokeWrite:@"failed local notification trigger"];return;
     }
     [self.nativeUI smoke:@"alerts"];
-    [self performSelector:@selector(gkSmokeAlertControls) withObject:nil afterDelay:2.3];
+    [self gkSmokeAwaitRow:@"styleSwitch" then:@selector(gkSmokeAlertControls) attempt:0];
 }
 - (void)gkSmokeAlertControls {
     if(![self.nativeUI.panelTitle isEqualToString:@"课程与考试提醒"]||![self.nativeUI.panelKind isEqualToString:@"styleSwitch"]||![self gkSmokeHasSheet]){
@@ -472,7 +519,7 @@
     }
     [self gkSmokeCapture:@"gk-alerts.png"];
     [self.nativeUI smoke:@"close"];
-    [self performSelector:@selector(gkSmokeCalendar) withObject:nil afterDelay:1.65];
+    [self gkSmokeAwaitRow:@"" then:@selector(gkSmokeCalendar) attempt:0];
 }
 - (void)gkSmokeCalendar {
     [self.nativeUI smoke:@"calendarInfo"];
@@ -484,7 +531,7 @@
     }
     [self gkSmokeCapture:@"gk-calendar.png"];
     [self.nativeUI smoke:@"close"];
-    [self performSelector:@selector(gkSmokeRangeStart) withObject:nil afterDelay:1.15];
+    [self gkSmokeAwaitRow:@"" then:@selector(gkSmokeRangeStart) attempt:0];
 }
 - (void)gkSmokeRangeStart {
     [self.nativeUI smoke:@"week:1"];
@@ -507,7 +554,7 @@
 }
 - (void)gkSmokeShowFree {
     [self.nativeUI smoke:@"free"];
-    [self performSelector:@selector(gkSmokeCaptureFree) withObject:nil afterDelay:1.8];
+    [self gkSmokeAwaitRow:@"freeChart" then:@selector(gkSmokeCaptureFree) attempt:0];
 }
 - (void)gkSmokeCaptureFree {
     if(![self.nativeUI.panelKind isEqualToString:@"freeChart"]||![self gkSmokeHasSheet]){
@@ -515,11 +562,11 @@
     }
     [self gkSmokeCapture:@"gk-free.png"];
     [self.nativeUI smoke:@"close"];
-    [self performSelector:@selector(gkSmokeShowImage) withObject:nil afterDelay:1.2];
+    [self gkSmokeAwaitRow:@"" then:@selector(gkSmokeShowImage) attempt:0];
 }
 - (void)gkSmokeShowImage {
     [self.nativeUI smoke:@"weekImage"];
-    [self performSelector:@selector(gkSmokeCaptureImage) withObject:nil afterDelay:2.6];
+    [self gkSmokeAwaitRow:@"weekPreview" then:@selector(gkSmokeCaptureImage) attempt:0];
 }
 - (void)gkSmokeCaptureImage {
     if(![self.nativeUI.panelKind isEqualToString:@"weekPreview"]||![self gkSmokeHasSheet]){
@@ -527,7 +574,7 @@
     }
     [self gkSmokeCapture:@"gk-image.png"];
     [self.nativeUI smoke:@"close"];
-    [self performSelector:@selector(gkSmokeDone) withObject:nil afterDelay:1.30];
+    [self gkSmokeAwaitRow:@"" then:@selector(gkSmokeDone) attempt:0];
 }
 - (void)gkSmokeDone {
     CGSize size=self.view.bounds.size;

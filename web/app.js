@@ -176,6 +176,7 @@ window.gkSystemNight=value=>{
 function paint(){
  const dark=db.theme==='dark'||db.theme==='auto'&&(nativeNight??bright.matches)
  document.documentElement.classList.toggle('dark',dark)
+ document.documentElement.classList.toggle('reduceMotion',db.motion==='reduce')
  if(lastTheme===dark)return
  lastTheme=dark
  window.GuankeDevice?.theme?.(dark)
@@ -437,7 +438,7 @@ function dashboardData(stamp=now(),study=GKStudyUI.homeSnapshot()){
  const model=GKDashboard.build({term:t,items,study,stamp,calendar:GKCalendar,demo:demo||broken,
   expanded:homeExpanded,sync,busy,reading:GKLink.homeReading?.(),syncAction:connected?'syncPanel':demo?'import':'terms',
   loginAction:connected?'syncNow':'import'})
- const headline=window.GKNotices?.headline()
+ const headline=db.bulletin==='hide'?null:window.GKNotices?.headline()
  if(headline)model.notice=headline
  return model
 }
@@ -917,13 +918,38 @@ function official(key){
  a.href=link[1];a.target='_blank';a.rel='noopener noreferrer';document.body.append(a);a.click();a.remove()
 }
 function mePage(){return GKCenters.profilePage()}
+// The same preferences panel opens from the home gear and Personal Center.
+// Keep launch and motion choices out of term backups and school requests.
+const generalChoices={
+ theme:[['auto','跟随系统','monitor','circle.lefthalf.filled'],['light','浅色','sun','sun.max'],['dark','深色','moon','moon']],
+ startAt:[['agenda','首页','panels-top-left','house'],['table','课表','calendar-days','calendar']],
+ days:[['auto','自动','calendar-check','calendar.badge.checkmark'],['all','七天','calendar-days','calendar']],
+ launch:[['full','收起概览','panel-top-close','rectangle.compress.vertical'],['expanded','显示下一项','calendar-clock','calendar.badge.clock']],
+ size:[['default','标准'],['small','紧凑']],
+ motion:[['system','跟随系统'],['reduce','减少动效']],
+ bulletin:[['show','显示'],['hide','隐藏']]
+}
+function prefValue(key){
+ const options=generalChoices[key]
+ return options.some(([value])=>db[key]===value)?db[key]:options[0][0]
+}
 function settings(){
- show('外观与布局',`<label>进入课表时</label>${segmented('launch',[['full','收起概览'],['expanded','显示下一项']],db.launch==='expanded'?'expanded':'full','full')}
- <label>显示模式</label>${segmented('theme',[['auto','跟随系统'],['light','浅色'],['dark','深色']],db.theme,'full')}
- <label>每周显示</label>${segmented('days',[['auto','自动'],['all','总是七天']],db.days,'full')}
- <p class="hint">今天是周末，或周末有安排、节假日标记时，自动显示七天。日视图始终显示七天。</p>
- <label>课表行高</label>${segmented('size',[['default','标准'],['small','紧凑']],db.size,'full')}
- <p class="hint">紧凑模式下，点课程可看完整课名。</p>`)
+ if(window.GKNative)return show('全局设置','','globalSettings')
+ const strip=(label,k)=>'<label>'+label+'</label>'+segmented(k,generalChoices[k],prefValue(k),'full')
+ show('全局设置',strip('外观','theme')+strip('启动页面','startAt')+strip('界面动效','motion')+strip('首页校园通知','bulletin')+
+  section('课表')+strip('进入课表时','launch')+strip('每周显示','days')+strip('课表行高','size')+
+  '<p class="hint">自动模式会在周末有安排、假期或当天是周末时显示七天。</p>','globalSettings')
+}
+function savePreference(key,value){
+ if(!Object.prototype.hasOwnProperty.call(generalChoices,key)||!generalChoices[key].some(([v])=>v===value))return
+ if(update(s=>{
+  s[key]=value
+  if(key==='size')s.grid={...s.grid,stretch:value==='small'?-1:0}
+ })){
+  if(key==='launch'&&tab==='table')focusMode=startFull()
+  render()
+  if(modal==='globalSettings'&&!window.GKNative)settings()
+ }
 }
 function about(){
  show('关于莞课',`<div class="brandHead"><img alt="" width="56" height="56" src="icon-192.png"><div><h2>莞课 3.2.5</h2><small>非官方个人课表与教务助手</small></div></div>
@@ -1052,7 +1078,8 @@ function action(code){
   (window.GKNative?btn('pinWidget','添加到桌面','primary'):''),'widgetHelp')
  case 'alerts':return show('通知设置','<p>课程与考试提醒可在安装版莞课设置。你也可以导出课表到系统日历。</p>'+row('export','calendar-clock','导出日历'))
  case 'settings':return settings()
- case 'theme':case 'size':case 'days':case 'launch':if(update(s=>s[k]=v)){if(k==='launch')focusMode=startFull();render();settings()}break
+ case 'theme':case 'size':case 'days':case 'launch':case 'motion':case 'startAt':case 'bulletin':
+  return savePreference(k,v)
  case 'about':return about()
  case 'license':{
   if(!['Lucide','SheetJS'].includes(v))return
@@ -1162,8 +1189,11 @@ window.gkOpenNext=()=>{
  else if(demo)GKLink.available?GKLink.handle('syncPanel'):importSheet()
 }
 window.GKNotices?.init({now,md,modal:()=>modal,present:presentNotices,error:toast,
- visible:()=>tab==='agenda'&&!document.hidden&&!broken&&!GKLink.isBusy(),repaint:()=>render()})
-selectData();focusMode=tab==='table'&&startFull();render();GKLink.init();window.gkReady=true;GKUpdate.init();window.GKNative?.start()
+ visible:()=>db.bulletin!=='hide'&&tab==='agenda'&&!document.hidden&&!broken&&!GKLink.isBusy(),repaint:()=>render()})
+selectData()
+// A guest must still see the welcome page even after deleting the last term.
+if(!demo&&!broken&&db.startAt==='table')tab='table'
+focusMode=tab==='table'&&startFull();render();GKLink.init();window.gkReady=true;GKUpdate.init();window.GKNative?.start()
 window.gkPlannerWake=()=>{
  lastMinute='';tick();window.GKPlanner?.refresh()
 }

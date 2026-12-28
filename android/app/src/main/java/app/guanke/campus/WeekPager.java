@@ -58,9 +58,9 @@ final class WeekPager extends FrameLayout {
                 }
             }
         }
-        int minCard=(style.optInt("teacher")==1?14:0)+(style.optInt("time")==1?14:0)+(style.optInt("room",1)==1?14:0);
+        int minCard=Panels.detailHeight(style,tablet);
         int courseHeight=ui.dp((single?25+minCard+(singleFlag?18:0):(44+minCard)/2)*scale+style.optInt("vertical",5));
-        line=Math.max(Math.max(preferred,axisHeight),courseHeight);
+        line=GridTheme.stretched(Math.max(Math.max(preferred,axisHeight),courseHeight),style.optInt("stretch"));
         setClipChildren(true);setClickable(true);setFocusable(true);
         setContentDescription(daily?"左右滑动选择日期":"左右滑动切换周次");
         for(int i=0;i<3;i++){
@@ -289,6 +289,7 @@ final class WeekPager extends FrameLayout {
     final class Pane extends FrameLayout {
         final int cols;
         final Paint grid=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final GridTheme theme=new GridTheme(ui,style);
         JSONObject board;
         final Runnable[] refreshHeader;
         final boolean wide,split;
@@ -439,6 +440,7 @@ final class WeekPager extends FrameLayout {
         }
         @Override protected void onDraw(Canvas c){
             super.onDraw(c);if(daily)return;
+            theme.background(c,getWidth(),getHeight(),side,header);
             JSONArray days=board.optJSONArray("days");
             for(int i=0;i<days.length();i++){
                 JSONObject date=days.optJSONObject(i);
@@ -451,15 +453,10 @@ final class WeekPager extends FrameLayout {
                     c.drawRoundRect(edge(i)+pad,ui.dp(4),edge(i+1)-pad,getHeight()-ui.dp(4),ui.dp(14),ui.dp(14),grid);
                 }
             }
-            if(style.optInt("frame",1)==0)return;
-            boolean strong=style.optInt("lines")==1;
-            grid.setColor(NativeUI.alpha(ui.muted,strong?52:30));grid.setStrokeWidth(Math.max(1,ui.density*.5f));
             // Keep the date strip and time gutter free of rules, including in split view.
-            for(int i=1;i<cols;i++)c.drawLine(edge(i),header,edge(i),header+11*line,grid);
+            for(int i=1;i<cols;i++)theme.divider(c,false,edge(i),header,header+11*line,false);
             for(int i=1;i<11;i++){
-                boolean cut=i==4||i==8;grid.setColor(NativeUI.alpha(ui.muted,strong?(cut?68:47):(cut?42:24)));
-                grid.setStrokeWidth(Math.max(1,ui.density*(cut?.74f:.5f)));
-                c.drawLine(side,header+i*line,edge(cols),header+i*line,grid);
+                theme.divider(c,true,side,header+i*line,edge(cols),i==4||i==8);
             }
         }
     }

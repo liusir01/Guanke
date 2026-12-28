@@ -7,6 +7,7 @@ window.GKGlass=(()=>{
   native=false;html.classList.remove('nativeDock');paint(nav,dim,dark)
  }
  const reduce=matchMedia('(prefers-reduced-motion: reduce)')
+ const limited=()=>reduce.matches||document.documentElement.classList.contains('reduceMotion')
 // Only the narrow rounded rim refracts the scene. Generate the two-channel
 // displacement map once per viewport change, never on every pointer event.
 let shape='',filterImage=null,warp=null
@@ -61,7 +62,7 @@ function refraction(){
   const selected=dock.querySelector('[aria-current]')
   if(native||!selected||!dock.clientWidth)return
   const x=selected.offsetLeft-lens.offsetLeft
-  if(!rendered||reduce.matches){lens.style.transition='none';requestAnimationFrame(()=>lens.style.removeProperty('transition'))}
+  if(!rendered||limited()){lens.style.transition='none';requestAnimationFrame(()=>lens.style.removeProperty('transition'))}
   lens.style.setProperty('--lens',x+'px');last=x;rendered=true
  }
  function paint(tab,modal,night){
@@ -103,7 +104,7 @@ function refraction(){
  }
  dock.addEventListener('pointerdown',e=>{
   const btn=e.target.closest('button')
-  if(!btn||native||reduce.matches||e.button!==0||matchMedia('(min-width:950px)').matches||!e.isPrimary)return
+  if(!btn||native||limited()||e.button!==0||matchMedia('(min-width:950px)').matches||!e.isPrimary)return
   const rect=dock.getBoundingClientRect()
   drag={id:e.pointerId,x:e.clientX,rect,unit:(rect.width-14)/4,buttons:[...dock.querySelectorAll('button')],moved:false}
   btn.setPointerCapture?.(e.pointerId);dock.classList.add('tracking');if(warp)warp.setAttribute('scale','30');follow(e)
@@ -139,7 +140,7 @@ function refraction(){
  }
  document.addEventListener('pointerdown',e=>{
   const node=e.target.closest('.primary,.course,.icon,.days button,.segment button,.syncMini')
-  if(!node||node.disabled||reduce.matches||!e.isPrimary)return
+  if(!node||node.disabled||limited()||!e.isPrimary)return
   press={node,rect:node.getBoundingClientRect(),id:e.pointerId}
   glint(e);node.classList.add('glintTarget','swell')
  },{passive:true})

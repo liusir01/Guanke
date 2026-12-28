@@ -144,7 +144,7 @@ test('Apple grade pairs reserve score space, label repeated courses and keep tri
   assert.match(smoke,/marks\.filter\(r=>!r\.on\)\.length!==1/)
   assert.match(smoke,/sheet\.rows\.filter\(r=>r\.type==='part'\)\.length!==2/)
   assert.match(smoke,/count\]!=9/)
-  assert.match(script,/for view in accessible plan board guest me report school plans analysis grades trial parts;/)
+  assert.match(script,/for view in accessible plan board guest me report school plans analysis grades trial parts prefs paint wall;/)
 })
 
 test('iPad dashboard keeps one scrolling header and aligned columns with a compact and large type fallback',()=>{

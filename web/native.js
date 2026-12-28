@@ -472,6 +472,63 @@
    eventForm('','活动',{date:day.date,first:target?.first,last:target?.last,begin:target?TIMES[target.first-1][0]:'09:00',end:target?TIMES[target.last-1][1]:'10:00'})
   }
  }
+ // Global preferences use the same commands from both native entry points.
+ function generalRows(){
+  const group=key=>generalChoices[key].map(([v,title,glyph,symbol])=>({
+   title,glyph,symbol,action:key+':'+v,on:prefValue(key)===v
+  }))
+  const strip=key=>({type:'strip',rowKey:'prefs-'+key,choices:group(key)})
+  const menu=(title,key,glyph,symbol)=>{
+   const choices=group(key)
+   return {title,glyph,symbol,choices,value:choices.find(r=>r.on).title}
+  }
+  const toggle=(title,key,glyph,symbol,positive,negative)=>{
+   const on=prefValue(key)===positive
+   return {type:'styleSwitch',rowKey:'prefs-'+key,title,glyph,symbol,on,action:key+':'+(on?negative:positive)}
+  }
+  const style=gridValue()
+  return [
+   heading('显示模式'),strip('theme'),
+   toggle('减少动效','motion','activity','waveform.path','reduce','system'),
+   heading('启动页面'),strip('startAt'),
+   toggle('显示首页通知','bulletin','bell','bell','show','hide'),
+   heading('课表'),
+   {...block('inline','课表样式','间距、文字、配色和壁纸','grid:open',GKGrid.active(style)?.[1]||'自定义'),rowKey:'prefs-style'},
+   {type:'filters',rowKey:'prefs-table',choices:[
+    menu('每周显示','days','calendar-days','calendar'),
+    menu('进入课表时','launch','panels-top-left','rectangle.on.rectangle')
+   ]}
+  ]
+ }
+ function gridValue(){
+  const style=GKGrid.normalize(db.grid)
+  if(db.size==='small'&&db.grid?.stretch===undefined)style.stretch=-1
+  return style
+ }
+ function gridTitle(x,style){return style.name===1?x.name:compactName(x)}
+ function gridRoom(x,style){
+  if(style.location===1)return x.room||''
+  const short=timetableRoom(x.room)
+  if(style.location!==2)return short
+  // Keep meaningful names such as 体育馆 intact when there is no room code.
+  return short.match(/(?:^|[-－\s]|\d[A-Za-z])([0-9]{3,4}[a-zA-Z]?)$/)?.[1]||short
+ }
+ function gridPreview(style){
+  const examples=[],seen=new Set(),stamp=now()
+  // Prefer the visible week's own adjusted rooms and start/end times.
+  // Never serialize a full timetable into a settings sheet.
+  for(const currentOnly of [true,false]){
+   for(const x of items){
+    if(x.event||currentOnly&&x.week!==w||seen.has(x.id))continue
+    seen.add(x.id)
+    examples.push({title:gridTitle(x,style),sub:gridRoom(x,style),place:x.room,teacher:x.teacher||'',
+     time:x.begin+' – '+x.end,tone:x.color,first:x.first,last:x.last,
+     past:x.date<stamp.date||x.date===stamp.date&&x.end<=stamp.time})
+    if(examples.length===4)return examples
+   }
+  }
+  return examples
+ }
  function panel(){
   if(!modal||SHADE.hidden){previousPanel='';return null}
   const nodes=[]
@@ -525,11 +582,10 @@
   else if(modal==='outline'){
    nodes.push(...GKOutline.rows(field($('#outlineQuery'))))
   }else if(modal==='gridStyle'){
-   nodes.push(...GKGrid.rows(GKGrid.normalize(db.grid),gridExpanded,gridSection))
-  }else if(modal==='外观与布局'){
-   const current=GKGrid.active(GKGrid.normalize(db.grid))
-   nodes.push(block('inline','课表样式','','grid:open',current?.[1]||'自定义'))
-   for(const child of SHEET.children)describe(child,nodes)
+   const style=gridValue()
+   nodes.push(...GKGrid.rows(style,gridExpanded,gridSection,gridPreview(style)))
+  }else if(modal==='globalSettings'){
+   nodes.push(...generalRows())
   }else if(modal==='campusLinks'){
    for(const [name,keys] of GKCampusGroups)nodes.push(heading(name),tiles(keys.map(k=>[GKLinks[k][0],'official:'+k,'',GKLinks[k][3]]),true))
   }else if(modal==='unscheduled'){
@@ -634,7 +690,7 @@
   const label=short.replace(/^(?:东莞理工学院\s*)?(?:松山湖|莞城)(?:校区)?[\s·，,：:—-]*/,'')||short
   return label.replace(/^(\d+[A-Za-z])[-－](\d+)$/,'$1$2')
  }
- function weekModel(n,dd){
+ function weekModel(n,dd,style){
   if(n<1||n>t.count)return null
   const a=items.filter(x=>x.week===n),stamp=now()
   const byDay=Array.from({length:8},()=>[]),load=Array(7).fill(0),added=new Set()
@@ -662,9 +718,10 @@
     const x=dayRows[k],set=[x];let end=x.last
     while(k+1<dayRows.length&&dayRows[k+1].first<=end){set.push(dayRows[++k]);end=Math.max(end,dayRows[k].last)}
     const flag=set.length>1?set.length+' 项冲突':x.conflict?'冲突':x.extra?'补课':x.change?'调课':K.shifted(x)&&x.first<=4&&x.last>=3?'错峰':''
-    const name=compactName(x)
-    courses.push({title:name,balanced:[2,3,4,5].map(n=>courseLines(name,n)),sub:timetableRoom(x.room),place:x.room||'地点待定',teacher:x.teacher||'',day:x.day,first:x.first,last:end,tone:x.color,flag,signal:GKStatus.status(flag),
+    const name=gridTitle(x,style)
+    courses.push({title:name,balanced:[2,3,4,5].map(n=>courseLines(name,n)),sub:gridRoom(x,style),place:x.room||'地点待定',teacher:x.teacher||'',day:x.day,first:x.first,last:end,tone:x.color,flag,signal:GKStatus.status(flag),
      time:x.begin+' – '+x.end,live:x.date===stamp.date&&x.begin<=stamp.time&&stamp.time<x.end,
+     past:x.date<stamp.date||x.date===stamp.date&&set.every(q=>q.end<=stamp.time),
      action:(set.length>1?'overlaps:':'detail:')+x.key})
    }
   }
@@ -687,17 +744,17 @@
    action:'slot:'+n+':'+dd,count:a.filter(x=>!x.event).length}
  }
  function scheduleHome(out){
+  const style=gridValue()
   const adjacent=step=>{
    const idx=(w-1)*7+d-1+step
-   return view==='week'?weekModel(w+step,d):weekModel(Math.floor(idx/7)+1,idx%7+1)
+   return view==='week'?weekModel(w+step,d,style):weekModel(Math.floor(idx/7)+1,idx%7+1,style)
   }
-  const current=weekModel(w,d)
+  const current=weekModel(w,d,style)
   const boards=[adjacent(-1),current,adjacent(1)]
   const status=GKLink.isBusy()?'同步中…':demo?'登录教务并同步':'同步'
   out.title=current.title;out.sub=current.sub;out.action='weeks'
-  const style=GKGrid.normalize(db.grid)
   for(const board of boards)for(const course of board?.courses||[])course.tone=GKGrid.tone(style,course.tone)
-  out.week={boards,count:t.count,style,times:TIMES,short:db.size==='small',daily:view==='day',overview:overviewOpen,
+  out.week={boards,count:t.count,style,times:TIMES,short:style.stretch===-1,daily:view==='day',overview:overviewOpen,
    canToday:actual()>=1&&actual()<=t.count&&(w!==actual()||view==='day'&&d!==day(today())),
    busy:GKLink.isBusy(),demo,welcome:firstVisit()&&!GKLink.isBusy()&&!db.campus?.error,status,stamp:GKLink.brief(),term:t.title,problem:!!(db.campus?.error&&!['cancel','blocked'].includes(db.campus.error)||GKLink.entry(t.id)?.issue)}
   if(overviewOpen){
@@ -770,7 +827,7 @@
    if(items!==previousItems||study!==previousStudy||active!==previousActive||attach!==previousAttach){
     previousItems=items;previousStudy=study;previousActive=active;previousAttach=attach;sessionCounter++
    }
-   const out={version:3,session:sessionCounter,tab,dark,theme:db.theme||'auto',rows:[],modal:panel(),toast:toastText}
+   const out={version:3,session:sessionCounter,tab,dark,theme:db.theme||'auto',reduceMotion:db.motion==='reduce',rows:[],modal:panel(),toast:toastText}
    toastText=''
    if(broken)out.rows.push(block('warning',msg))
    ;({table:scheduleHome,agenda,school:center,me:center})[tab](out,study)
@@ -829,7 +886,7 @@
   }
   if(cmd==='back'||cmd==='do'&&code==='nativeBack'){window.gkBack();schedule();return}
   if(cmd!=='do'||typeof code!=='string'||code.length>300)return
-  const [key,idx,dd]=code.split(':')
+  const [key,idx,dd,arg]=code.split(':')
   if(key==='dismissWelcome'){welcomeOpen=false;rememberWelcome()
   }else if(key==='free'){
    utilityFromMenu=modal==='tableMenu';freeDay=d;freeWeek=w;freeStart=0
@@ -853,14 +910,20 @@
    for(const y of book.yearsIn(book.semester(calendarYear,calendarHalf)))book.update(y)
   }else if(key==='grid'){
    if(idx==='open'){
-    gridFrom=['外观与布局','tableMenu'].includes(modal)?modal:''
+    gridFrom=['globalSettings','tableMenu'].includes(modal)?modal:''
     gridExpanded=false;gridSection='layout';show('课表样式','','gridStyle')
    }else if(modal==='gridStyle'){
     if(idx==='expand')gridExpanded=!gridExpanded
-    else if(idx==='section'&&['layout','text','paint'].includes(dd))gridSection=dd
+    else if(idx==='section'&&['layout','text','paint','wall'].includes(dd)){
+     gridExpanded=!(gridExpanded&&gridSection===dd)
+     gridSection=dd
+    }
     else{
-     const next=GKGrid.change(db.grid,idx,dd)
-     if(next&&update(s=>s.grid=next))render()
+     const next=GKGrid.change(gridValue(),idx,dd,arg)
+     if(next&&update(s=>{
+      s.grid=next
+      s.size=next.stretch===-1?'small':'default'
+     }))render()
     }
    }
   }else if(key==='sideDay'&&tab==='table'&&!modal){
@@ -903,7 +966,7 @@
  window.gkNativeEvent=dispatch
  function gridBack(){
   if(gridFrom==='tableMenu')dispatch(['do','tableMenu',''])
-  else if(gridFrom==='外观与布局')settings()
+  else if(gridFrom==='globalSettings')settings()
   else close()
  }
  window.GKNative={schedule,toast,start,gridBack,canShowUpdate:()=>['agenda','table'].includes(tab)&&!modal&&!demo&&!broken&&!document.hidden&&!GKLink.isBusy(),tableBack:()=>utilityFromMenu?dispatch(['do','tableMenu','']):close()}

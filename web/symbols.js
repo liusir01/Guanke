@@ -23,7 +23,7 @@ window.GKSymbols=(()=>{
   close:'x xmark',pick:'folder-open folder',import:'file-up square.and.arrow.down',export:'calendar-clock calendar.badge.plus',
   backup:'file-down externaldrive',paste:'clipboard-list doc.on.clipboard',copy:'copy doc.on.doc',widget:'layout-grid square.grid.2x2',
   freeDay:'calendar-days calendar',freeSlot:'clock clock',freeMove:'calendar-days calendar',freeOpen:'list list.bullet',freeRoom:'school building.2',freeEvent:'calendar-plus calendar.badge.plus',
-  weekImage:'share-2 photo',saveImage:'download square.and.arrow.down',theme:'sun-medium circle.lefthalf.filled',settings:'settings-2 slider.horizontal.3',
+  weekImage:'share-2 photo',saveImage:'download square.and.arrow.down',theme:'sun-medium circle.lefthalf.filled',settings:'settings gearshape',
   about:'info info.circle',license:'shield-check checkmark.shield',nativeSubmit:'check checkmark',nativeExpand:'info info.circle',
   centerAccount:'user-round person.crop.circle',centerEdit:'pencil pencil',centerPolicy:'shield doc.text',
   centerPrivacy:'shield-check checkmark.shield',centerData:'server externaldrive',centerReauth:'refresh-cw arrow.clockwise',
