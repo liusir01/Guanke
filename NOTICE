@@ -1,0 +1,21 @@
+Guanke / 莞课
+Copyright 2026 Guanke contributors
+
+This distribution includes the following third-party components.
+
+Kyant Backdrop 2.0.2, AGSL refraction and highlight effects
+Copyright 2025 Kyant
+https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.2/backdrop
+Apache License 2.0. Adapted for Android Views, local coordinates and
+bounded sampling in Guanke. See android/Kyant-LICENSE.txt.
+
+SheetJS Community Edition
+Copyright (C) 2012-present SheetJS LLC
+https://sheetjs.com/
+Apache License 2.0. See web/SheetJS-LICENSE.txt.
+
+Lucide Icons, including icons derived from Feather
+Copyright (c) 2026 Lucide Icons and Contributors
+Copyright (c) 2013-present Cole Bemis
+https://lucide.dev/
+ISC and MIT licenses. See web/Lucide-LICENSE.txt.

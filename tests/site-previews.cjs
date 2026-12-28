@@ -9,7 +9,7 @@ const {execFileSync} = require('node:child_process')
 const root = path.resolve(__dirname, '../docs')
 const index = path.join(root, 'index.html')
 const source = fs.readFileSync(index, 'utf8')
-const sizes = {android:480, iphone:480, free:448, grades:448, alerts:448, outline:448, analysis:448, ipad:1024}
+const sizes = {android:480, iphone:480, free:448, grades:448, gpa:448, alerts:448, outline:448, analysis:448, ipad:1024, widget:480, night:480}
 const refresh = process.argv.includes('--refresh')
 const seen = new Set()
 const updated = source.replace(/<img data-preview="(\w+)"(?: data-source="([a-f0-9]+)")? src="([^"]+)"([^>]*)>/g,
@@ -22,7 +22,7 @@ const updated = source.replace(/<img data-preview="(\w+)"(?: data-source="([a-f0
   if (refresh) {
    const bytes = execFileSync('ffmpeg', ['-loglevel','error','-nostdin','-i',file,
     '-vf','scale='+sizes[key]+':-2:flags=lanczos','-frames:v','1','-c:v','libwebp',
-    '-quality','85','-compression_level','6','-f','webp','pipe:1'])
+    '-quality',(['night','widget'].includes(key)?'74':'85'),'-compression_level','6','-f','webp','pipe:1'])
    src = prefix + bytes.toString('base64')
   } else {
    assert.equal(hash, oldHash, 'Refresh the preview for '+key)
