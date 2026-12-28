@@ -42,13 +42,21 @@ final class GlassSwitch extends CompoundButton {
         final Matrix placement=new Matrix();
         private int oldColor,oldBase;
         private float oldPress=-1;
-        void update(int color,int base,float press,float density,RectF rail){
+        void update(int color,int base,float press,float density,RectF rail,BitmapShader backdrop,boolean moved){
             placement.setScale(.5f*density,.5f*density);
             placement.postTranslate(rail.centerX()-W*.25f*density,rail.centerY()-H*.25f*density);
             shader.setLocalMatrix(placement);
-            if(color==oldColor&&oldBase==base&&press==oldPress)return;
+            if(!moved&&color==oldColor&&oldBase==base&&press==oldPress)return;
             oldColor=color;oldBase=base;oldPress=press;
             image.eraseColor(base);
+            if(backdrop!=null){
+                int save=canvas.save();
+                canvas.translate(W*.5f,H*.5f);canvas.scale(2/density,2/density);
+                canvas.translate(-rail.centerX(),-rail.centerY());
+                pen.setMaskFilter(null);pen.setColor(Color.WHITE);pen.setShader(backdrop);
+                canvas.drawPaint(pen);pen.setShader(null);
+                canvas.restoreToCount(save);
+            }
             // Leave the exterior transparent so the actual panel, not the
             // green track, is visible at the two ends of the expanded lens.
             float w=RAIL_W*(2f/3f+press/12f),h=RAIL_H*.75f*press;
@@ -79,8 +87,8 @@ final class GlassSwitch extends CompoundButton {
     private RailTexture texture;
     private KyantLens lens;
     private Shader combined;
-    private final int[] location=new int[2];
-    private int sceneX,sceneY;
+    private final GlassSegments.Sample sample=new GlassSegments.Sample();
+    private boolean moved;
     private boolean attempted,failed,held,dragging,thumbTouch,dragState;
     private float downX,downY,origin,phase,pressure,liftX,liftY,lean,speed,startPressure,startX,startY;
     private long touchTime,lastMove;
@@ -91,7 +99,7 @@ final class GlassSwitch extends CompoundButton {
         key=(setting?"pref:":"form:"+row.optInt("id")+":")+caption;
         off=ui.night()?0xff52627b:0xff8595aa;on=ui.night()?0xff3889ef:0xff1c65d7;
         side=ui.dp(14);
-        setButtonDrawable(null);setBackground(setting?ui.round(ui.card,18,0):null);
+        setButtonDrawable(null);setBackground(setting?new GlassMaterial.Shell(ui,18,false):null);
         setText(caption);setTextColor(ui.ink);setTextSize(setting?15:14);
         setTypeface(setting?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
         setGravity(Gravity.START|Gravity.CENTER_VERTICAL);setIncludeFontPadding(false);
@@ -102,8 +110,8 @@ final class GlassSwitch extends CompoundButton {
         setFocusable(true);setClickable(true);
         slop=ViewConfiguration.get(ui.host).getScaledTouchSlop();
         inner=new LinearGradient(0,-18*d,0,18*d,
-            new int[]{0x3610273a,0x0a10273a,0x00000000,0x0910273a},
-            new float[]{0,.22f,.7f,1},Shader.TileMode.CLAMP);
+            new int[]{0x91ffffff,0x37ffffff,0x06102954,0x35123e70,0x80ddfaff},
+            new float[]{0,.24f,.61f,.87f,1},Shader.TileMode.CLAMP);
         railShade=new LinearGradient(0,-14*d,0,14*d,
             new int[]{0x20102030,0x00000000,0x00ffffff,0x25ffffff},
             new float[]{0,.19f,.8f,1},Shader.TileMode.CLAMP);
@@ -237,14 +245,12 @@ final class GlassSwitch extends CompoundButton {
         }
         if(lens!=null&&c.isHardwareAccelerated()){
             try{
-                getLocationInWindow(location);
-                if(combined==null||sceneX!=location[0]||sceneY!=location[1]){
-                    sceneX=location[0];sceneY=location[1];
-                    BitmapShader backdrop=GlassMaterial.scene(ui,this);
+                if(combined==null||moved){
+                    BitmapShader backdrop=sample.source;
                     combined=backdrop==null?texture.shader:
                         new ComposeShader(backdrop,texture.shader,PorterDuff.Mode.SRC_OVER);
                 }
-                texture.update(railColor,combined==texture.shader?ui.card:Color.TRANSPARENT,pressure,d,rail);
+                texture.update(railColor,combined==texture.shader?ui.card:Color.TRANSPARENT,pressure,d,rail,null,false);
                 float radius=thumb.height()*.5f;
                 p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);
                 float dispersion=pressure*(.54f+.42f*unit(Math.abs(speed)/50f));
@@ -258,7 +264,7 @@ final class GlassSwitch extends CompoundButton {
         }
         // Pre-33 and software rendering use the same rail and geometry. Bend
         // the texture near the perimeter and leave the center strip in place.
-        texture.update(railColor,ui.card,pressure,d,rail);
+        texture.update(railColor,ui.card,pressure,d,rail,sample.source,moved);
         if(mesh==null)mesh=new float[2*(COLS+1)*(ROWS+1)];
         float cx=thumb.centerX(),cy=thumb.centerY(),radius=thumb.height()*.5f;
         float flat=thumb.width()*.5f-radius;
@@ -280,7 +286,7 @@ final class GlassSwitch extends CompoundButton {
         c.restoreToCount(save);
     }
     private void clearLens(){
-        combined=null;lens=null;attempted=failed;
+        sample.clear();combined=null;lens=null;attempted=failed;
     }
     @Override protected void onDetachedFromWindow(){
         clearLens();texture=null;mesh=null;held=dragging=false;
@@ -302,6 +308,7 @@ final class GlassSwitch extends CompoundButton {
         rail.set(left,middle-RAIL_H*.5f*d,left+RAIL_W*d,middle+RAIL_H*.5f*d);
         int railColor=NativeUI.mix(off,on,strength);
         if(!isEnabled())railColor=NativeUI.mix(railColor,ui.card,.52f);
+        railColor=NativeUI.alpha(railColor,Math.round(176+42*strength));
         fill(c,rail,railColor);
         matrix.setTranslate(rail.centerX(),middle);railShade.setLocalMatrix(matrix);
         p.setColor(Color.WHITE);p.setShader(railShade);
@@ -321,22 +328,37 @@ final class GlassSwitch extends CompoundButton {
         shadow.set(thumb);shadow.offset(0,drop);
         shadow.inset(-.65f*d,-.65f*d);fill(c,shadow,ui.night()?0x33000917:0x17203451);
         shadow.inset(-.8f*d,-.8f*d);fill(c,shadow,ui.night()?0x17000917:0x0c203451);
+        moved=sample.changed(ui,this);
+        if(sample.needsSource())sample.source=GlassMaterial.scene(ui,this);
         if(pressure>.008f)refract(c,railColor);
         // Rebind the current panel at next contact. Keep this control's
         // compiled optical shader until detach, including across short taps.
         else if(!held&&pressure==0)combined=null;
-        int white=isEnabled()?Color.WHITE:ui.night()?0xffbdc5d1:0xfff1f3f7;
-        fill(c,thumb,NativeUI.alpha(white,Math.round(255*(1-pressure))));
-        if(pressure>.008f){
-            matrix.setTranslate(cx,cy);inner.setLocalMatrix(matrix);
-            p.setStyle(Paint.Style.FILL);p.setShader(inner);p.setAlpha(Math.round(255*pressure));
-            c.drawRoundRect(thumb,height,height,p);p.setShader(null);
-            float direction=(rtl()?-v:v)*.76f+lean*.24f;
-            edge.draw(c,thumb,Math.min(width,height),d,pressure,direction);
+        // Resting glass uses a magnified core and a stronger rim. Reserve the
+        // dynamic rail texture and mesh for the part of the spring in motion.
+        if(pressure<=.008f&&sample.source!=null){
+            p.setStyle(Paint.Style.FILL);p.setShader(sample.source);p.setAlpha(230);
+            magnify(c,cx,cy,width,height,1.48f);
+            p.setAlpha(206);magnify(c,cx,cy,width-1.8f*d,height-1.8f*d,1.13f);
+            p.setShader(null);
         }
+        int white=isEnabled()?Color.WHITE:ui.night()?0xffbdc5d1:0xfff1f3f7;
+        fill(c,thumb,NativeUI.alpha(white,Math.round((sample.source==null?212:ui.night()?165:124)*(1-pressure))));
+        matrix.setScale(1,height/(18*d));matrix.postTranslate(cx,cy);inner.setLocalMatrix(matrix);
+        p.setStyle(Paint.Style.FILL);p.setShader(inner);p.setAlpha(255);
+        c.drawRoundRect(thumb,height,height,p);p.setShader(null);
+        float direction=(rtl()?-v:v)*.76f+lean*.24f;
+        edge.draw(c,thumb,Math.min(width,height),d,.83f+.17f*pressure,direction);
         if(isFocused()&&!isInTouchMode()){
             p.setColor(ui.blue);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.6f*d);
             rail.inset(-3*d,-3*d);c.drawRoundRect(rail,17*d,17*d,p);
         }
+    }
+    private void magnify(Canvas c,float cx,float cy,float rx,float ry,float factor){
+        if(rx<=0||ry<=0)return;
+        int save=c.save();c.scale(factor,factor,cx,cy);
+        rx/=factor;ry/=factor;
+        c.drawRoundRect(cx-rx,cy-ry,cx+rx,cy+ry,ry,ry,p);
+        c.restoreToCount(save);
     }
 }

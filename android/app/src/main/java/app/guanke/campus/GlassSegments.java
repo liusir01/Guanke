@@ -113,7 +113,7 @@ final class GlassSegments extends ViewGroup {
             final int index=i;
             String title=Panels.caption(item),action=item.optString("action");
             TextView label=ui.label(title,13,ui.ink,true,Gravity.CENTER);
-            int normal=ui.statusInk(item,ui.muted),accent=ui.statusInk(item,ui.blue);
+            int normal=ui.statusInk(item,ui.muted),accent=ui.statusInk(item,ui.night()?0xffd8ebff:0xff003679);
             ColorStateList ink=new ColorStateList(new int[][]{{android.R.attr.state_selected},{}},new int[]{accent,normal});
             label.setTextColor(ink);label.setGravity(Gravity.CENTER);
             label.setMinHeight(ui.dp(48));ui.pad(label,4,6);
@@ -305,22 +305,56 @@ final class GlassSegments extends ViewGroup {
     private final RectF box=new RectF(),shadow=new RectF();
     private final KyantHighlight edgeLight=new KyantHighlight(true);
     private final Path clip=new Path();
-    private BitmapShader scene;
+    // Keep one shader per lens. Moving within the sheet changes its sampling
+    // transform, not the bitmap. Neither a page capture nor a label is needed.
+    static final class Sample {
+        private Bitmap image;
+        private final Matrix transform=new Matrix();
+        private final int[] at=new int[2];
+        private int x,y,w,h;
+        BitmapShader source;
+        boolean changed(NativeUI ui,View target){
+            Bitmap next=GlassMaterial.backdrop(ui,target);
+            if(next==null||next.isRecycled()||!target.isAttachedToWindow()||ui.getWidth()<1||ui.getHeight()<1){
+                clear();return true;
+            }
+            ui.getLocationInWindow(at);
+            int dx=at[0],dy=at[1];
+            target.getLocationInWindow(at);
+            dx-=at[0];dy-=at[1];
+            boolean replace=image!=next||source==null;
+            if(!replace&&x==dx&&y==dy&&w==ui.getWidth()&&h==ui.getHeight())return false;
+            image=next;x=dx;y=dy;w=ui.getWidth();h=ui.getHeight();
+            if(replace)source=null;
+            else{
+                transform.setScale(w/(float)image.getWidth(),h/(float)image.getHeight());
+                transform.postTranslate(x,y);source.setLocalMatrix(transform);
+            }
+            return true;
+        }
+        boolean needsSource(){return image!=null&&source==null;}
+        void clear(){image=null;source=null;}
+    }
+    private final Sample sample=new Sample();
+    private final Paint sampler=new Paint(Paint.FILTER_BITMAP_FLAG);
+    private Canvas raster;
     private Bitmap fallback;
     private float[] mesh;
     private KyantLens lens;
     private boolean tried;
     private Shader coat;
     @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
-        super.onSizeChanged(w,h,oldW,oldH);scene=null;fallback=null;
+        super.onSizeChanged(w,h,oldW,oldH);sample.clear();fallback=null;raster=null;
         coat=new LinearGradient(0,0,Math.max(1,w*.25f),Math.max(1,h),
-                ui.night()?0xda355c8a:0xdce4f3ff,ui.night()?0xdf263f63:0xeabbdcff,Shader.TileMode.CLAMP);
+                ui.night()?0xb0325683:0xb51b3358,ui.night()?0x99daf3ff:0xb18dc4ff,Shader.TileMode.CLAMP);
     }
     private void optics(Canvas c,float radius,float depth){
-        if(scene==null)scene=GlassMaterial.scene(ui,this);
-        if(scene==null)return;
+        boolean changed=sample.changed(ui,this);
+        if(sample.needsSource())sample.source=GlassMaterial.scene(ui,this);
+        BitmapShader scene=sample.source;
+        if(scene==null){fallback=null;raster=null;return;}
         if(!tried&&c.isHardwareAccelerated()){tried=true;lens=KyantLens.create();}
-        surface.setColor(Color.WHITE);surface.setAlpha(Math.round(220*depth*opacity));
+        surface.setColor(Color.WHITE);surface.setAlpha(Math.round((148+72*depth)*opacity));
         if(lens!=null&&c.isHardwareAccelerated()){
             try{
                 surface.setShader(lens.refract(scene,box,radius,10*d,18*d*depth,.55f*depth));
@@ -328,15 +362,18 @@ final class GlassSegments extends ViewGroup {
             }catch(RuntimeException|LinkageError unavailable){lens=null;}
             finally{surface.setShader(null);}
         }
-        // Older renderers bend only this small, locally sampled strip, once
-        // per gesture. No page capture and no rasterization of the labels.
+        // Refresh the small local strip only when its source or position changes.
         if(fallback==null){
             float step=Math.max(d,(float)Math.sqrt((double)getWidth()*getHeight()/64000));
             int w=Math.max(1,(int)(getWidth()/step)),h=Math.max(1,(int)(getHeight()/step));
             fallback=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
-            Canvas sample=new Canvas(fallback);sample.scale(w/(float)getWidth(),h/(float)getHeight());
-            Paint source=new Paint(Paint.FILTER_BITMAP_FLAG);source.setShader(scene);sample.drawPaint(source);
+            raster=new Canvas(fallback);raster.scale(w/(float)getWidth(),h/(float)getHeight());
+            changed=true;
             if(mesh==null)mesh=new float[2*(GlassField.COLS+1)*(GlassField.ROWS+1)];
+        }
+        if(changed){
+            fallback.eraseColor(Color.TRANSPARENT);
+            sampler.setShader(scene);raster.drawPaint(sampler);sampler.setShader(null);
         }
         GlassField.warp(mesh,cx,cy,box.width()*.5f,box.height()*.5f,getWidth(),getHeight(),0,.24f*depth,1);
         clip.rewind();clip.addRoundRect(box,radius,radius,Path.Direction.CW);
@@ -347,7 +384,7 @@ final class GlassSegments extends ViewGroup {
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);
         if(!initialized||cols==0)return;
-        if(opacity<.002f){scene=null;fallback=null;return;}
+        if(opacity<.002f){sample.clear();fallback=null;raster=null;return;}
         float depth=clamp(lift,0,1),speed=Math.abs(flow);
         float rx=(getWidth()-2*inset)*.5f/cols-d+lift*3*d+speed*5*d;
         float ry=rowHeight*.5f-d+lift*3.5f*d-speed*1.7f*d;
@@ -360,9 +397,8 @@ final class GlassSegments extends ViewGroup {
         shadow.set(box);shadow.offset(0,d*(.8f+depth));shadow.inset(-d*.55f,-d*.55f);
         surface.setColor(NativeUI.alpha(ui.night()?0xff000916:0xff31527c,Math.round((18+18*depth)*opacity)));
         c.drawRoundRect(shadow,radius,radius,surface);
-        if(depth>.01f)optics(c,radius,depth);
-        else if(!drag){scene=null;fallback=null;}
-        surface.setShader(coat);surface.setAlpha(Math.round(255*opacity*(1-.45f*depth)));
+        optics(c,radius,.43f+.57f*depth);
+        surface.setShader(coat);surface.setAlpha(Math.round(255*opacity*(1-.22f*depth)));
         c.drawRoundRect(box,radius,radius,surface);surface.setShader(null);
         edgeLight.draw(c,box,radius,d,opacity*(.7f+.3f*depth),flow);
     }
@@ -375,7 +411,7 @@ final class GlassSegments extends ViewGroup {
     }
     @Override protected void onDetachedFromWindow(){
         stop();removeCallbacks(confirm);
-        scene=null;fallback=null;mesh=null;lens=null;tried=false;
+        sample.clear();fallback=null;raster=null;mesh=null;lens=null;tried=false;
         drag=false;initialized=false;cancelled=true;
         super.onDetachedFromWindow();
     }

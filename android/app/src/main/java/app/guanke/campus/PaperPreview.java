@@ -17,7 +17,10 @@ final class PaperPreview extends FrameLayout {
     private final boolean expanded;
     private final Window previewWindow;
     private final boolean immersive;
-    private final LinearLayout screen;
+    private final FrameLayout screen;
+    private final LinearLayout page;
+    private final ScrollView scroll;
+    private final GlassBar dock;
     private final WeekPager pager;
     private GridTheme paper;
     private Dialog dialog;
@@ -71,12 +74,14 @@ final class PaperPreview extends FrameLayout {
                 if(paint.getColor()!=null)
                     paint.setColor(NativeUI.alpha(paint.getColor().getDefaultColor(),Math.round(amount*2.55f)));
             }
+            sample.dock.requestSample();
         }
     }
 
     private void updatePaper(){
         paper=new GridTheme(ui,style,ui.wallpaper.preview());
-        invalidate();
+        page.invalidate();
+        dock.requestSample();
     }
 
     private static JSONObject copy(JSONObject source){
@@ -101,9 +106,7 @@ final class PaperPreview extends FrameLayout {
         JSONObject board=boards==null?null:boards.optJSONObject(1);
         try{week.put("style",style);}catch(JSONException e){throw new IllegalArgumentException(e);}
         pager=valid(board,times)?new WeekPager(ui,week):null;
-        setWillNotDraw(false);
-        setBackground(style.optInt("wall")==0?new GlassMaterial.Sky(ui.night()):ui.round(ui.canvasBg,0,0));
-        updatePaper();
+        setClipToPadding(false);
         if(!expanded){
             setOutlineProvider(new ViewOutlineProvider(){
                 @Override public void getOutline(View view,Outline out){
@@ -115,26 +118,44 @@ final class PaperPreview extends FrameLayout {
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
         }
-        screen=ui.column();
+        // The page and the glass share the same coordinate system even when
+        // their common parent is scaled down to the size of the miniature.
+        screen=new FrameLayout(ui.host);
         screen.setPivotX(0);screen.setPivotY(0);
-        screen.addView(header(board,owner),ui.lp(-1,ui.dp(56)));
+        page=new LinearLayout(ui.host){
+            @Override protected void onDraw(Canvas canvas){
+                super.onDraw(canvas);
+                drawPaper(canvas);
+            }
+        };
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setWillNotDraw(false);
+        page.setBackground(style.optInt("wall")==0?new GlassMaterial.Sky(ui.night()):ui.round(ui.canvasBg,0,0));
+        page.addView(header(board,owner),ui.lp(-1,ui.dp(56)));
         // The actual pager supplies all dates, times and course typography. Keep its tap,
         // drag and accessibility actions unreachable even in the enlarged preview.
-        ScrollView scroll=new ScrollView(ui.host){
+        scroll=new ScrollView(ui.host){
             @Override public boolean dispatchTouchEvent(MotionEvent event){return expanded&&onTouchEvent(event);}
         };
         scroll.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         scroll.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(OVER_SCROLL_NEVER);
+        scroll.setClipToPadding(false);
         if(pager!=null){
             pager.panes[1].setBackground(null);
             scroll.addView(pager,new ScrollView.LayoutParams(-1,-2));
         }
-        screen.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout.LayoutParams bottom=ui.lp(-1,ui.dp(59));
-        bottom.setMargins(ui.dp(11),ui.dp(7),ui.dp(11),ui.dp(6));
-        screen.addView(dock(),bottom);
+        page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        screen.addView(page,new LayoutParams(-1,-1));
+        dock=new GlassBar(ui,page);
+        dock.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        dock.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+        dock.setFocusable(false);
+        dock.choose(java.util.Arrays.asList(ui.tabs).indexOf("table"),ui.night());
+        screen.addView(dock,new LayoutParams(-1,ui.dp(80),Gravity.BOTTOM|Gravity.LEFT));
+        scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->dock.requestSample());
+        updatePaper();
         addView(screen);
     }
 
@@ -189,31 +210,22 @@ final class PaperPreview extends FrameLayout {
         return bar;
     }
 
-    private LinearLayout dock(){
-        LinearLayout bar=ui.row();
-        bar.setBackground(ui.round(glass(),30,ui.edge));
-        bar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        int p=ui.dp(4);bar.setPadding(p,p,p,p);
-        for(int i=0;i<ui.tabs.length;i++){
-            boolean selected="table".equals(ui.tabs[i]);
-            int color=selected?ui.blue:ui.ink;
-            LinearLayout tab=ui.column();tab.setGravity(Gravity.CENTER);
-            if(selected)tab.setBackground(ui.round(NativeUI.alpha(ui.blue,29),26,0));
-            tab.addView(new IconView(ui.host,"tab:"+ui.tabs[i],color),ui.lp(ui.dp(22),ui.dp(22)));
-            tab.addView(text(ui.bar.titles[i],11,color,true,Gravity.CENTER),ui.lp(-1,ui.dp(17)));
-            bar.addView(tab,new LinearLayout.LayoutParams(0,-1,1));
-        }
-        return bar;
-    }
-
     @Override protected void onMeasure(int ws,int hs){
         int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);
         setMeasuredDimension(w,h);
         int width=expanded?w:Math.max(ui.dp(340),Math.min(ui.dp(430),Math.min(ui.getWidth(),ui.getHeight())));
         int height=expanded?h:Math.max(Math.round(width*h/(float)Math.max(1,w)),
-            ui.dp(177)+(pager==null?0:pager.header+11*pager.line));
-        screen.setPadding(getPaddingLeft()+ui.dp(8),expanded?getPaddingTop()+ui.dp(4):ui.dp(25),
-            getPaddingRight()+ui.dp(8),expanded?getPaddingBottom():ui.dp(12));
+            ui.dp(181)+(pager==null?0:pager.header+11*pager.line));
+        page.setPadding(getPaddingLeft()+ui.dp(8),expanded?getPaddingTop()+ui.dp(4):ui.dp(25),
+            getPaddingRight()+ui.dp(8),0);
+        int bottom=expanded?getPaddingBottom()+ui.dp(2):ui.dp(10);
+        // Let real lessons scroll beneath the lens, with room to bring the
+        // last period fully above it at the end of the scroll range.
+        scroll.setPadding(0,0,0,bottom+ui.dp(84));
+        LayoutParams p=(LayoutParams)dock.getLayoutParams();
+        int available=width-getPaddingLeft()-getPaddingRight();
+        int side=available>ui.dp(630)?(available-ui.dp(435))/2:ui.dp(9);
+        p.setMargins(getPaddingLeft()+side,0,getPaddingRight()+side,bottom);
         screen.measure(MeasureSpec.makeMeasureSpec(width,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(height,MeasureSpec.EXACTLY));
         if(!expanded){
             screen.setScaleX(w/(float)Math.max(1,width));
@@ -223,10 +235,10 @@ final class PaperPreview extends FrameLayout {
 
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
         screen.layout(0,0,screen.getMeasuredWidth(),screen.getMeasuredHeight());
+        if(changed)dock.requestSample();
     }
 
-    @Override protected void onDraw(Canvas canvas){
-        super.onDraw(canvas);
+    private void drawPaper(Canvas canvas){
         if(expanded){
             paper.background(canvas,getWidth(),getHeight(),true);
         }else if(getWidth()>0&&getHeight()>0){
@@ -235,7 +247,7 @@ final class PaperPreview extends FrameLayout {
             int w=screen.getWidth(),h=Math.round(w*(float)getHeight()/getWidth());
             if(w<1||h<1)return;
             int save=canvas.save();
-            canvas.scale(getWidth()/(float)w,getHeight()/(float)h);
+            canvas.scale(1f,screen.getHeight()/(float)h);
             paper.background(canvas,w,h,true);
             canvas.restoreToCount(save);
         }
@@ -281,7 +293,7 @@ final class PaperPreview extends FrameLayout {
 
     @SuppressWarnings("deprecation")
     private WindowInsets previewInsets(View view,WindowInsets insets){
-        // The dock is illustrative and cannot receive taps. A hidden or
+        // The preview dock never opens a different page. A hidden or
         // transient navigation bar need not reserve a permanent three-key gap.
         int left,top,right,bottom;
         if(Build.VERSION.SDK_INT>=30){
@@ -345,6 +357,7 @@ final class PaperPreview extends FrameLayout {
 
     @Override protected void onDetachedFromWindow(){
         if(dialog!=null){dialog.dismiss();dialog=null;}
+        dock.release();
         super.onDetachedFromWindow();
     }
 }

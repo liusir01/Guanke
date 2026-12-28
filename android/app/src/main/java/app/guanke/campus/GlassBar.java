@@ -11,6 +11,8 @@ import android.widget.*;
  * reusable CPU strip as the dock draws, never on a delayed screenshot timer. */
 final class GlassBar extends FrameLayout {
     final NativeUI ui;
+    private final View previewPage;
+    private final KyantHighlight reflection=new KyantHighlight(false);
     final GlassMaterial.EdgeFade edgeFade;
     final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     final RectF rim=new RectF(),lens=new RectF();
@@ -46,8 +48,10 @@ final class GlassBar extends FrameLayout {
     private boolean cancelled;
     ValueAnimator glide,pressure;
     LinearGradient veil;
-    GlassBar(NativeUI app){
-        super(app.getContext());ui=app;setClipChildren(false);setWillNotDraw(false);
+    GlassBar(NativeUI app){this(app,null);}
+    GlassBar(NativeUI app,View previewPage){
+        super(app.getContext());ui=app;this.previewPage=previewPage;
+        setClipChildren(false);setWillNotDraw(false);
         touchSlop=ViewConfiguration.get(getContext()).getScaledTouchSlop();
         // Only the lens paints a pressed state. Never let a theme's default
         // ripple or keyboard focus rectangle become part of this glass layer.
@@ -85,12 +89,15 @@ final class GlassBar extends FrameLayout {
             slot.addView(glyphs[i],ui.lp(ui.dp(24),ui.dp(24)));
             LinearLayout.LayoutParams text=ui.lp(-1,ui.dp(18));text.topMargin=ui.dp(1);
             slot.addView(labels[i],text);
-            slot.setFocusable(true);slot.setContentDescription(titles[i]);slot.setOnClickListener(v->ui.send(code));
+            slot.setFocusable(true);slot.setContentDescription(titles[i]);slot.setOnClickListener(v->{
+                if(previewPage==null)ui.send(code);
+                else{removeCallbacks(confirm);postDelayed(confirm,280);}
+            });
             inner.addView(slot,ui.flex(-1));
         }
         addView(inner,new LayoutParams(-1,-1));setClickable(true);
         // The four named children are the accessible actions.
-        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        setImportantForAccessibility(previewPage==null?IMPORTANT_FOR_ACCESSIBILITY_NO:IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
     }
     void choose(int index,boolean dark){
         if(night!=dark||chosen<0){night=dark;materials();}
@@ -129,7 +136,10 @@ final class GlassBar extends FrameLayout {
     @Override protected void dispatchDraw(Canvas canvas){
         if(replay)ink.draw(canvas,lens,sample,shader,veil,water,depth,motion,liveTrack?ui.pageHost:null);
         else super.dispatchDraw(canvas);
-        if(!lens.isEmpty())ink.glints(canvas,lens,night,depth,motion,flow,tilt);
+        if(!lens.isEmpty()){
+            reflection.draw(canvas,rim,ui.density,.68f+.20f*depth);
+            ink.glints(canvas,lens,night,depth,motion,flow,tilt);
+        }
         if(!isInTouchMode())for(LinearLayout slot:slots)if(slot.isFocused()){
             float inset=ui.dp(2),radius=ui.dp(27);
             gleam.set(slot.getLeft()+inset,getHeight()*.5f-radius,slot.getRight()-inset,getHeight()*.5f+radius);
@@ -259,12 +269,14 @@ final class GlassBar extends FrameLayout {
     void materials(){
         // Light varies across the material instead of tracing two hard rims.
         veil=new LinearGradient(0,0,0,Math.max(1,getHeight()),
-            night?0x5c203149:0x70f4f9ff,night?0x76101726:0x54dceaff,Shader.TileMode.CLAMP);
+            night?new int[]{0x80233750,0x571d304a,0x75111c30}
+                 :new int[]{0x74f7fcff,0x42f1f9ff,0x5ae1efff},
+            new float[]{0,.43f,1},Shader.TileMode.CLAMP);
         // Move the light end of a translucent blue wash across the lens.
         // The same shader sits below both the real labels and their replay.
         water=new LinearGradient(0,0,0,Math.max(1,getHeight()),night
-                ?new int[]{0x3e5bbcff,0x3e408ef4,0x443664db}
-                :new int[]{0x374eb5ff,0x3c378dff,0x4d306ff7},
+                ?new int[]{0x3a5bbcff,0x333f94f9,0x543664db}
+                :new int[]{0x354eb5ff,0x2c378dff,0x49306ff7},
                 new float[]{0,.54f,1},Shader.TileMode.CLAMP);
         invalidate();
     }
@@ -274,7 +286,7 @@ final class GlassBar extends FrameLayout {
             // Insets can move the dock without changing its width or height.
             pending=true;invalidate();
             removeCallbacks(prepareInk);
-            if(ui.motion())post(prepareInk);
+            if(previewPage==null&&ui.motion())post(prepareInk);
         }
     }
     @Override protected void onAttachedToWindow(){
@@ -286,7 +298,7 @@ final class GlassBar extends FrameLayout {
     void requestSample(){
         // RenderNode references follow their children, even on RenderThread.
         // No animation callback or periodic invalidation is needed at rest.
-        if(pending||capturing||released||ui.pageHost.linked())return;
+        if(pending||capturing||released||(previewPage==null&&ui.pageHost.linked()))return;
         pending=true;invalidate();
     }
     private void resample(){
@@ -304,7 +316,7 @@ final class GlassBar extends FrameLayout {
         }
         sample.eraseColor(ui.canvasBg);
         // Match final dock coordinates even if a sheet is fading out.
-        ui.getLocationInWindow(origin);origin[0]+=getLeft();origin[1]+=getTop();
+        if(previewPage==null){ui.getLocationInWindow(origin);origin[0]+=getLeft();origin[1]+=getTop();}
         Canvas c=recorder;
         int restore=c.save();
         c.scale(w/(float)fullW,h/(float)fullH);
@@ -312,9 +324,16 @@ final class GlassBar extends FrameLayout {
         // Capture local content only. The system-edge fade belongs to the
         // final window composition. Capturing it again erases the lower lens.
         try{
-            sky(c);
-            ui.pageHost.getLocationInWindow(dest);
-            c.translate(dest[0]-origin[0],dest[1]-origin[1]);ui.pageHost.draw(c);
+            if(previewPage!=null){
+                // The preview can be scaled or in another window. Only sample
+                // the sibling below this bar, never the editor behind it.
+                c.translate(previewPage.getLeft()-getLeft(),previewPage.getTop()-getTop());
+                previewPage.draw(c);
+            }else{
+                sky(c);
+                ui.pageHost.getLocationInWindow(dest);
+                c.translate(dest[0]-origin[0],dest[1]-origin[1]);ui.pageHost.draw(c);
+            }
         }catch(RuntimeException unavailable){
             sample.eraseColor(ui.canvasBg);
             if(!captureWarning){
@@ -343,7 +362,7 @@ final class GlassBar extends FrameLayout {
         c.drawRoundRect(box,radius,radius,paint);paint.setShader(null);
     }
     private void drawTrack(Canvas c,float radius){
-        liveTrack=ui.pageHost.drawTrack(c,this,rim,trackLens);
+        liveTrack=previewPage==null&&ui.pageHost.drawTrack(c,this,rim,trackLens);
         if(liveTrack){pending=false;return;}
         if(pending||sample==null){
             pending=false;capturing=true;
@@ -441,7 +460,7 @@ final class GlassBar extends FrameLayout {
     }
     void release(){
         released=true;removeCallbacks(prepareInk);if(glide!=null)glide.cancel();if(pressure!=null)pressure.cancel();
-        removeCallbacks(rest);removeCallbacks(confirm);removeCallbacks(relax);ui.pageHost.release();
+        removeCallbacks(rest);removeCallbacks(confirm);removeCallbacks(relax);if(previewPage==null)ui.pageHost.release();
         trackLens=null;ink.release();shader=null;sample=null;recorder=null;replay=false;
         mesh=null;pixels=buffer=null;
     }

@@ -118,7 +118,12 @@ test('安卓 PDF 手势区分单指翻页和多指缩放，可通过辅助功能
 
 test('安卓底栏只重放图标与文字，保留键盘焦点、实时折射和低版本网格',()=>{
  const dock=java('GlassBar'),ink=java('GlassInk'),page=java('GlassPage')
- assert.doesNotMatch(dock,/KyantHighlight|RippleDrawable/)
+ assert.doesNotMatch(dock,/RippleDrawable|setForeground\(new|\.drawRoundRect\(rim[^;]+STROKE/)
+ assert.match(dock,/private final KyantHighlight reflection=new KyantHighlight\(false\)/)
+ assert.match(dock,/reflection\.draw\(canvas,rim,ui\.density,[^;]+;\s+ink\.glints\(canvas,lens/)
+ assert.match(dock,/previewPage==null&&ui\.pageHost\.drawTrack\(/)
+ assert.match(dock,/if\(previewPage==null\)ui\.pageHost\.release\(\)/)
+ assert.match(dock,/if\(previewPage==null\)ui\.send\(code\)/)
  assert.match(dock,/slot\.setForeground\(null\);slot\.setDefaultFocusHighlightEnabled\(false\)/)
  assert.match(dock,/slot\.setFocusable\(true\);slot\.setContentDescription\(titles\[i\]\)/)
  assert.match(dock,/!isInTouchMode\(\)[\s\S]*slot\.isFocused\(\)[\s\S]*drawRoundRect/)

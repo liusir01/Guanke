@@ -109,6 +109,22 @@ test('Only the timetable page and the two previews paint wallpaper, outside the 
   assert.equal(swift.match(/GridBackdrop\(style:/g).length,3)
 })
 
+test('Wallpaper previews preserve live native glass, selected timetable and adaptive iPad placement',()=>{
+  const paper=section('private struct PaperPreview:', 'private struct StylePreview:')
+  const canvas=section('private struct PaperCanvas:', 'private struct StylePreview:')
+  const root=section('TabView(selection:selected)', '.adaptTabs()')
+  const tabs=Array.from(root.matchAll(/\.tabItem \{ Label\("([^"]+)",systemImage:"([^"]+)"\) \}\.tag\("([^"]+)"\)/g))
+  assert.equal(tabs.length,4)
+  assert.equal(tabs[1][3],'table')
+  assert.ok(canvas.includes('private let names='+JSON.stringify(tabs.map(t=>t[1]))))
+  assert.ok(canvas.includes('private let symbols='+JSON.stringify(tabs.map(t=>t[2]))))
+  assert.match(canvas,/let selected=index==1[\s\S]*selected \? Color.accentColor:Color.primary[\s\S]*Color.primary.opacity\(selected \? 0.11:0\)/)
+  assert.match(canvas,/if #available\(iOS 26.0, \*\) \{\s+tabLabels.glassEffect\(\.regular,in:\.capsule\)\s+\} else \{\s+tabLabels.background\(\.regularMaterial,in:Capsule\(\)\)/)
+  assert.match(paper,/PaperCanvas\(data:data,wide:false,close:nil\)[\s\S]*PaperCanvas\(data:data,wide:size == \.regular && proxy.size.width>=690,close:close\)/)
+  assert.match(canvas,/if #available\(iOS 18.0, \*\) \{return wide\}[\s\S]*if topTabs \{\s+tabs.frame\(width:328\)[\s\S]*ScrollView \{[\s\S]*if !topTabs \{\s+tabs.padding/)
+  assert.doesNotMatch(paper,/\.drawingGroup\(|\.compositingGroup\(|ImageRenderer\(|TabView\(/)
+})
+
 test('Picker validates before decoding and commits a single private raster before changing JS style',()=>{
   const file=section('private struct WallpaperFile:','@MainActor private final class WallpaperStore:')
   const store=section('@MainActor private final class WallpaperStore:','private struct WallpaperRow:')

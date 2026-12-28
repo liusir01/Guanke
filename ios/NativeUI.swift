@@ -3795,25 +3795,47 @@ private struct PaperCanvas:View {
     let data:Entry
     let wide:Bool
     let close:(()->Void)?
-    private let symbols=["house","calendar","graduationcap","person"]
+    private let symbols=["house.fill","calendar","graduationcap.fill","person.crop.circle"]
     private let names=["首页","课表","教务","我的"]
-    private var tabs:some View {
+    private var topTabs:Bool {
+        if #available(iOS 18.0, *) {return wide}
+        return false
+    }
+    // Keep the preview decorative. A second live TabView would navigate away
+    // from the draft and could intercept the sheet's gestures.
+    private var tabLabels:some View {
         HStack(spacing:0) {
-            ForEach(names.indices,id:\.self) { index in
-                VStack(spacing:3) {
-                    Image(systemName:symbols[index]).font(.title3)
-                    Text(names[index]).font(.caption2)
-                }
-                .foregroundStyle(index==1 ? Color.accentColor:Color.primary)
-                .frame(maxWidth:.infinity,minHeight:50)
-                .background(Color.accentColor.opacity(index==1 ? 0.12:0),in:Capsule())
+            if topTabs {
+                Image(systemName:"sidebar.left").font(.body).frame(width:48)
             }
-        }.padding(5).background(.regularMaterial,in:Capsule()).padding(.horizontal,20)
+            ForEach(names.indices,id:\.self) { index in
+                let selected=index==1
+                VStack(spacing:3) {
+                    if !topTabs {Image(systemName:symbols[index]).font(.title3)}
+                    Text(names[index]).font(topTabs ? .body:.caption2)
+                        .fontWeight(selected ? .semibold:.medium)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .foregroundStyle(selected ? Color.accentColor:Color.primary)
+                .frame(maxWidth:.infinity,minHeight:topTabs ? 36:50)
+                .background(Color.primary.opacity(selected ? 0.11:0),in:Capsule())
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .padding(topTabs ? 4:5)
+    }
+    @ViewBuilder private var tabs:some View {
+        if #available(iOS 26.0, *) {
+            tabLabels.glassEffect(.regular,in:.capsule)
+        } else {
+            tabLabels.background(.regularMaterial,in:Capsule())
+        }
     }
     @ViewBuilder private func header(_ board:Entry,style:Entry) -> some View {
         HStack {
-            Image(systemName:"calendar")
-            Text(board["title"]).font(.headline).lineLimit(1)
+            Image(systemName:"calendar").dynamicTypeSize(...DynamicTypeSize.xLarge)
+            Text(board["title"]).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
+                .frame(maxWidth:topTabs ? 110:nil,alignment:.leading)
             Spacer()
             if let close {
                 Button(action:close) {
@@ -3834,9 +3856,14 @@ private struct PaperCanvas:View {
         GeometryReader { proxy in
             let width=max(1,proxy.size.width-(wide ? 38:14))
             let step=SwipeWeek.rowHeight(week:week,boards:boards,split:false,tall:wide,
-                                         availableWidth:width,availableHeight:proxy.size.height-(close == nil ? 120:98))
+                                         availableWidth:width,availableHeight:proxy.size.height-(topTabs ? 38:close == nil ? 120:98))
             VStack(spacing:0) {
                 header(board,style:style)
+                    .overlay {
+                        if topTabs {
+                            tabs.frame(width:328).allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
                 ScrollView {
                     Board(app:app,data:board,cards:board.items("courses"),style:style,times:times,
                           split:false,daily:false,short:week.flag("short"),wide:wide,width:width,step:step,head:wide ? 60:52)
@@ -3844,7 +3871,10 @@ private struct PaperCanvas:View {
                         .frame(maxWidth:.infinity)
                 }
                 .scrollIndicators(.hidden)
-                tabs.frame(maxWidth:510).accessibilityHidden(true)
+                if !topTabs {
+                    tabs.padding(.horizontal,20).frame(maxWidth:510)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
             }
             .padding(.vertical,close == nil ? 16:4)
             .frame(maxWidth:.infinity,maxHeight:.infinity)

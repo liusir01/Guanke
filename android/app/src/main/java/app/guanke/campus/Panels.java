@@ -44,7 +44,7 @@ final class Panels {
                 button.setMinHeight(dp(48));button.setMinWidth(dp(108));button.setMaxWidth(dp(240));
                 if(danger){
                     int red=ui.night()?0xffffaba6:0xffa61d36;
-                    button.setTextColor(red);button.setBackground(ui.round(NativeUI.alpha(red,ui.night()?28:17),24,0));
+                    button.setTextColor(red);button.setBackground(GlassMaterial.Shell.action(ui,24,false));
                 }
                 String glyph=item.optString("glyph","");
                 if("pinWidget".equals(code)||"refreshWidget".equals(code)||"shareSemester".equals(code)){
@@ -298,7 +298,7 @@ final class Panels {
             boolean primary=i==1;
             int ink=primary?Color.WHITE:ui.blue;
             LinearLayout control=ui.row();control.setGravity(Gravity.CENTER);control.setMinimumHeight(dp(48));
-            control.setBackground(primary?ui.round(0xff155ccb,24,0):new GlassMaterial.Shell(ui,24,false));
+            control.setBackground(GlassMaterial.Shell.action(ui,24,primary));
             ui.pad(control,7,7);
             control.addView(Glyph.icon(ui,item.optString("glyph"),ink,18),ui.lp(dp(18),dp(18)));
             TextView caption=ui.label(caption(item),14,ink,true,Gravity.CENTER);

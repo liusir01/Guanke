@@ -22,7 +22,7 @@ final class TimetableDisplay {
     TimetableDisplay(NativeUI root){
         ui=root;
         preferences=root.host.getSharedPreferences("timetable-display",Context.MODE_PRIVATE);
-        requested=preferences.getBoolean("immersive",true);
+        requested=preferences.getBoolean("immersive",false);
     }
     boolean previewImmersive(){return requested;}
     GlassSwitch setting(){

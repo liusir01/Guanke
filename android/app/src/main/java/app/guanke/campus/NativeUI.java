@@ -328,7 +328,7 @@ final class NativeUI extends FrameLayout {
     TextView pill(String title,String code,boolean primary){
         TextView b=label(title,14,primary?Color.WHITE:blue,true,Gravity.CENTER);
         b.setMaxLines(2);b.setEllipsize(TextUtils.TruncateAt.END);b.setMinHeight(dp(42));pad(b,13,8);
-        b.setBackground(primary?round(0xff155ccb,23,0):new GlassMaterial.Shell(this,23,false));tap(b,code);return b;
+        b.setBackground(GlassMaterial.Shell.action(this,23,primary));tap(b,code);return b;
     }
     ImageView roundControl(String name,String action,String description,float size){
         ImageView b=Glyph.icon(this,name,blue,size);
@@ -877,7 +877,7 @@ final class NativeUI extends FrameLayout {
                 cell.setContentDescription(labels[Math.floorMod(tone,labels.length)]);cell.setSelected(on);cell.setMinimumHeight(dp(44));
             }else if(weeks){
                 TextView week=label(title,14,on?Color.WHITE:ink,on,Gravity.CENTER);
-                week.setBackground(round(on?0xff155ccb:fieldBg,17,0));week.setMinHeight(dp(36));week.setMinWidth(dp(38));
+                week.setBackground(GlassMaterial.Shell.action(this,17,on));week.setMinHeight(dp(36));week.setMinWidth(dp(38));
                 cell.addView(week,lp(-2,-2));cell.setContentDescription("第 "+title+" 周");
                 cell.setSelected(on);cell.setMinimumHeight(dp(44));
             }else if(stats){
@@ -1103,7 +1103,11 @@ final class NativeUI extends FrameLayout {
         int previous=sheetScroll!=null&&!replace?sheetScroll.getScrollY():replace&&returning?gradeScroll:0;
         View focused=findFocus();Object focus=focused instanceof EditText?focused.getTag():null;
         int cursor=focused instanceof EditText?((EditText)focused).getSelectionStart():-1;
-        if(fresh)sheetImage=GlassMaterial.capture(this);
+        // One local texture per stable page. Never sample a disappearing
+        // account or re-read the surface for each keystroke or slider tick.
+        if(fresh||(replace&&sheetImage==null&&content!=null&&content.isLaidOut()
+                &&pageHost.getChildCount()==1&&pageHost.getChildAt(0)==content))
+            sheetImage=GlassMaterial.capture(this);
         if(fresh){
             View backdrop=new View(host);
             if(android.os.Build.VERSION.SDK_INT>=31&&pageHost.isHardwareAccelerated())SheetBlur.set(pageHost,dp(5));

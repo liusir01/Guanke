@@ -132,7 +132,7 @@ final class GlassMaterial {
         return p == ui.pageHost;
     }
 
-    private static Bitmap backdrop(NativeUI ui, View view) {
+    static Bitmap backdrop(NativeUI ui, View view) {
         if (ui.sheetImage != null && !onMainPage(ui, view)) return ui.sheetImage;
         return ui.getBackground() instanceof Sky ? ((Sky)ui.getBackground()).backdrop : null;
     }
@@ -221,7 +221,12 @@ final class GlassMaterial {
         private final boolean dense, night;
         private final RectF box = new RectF();
         private final Path contour = new Path();
-        private boolean smooth;
+        private boolean smooth,action,prominent;
+        static Shell action(NativeUI ui,float radius,boolean primary){
+            Shell button=new Shell(ui,radius,false);
+            button.action=true;button.prominent=primary;
+            return button;
+        }
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final int[] position = new int[2];
         private final Matrix transform = new Matrix();
@@ -313,7 +318,7 @@ final class GlassMaterial {
             buttonGlass = null;
             box.set(bounds);
             float w = Math.max(2, bounds.width()), h = Math.max(2, bounds.height());
-            compact = !dense && w <= owner.dp(164) && h <= owner.dp(55) && getCallback() instanceof View
+            compact = !dense && (action || w <= owner.dp(164) && h <= owner.dp(55)) && getCallback() instanceof View
                     && ((View)getCallback()).isClickable();
             float margin = compact && Math.abs(w-h) < d && w >= 43*d ? 2*d : .48f*d;
             box.inset(margin, margin);
@@ -321,16 +326,23 @@ final class GlassMaterial {
             boolean selected = compact && h <= 40*d;
             int start, end;
             if (dense) {
-                start = night ? 0xe4202d43 : 0xddfaffff;
-                end = night ? 0xda182437 : 0xd3f8faff;
+                start = night ? 0xce1c293e : 0xbdf9fdff;
+                end = night ? 0xbd162137 : 0xb1f5f9ff;
+            } else if (prominent) {
+                // Saturated glass keeps white primary labels legible over a
+                // bright photograph, including at the peak of the press.
+                start = night ? 0xec0644a7 : 0xe7024db5;
+                end = night ? 0xe502318d : 0xe700349e;
             } else if (compact) {
                 start = night ? (selected ? 0x57577495 : 0x372e405a) : (selected ? 0x91ffffff : 0x68ffffff);
                 end = night ? (selected ? 0x504a6280 : 0x29203047) : (selected ? 0x65ffffff : 0x38fafbff);
             } else {
-                start = night ? 0x962b3e56 : 0x9effffff;
-                end = night ? 0x8022334b : 0x70f8faff;
+                start = night ? 0x882b3e56 : 0x83ffffff;
+                end = night ? 0x6722334b : 0x5bf8faff;
             }
-            coat = new LinearGradient(0, 0, w*.18f, h, start, end, Shader.TileMode.CLAMP);
+            coat = prominent ? new LinearGradient(0,0,w*.16f,h,
+                    new int[]{start,night?0xe9084cba:0xee0757bf,end},new float[]{0,.43f,1},Shader.TileMode.CLAMP)
+                    : new LinearGradient(0, 0, w*.18f, h, start, end, Shader.TileMode.CLAMP);
             rim = compact ? null : new LinearGradient(0, 0, w*.85f, h, night
                     ? new int[]{0x80e7f4ff,0x00486694,0x00352c46,0x48cddcff}
                     : new int[]{0xd9ffffff,0x00ffffff,0x007a88a5,0x6bffffff},
@@ -386,8 +398,8 @@ final class GlassMaterial {
             if (changed && lens != null) {
                 try {
                     glass = compact ? lens.refract(source, box, curve, 12*d, 24*d, 0f)
-                            : lens.refract(source, box, curve, d*(dense ? 12+12*depth : 6+4*flash),
-                            d*(dense ? 16+14*depth : 8+7*flash), dense ? depth*.66f : flash*.75f);
+                            : lens.refract(source, box, curve, d*(dense ? 18+9*depth : 6+4*flash),
+                            d*(dense ? 21+11*depth : 8+7*flash), dense ? depth*.66f : flash*.75f);
                 } catch (RuntimeException | LinkageError e) {
                     lens = null;
                 }
@@ -397,7 +409,7 @@ final class GlassMaterial {
                 buttonGlass = glass;
             }
             p.setShader(glass);
-            p.setAlpha(Math.round(alpha*(dense ? .92f : top ? .68f : compact ? .25f+.09f*flash : .34f*flash)));
+            p.setAlpha(Math.round(alpha*(dense ? .92f : prominent ? .9f : top ? .68f : compact ? .25f+.09f*flash : .34f*flash)));
             surface(c,curve);
         }
 
@@ -407,7 +419,7 @@ final class GlassMaterial {
             p.setStyle(Paint.Style.FILL);
             underlay(c, curve);
             p.setShader(coat);
-            p.setAlpha(Math.round(alpha*(1f-.37f*flash-.16f*depth)));
+            p.setAlpha(Math.round(alpha*(prominent ? 1f-.025f*flash : 1f-.37f*flash-.11f*depth)));
             surface(c,curve);
             if (dense && depth > .01f && spot != null) {
                 transform.setTranslate(box.left+box.width()*glint,box.top+9*d);
@@ -418,7 +430,7 @@ final class GlassMaterial {
             }
             if (flash > .01f && spot != null) {
                 p.setShader(spot);
-                p.setAlpha(Math.round(alpha*flash*(compact ? .78f : .5f)));
+                p.setAlpha(Math.round(alpha*flash*(prominent ? .105f : compact ? .78f : .5f)));
                 surface(c,curve);
             }
             if (compact) {
