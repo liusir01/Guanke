@@ -109,7 +109,40 @@ for(const engine of ['chromium','webkit'])test(engine+' · global settings, acce
   assert.equal(reset.week.style.wall,0)
   assert.equal(reset.week.style.stretch,0)
   assert.equal(reset.reduceMotion,true)
+  await tap('grid:photoBegin')
+  await tap('close')
+  assert.equal((await tap('grid:photoDone:4')).week.style.wall,4)
+  await tap('grid:open')
+  await tap('grid:photoBegin')
+  await tap('grid:wall:1')
+  assert.equal((await tap('grid:photoDone:4')).week.style.wall,1)
+  await tap('grid:photoBegin')
+  await tap('grid:reset')
+  assert.equal((await tap('grid:photoDone:4')).week.style.wall,0)
+  await tap('grid:wall:4')
+  await tap('grid:photoBegin')
+  await tap('close')
+  assert.equal((await tap('grid:photoDone:0')).week.style.wall,0)
+  await tap('settings')
+  await tap('launch:full')
+  await tap('close')
   assert.equal((await load()).tab,'table')
+  await p.evaluate(()=>window.gkBack())
+  await p.waitForFunction(()=>window.view.tab==='agenda',null,{timeout:2500})
+  await p.evaluate(()=>{
+   const d=JSON.parse(localStorage.getItem('guanke-local-1'))
+   d.grid.location=2
+   const lessons=d.terms[0].courses
+   lessons[0].room='A201'
+   lessons.push({...lessons[0],id:'next',day:4,room:'体育馆'})
+   lessons.push({...lessons[0],id:'clash',day:3,first:2,last:4})
+   localStorage.setItem('guanke-local-1',JSON.stringify(d))
+  })
+  const refreshed=await load()
+  const places=refreshed.week.boards[1].courses
+  assert.equal(places[0].sub,'201')
+  assert.equal(places[0].time.slice(-5),refreshed.week.times[3][1])
+  assert.equal(places[1].sub,'体育馆')
   await p.evaluate(()=>{
    const d=JSON.parse(localStorage.getItem('guanke-local-1'))
    d.terms=[];d.current=''

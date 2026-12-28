@@ -15,9 +15,10 @@ final class GridWallpaper {
     private final NativeUI ui;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private boolean loaded,busy;
+    private Uri pendingSelection;
     private Bitmap photo;
     GridWallpaper(NativeUI ui){this.ui=ui;}
-    void dispose(){worker.shutdown();photo=null;}
+    void dispose(){pendingSelection=null;worker.shutdownNow();photo=null;}
     private AtomicFile storage(){
         return new AtomicFile(new File(ui.host.getNoBackupFilesDir(),"timetable-wall.jpg"));
     }
@@ -25,6 +26,7 @@ final class GridWallpaper {
         if(!loaded&&!busy)change(null,false);
         return photo;
     }
+    boolean missing(){return loaded&&!busy&&photo==null;}
     void pick(){
         if(busy){ui.notice("正在处理照片，请稍候");return;}
         Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -33,10 +35,22 @@ final class GridWallpaper {
         catch(RuntimeException e){ui.notice("无法打开系统照片选择器");}
     }
     void remove(){change(null,true);}
-    void selected(Uri uri){if(uri!=null&&"content".equals(uri.getScheme()))change(uri,false);}
+    void selected(Uri uri){
+        if(uri==null||!"content".equals(uri.getScheme()))return;
+        pendingSelection=uri;
+        resumeSelection();
+    }
+    // Android can deliver the result to a recreated Activity before its
+    // local JS page is ready, or while the old wallpaper is still decoding.
+    void resumeSelection(){
+        if(pendingSelection==null||busy||worker.isShutdown()||!ui.host.wallpaperReady())return;
+        Uri uri=pendingSelection;pendingSelection=null;
+        change(uri,false);
+    }
     private void change(Uri uri,boolean remove){
         if(worker.isShutdown()||busy)return;
         busy=true;
+        if(remove||uri!=null)ui.send("grid:photoBegin");
         worker.execute(()->{
             Bitmap image=null;
             boolean ok=false;
@@ -47,6 +61,7 @@ final class GridWallpaper {
                     if(file.getBaseFile().exists())throw new IOException();
                 }else if(uri!=null){
                     image=read(uri);
+                    if(worker.isShutdown()){image.recycle();return;}
                     save(file,image);
                 }else{
                     try(FileInputStream in=file.openRead()){
@@ -62,12 +77,15 @@ final class GridWallpaper {
                 loaded=true;busy=false;
                 if(!success){
                     if(remove||uri!=null)ui.notice(remove?"照片移除失败，请重试":"无法保存照片，请选择 16 MB 以内的常用格式图片");
+                    if(!remove&&uri==null)ui.wallpaperChanged();
+                    resumeSelection();
                     return;
                 }
                 photo=next;
-                if(remove||uri!=null||next!=null)ui.wallpaperChanged();
-                if(remove)ui.send("grid:wall:0");
-                else if(uri!=null)ui.send("grid:wall:4");
+                ui.wallpaperChanged();
+                if(remove)ui.send("grid:photoDone:0");
+                else if(uri!=null)ui.send("grid:photoDone:4");
+                resumeSelection();
             });
         });
     }
@@ -100,7 +118,7 @@ final class GridWallpaper {
             byte[] block=new byte[32768];
             int count;
             while((count=in.read(block))!=-1){
-                if(count<=0||bytes.size()+count>LIMIT)throw new IOException();
+                if(Thread.currentThread().isInterrupted()||count<=0||bytes.size()+count>LIMIT)throw new IOException();
                 bytes.write(block,0,count);
             }
         }

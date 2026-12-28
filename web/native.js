@@ -29,7 +29,7 @@
  let eventKey='',eventPage=0
  const eventSize=80
  let calendarYear=0,calendarHalf=0
- let previousPanel='',serial=0,gridExpanded=false,gridSection='layout',gridFrom='',utilityFromMenu=false
+ let previousPanel='',serial=0,direction=0,gridExpanded=false,gridSection='layout',gridFrom='',utilityFromMenu=false
  const block=(type,title='',sub='',action='',value='',tone=0)=>({type,title,sub,action,value,tone})
  const item=(title,sub,code,value='',tone=0)=>({...block('item',title,sub,code,value,tone),signal:GKStatus.status(value)})
  const heading=title=>block('heading',title)
@@ -505,13 +505,23 @@
   if(db.size==='small'&&db.grid?.stretch===undefined)style.stretch=-1
   return style
  }
+ // The image file stays in the native container. A slow save may finish
+ // after the sheet closes. A newer explicit wallpaper choice wins.
+ let awaitingPhoto=false
+ function saveGrid(next){
+  if(!next)return
+  if(update(s=>{
+   s.grid=next
+   s.size=next.stretch===-1?'small':'default'
+  }))render()
+ }
  function gridTitle(x,style){return style.name===1?x.name:compactName(x)}
  function gridRoom(x,style){
   if(style.location===1)return x.room||''
   const short=timetableRoom(x.room)
   if(style.location!==2)return short
   // Keep meaningful names such as 体育馆 intact when there is no room code.
-  return short.match(/(?:^|[-－\s]|\d[A-Za-z])([0-9]{3,4}[a-zA-Z]?)$/)?.[1]||short
+  return short.match(/(?:^|[-－\s]|(?:^|\d)[A-Za-z])([0-9]{3,4}[a-zA-Z]?)$/)?.[1]||short
  }
  function gridPreview(style){
   const examples=[],seen=new Set(),stamp=now()
@@ -528,6 +538,26 @@
    }
   }
   return examples
+ }
+ // Android system back can call gkBack directly. Compare the displayed pages
+ // so hardware back, toolbar buttons and inline cancel all take the same path.
+ const parents=new Map([
+  ['noticeArticle','noticeList'],['deleteConfirm','arrangement'],['versionDigest','version'],
+  ['centerRemove','centerPrivacy'],['centerSwitch','centerAccount'],['centerReauth','centerAccount'],
+  ['reminders','tableMenu'],['holidays','tableMenu'],['freeTime','tableMenu']
+ ])
+ function returningToParent(title,stage){
+  const [from,heading,step]=previousPanel.split('|')
+  if(from==='gridStyle')return modal===gridFrom
+  if(from==='outline'){
+   const levels=['courses','results','project','file','schools']
+   return modal==='itemDetail'||modal==='outline'&&levels.indexOf(stage)<levels.indexOf(step)
+  }
+  if(from==='study'&&modal==='study'){
+   return ['成绩明细','成绩分析'].includes(heading)&&title==='课程成绩'||
+    step.startsWith('plan')&&stage.startsWith('plan')&&Number(stage.slice(4))<Number(step.slice(4))
+  }
+  return parents.get(from)===modal||from.startsWith('academic')&&modal==='academicPlans'
  }
  function panel(){
   if(!modal||SHADE.hidden){previousPanel='';return null}
@@ -664,10 +694,15 @@
     }
    }
   }
-  const key=modal+'|'+title+(modal==='outline'?'|'+GKOutline.stage():modal==='study'?'|'+GKStudyUI.academicStage():'')
-  if(previousPanel!==key)serial++
-  previousPanel=key
-  return {key:key+'|'+serial,title,rows:nodes,query:modal==='study',form:!!SHEET.querySelector('form'),back:modal==='noticeArticle'||['成绩明细','成绩分析'].includes(title)||modal==='study'&&GKStudyUI.canCompareBack()||utilityFromMenu&&['reminders','holidays','freeTime'].includes(modal)||modal==='gridStyle'&&!!gridFrom||modal==='outline'&&GKOutline.canBack()}
+  const stage=modal==='outline'?GKOutline.stage():modal==='study'?GKStudyUI.academicStage():null
+  const key=modal+'|'+title+(stage===null?'':'|'+stage)
+  // Keep direction stable for the lifetime of this key, including async refreshes.
+  if(previousPanel!==key){
+   direction=!previousPanel?0:returningToParent(title,stage)?-1:1
+   serial++
+   previousPanel=key
+  }
+  return {key:key+'|'+serial,direction,title,rows:nodes,query:modal==='study',form:!!SHEET.querySelector('form'),back:modal==='noticeArticle'||['成绩明细','成绩分析'].includes(title)||modal==='study'&&GKStudyUI.canCompareBack()||utilityFromMenu&&['reminders','holidays','freeTime'].includes(modal)||modal==='gridStyle'&&!!gridFrom||modal==='outline'&&GKOutline.canBack()}
  }
  function schedule(){
   if(nextFrame)return
@@ -698,11 +733,7 @@
    byDay[x.day].push(x);load[x.day-1]+=x.last-x.first+1
    if(x.extra)added.add(x.day)
   }
-  const weekend=[6,7].some(i=>{
-   const date=dateOf(t,n,i),label=GKCalendar.lookup(date)
-   return date===stamp.date||label.off||label.work||!!label.campus
-  })
-  const cols=db.days==='all'||view==='day'||dd>=6||a.some(o=>o.day>=6)||weekend?7:5
+  const cols=weekColumns(n,dd,a,stamp.date)
   const b=range(1,cols).map(i=>{
    const date=dateOf(t,n,i)
    const calendar=GKCalendar.lookup(date)
@@ -719,8 +750,10 @@
     while(k+1<dayRows.length&&dayRows[k+1].first<=end){set.push(dayRows[++k]);end=Math.max(end,dayRows[k].last)}
     const flag=set.length>1?set.length+' 项冲突':x.conflict?'冲突':x.extra?'补课':x.change?'调课':K.shifted(x)&&x.first<=4&&x.last>=3?'错峰':''
     const name=gridTitle(x,style)
+    const begin=set.reduce((min,c)=>c.begin<min?c.begin:min,x.begin)
+    const finish=set.reduce((max,c)=>c.end>max?c.end:max,x.end)
     courses.push({title:name,balanced:[2,3,4,5].map(n=>courseLines(name,n)),sub:gridRoom(x,style),place:x.room||'地点待定',teacher:x.teacher||'',day:x.day,first:x.first,last:end,tone:x.color,flag,signal:GKStatus.status(flag),
-     time:x.begin+' – '+x.end,live:x.date===stamp.date&&x.begin<=stamp.time&&stamp.time<x.end,
+     time:begin+' – '+finish,live:x.date===stamp.date&&set.some(c=>c.begin<=stamp.time&&stamp.time<c.end),
      past:x.date<stamp.date||x.date===stamp.date&&set.every(q=>q.end<=stamp.time),
      action:(set.length>1?'overlaps:':'detail:')+x.key})
    }
@@ -912,6 +945,12 @@
    if(idx==='open'){
     gridFrom=['globalSettings','tableMenu'].includes(modal)?modal:''
     gridExpanded=false;gridSection='layout';show('课表样式','','gridStyle')
+   }else if(idx==='photoBegin'){
+    awaitingPhoto=true
+   }else if(idx==='photoDone'){
+    const accept=awaitingPhoto&&['0','4'].includes(dd)
+    awaitingPhoto=false
+    if(accept)saveGrid(GKGrid.change(gridValue(),'wall',dd))
    }else if(modal==='gridStyle'){
     if(idx==='expand')gridExpanded=!gridExpanded
     else if(idx==='section'&&['layout','text','paint','wall'].includes(dd)){
@@ -920,10 +959,8 @@
     }
     else{
      const next=GKGrid.change(gridValue(),idx,dd,arg)
-     if(next&&update(s=>{
-      s.grid=next
-      s.size=next.stretch===-1?'small':'default'
-     }))render()
+     if(next&&(idx==='wall'||idx==='reset'))awaitingPhoto=false
+     saveGrid(next)
     }
    }
   }else if(key==='sideDay'&&tab==='table'&&!modal){

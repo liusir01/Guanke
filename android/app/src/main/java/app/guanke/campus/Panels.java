@@ -236,7 +236,7 @@ final class Panels {
             AlertDialog sheet=new AlertDialog.Builder(host,ui.night()?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert)
                 .setTitle(f.optString("title")).setView(list).create();
             list.setOnItemClickListener((parent,v,index,id)->{choose(f,items.optJSONObject(index));sheet.dismiss();});
-            sheet.show();
+            GlassRoute.present(ui,sheet);
         }
     }
     void choose(JSONObject field,JSONObject item){
@@ -404,9 +404,16 @@ final class Panels {
         for(int i=start;i<end;i+=columns)
             ui.place(parent,gradePair(rows,i,Math.min(i+columns,end),columns),10);
     }
-    static int detailHeight(JSONObject style,boolean wide){
-        int count=(style.optInt("teacher")==1?1:0)+style.optInt("time")+(style.optInt("room",1)==1?1:0);
-        return count*((wide?16:14)+Math.max(0,style.optInt("meta"))*2);
+    static int courseSpan(int first,int last){
+        return first>=1&&last>=first&&last<=11?last-first+1:2;
+    }
+    static boolean teacherVisible(int mode,int span,boolean wide,boolean compact){
+        return mode==1||mode==0&&(span>=3||wide&&span>=2&&!compact);
+    }
+    static int detailHeight(JSONObject style,boolean wide,boolean compact,int span){
+        int count=(teacherVisible(style.optInt("teacher"),span,wide,compact)?1:0)+
+                style.optInt("time")+(style.optInt("room",1)==1?1:0);
+        return count*((wide?18:16)+Math.max(0,style.optInt("meta"))*2);
     }
     View slider(JSONObject data){
         int min=data.optInt("min"),max=data.optInt("max"),value=data.optInt("value");
@@ -497,8 +504,7 @@ final class Panels {
         int px=Math.max(0,Math.min(dp(wide?inset*1.6f:thin?inset*.65f:inset),Math.max(0,(cellWidth-dp(23))/2)));
         int py=dp(single?Math.min(2,inset):Math.min(wide?13:10,inset+(wide?4:2)));
         boolean showRoom=style.optInt("room",1)!=0&&!room.isEmpty();
-        boolean showTeacher=!teacher.isEmpty()&&(style.optInt("teacher")==1||
-                style.optInt("teacher")==0&&(span>=3||wide&&span>=2&&!compact));
+        boolean showTeacher=!teacher.isEmpty()&&teacherVisible(style.optInt("teacher"),span,wide,compact);
         boolean showTime=style.optInt("time")!=0&&!c.optString("time").isEmpty();
         boolean showFlag=!flag.isEmpty();
         float font=(wide?15:thin?11.6f:12.8f)+style.optInt("font");
@@ -519,6 +525,7 @@ final class Panels {
             px=Math.min(px,Math.max(dp(1),(cellWidth-desired)/2));
         }
         int inner=Math.max(1,cellWidth-2*px);
+        if(two>inner)heading.setTextScaleX(Math.max(.65f,(inner-1f)/two));
         if(shortRoom)fitRoom(place,room,inner);
         if(!wide){
             JSONArray balanced=c.optJSONArray("balanced");
@@ -564,6 +571,16 @@ final class Panels {
         heading.measure(exact,natural);
         android.text.Layout text=heading.getLayout();
         int lines=Math.min(6,text.getLineCount());
+        // Some fallback fonts use taller metrics than the period estimate.
+        // Always retain a full title line; accessibility keeps every detail.
+        if(tutor!=null&&reserved+text.getLineBottom(0)>cellHeight){
+            reserved-=tutor.getMeasuredHeight()+gap;extra.remove(tutor);tutor=null;
+        }
+        while(!extra.isEmpty()&&reserved+text.getLineBottom(0)>cellHeight){
+            TextView omitted=extra.remove(0);
+            reserved-=omitted.getMeasuredHeight()+gap;
+            if(omitted==place)shortRoom=false;
+        }
         py=Math.min(py,Math.max(0,(cellHeight-reserved-text.getLineBottom(0))/2));
         int budget=cellHeight-2*py-reserved;
         while(lines>1&&text.getLineBottom(lines-1)>budget)lines--;
@@ -571,6 +588,9 @@ final class Panels {
             int split=roomBreak(room);
             if(split>0){
                 int before=place.getMeasuredHeight();
+                // TextView.checkForRelayout expects LayoutParams after measure,
+                // even though the room label has not joined its card yet.
+                place.setLayoutParams(ui.lp(-1,-2));
                 place.setMaxLines(2);place.setText(room.substring(0,split)+"\n"+room.substring(split));
                 place.measure(exact,natural);
                 int added=place.getMeasuredHeight()-before;
@@ -622,13 +642,23 @@ final class Panels {
         GridTheme theme=new GridTheme(ui,style);
         int gap=dp(style.optInt("gap",5)),gapV=dp(style.optInt("vertical",5));
         int width=Math.max(1,(available()-dp(18)-(count-1)*gap)/count);
-        float scale=Math.min(ui.safeWidth()>=dp(650)?1.38f:1.24f,Math.max(1,ui.getResources().getConfiguration().fontScale));
-        int minimum=dp((58+detailHeight(style,false))*scale);
-        int height=GridTheme.stretched(Math.max(minimum,dp(style.optInt("stretch")==-1?96:116)-gapV/2),style.optInt("stretch"));
+        boolean wide=ui.safeWidth()>=dp(650),compact=style.optInt("stretch")==-1;
+        float scale=Math.min(wide?1.38f:1.24f,Math.max(1,ui.getResources().getConfiguration().fontScale));
+        int[] spans=new int[count],heights=new int[count];
+        int tallest=0;
+        for(int i=0;i<count;i++){
+            JSONObject lesson=rows.optJSONObject(i);
+            int span=spans[i]=courseSpan(lesson.optInt("first"),lesson.optInt("last"));
+            int minimum=dp(((span==1?28:48)+detailHeight(style,wide,compact,span))*scale);
+            int preferred=dp((compact?48:58)*Math.min(2,span))-gapV/2;
+            heights[i]=GridTheme.stretched(Math.max(minimum,preferred),style.optInt("stretch"));
+            tallest=Math.max(tallest,heights[i]);
+        }
+        final int height=tallest;
         LinearLayout box=new LinearLayout(host){
             @Override protected void onDraw(Canvas canvas){
                 super.onDraw(canvas);
-                theme.background(canvas,getWidth(),getHeight(),0,0);
+                theme.background(canvas,getWidth(),getHeight(),false);
                 float step=(getWidth()-dp(18)+gap)/(float)count;
                 for(int i=1;i<count;i++){
                     float x=dp(9)+i*step-gap*.5f;
@@ -639,10 +669,10 @@ final class Panels {
         };
         box.setOrientation(LinearLayout.VERTICAL);box.setWillNotDraw(false);box.setClipToOutline(true);
         ui.surface(box,22);ui.pad(box,9,9);
-        LinearLayout strip=ui.row();box.addView(strip,ui.lp(-1,height));
+        LinearLayout strip=ui.row();strip.setGravity(Gravity.TOP);box.addView(strip,ui.lp(-1,height));
         for(int i=0;i<rows.length();i++){
-            LinearLayout.LayoutParams param=ui.flex(height);if(i>0)param.leftMargin=gap;
-            strip.addView(course(rows.optJSONObject(i),style,false,false,false,width,height,2),param);
+            LinearLayout.LayoutParams param=ui.flex(heights[i]);if(i>0)param.leftMargin=gap;
+            strip.addView(course(rows.optJSONObject(i),style,wide,false,compact,width,heights[i],spans[i]),param);
         }
         LinearLayout markers=ui.row();
         for(int i=0;i<rows.length();i++){

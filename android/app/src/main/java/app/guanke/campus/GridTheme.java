@@ -70,24 +70,30 @@ final class GridTheme {
     private final Rect crop=new Rect(),area=new Rect();
     private final Bitmap photo;
     private final int[] colors;
-    private Shader sky;
+    private Shader sky,light;
+    private final boolean dark;
+    private final int intensity;
 
     GridTheme(NativeUI ui,JSONObject style){
         int axis=style.optInt("axis");
         boolean frame=style.optInt("frame",1)!=0;
         horizontal=frame&&axis!=2;vertical=frame&&axis!=1;strong=style.optInt("lines")==1;
-        wall=style.optInt("wall");unit=ui.density;muted=ui.muted;
+        wall=style.optInt("wall");unit=ui.density;muted=ui.muted;dark=ui.night();
         paper=ui.night()?0xff101b2e:Color.WHITE;
         photo=wall==4?ui.wallpaper.current():null;
         colors=wall>=1&&wall<=3?(ui.night()?NIGHTS:SKIES)[wall-1]:null;
-        float veil=Math.max(0,Math.min(100,style.optInt("veil",50)))/100f;
-        // Bound extreme photo luminance behind translucent cards. Dates and
-        // period labels additionally have an opaque-enough local backing.
-        if(wall==4)veil=.44f+.56f*veil;
+        intensity=Math.max(0,Math.min(100,style.optInt("veil",50)));
+        float veil=intensity/100f;
+        if(wall==4)veil=dark?.24f+.76f*veil:.14f+.86f*veil;
         cover=NativeUI.alpha(paper,Math.round(255*veil));
     }
-    void background(Canvas canvas,int width,int height,int side,int header){
-        if(colors==null&&photo==null)return;
+    boolean matches(int kind,int shade,Bitmap image){
+        return kind==wall&&intensity==shade&&photo==image;
+    }
+    // The background is stationary. Its only other consumer is the miniature
+    // preview. Both use the same aspect-fill crop and saved color strength.
+    void background(Canvas canvas,int width,int height,boolean window){
+        if(width<1||height<1||colors==null&&photo==null)return;
         if(area.width()!=width||area.height()!=height){
             area.set(0,0,width,height);
             if(photo!=null){
@@ -97,14 +103,23 @@ final class GridTheme {
                 int y=Math.max(0,(h-Math.max(1,Math.round(height*scale)))/2);
                 crop.set(x,y,w-x,h-y);
             }else sky=new LinearGradient(0,0,width*.6f,height,colors,null,Shader.TileMode.CLAMP);
+            if(window){
+                float top=Math.min(.38f,unit*145/height),end=Math.min(.33f,unit*114/height);
+                int clear=NativeUI.alpha(paper,0);
+                light=new LinearGradient(0,0,0,height,
+                    new int[]{NativeUI.alpha(paper,118),NativeUI.alpha(paper,84),clear,clear,NativeUI.alpha(paper,28)},
+                    new float[]{0,.48f*top,top,1f-end,1f},Shader.TileMode.CLAMP);
+            }
         }
+        // The previous frame used this paint for translucent dividers.
+        brush.setAlpha(255);
         if(photo!=null)canvas.drawBitmap(photo,crop,area,brush);
         else{brush.setShader(sky);canvas.drawRect(area,brush);brush.setShader(null);}
-        canvas.drawColor(cover);
-        if(header>0||side>0){
-            brush.setColor(NativeUI.alpha(paper,218));
-            canvas.drawRect(0,0,width,header,brush);
-            canvas.drawRect(0,header,side,height,brush);
+        brush.setColor(cover);
+        canvas.drawRect(area,brush);
+        if(window&&light!=null){
+            brush.setAlpha(255);brush.setShader(light);
+            canvas.drawRect(area,brush);brush.setShader(null);
         }
     }
     void divider(Canvas canvas,boolean across,float x,float y,float end,boolean cut){

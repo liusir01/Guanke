@@ -86,7 +86,7 @@ finish_smoke() {
     # Never copy the container, web content, account windows or logs.
     if [[ "$status" != 0 && -n "$selected" && "$run" == fresh && -n "$container" ]]; then
         local view frame
-        for view in welcome dashboard accessible plan board guest me report school plans analysis grades trial parts prefs paint wall weeks course agenda style alerts calendar free image; do
+        for view in welcome dashboard accessible plan board guest me report school plans analysis grades trial parts prefs paint wall paper paperday weeks course agenda style alerts calendar free image; do
             frame="$container/Documents/gk-$view.png"
             if [[ -s "$frame" && ! -s "$out/$kind-fresh-$view.png" ]]; then
                 cp "$frame" "$out/$kind-fresh-$view.png" || true
@@ -190,8 +190,17 @@ PY
             SIMCTL_CHILD_GUANKE_ASSET="$sample" SIMCTL_CHILD_GUANKE_MEMORY_BOOT="$network" SIMCTL_CHILD_GUANKE_NETWORK="$network" SIMCTL_CHILD_GUANKE_SMOKE=1 xcrun simctl launch --terminate-running-process "$selected" "$bundle"
             # Keep the app's own boot checks unchanged. This budget includes
             # every native scene, layout and PNG capture on a cold host.
-            for ((i=0; i<246; ++i)); do
+            for ((i=0; i<660; ++i)); do
                 if [[ -s "$result" ]]; then break; fi
+                # Counting only the fixture frames distinguishes a stalled
+                # launch from a busy renderer. Never dump the data directory.
+                if (( i > 0 && i % 60 == 0 )); then
+                    count=0
+                    for frame in "$container"/Documents/gk-*.png; do
+                        if [[ -s "$frame" ]]; then count=$((count+1)); fi
+                    done
+                    echo "$kind $run: $count offline frames after $i polls"
+                fi
                 sleep 1
             done
             if [[ ! -s "$result" ]] || ! grep -q '^passed ' "$result"; then
@@ -229,7 +238,7 @@ PY
             fi
         done
         if [[ "$run" == fresh ]]; then
-            for view in accessible plan board guest me report school plans analysis grades trial parts prefs paint wall; do
+            for view in accessible plan board guest me report school plans analysis grades trial parts prefs paint wall paper paperday; do
                 frame="$container/Documents/gk-$view.png"
                 if [[ "$view" == board && ! -s "$frame" ]]; then continue; fi
                 test -s "$frame"

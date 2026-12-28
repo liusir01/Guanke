@@ -70,11 +70,11 @@ final class OutlinePdf extends OutlineSheet {
                     index=number;pageCount=count;loading=false;
                     String label="第 "+(number+1)+" / "+count+(gallery==null?" 页":" 张");
                     progress.setText(label);image.setContentDescription(label);image.bmp=out;image.reset();
-                    if(direction!=0&&android.animation.ValueAnimator.areAnimatorsEnabled()){
-                        image.animate().cancel();
+                    image.animate().cancel();
+                    if(direction!=0&&host.allowMotion()){
                         image.setTranslationX(direction*dp(34));image.setAlpha(.78f);
                         image.animate().translationX(0).alpha(1).setDuration(170).start();
-                    }
+                    }else{image.setTranslationX(0);image.setAlpha(1f);}
                 });
             }catch(Exception e){
                 host.runOnUiThread(()->{if(!closed&&isShowing()&&ticket==serial)failed.run();});

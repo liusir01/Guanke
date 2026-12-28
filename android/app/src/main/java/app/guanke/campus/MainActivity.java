@@ -22,6 +22,8 @@ public final class MainActivity extends BaseScreen {
     private String saving,received,schoolSession;
     private boolean savingImage;
     private boolean ready,showNext;
+    boolean allowMotion(){return ui!=null&&ui.motion();}
+    boolean wallpaperReady(){return ready&&trusted()&&!isFinishing()&&!isDestroyed();}
     private boolean widgetRequested;
     void refreshWidget(boolean manual){
         if(!ready||!trusted()){
@@ -276,6 +278,7 @@ public final class MainActivity extends BaseScreen {
         web.addJavascriptInterface(new Device(),"GuankeDevice");
         web.setWebViewClient(new WebViewClient(){
             @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap icon){
+                ready=false;
                 clearNotices();
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){
@@ -289,6 +292,7 @@ public final class MainActivity extends BaseScreen {
             @Override public void onPageFinished(WebView w,String url){
                 if(!trusted())return;
                 ready=true;systemAppearance();sendCourse();
+                if(ui!=null)ui.wallpaper.resumeSelection();
                 w.evaluateJavascript("if(window.GKPlanner?.state.enabled&&GKPlanner.state.permission==='unknown')GKPlanner.refresh()",null);
                 nextFromWidget();
             }

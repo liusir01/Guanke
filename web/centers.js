@@ -67,7 +67,7 @@ window.GKCenters=(()=>{
   rows.push(groupOf('tools','profile-tools','常用',tools))
   if(r)rows.push({...item('学期报告','semesterReport','课次分布、空闲时段与学期对比',3),rowKey:'profile-report'})
   rows.push(groupOf('commands','profile-settings','偏好与数据',[
-   ['全局设置','settings','外观、启动页面与课表样式',3],['课程时间','bells','上课与下课时间',0],
+   ['全局设置','settings',window.GKNative?'外观、启动页面与课表样式':'外观、启动页面与课表显示',3],['课程时间','bells','上课与下课时间',0],
    ['备份恢复','dataTools','导出或导入课表',1],['导出日历','export','课程与日程',5],
    ['隐私安全','centerPrivacy','个人资料与查询记录',2],['本地数据管理','centerData','学期、课程与调停课',0]
   ]),groupOf('commands','profile-links','更多',[
@@ -128,6 +128,7 @@ window.GKCenters=(()=>{
   show('隐私政策',section('学校登录')+'<p class="muted">账号、密码和验证码由学校登录页处理。莞课不会读取登录表单或学号。退出教务账号会清理本机学校登录状态。</p>'+
    section('本机资料')+'<p class="muted">只有主动保存的头像和自填资料会留在本机。学籍卡片、成绩与考试查询暂存在当前会话，可随时清除。切换账号或退出时会移除自填个人资料，保留本机课表与已保存的日程。</p>'+
    section('备份与分享')+'<p class="muted">课表备份、日历和图片为明文文件。课表备份包含课程、日程与备注，不含个人中心资料。请自行选择接收方并核对分享内容。</p>'+
+   (window.GKNative?section('课表壁纸')+'<p class="muted">壁纸只保存在这台设备。分享课表、备份和小组件都不会带上照片。可在「课表样式 → 壁纸」中移除。</p>':'')+
    section('联网功能')+'<p class="muted">教务查询、公告和更新会访问相应的学校或发布服务。外部页面遵循对应网站的隐私政策。</p>'+row('centerPrivacy','shield-check','管理本机隐私'),'centerPolicy')
  }
  function localData(){

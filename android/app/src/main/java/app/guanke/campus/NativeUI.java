@@ -30,6 +30,7 @@ final class NativeUI extends FrameLayout {
     final Interpolator smooth=new PathInterpolator(.2f,.8f,.25f,1);
     final GlassBar bar;
     final Panels components;
+    final GlassSegments.Transition segments=new GlassSegments.Transition();
     final GridWallpaper wallpaper=new GridWallpaper(this);
     private final StudyRows studyRows=new StudyRows(this);
     private boolean updatingQuery;
@@ -103,6 +104,24 @@ final class NativeUI extends FrameLayout {
         canvasBg=night?0xff0c1526:0xfff1f6fe;
         setBackground(new GlassMaterial.Sky(night));
         if(bar!=null)bar.edgeFade.invalidate();
+    }
+    private void pageBackground(JSONObject week){
+        JSONObject style=week==null?null:week.optJSONObject("style");
+        int wall=style==null?0:style.optInt("wall");
+        int shade=style==null?0:style.optInt("veil",50);
+        Bitmap photo=wall==4?wallpaper.current():null;
+        if(wall==4&&photo==null)wall=0;
+        GridTheme paper=getBackground() instanceof GlassMaterial.Sky?
+                ((GlassMaterial.Sky)getBackground()).paper:null;
+        if(paper==null?wall==0:paper.matches(wall,shade,photo))return;
+        // One root image for every column, inset and tab bar. Reuse it
+        // through date changes, scrolling and the three-week pager.
+        GlassMaterial.Sky sky=new GlassMaterial.Sky(dark,wall==0?null:new GridTheme(this,style));
+        setBackground(sky);sky.setBounds(0,0,getWidth(),getHeight());
+        sheetImage=buttonImage=null;
+        if(sheet!=null)sheet.invalidate();
+        bar.edgeFade.insets(bottomSafe,landscapeTablet());
+        bar.edgeFade.invalidate();bar.invalidate();bar.requestSample();
     }
     // Consistent contrast across cards, narrow schedule cells and both system appearances.
     int statusInk(JSONObject data,int fallback){
@@ -335,6 +354,7 @@ final class NativeUI extends FrameLayout {
         boolean changedTheme=dark!=model.optBoolean("dark");
         if(changedTheme)colors(!dark);
         String tab=model.optString("tab","agenda");
+        pageBackground("table".equals(tab)?model.optJSONObject("week"):null);
         JSONObject modal=model.optJSONObject("modal");
         JSONObject home=model.optJSONObject("home");
         int session=model.optInt("session");
@@ -757,6 +777,8 @@ final class NativeUI extends FrameLayout {
         if(large&&("sync-actions".equals(key)||"about-links".equals(key)))return components.linkGrid(choices);
         if(type.equals("strip")&&choices.length()==2&&"gradeAnalysis".equals(choices.optJSONObject(0).optString("action"))
                 &&"gradePick".equals(choices.optJSONObject(1).optString("action")))return components.gradeActions(choices);
+        View segmentsView=GlassSegments.create(this,data,segments);
+        if(segmentsView!=null)return segmentsView;
         boolean commands=type.equals("commands");
         int width=sheet!=null?components.available():safeWidth();
         boolean readable=getResources().getConfiguration().fontScale>1.22f;
@@ -971,7 +993,7 @@ final class NativeUI extends FrameLayout {
             int delay=0;
             for(int i=skip;i<rows.getChildCount();i++){
                 View child=rows.getChildAt(i);
-                if(!child.getLocalVisibleRect(new Rect()))continue;
+                if(child instanceof GlassSegments||!child.getLocalVisibleRect(new Rect()))continue;
                 child.setAlpha(.48f);child.setTranslationY(dp(8));
                 child.animate().alpha(1).translationY(0).setStartDelay(delay).setDuration(208)
                     .setInterpolator(settle).withEndAction(()->child.animate().setStartDelay(0)).start();
@@ -1023,7 +1045,7 @@ final class NativeUI extends FrameLayout {
         int cursor=focused instanceof EditText?((EditText)focused).getSelectionStart():-1;
         if(fresh)sheetImage=GlassMaterial.capture(this);
         if(fresh){
-            View backdrop=new View(host);backdrop.setBackgroundColor(dark?0x54040b16:0x44162946);
+            View backdrop=new View(host);
             if(android.os.Build.VERSION.SDK_INT>=31&&pageHost.isHardwareAccelerated())SheetBlur.set(pageHost,dp(5));
             mask=backdrop;FrameLayout.LayoutParams dim=new FrameLayout.LayoutParams(-1,-1);
             dim.setMargins(-getPaddingLeft(),-getPaddingTop(),-getPaddingRight(),0);addView(backdrop,dim);
@@ -1036,6 +1058,7 @@ final class NativeUI extends FrameLayout {
             addView(panelBox);
             bar.animate().alpha(0).translationY(dp(landscapeTablet()?-33:33)).setDuration(motion()?155:0).withEndAction(()->{if(sheet!=null)bar.setVisibility(INVISIBLE);}).start();
         }
+        if(fresh||theme)mask.setBackgroundColor(dark?0x54040b16:0x44162946);
         if(replace&&focus!=null)hideKeyboard();
         mask.setOnClickListener(v->{if(!panel.optBoolean("form"))host.event("back","","");});
         LinearLayout panelBox=(LinearLayout)sheet;panelBox.removeAllViews();
@@ -1043,7 +1066,8 @@ final class NativeUI extends FrameLayout {
         int measuredWidth=Math.min(safeWidth()-dp(14),dp("选择教学周".equals(panel.optString("title"))?632:565));
         FrameLayout.LayoutParams frame=new FrameLayout.LayoutParams(measuredWidth,-2,(tablet?Gravity.CENTER_VERTICAL:Gravity.BOTTOM)|Gravity.CENTER_HORIZONTAL);
         frame.bottomMargin=bottom;panelBox.setLayoutParams(frame);
-        panelBox.setBackground(new GlassMaterial.Shell(this,30,true));
+        // The same refracting surface survives data updates and subpage changes.
+        if(fresh||theme)panelBox.setBackground(new GlassMaterial.Shell(this,30,true));
         LinearLayout head=new SheetHeader(this,panelBox,!panel.optBoolean("form"),tablet);
         head.setPadding(dp(16),dp(13),dp(15),dp(7));
         if(panel.optBoolean("back"))head.addView(roundControl("chevron-left","nativeBack","返回",20),lp(dp(44),dp(44)));
@@ -1075,12 +1099,18 @@ final class NativeUI extends FrameLayout {
                 EditText et=(EditText)edit;et.requestFocus();et.setSelection(Math.max(0,Math.min(cursor,et.length())));
             }
         }
-        if(fresh)animateIn(sheet,0,tablet?28:93,.971f,340);
-        else if(replace)animateIn(body,panel.optBoolean("back")?32:-16,8,.988f,270);
+        int direction=panel.optInt("direction",1)<0?-1:1;
+        if(fresh){
+            animateIn(sheet,0,tablet?25:68,.969f,345);
+            if(motion())GlassRoute.move(sheet,0);
+        }else if(replace){
+            if(motion())GlassRoute.move(sheet,direction);
+            animateIn(head,12*direction,0,.992f,230);
+            animateIn(body,30*direction,3,.986f,282);
+        }
         else if(changedSection&&key.startsWith("arrangement|"))revealRows(body,1);
         else if(query){ /* Theme and window changes keep the sheet stationary. */ }
         else if(focus==null&&changedSection)revealRows(body,key.startsWith("gridStyle|")?4:0);
-        else if(focus==null&&!panel.optBoolean("form")&&!key.startsWith("gridStyle|"))animateIn(body,0,5,1f,175);
         panelKey=key;
     }
     @android.annotation.TargetApi(31)
@@ -1100,6 +1130,7 @@ final class NativeUI extends FrameLayout {
         bar.animate().cancel();bar.setVisibility(VISIBLE);bar.animate().alpha(1f).translationY(0).setDuration(motion()?260:0).setInterpolator(settle).start();
         old.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);shade.setOnClickListener(null);
         if(motion()){
+            GlassRoute.move(old,2);
             old.animate().cancel();
             old.animate().translationY(Math.max(dp(130),old.getTranslationY()+dp(88))).alpha(0).scaleX(.96f).scaleY(.96f).setInterpolator(smooth).setDuration(178).withEndAction(()->removeView(old)).start();
             shade.animate().alpha(0).setDuration(170).withEndAction(()->removeView(shade)).start();

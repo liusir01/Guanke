@@ -47,19 +47,20 @@ final class WeekPager extends FrameLayout {
         if(wk.optBoolean("demo")&&!landscape)spare-=ui.dp(41);
         int minimum=ui.dp(tablet?53:48),maximum=ui.dp(tablet?91:63);
         int preferred=wk.optBoolean("short")?ui.dp(tablet?50:46):Math.min(maximum,Math.max(minimum,spare/11));
-        boolean single=false,singleFlag=false;
+        int courseHeight=0;
         for(int i=0;i<boards.length();i++){
             JSONObject b=boards.optJSONObject(i);if(b==null)continue;
             JSONArray courses=b.optJSONArray("courses");if(courses==null)continue;
             for(int j=0;j<courses.length();j++){
                 JSONObject c=courses.optJSONObject(j);
-                if(c.optInt("first")==c.optInt("last")){
-                    single=true;singleFlag|=!c.optString("flag").isEmpty();
-                }
+                if(c==null)continue;
+                int span=Panels.courseSpan(c.optInt("first"),c.optInt("last"));
+                int details=Panels.detailHeight(style,tablet,wk.optBoolean("short"),span);
+                int flag=c.optString("flag").isEmpty()?0:20;
+                float required=((span==1?28:44)+details+flag)*scale+style.optInt("vertical",5);
+                courseHeight=Math.max(courseHeight,ui.dp(required/span));
             }
         }
-        int minCard=Panels.detailHeight(style,tablet);
-        int courseHeight=ui.dp((single?25+minCard+(singleFlag?18:0):(44+minCard)/2)*scale+style.optInt("vertical",5));
         line=GridTheme.stretched(Math.max(Math.max(preferred,axisHeight),courseHeight),style.optInt("stretch"));
         setClipChildren(true);setClickable(true);setFocusable(true);
         setContentDescription(daily?"左右滑动选择日期":"左右滑动切换周次");
@@ -70,8 +71,9 @@ final class WeekPager extends FrameLayout {
             addView(v,new LayoutParams(-1,-1));
         }
     }
+    private boolean customPaper(){return style.optInt("wall")>0;}
     private TextView axisText(String value,boolean tablet,boolean number){
-        TextView label=ui.label(value,12,ui.muted,number,Gravity.CENTER);
+        TextView label=ui.label(value,12,customPaper()?ui.ink:ui.muted,number,Gravity.CENTER);
         float size=number?(tablet?13:11.5f):(tablet?10.5f:9.5f);
         label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,size*scale);
         label.setFontFeatureSettings("tnum");label.setMaxLines(1);
@@ -259,7 +261,7 @@ final class WeekPager extends FrameLayout {
             else if(chosen)setBackground(ui.round(ui.night()?0xff304b71:0xffd5e9ff,14,0));
             else if(rest)setBackground(ui.round(NativeUI.alpha(ui.muted,18),14,0));
             else setBackground(null);
-            label.setColor(today?Color.WHITE:chosen?ui.blue:ui.muted);
+            label.setColor(today?Color.WHITE:chosen?ui.blue:customPaper()?ui.ink:ui.muted);
             number.setColor(today?Color.WHITE:chosen?ui.blue:ui.ink);
             badge.setColor(today?Color.WHITE:work?(ui.night()?0xffffca82:0xff9e4302):ui.muted);
             invalidate();
@@ -290,6 +292,8 @@ final class WeekPager extends FrameLayout {
         final int cols;
         final Paint grid=new Paint(Paint.ANTI_ALIAS_FLAG);
         final GridTheme theme=new GridTheme(ui,style);
+        final Paint labelShade=new Paint();
+        Shader topShade,sideShade;
         JSONObject board;
         final Runnable[] refreshHeader;
         final boolean wide,split;
@@ -297,8 +301,17 @@ final class WeekPager extends FrameLayout {
         Pane(JSONObject b){
             super(ui.getContext());board=b;cols=b.optInt("cols",5);wide=ui.safeWidth()>=ui.dp(650);split=ui.landscapeTablet()&&!daily;
             setWillNotDraw(false);setClipToOutline(true);
-            setBackground(ui.round(ui.night()?0x941b2a40:0xa1ffffff,wide?25:21,0));
-            TextView month=ui.label(b.optString("month"),11,ui.muted,true,Gravity.CENTER);
+            setBackground(ui.round(customPaper()?Color.TRANSPARENT:ui.night()?0x941b2a40:0xa1ffffff,wide?25:21,0));
+            if(customPaper()){
+                int base=ui.night()?0xff0e1b30:Color.WHITE;
+                int clear=NativeUI.alpha(base,0);
+                int shade=NativeUI.alpha(base,style.optInt("wall")==4?103:52);
+                topShade=new LinearGradient(0,0,0,header+ui.dp(4),new int[]{shade,shade,clear},
+                        new float[]{0,.75f,1},Shader.TileMode.CLAMP);
+                sideShade=new LinearGradient(0,0,side+ui.dp(4),0,new int[]{shade,shade,clear},
+                        new float[]{0,.73f,1},Shader.TileMode.CLAMP);
+            }
+            TextView month=ui.label(b.optString("month"),11,customPaper()?ui.ink:ui.muted,true,Gravity.CENTER);
             month.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,(wide?13:11)*scale);
             month.setFontFeatureSettings("tnum");cell(month,0,0,1);
             JSONArray days=b.optJSONArray("days");
@@ -439,8 +452,18 @@ final class WeekPager extends FrameLayout {
             setMeasuredDimension(width,height);
         }
         @Override protected void onDraw(Canvas c){
-            super.onDraw(c);if(daily)return;
-            theme.background(c,getWidth(),getHeight(),side,header);
+            super.onDraw(c);
+            if(customPaper()){
+                // Protect text locally. No photo or day background travels
+                // with a week during a drag.
+                labelShade.setShader(topShade);
+                c.drawRect(0,0,getWidth(),header+ui.dp(4),labelShade);
+                if(!daily){
+                    labelShade.setShader(sideShade);
+                    c.drawRect(0,header,side+ui.dp(4),getHeight(),labelShade);
+                }
+            }
+            if(daily)return;
             JSONArray days=board.optJSONArray("days");
             for(int i=0;i<days.length();i++){
                 JSONObject date=days.optJSONObject(i);

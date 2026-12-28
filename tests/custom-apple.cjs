@@ -17,10 +17,14 @@ const grid=model.window.GKGrid
 
 test('Native palette exposes all eight RGB slots and the grid keeps their exact indices',()=>{
   const pick=section('private struct TonePicker:','private struct StylePreview:')
-  assert.match(pick,/ColorPicker\([\s\S]*supportsOpacity:false/)
+  assert.match(pick,/UIColorPickerViewController\(\)[\s\S]*controller\.supportsAlpha=false/)
+  assert.match(pick,/colorPickerViewControllerDidFinish[\s\S]*presented\.wrappedValue=false/)
+  assert.match(pick,/\.sheet\(isPresented:\$presented,onDismiss:commit\)/)
   assert.match(pick,/ForEach\(0\.\.<8,/)
   assert.match(pick,/%02X%02X%02X/)
-  assert.match(pick,/pending\?\.cancel\(\)[\s\S]*Task\.sleep[\s\S]*guard !Task\.isCancelled[\s\S]*grid:color:\\\(index\):\\\(code\)/)
+  assert.doesNotMatch(pick,/Task\.sleep|\.onDisappear/)
+  assert.match(pick,/picker\?\.selectedColor[\s\S]*rgb\(UIColor\(initial\)\) != code[\s\S]*hasPrefix\("gridStyle\|"\)[\s\S]*grid:color:\\\(index\):\\\(code\)/)
+  assert.equal(pick.match(/app\.tap\(/g).length,1)
   assert.match(swift,/self\["palette"\]=="custom"[\s\S]*swatch\(item.int\("tone"\)\)/)
   let style=grid.normalize(null)
   for(let i=0;i<8;i++){
@@ -38,8 +42,10 @@ test('Variable preview and timetable use the same surface, clock, wallpaper and 
   const board=section('private struct Board:','private struct CourseText:')
   const surface=section('private struct CourseSurface:','private struct CalendarGrid:')
   const lines=section('private struct CalendarGrid:','private struct EmptySlotPress:')
+  const landing=section('private struct Landing:','private struct ScreenToolbar:')
+  for(const code of [landing,preview])assert.ok(code.includes('GridBackdrop(style:style)'))
   for(const code of [board,preview]){
-    for(const needle of ['GridBackdrop(style:style)','CourseText(row:','CourseSurface(item:'])assert.ok(code.includes(needle))
+    for(const needle of ['CourseText(row:','CourseSurface(item:'])assert.ok(code.includes(needle))
   }
   for(const code of [lines,preview]){
     assert.match(code,/style\.verticalRules/)
@@ -62,6 +68,36 @@ test('Variable preview and timetable use the same surface, clock, wallpaper and 
   }
 })
 
+test('Only the timetable page and the small preview paint wallpaper, outside the scrolling hosts',()=>{
+  const page=section('private struct Landing:','private struct ScreenToolbar:')
+  const sidebar=section('private struct DayInspector:','private struct WeekBanner:')
+  const backdrop=section('private struct GridBackdrop:','private struct CourseSurface:')
+  const board=section('private struct Board:','private struct CourseText:')
+  const controller=section('private final class WeekController:','private extension Entry {')
+  const preview=section('private struct StylePreview:','private struct SpacingControl:')
+  assert.match(page,/screen\["tab"\]=="table" && style.hasGridWall/)
+  assert.match(page,/GeometryReader[\s\S]*ScrollView[\s\S]*SwipeWeek\([\s\S]*DayInspector\([^\n]*wallpaper:wallpaper[\s\S]*\.toolbar \{ ScreenToolbar[\s\S]*?\n        \}\s*\/\/[\s\S]*?\.background \{\s+if wallpaper \{\s+GridBackdrop\(style:style\)\.timetableBarShade\(\)\.ignoresSafeArea\(\.container,edges:\.all\)/)
+  assert.match(page,/\.toolbarBackground\(wallpaper \? Visibility.hidden : Visibility.automatic,for:\.navigationBar,\.tabBar\)/)
+  assert.doesNotMatch(page,/\.campusBackdrop\(\)|\.toolbar\(\.hidden/)
+  assert.equal(sidebar.match(/\.timetablePanel\(wallpaper,radius:25\)/g).length,2)
+  assert.doesNotMatch(controller+board+sidebar,/GridBackdrop|WallpaperStore|Image\(uiImage:/)
+  assert.match(board,/if !style.hasGridWall \{\s+RoundedRectangle/)
+  assert.match(board,/style.hasGridWall \? 0.92:0.66/)
+  for(const view of ['frame','pager','host.view']){
+    assert.ok(controller.includes(view+'.backgroundColor = .clear'))
+    assert.ok(controller.includes(view+'.isOpaque=false'))
+  }
+  assert.match(backdrop,/WallpaperStore.shared/)
+  assert.match(backdrop,/let base=scheme == \.dark \? 0.24:0.14\s+return base\+\(1-base\)\*Double\(veil\)\/100/)
+  assert.match(board,/if style.hasGridWall \{[\s\S]*height:head-3[\s\S]*width:side-2,height:11\*step/)
+  assert.match(section('func timetableBarShade()', 'func timetablePanel('),/alignment:\.top[\s\S]*alignment:\.bottom/)
+  assert.match(section('private struct CourseSurface:', 'private struct CalendarGrid:'),/style.hasGridWall \? maxTint-\(1-style.courseOpacity\)/)
+  assert.match(backdrop,/Image\(uiImage:image\)\.resizable\(\)\.scaledToFill\(\)\s+\.frame\(width:bounds.size.width,height:bounds.size.height\)\.clipped\(\)/)
+  assert.doesNotMatch(backdrop,/Data\(contentsOf:|CGImageSource|UIImage\(data:|\.clipShape/)
+  assert.match(preview,/GridBackdrop\(style:style\)\.clipShape/)
+  assert.equal(swift.match(/GridBackdrop\(style:/g).length,2)
+})
+
 test('Picker validates before decoding and commits a single private raster before changing JS style',()=>{
   const file=section('private struct WallpaperFile:','@MainActor private final class WallpaperStore:')
   const store=section('@MainActor private final class WallpaperStore:','private struct WallpaperRow:')
@@ -69,15 +105,74 @@ test('Picker validates before decoding and commits a single private raster befor
   assert.match(file,/fileSize[\s\S]*33_554_432[\s\S]*Data\(contentsOf:url\)/)
   assert.match(file,/width\*height<=100_000_000[\s\S]*kCGImageSourceCreateThumbnailWithTransform:true[\s\S]*kCGImageSourceThumbnailMaxPixelSize:2048/)
   assert.match(file,/UIImage\(cgImage:pixels\)[\s\S]*applicationSupportDirectory[\s\S]*isExcludedFromBackup=true[\s\S]*jpegData[\s\S]*\.atomic,.completeFileProtection/)
-  assert.match(store,/Task.detached[\s\S]*try file.save\(\)[\s\S]*image=replacement[\s\S]*app.tap\("grid:wall:4"\)/)
-  assert.match(store,/try WallpaperFile.remove\(\)[\s\S]*image=nil[\s\S]*app.tap\("grid:wall:0"\)/)
+  assert.match(store,/guard !busy else[\s\S]*busy=true\s+app.tap\("grid:photoBegin"\)[\s\S]*defer \{busy=false\}/)
+  assert.match(store,/Task.detached[\s\S]*try file.save\(\)[\s\S]*image=replacement[\s\S]*app.tap\("grid:photoDone:4"\)/)
+  assert.match(store,/try WallpaperFile.remove\(\)[\s\S]*image=nil[\s\S]*app.tap\("grid:photoDone:0"\)/)
+  assert.doesNotMatch(store.slice(store.indexOf('catch is CancellationError')),/app.tap|photoDone/)
+  assert.match(picker,/Button\("使用"\) \{app.tap\("grid:wall:4"\)/)
   assert.match(picker,/PhotosPicker\(selection:\$selection,matching:\.images\)/)
   assert.match(picker,/confirmationDialog[\s\S]*role:\.destructive[\s\S]*store.change\(nil,app:app\)/)
   assert.match(picker,/guard let item else \{return\}[\s\S]*store.change\(item,app:app\)/)
   assert.doesNotMatch(file+store+picker,/requestAuthorization|base64Encoded|app\.dispatch|URLSession|containerURL/)
-  assert.deepEqual(Array.from((store+picker).matchAll(/app.tap\((.+?)\)/g),m=>m[1]),['"grid:wall:4"','"grid:wall:0"','"grid:wall:4"'])
+  assert.deepEqual(Array.from((store+picker).matchAll(/app.tap\((.+?)\)/g),m=>m[1]),['"grid:photoBegin"','"grid:photoDone:4"','"grid:photoDone:0"','"grid:wall:4"'])
   assert.doesNotMatch(load('ios/GuankeWidget.swift')+section('private struct WeekImagePreview:','private struct CreditRow:'),/GridBackdrop|WallpaperStore|GridBackground/)
   assert.equal(swift.match(/GridBackdrop\(style:/g).length,2)
+})
+
+test('Preview and the three pages budget for actual teaching spans, wrapped time, teachers and badges',()=>{
+  const pager=section('private struct SwipeWeek:','private final class WeekScroll:')
+  const card=section('private struct CourseText:','private struct CourseLoad:')
+  const preview=section('private struct StylePreview:','private struct SpacingControl:')
+  assert.match(pager,/for board in boards[\s\S]*for row in board.items\("courses"\)[\s\S]*row.periodSpan[\s\S]*text.minimumHeight\+spacing[\s\S]*CGFloat\(span\)/)
+  assert.match(card,/pref==0 && \(span>2 \|\| wide && span>1 && !short\)/)
+  assert.match(card,/reservedHeight[\s\S]*showTeacher,showTime,splitTime,showRoom[\s\S]*!row\["flag"\].isEmpty[\s\S]*details\+badge/)
+  assert.match(card,/minimumHeight:CGFloat \{reservedHeight\+titleHeight/)
+  assert.match(card,/lineLimit\(splitTime \? 2:1\)[\s\S]*layoutPriority\(1\)/)
+  assert.match(preview,/item.periodSpan[\s\S]*text.minimumHeight[\s\S]*span:c.periodSpan[\s\S]*wide:wide/)
+  const rows=grid.rows(grid.normalize({time:2,teacher:0,meta:1}),true,'text',
+    [1,2,3,11].map(last=>({first:1,last,title:'课程',teacher:'教师',time:'08:30 – 10:10'})))
+  assert.deepEqual(Array.from(rows.find(r=>r.type==='preview').choices,c=>c.last-c.first+1),[1,2,3,11])
+  assert.match(swift,/#if targetEnvironment\(simulator\)[\s\S]*@objc\(smokeContainsRow:\)[\s\S]*campus.scene.group\("modal"\).items\("rows"\).contains/)
+})
+
+test('Native secondary navigation follows destinations and explicit sections, not deliveries or row refreshes',()=>{
+  const route=section('private struct PanelDestination {', 'private struct PanelGlassTitle:')
+  const title=section('private struct PanelGlassTitle:', 'private struct FormPanel:')
+  const form=section('private struct FormPanel:', 'private struct PairedInputs:')
+  const bridge=load('web/native.js')
+  assert.match(bridge,/const stage=modal==='outline'\?GKOutline.stage\(\):modal==='study'\?GKStudyUI.academicStage\(\):null/)
+  assert.match(bridge,/const key=modal\+'\|'\+title\+\(stage===null\?'':'\|'\+stage\)[\s\S]*if\(previousPanel!==key\)\{[\s\S]*serial\+\+[\s\S]*key:key\+'\|'\+serial,direction/)
+  assert.match(route,/key.lastIndex\(of:"\|"\)[\s\S]*String\(key\[\.\.<end\]\)/)
+  assert.match(route,/case "study","outline","schoolGroup":\s+route=path/)
+  assert.match(route,/case "gridStyle":[\s\S]*flag\("on"\) && \$0\["action"\].hasPrefix\("grid:section:"\)/)
+  assert.match(route,/case "semesterReport":[\s\S]*"report-select"[\s\S]*\["value"\]/)
+  assert.match(form,/@Namespace private var navigationGlass/)
+  assert.match(form,/\.modifier\(Arrival\(\)\)\s+\.id\(destination.route\)\s+\.transition\(\.identity\)/)
+  assert.match(form,/\.animation\(reduced \? nil:[^\n]*value:destination.section\)/)
+  assert.doesNotMatch(form,/\.id\(data\["key"\]\)|value:layout|panel.rows.map|UUID\(/)
+  assert.equal(form.match(/ListRows\(/g).length,1)
+  assert.match(form,/if #available\(iOS 26.0, \*\)[\s\S]*ToolbarItem\(placement:.principal\)[\s\S]*PanelGlassTitle\(navigationGlass:navigationGlass/)
+  assert.match(form,/Button \{ app.back\(\) \}[\s\S]*Button \{ app.tap\("close"\) \}/)
+  assert.match(title,/GlassEffectContainer[\s\S]*\.glassEffect\(\.regular,in:\.capsule\)[\s\S]*\.glassEffectID\("destination",in:navigationGlass\)/)
+  assert.match(title,/\.animation\(reduced \? nil:[^\n]*value:route\)/)
+  assert.doesNotMatch(section('private struct ListRows:', 'private struct Note:'),/glassEffectID|GlassEffectContainer/)
+})
+
+test('Glass selection belongs to its own strip and multi-select controls keep distinct identities',()=>{
+  const options=section('private struct Options:', 'private struct PanelLayout')
+  const queries=section('private struct QueryMenus:', 'private struct SmallAction:')
+  const controls=section('private struct PanelGlassGroup:', 'private struct QueryMenus:')
+  assert.match(controls,/if #available\(iOS 26.0, \*\)[\s\S]*GlassEffectContainer\(spacing:4\) \{ content \}[\s\S]*else \{content\}/)
+  assert.equal(queries.match(/\.modifier\(PanelGlassGroup\(\)\)/g).length,2)
+  assert.match(options,/@Namespace private var selectionGlass/)
+  assert.match(options,/kind=="strip" \|\| kind=="picks"[\s\S]*\.modifier\(PanelGlassGroup\(\)\)[\s\S]*\.animation\(reduced \? nil:[^\n]*value:selected\)/)
+  assert.match(options,/single:selected.count==1[\s\S]*let slot="option-\\\(index\)"[\s\S]*\.glassEffectID\(single && !reduced \? "active":slot,in:selectionGlass\)/)
+  assert.match(options,/\.glassEffectID\(slot,in:selectionGlass\)[\s\S]*\.actionMaterial\(prominent:on\)/)
+  for(const name of ['layout','text','paint','wall']){
+    const rows=grid.rows(grid.normalize(null),true,name)
+    const strip=rows.find(r=>r.type==='strip'&&r.choices.some(c=>c.action.startsWith('grid:section:')))
+    assert.deepEqual(Array.from(strip.choices.filter(c=>c.on),c=>c.action),['grid:section:'+name])
+  }
 })
 
 test('The in-app motion switch cannot override system Reduce Motion',()=>{

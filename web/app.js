@@ -218,7 +218,7 @@ function close(){
  if(returnEl?.isConnected)returnEl.focus({preventScroll:true})
 }
 function finish(s,top=false){close();render(top);if(s)toast(s)}
-function startFull(){overviewOpen=!demo&&db.launch==='expanded';return !demo&&db.launch==='full'}
+function startFull(){overviewOpen=!demo&&db.launch==='expanded';return !demo&&!window.GKNative&&db.launch==='full'}
 function go(a){tab=a;overviewOpen=false;focusMode=a==='table'&&startFull();close();render(true)}
 function moveWeek(x){if(x<1||x>t.count)return;w=x;close();render()}
 // Both transports accept up to 1 MiB of UTF-8 JSON. Keep normal schedules
@@ -317,10 +317,16 @@ function hero(){
  const isBreak=actual()>t.count
  return `<div class="hero"><div class="copy"><div class="eyebrow">${I('coffee',17)} ${isBreak?'学期已结束':'课表与日程'}</div><h2>${isBreak?'回顾这个学期':items.length?(w===actual()&&finalLesson?.week===w?'本周课程已结束':'暂时没有新安排'):'还没有课程'}</h2>${recent?btn('week:'+recent.week,`看最近有课的第 ${recent.week} 周`):items.length?btn('find','查看本学期课程'):GKLink.available?btn('syncNow','同步学校课表'):btn('import','导入个人课表')}</div></div>`
 }
+function weekColumns(n,selectedDay,records,date){
+ if(db.days==='all'||view==='day'||selectedDay>=6||records.some(o=>o.day>=6))return 7
+ return [6,7].some(i=>{
+  const dayDate=dateOf(t,n,i),label=GKCalendar.lookup(dayDate)
+  return dayDate===date||label.off||label.work||!!label.campus
+ })?7:5
+}
 function tablePage(){
  let list=byWeek(),normals=list.filter(x=>!x.event),events=list.filter(x=>x.event)
- const isHere=w===actual(),showBoth=db.days==='all'||normals.some(x=>x.day>=6)||view==='day'||events.some(x=>x.day>=6)
- const cols=showBoth?7:5
+ const isHere=w===actual(),cols=weekColumns(w,d,list,today())
  const header=`<header class="pagehead"><div class="grow">${btn('terms','我的课表'+I('chevron-down',17),'title','我的课表，选择学期')}<span class="subhead">${demo?'莞课 · 个人教务助手':E(t.title)+' · '+md(dateOf(t,w,1))+' – '+md(dateOf(t,w,7))}</span></div><div class="actions">${ib('find','search','搜索课程')}${ib('add','plus','添加或导入','filled')}</div></header>`
  const expanded=overviewOpen&&!focusMode
  const changesBar=GKLink.weekChanges()

@@ -8,19 +8,40 @@ const theme=java('GridTheme'),wall=java('GridWallpaper'),editor=java('GridEditor
 const ui=java('NativeUI'),pager=java('WeekPager'),panels=java('Panels')
 test('安卓 · 预览与周课表共用背景、分隔线、课程卡片及设置入口',()=>{
  for(const source of [panels,pager]){
-  assert.match(source,/theme\.background\(/)
+  assert.ok(source.includes('GridTheme'))
   assert.match(source,/theme\.divider\(c(?:anvas)?,true,/)
   assert.match(source,/theme\.divider\(c(?:anvas)?,false,/)
   assert.match(source,/GridTheme\.stretched\(/)
  }
+ const material=java('GlassMaterial')
+ assert.match(panels,/theme\.background\(canvas,getWidth\(\),getHeight\(\),false\)/)
+ assert.doesNotMatch(pager,/theme\.background\(|drawBitmap\(|ui\.wallpaper\.current\(/)
+ assert.match(ui,/pageBackground\("table"\.equals\(tab\)\?model\.optJSONObject\("week"\):null\)/)
+ assert.match(ui,/paper\.matches\(wall,shade,photo\)[\s\S]*setBackground\(sky\);sky\.setBounds\(0,0,getWidth\(\),getHeight\(\)\)/)
+ assert.match(material,/paper\.background\(c,r\.width\(\),r\.height\(\),true\)/)
+ assert.match(material,/paper\.background\(c,b\.width\(\),b\.height\(\),true\)/)
+ assert.match(material,/c\.translate\(-left,-top\);sky\.draw\(c\)/)
+ assert.match(editor,/GridTheme\.rgb\(raw\.toUpperCase\(Locale.ROOT\),0\)/)
+ assert.match(editor,/apply\.setEnabled\(next!=0\)/)
  assert.match(theme,/horizontal=frame&&axis!=2;vertical=frame&&axis!=1/)
  assert.match(theme,/canvas\.drawLine\(x,y,across\?end:x,across\?y:end,brush\)/)
+ assert.match(theme,/brush\.setAlpha\(255\);\s*if\(photo!=null\)canvas\.drawBitmap/)
+ assert.match(ui,/if\(fresh\|\|theme\)mask\.setBackgroundColor\(dark\?/)
+ assert.match(java('OutlinePdf'),/if\(direction!=0&&host\.allowMotion\(\)\)/)
+ assert.match(java('MainActivity'),/boolean allowMotion\(\)\{return ui!=null&&ui\.motion\(\);/)
  assert.match(panels,/\(i\+2\)%count/)
+ assert.match(panels,/courseSpan\(lesson\.optInt\("first"\),lesson\.optInt\("last"\)\)/)
+ assert.match(panels,/wide,false,compact,width,heights\[i\],spans\[i\]/)
+ assert.match(pager,/Panels\.detailHeight\(style,tablet,wk\.optBoolean\("short"\),span\)/)
+ assert.match(panels,/place\.setLayoutParams\(ui\.lp\(-1,-2\)\);\s*place\.setMaxLines\(2\);place\.setText/)
+ assert.match(panels,/while\(!extra\.isEmpty\(\)&&reserved\+text\.getLineBottom\(0\)>cellHeight\)/)
  assert.match(panels,/style\.optInt\("time"\)==2&&times\.length==2/)
  assert.match(panels,/GridTheme\.paint\(ui,style,tone/)
  assert.match(ui,/areAnimatorsEnabled\(\).*reduceMotion/)
  assert.match(ui,/case "courseColors":return new GridEditor/)
  assert.match(ui,/case "wallpaper":return new GridEditor/)
+ assert.doesNotMatch(editor,/value\.measure\(/)
+ assert.match(editor,/getPaint\(\)\.measureText\("888"\)/)
  assert.match(editor,/setPositiveButton\("使用".*grid:color:/)
  assert.match(editor,/setPositiveButton\("移除".*wallpaper\.remove\(/)
 })
@@ -33,7 +54,12 @@ test('安卓 · 相册只凭一次性授权读取，取消无副作用，照片�
  assert.match(wall,/ExifInterface\.TAG_ORIENTATION/)
  assert.match(wall,/image\.compress\(Bitmap\.CompressFormat\.JPEG/)
  assert.match(wall,/file\.failWrite\(output\)/)
- assert.deepEqual([...wall.matchAll(/ui\.send\(([^)]+)\)/g)].map(m=>m[1]),['"grid:wall:0"','"grid:wall:4"'])
+ assert.deepEqual([...wall.matchAll(/ui\.send\(([^)]+)\)/g)].map(m=>m[1]),['"grid:photoBegin"','"grid:photoDone:0"','"grid:photoDone:4"'])
+ assert.match(java('MainActivity'),/ready=true;systemAppearance\(\);sendCourse\(\);\s*if\(ui!=null\)ui\.wallpaper\.resumeSelection\(\)/)
+ assert.match(wall,/if\(pendingSelection==null\|\|busy\|\|worker\.isShutdown\(\)\|\|!ui\.host\.wallpaperReady\(\)\)return;/)
+ assert.match(wall,/if\(remove\|\|uri!=null\)ui\.send\("grid:photoBegin"\);\s*worker\.execute/)
+ assert.match(wall,/if\(!success\)\{[^}]*return;\s*\}\s*photo=next;[\s\S]*grid:photoDone:0/)
+ assert.match(wall,/pendingSelection=null;worker\.shutdownNow\(\);photo=null/)
  assert.doesNotMatch(wall,/Base64|evaluateJavascript|takePersistableUriPermission/)
  assert.doesNotMatch(theme.slice(theme.indexOf('void background(')),/decode|openInputStream|\.current\(/)
 })
@@ -48,9 +74,19 @@ test('安卓 JVM · 调色、行高、图片像素上限与降采样边界',t=>{
 public class CheckGrid {
  ${theme.slice(theme.indexOf('static int stretched('),theme.indexOf('static int custom('))}
  ${wall.slice(wall.indexOf('static int sample('),wall.indexOf('private Bitmap read('))}
+ ${panels.slice(panels.indexOf('static int courseSpan('),panels.indexOf('static int detailHeight('))}
  static void ok(boolean value){if(!value)throw new AssertionError();}
  public static void main(String[] args)throws IOException{
   ok(stretched(100,-1)==100&&stretched(100,0)==100&&stretched(100,1)==112&&stretched(100,2)==125);
+  ok(courseSpan(0,0)==2&&courseSpan(9,4)==2&&courseSpan(1,12)==2);
+  for(int i=1;i<=11;i++)for(int j=i;j<=11;j++){
+   int span=courseSpan(i,j);
+   ok(span==j-i+1);
+   for(boolean wide:new boolean[]{true,false})for(boolean compact:new boolean[]{true,false}){
+    ok(teacherVisible(1,span,wide,compact)&&!teacherVisible(2,span,wide,compact));
+    ok(teacherVisible(0,span,wide,compact)==(span>2||span==2&&wide&&!compact));
+   }
+  }
   for(int i=0;i<0x1000000;i+=1699){
    String hex=Integer.toHexString(i|0x1000000).substring(1).toUpperCase(java.util.Locale.ROOT);
    ok(rgb(hex,0)==(i|0xff000000));

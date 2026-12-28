@@ -16,7 +16,9 @@ final class GlassMaterial {
         private Bitmap backdrop, buttons;
         private boolean buttonsTried;
 
-        Sky(boolean night) { this.night = night; }
+        final GridTheme paper;
+        Sky(boolean night) { this(night,null); }
+        Sky(boolean night,GridTheme paper) { this.night=night;this.paper=paper; }
 
         @Override protected void onBoundsChange(Rect r) {
             buttons = null;
@@ -25,6 +27,12 @@ final class GlassMaterial {
             float unit = Math.min(w, h);
             backdrop = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(backdrop);
+            if(paper!=null&&!r.isEmpty()){
+                // Match the exact full-window crop behind buttons and the dock.
+                c.scale(w/(float)r.width(),h/(float)r.height());
+                paper.background(c,r.width(),r.height(),true);
+                return;
+            }
             c.drawColor(night ? 0xff101929 : 0xfff5f7fc);
             light(c, .09f*w, .09f*h, unit*.87f, night ? 0x82234365 : 0x7ebddcff);
             light(c, .98f*w, .24f*h, unit*.77f, night ? 0x464d3e75 : 0x65e2dbff);
@@ -60,7 +68,12 @@ final class GlassMaterial {
             return buttons == null ? backdrop : buttons;
         }
         @Override public void draw(Canvas c) {
-            if (backdrop != null) c.drawBitmap(backdrop, null, getBounds(), paint);
+            if(paper!=null){
+                Rect b=getBounds();
+                int saved=c.save();c.translate(b.left,b.top);
+                paper.background(c,b.width(),b.height(),true);
+                c.restoreToCount(saved);
+            }else if(backdrop!=null)c.drawBitmap(backdrop,null,getBounds(),paint);
         }
         @Override public void setAlpha(int a) { paint.setAlpha(a); }
         @Override public void setColorFilter(ColorFilter f) { paint.setColorFilter(f); }
@@ -136,9 +149,9 @@ final class GlassMaterial {
 
     private static boolean align(NativeUI owner, View view, Bitmap image,
                                  BitmapShader source, Matrix matrix, int[] at, Matrix previous) {
-        owner.getLocationInWindow(at);
+        owner.getLocationOnScreen(at);
         int x = at[0], y = at[1];
-        view.getLocationInWindow(at);
+        view.getLocationOnScreen(at);
         matrix.setScale(owner.getWidth() / (float)image.getWidth(),
                         owner.getHeight() / (float)image.getHeight());
         matrix.postTranslate(x - at[0], y - at[1]);
@@ -155,6 +168,7 @@ final class GlassMaterial {
     static final class EdgeFade extends android.view.View {
         private final NativeUI ui;
         private final Paint finish=new Paint(Paint.FILTER_BITMAP_FLAG|Paint.DITHER_FLAG);
+        private final Paint fade=new Paint();
         private final Matrix local=new Matrix();
         private Bitmap last;
         private int left,top,end;
@@ -162,10 +176,15 @@ final class GlassMaterial {
             super(ui.getContext());this.ui=ui;
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             setFocusable(false);setClickable(false);
+            fade.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
         }
         void insets(int inset,boolean topDock){
-            int height=ui.dp(topDock?17:76)+Math.max(0,inset);
-            int falloff=Math.max(1,height-inset-(topDock?0:ui.dp(10)));
+            // In wallpaper mode the space around the floating dock should
+            // show the original image, not the corner of the next card.
+            // The active lens still samples the unmasked page beneath it.
+            boolean paper=!topDock&&ui.getBackground() instanceof Sky&&((Sky)ui.getBackground()).paper!=null;
+            int height=ui.dp(topDock?17:paper?95:76)+Math.max(0,inset);
+            int falloff=paper?ui.dp(18):Math.max(1,height-inset-(topDock?0:ui.dp(10)));
             android.view.ViewGroup.LayoutParams lp=getLayoutParams();
             if(lp!=null&&lp.height!=height){lp.height=height;setLayoutParams(lp);}
             if(end!=falloff){last=null;end=falloff;invalidate();}
@@ -182,9 +201,17 @@ final class GlassMaterial {
                 Shader mask=new LinearGradient(0,0,0,end,
                     new int[]{0x00ffffff,0x03ffffff,0x20ffffff,0x8affffff,0xffffffff},
                     new float[]{0,.28f,.55f,.83f,1},Shader.TileMode.CLAMP);
+                fade.setShader(mask);
                 finish.setShader(new ComposeShader(scene,mask,PorterDuff.Mode.DST_IN));
             }
-            c.drawRect(0,0,getWidth(),getHeight(),finish);
+            if(sky.paper!=null){
+                // Only the protective edge strip needs a mask. Keep the
+                // original photo sharp all the way under the gesture area.
+                int layer=c.saveLayer(0,0,getWidth(),getHeight(),null);
+                c.translate(-left,-top);sky.draw(c);c.translate(left,top);
+                c.drawRect(0,0,getWidth(),getHeight(),fade);
+                c.restoreToCount(layer);
+            }else c.drawRect(0,0,getWidth(),getHeight(),finish);
         }
     }
     /** A refracted underlay and a narrow, directional specular edge. */
@@ -209,6 +236,20 @@ final class GlassMaterial {
         private boolean tried, held, compact;
         private int alpha = 255;
         private float flash, touchX, touchY;
+        private float depth, glint;
+        private ValueAnimator phase;
+        void transition(View box,int direction) {
+            if(phase!=null)phase.cancel();
+            if(!owner.motion()){route(0,.5f);return;}
+            phase=GlassRoute.animate(this,box,direction);
+        }
+        // The route drives only optical parameters. Never snapshot a screen
+        // per frame, and never use a cache of the previous panel's text.
+        void route(float lift,float x) {
+            if(!dense)return;
+            depth=lift;glint=x;
+            invalidateSelf();
+        }
 
         Shell(NativeUI ui, float radius, boolean dense) {
             owner = ui;
@@ -294,7 +335,10 @@ final class GlassMaterial {
                     ? new int[]{0x80e7f4ff,0x00486694,0x00352c46,0x48cddcff}
                     : new int[]{0xd9ffffff,0x00ffffff,0x007a88a5,0x6bffffff},
                     new float[]{0,.24f,.79f,1}, Shader.TileMode.CLAMP);
-            if (!dense) {
+            if (dense) {
+                spot = new RadialGradient(0,0,Math.min(164*d,w*.44f),
+                        night ? 0x55ccedff : 0xb8ffffff,0x00ffffff,Shader.TileMode.CLAMP);
+            } else {
                 if (compact && edge == null) {
                     edge = new KyantHighlight(false);
                     alignment = new Matrix();
@@ -342,8 +386,8 @@ final class GlassMaterial {
             if (changed && lens != null) {
                 try {
                     glass = compact ? lens.refract(source, box, curve, 12*d, 24*d, 0f)
-                            : lens.refract(source, box, curve, d*(dense ? 10 : 6+4*flash),
-                            d*(dense ? 14 : 8+7*flash), flash*.75f);
+                            : lens.refract(source, box, curve, d*(dense ? 12+12*depth : 6+4*flash),
+                            d*(dense ? 16+14*depth : 8+7*flash), dense ? depth*.66f : flash*.75f);
                 } catch (RuntimeException | LinkageError e) {
                     lens = null;
                 }
@@ -363,8 +407,15 @@ final class GlassMaterial {
             p.setStyle(Paint.Style.FILL);
             underlay(c, curve);
             p.setShader(coat);
-            p.setAlpha(Math.round(alpha*(1f-.37f*flash)));
+            p.setAlpha(Math.round(alpha*(1f-.37f*flash-.16f*depth)));
             surface(c,curve);
+            if (dense && depth > .01f && spot != null) {
+                transform.setTranslate(box.left+box.width()*glint,box.top+9*d);
+                spot.setLocalMatrix(transform);
+                p.setShader(spot);
+                p.setAlpha(Math.round(alpha*.52f*depth));
+                surface(c,curve);
+            }
             if (flash > .01f && spot != null) {
                 p.setShader(spot);
                 p.setAlpha(Math.round(alpha*flash*(compact ? .78f : .5f)));
@@ -380,9 +431,9 @@ final class GlassMaterial {
                 rim.setLocalMatrix(transform);
             }
             p.setShader(rim);
-            p.setAlpha(Math.round(alpha*(dense ? .5f : .32f+.45f*flash)));
+            p.setAlpha(Math.round(alpha*(dense ? .50f+.45f*depth : .32f+.45f*flash)));
             p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(Math.max(1f,.56f*d));
+            p.setStrokeWidth(Math.max(1f,(.56f+.54f*depth)*d));
             surface(c,curve);
             p.setShader(null);
         }

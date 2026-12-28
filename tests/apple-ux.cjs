@@ -144,7 +144,7 @@ test('Apple grade pairs reserve score space, label repeated courses and keep tri
   assert.match(smoke,/marks\.filter\(r=>!r\.on\)\.length!==1/)
   assert.match(smoke,/sheet\.rows\.filter\(r=>r\.type==='part'\)\.length!==2/)
   assert.match(smoke,/count\]!=9/)
-  assert.match(script,/for view in accessible plan board guest me report school plans analysis grades trial parts prefs paint wall;/)
+  assert.match(script,/for view in accessible plan board guest me report school plans analysis grades trial parts prefs paint wall paper paperday;/)
 })
 
 test('iPad dashboard keeps one scrolling header and aligned columns with a compact and large type fallback',()=>{
@@ -166,6 +166,24 @@ test('iPad dashboard keeps one scrolling header and aligned columns with a compa
   assert.match(dashboard,/Text\(title\)\.lineLimit\(tablet \? nil:/)
   assert.match(dashboard,/type\.isAccessibilitySize \|\| \(tablet && type >= \.xxxLarge\) \? 1:2/)
   assert.match(dashboard,/app\.tap\("homePlans"\)[\s\S]*app\.tap\(add\)/)
+})
+
+test('Apple fresh simulator checks full-window sunset in both timetable modes and resets before notifications',()=>{
+  const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
+  const smoke=readFileSync(path.resolve(__dirname,'../ios/SimulatorSmoke.h'),'utf8')
+  const script=readFileSync(path.resolve(__dirname,'../ios/smoke.sh'),'utf8')
+  const simulator=swift.split('#if targetEnvironment(simulator)')[1].split('#endif')[0]
+  assert.match(simulator,/smokeGridWall:Int.*group\("week"\).group\("style"\).int\("wall"\)/)
+  assert.match(simulator,/smokeGridVeil:Int.*group\("week"\).group\("style"\).int\("veil"\)/)
+  assert.match(simulator,/smokeDaily:Bool.*group\("week"\).flag\("daily"\)/)
+  const steps=smoke.slice(smoke.indexOf('- (void)gkSmokeAwaitPaper:'),smoke.indexOf('- (void)gkSmokeReminders'))
+  assert.match(steps,/!\[self gkSmokeFresh\]\|\|self.inSync\|\|self.site/)
+  assert.match(steps,/smokeDaily==daily[\s\S]*smokeGridWall==\(reset\?0:3\)[\s\S]*smokeGridVeil==\(reset\?50:12\)[\s\S]*attempt>=88[\s\S]*attempt:attempt\+1/)
+  assert.match(steps,/grid:wall:3[\s\S]*grid:veil:12[\s\S]*gkSmokeAwaitPaper:NO reset:NO[\s\S]*smoke:@"close"[\s\S]*gkSmokeAwaitRow:@"" then:@selector\(gkSmokePaperWeek\)/)
+  assert.match(steps,/gk-paper\.png[\s\S]*view:day[\s\S]*gkSmokeAwaitPaper:YES reset:NO[\s\S]*gk-paperday\.png[\s\S]*view:week[\s\S]*grid:open[\s\S]*gkSmokeAwaitRow:@"preview"[\s\S]*grid:reset[\s\S]*gkSmokeAwaitPaper:NO reset:YES then:@selector\(gkSmokeDismissGrid\)[\s\S]*@selector\(gkSmokeReminders\)/)
+  assert.match(smoke,/BOOL paper=.*gk-paper\.png.*gk-paperday\.png[\s\S]*\|\|board\|\|paper\)\?self.view.window:self.view/)
+  assert.match(script,/for kind in iPad iPhone;[\s\S]*if \[\[ "\$run" == fresh \]\]; then\s+for view in .*wall paper paperday; do[\s\S]*test -s "\$frame"[\s\S]*cp "\$frame" "\$out\/\$kind-\$run-\$view.png"/)
+  assert.match(script,/finish_smoke\(\)[\s\S]*wall paper paperday weeks course agenda style alerts calendar free image;/)
 })
 
 test('rotated iPad captures both appearances of the same offline fixture before restoring the dashboard',()=>{

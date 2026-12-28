@@ -390,7 +390,8 @@
     NSURL *dir=[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     UIGraphicsImageRendererFormat *format=[UIGraphicsImageRendererFormat defaultFormat];format.scale=1;
     BOOL board=[slug isEqualToString:@"gk-window-board.png"]||[slug isEqualToString:@"gk-window-board-dark.png"];
-    UIView *target=([self gkSmokeHasSheet]||board)?self.view.window:self.view;
+    BOOL paper=[slug isEqualToString:@"gk-paper.png"]||[slug isEqualToString:@"gk-paperday.png"];
+    UIView *target=([self gkSmokeHasSheet]||board||paper)?self.view.window:self.view;
     UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithSize:target.bounds.size format:format];
     UIImage *image=[renderer imageWithActions:^(UIGraphicsImageRendererContext *context){
         [target drawViewHierarchyInRect:target.bounds afterScreenUpdates:YES];
@@ -495,9 +496,55 @@
     [self.nativeUI smoke:@"grid:section:wall"];
     [self gkSmokeAwaitRow:@"wallpaper" then:@selector(gkSmokeWall) attempt:0];
 }
+// Read the actual timetable behind the sheet. The controls themselves are
+// already visible before a grid change makes the round trip through WebKit.
+- (void)gkSmokeAwaitPaper:(BOOL)daily reset:(BOOL)reset then:(SEL)next attempt:(NSUInteger)attempt {
+    if(![self gkSmokeFresh]||self.inSync||self.site){
+        [self gkSmokeWrite:@"failed wallpaper fixture isolation"];return;
+    }
+    BOOL ready=self.nativeUI.weekNumber>0 && [self.nativeUI.currentTab isEqualToString:@"table"] &&
+        self.nativeUI.smokeDaily==daily && self.nativeUI.smokeGridWall==(reset?0:3) &&
+        self.nativeUI.smokeGridVeil==(reset?50:12);
+    if(ready){
+        [self performSelector:next withObject:nil afterDelay:0.60];
+        return;
+    }
+    if(attempt>=88){
+        [self gkSmokeWrite:[NSString stringWithFormat:@"failed wallpaper transition day=%d wall=%ld veil=%ld",
+            self.nativeUI.smokeDaily,(long)self.nativeUI.smokeGridWall,(long)self.nativeUI.smokeGridVeil]];
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.25*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        [self gkSmokeAwaitPaper:daily reset:reset then:next attempt:attempt+1];
+    });
+}
 - (void)gkSmokeWall {
     [self gkSmokeCapture:@"gk-wall.png"];
-    [self gkSmokeDismissGrid];
+    [self.nativeUI smoke:@"grid:wall:3"];
+    [self.nativeUI smoke:@"grid:veil:12"];
+    [self gkSmokeAwaitPaper:NO reset:NO then:@selector(gkSmokeClosePaper) attempt:0];
+}
+- (void)gkSmokeClosePaper {
+    [self.nativeUI smoke:@"close"];
+    [self gkSmokeAwaitRow:@"" then:@selector(gkSmokePaperWeek) attempt:0];
+}
+- (void)gkSmokePaperWeek {
+    [self gkSmokeCapture:@"gk-paper.png"];
+    [self.nativeUI smoke:@"view:day"];
+    [self gkSmokeAwaitPaper:YES reset:NO then:@selector(gkSmokePaperDay) attempt:0];
+}
+- (void)gkSmokePaperDay {
+    if(self.nativeUI.panelTitle.length||self.view.window.rootViewController.presentedViewController){
+        [self gkSmokeWrite:@"failed obstructed daily wallpaper"];return;
+    }
+    [self gkSmokeCapture:@"gk-paperday.png"];
+    [self.nativeUI smoke:@"view:week"];
+    [self.nativeUI smoke:@"grid:open"];
+    [self gkSmokeAwaitRow:@"preview" then:@selector(gkSmokeResetPaper) attempt:0];
+}
+- (void)gkSmokeResetPaper {
+    [self.nativeUI smoke:@"grid:reset"];
+    [self gkSmokeAwaitPaper:NO reset:YES then:@selector(gkSmokeDismissGrid) attempt:0];
 }
 - (void)gkSmokeDismissGrid {
     [self.nativeUI smoke:@"close"];
