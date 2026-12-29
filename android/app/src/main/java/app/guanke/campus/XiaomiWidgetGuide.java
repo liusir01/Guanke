@@ -27,6 +27,21 @@ final class XiaomiWidgetGuide {
         if(focus)row.setBackground(ui.round(ui.pale(0),13,0));
         ui.place(list,row,3);
     }
+    // A system dialog is in a separate window. Reusing the page's glass
+    // sampler here would show text from the wrong surface through the button.
+    private static LinearLayout action(NativeUI ui,String icon,String label,boolean primary){
+        int tint=primary?Color.WHITE:ui.blue;
+        LinearLayout row=ui.row();
+        row.setGravity(Gravity.CENTER);row.setMinimumHeight(ui.dp(48));
+        ui.pad(row,7,9);row.setBaselineAligned(false);
+        row.setBackground(ui.round(primary?0xff195ac6:ui.night()?0xff263d5a:0xffe6f0ff,24,0));
+        row.addView(Glyph.icon(ui,icon,tint,17),ui.lp(ui.dp(17),ui.dp(17)));
+        TextView title=ui.label(label,14,tint,true,Gravity.CENTER);
+        LinearLayout.LayoutParams text=ui.lp(-2,-2);text.setMarginStart(ui.dp(6));row.addView(title,text);
+        row.setContentDescription(label);title.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ui.touchFeedback(row);
+        return row;
+    }
     static Dialog create(NativeUI ui,Runnable retry,Runnable home){
         Dialog dialog=new Dialog(ui.host);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -37,18 +52,16 @@ final class XiaomiWidgetGuide {
         ui.place(content,ui.label("小米桌面添加指引",19,ui.ink,true,Gravity.START),0);
         ui.place(content,steps(ui),11);
         LinearLayout actions=ui.row();
-        TextView again=ui.pill("重新请求","",false),desktop=ui.pill("回到桌面","",true);
-        for(TextView b:new TextView[]{again,desktop}){
-            b.setMaxLines(Integer.MAX_VALUE);b.setEllipsize(null);
-            b.setMinHeight(ui.dp(48));ui.pad(b,6,10);
-        }
+        actions.setBaselineAligned(false);
+        LinearLayout again=action(ui,"refresh-cw","重新请求",false);
+        LinearLayout desktop=action(ui,"layout-grid","回到桌面",true);
         again.setOnClickListener(v->{retry.run();dialog.dismiss();});
         desktop.setOnClickListener(v->{dialog.dismiss();home.run();});
-        actions.addView(again,ui.flex(-2));
-        LinearLayout.LayoutParams p=ui.flex(-2);p.leftMargin=ui.dp(10);actions.addView(desktop,p);
+        actions.addView(again,ui.flex(-1));
+        LinearLayout.LayoutParams p=ui.flex(-1);p.leftMargin=ui.dp(10);actions.addView(desktop,p);
         ui.place(content,actions,16);
         scroll.addView(content,new ScrollView.LayoutParams(-1,-2));
-        scroll.setBackground(ui.round(ui.card,24,0));
+        scroll.setBackground(ui.round(ui.night()?0xff1c2b42:0xfff8faff,24,0));
         dialog.setContentView(scroll);
         Window window=dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));

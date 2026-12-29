@@ -119,6 +119,29 @@ internal object CampusControls {
         }
     }
 
+
+    @JvmStatic fun widgetLinks(ui: NativeUI): View = surface(ui) {
+        val links = listOf(
+            Triple("widgetHome", "layout-grid", "回到桌面"),
+            Triple("widgetLauncher", "monitor-smartphone", "默认桌面"),
+            Triple("widgetApp", "badge-info", "应用信息")
+        )
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(ui.card))
+            .padding(5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            links.forEachIndexed { i, (action, icon, title) ->
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                    .clickable(role = Role.Button) { ui.send(action) }.heightIn(min = 71.dp)
+                    .padding(horizontal = 2.dp, vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
+                    Tile(ui, icon, when (i) { 0 -> 0; 1 -> 1; else -> 3 })
+                    BasicText(title, style = TextStyle(color = Color(ui.ink), fontSize = 13.sp,
+                        lineHeight = 19.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center))
+                }
+            }
+        }
+    }
+
     fun interface Change { fun apply(checked: Boolean) }
 
     @JvmStatic fun toggle(ui: NativeUI, row: JSONObject, setting: Boolean, tone: Int, change: Change): View =

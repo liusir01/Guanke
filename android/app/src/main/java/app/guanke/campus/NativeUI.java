@@ -272,7 +272,7 @@ final class NativeUI extends FrameLayout {
         if(!widgetForeground())return;
         if(pinDeadline>0){
             checkWidgetPlacement();
-            if(pinDeadline>0)widgetMessage("正在等待桌面确认。若没有弹窗，可按下方说明手动添加。");
+            if(pinDeadline>0)widgetMessage("正在等待桌面确认。若没有弹窗，可按下方说明添加。");
             return;
         }
         int[] before=ScheduleWidget.installed(host);
@@ -752,12 +752,19 @@ final class NativeUI extends FrameLayout {
                     &&"refreshWidget".equals(next.optString("action"))){
                 place(layout,components.actions(new JSONArray().put(r).put(next)),14);i++;continue;
             }
+            if(widget&&"widgetHome".equals(r.optString("action"))
+                    &&"widgetLauncher".equals(CenterViews.display(next,"action"))
+                    &&"widgetApp".equals(CenterViews.display(rows.optJSONObject(i+2),"action"))){
+                place(layout,CampusControls.widgetLinks(this),14);i+=2;continue;
+            }
             if(widget&&"note".equals(r.optString("type"))&&r.optString("action").isEmpty()
                     &&r.optString("sub").isEmpty()){
                 if(xiaomiWidget()&&"refreshWidget".equals(CenterViews.display(rows.optJSONObject(i-1),"action"))){
                     place(layout,XiaomiWidgetGuide.steps(this),10);continue;
                 }
-                TextView help=label(r.optString("title"),13,muted,false,Gravity.START);
+                boolean footer="widgetApp".equals(CenterViews.display(rows.optJSONObject(i-1),"action"));
+                String hint=footer?"组件右上角可刷新本机安排。学校调课后，请先同步教务。":r.optString("title");
+                TextView help=label(hint,13,muted,false,Gravity.START);
                 help.setLineSpacing(dp(2),1.08f);pad(help,4,0);
                 place(layout,help,"note".equals(CenterViews.display(rows.optJSONObject(i-1),"type"))?6:12);
                 continue;
@@ -1327,7 +1334,7 @@ final class NativeUI extends FrameLayout {
         else if(footer!=null)addRows(body,rows,true);
         else addRows(body,panel.optJSONArray("rows"));
         if(key.startsWith("widgetHelp|")&&xiaomiWidget()){
-            TextView tip=label("刷新常延迟时，可在设置中查看应用省电策略和后台自启动。",13,muted,false,Gravity.START);
+            TextView tip=label("若刷新延迟，点「应用信息」检查省电策略和后台自启动。",13,muted,false,Gravity.START);
             tip.setLineSpacing(dp(2),1.08f);pad(tip,4,0);place(body,tip,12);
         }
         sheetScroll.addView(body,new ScrollView.LayoutParams(-1,-2));
