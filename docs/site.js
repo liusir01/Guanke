@@ -1,6 +1,27 @@
 'use strict'
 ;(()=>{
  const pick=s=>document.querySelector(s)
+ const system=window.matchMedia('(prefers-color-scheme: dark)'),theme=pick('.theme')
+ function appearance(dark){
+  document.documentElement.dataset.theme=dark?'dark':'light'
+  theme.setAttribute('aria-pressed',String(dark))
+  theme.title=dark?'切换到浅色':'切换到深色'
+  pick('meta[name="theme-color"]').content=dark?'#0b192e':'#f3f9ff'
+ }
+ appearance(system.matches)
+ theme.hidden=false
+ theme.addEventListener('click',()=>appearance(theme.getAttribute('aria-pressed')!=='true'))
+ system.addEventListener?.('change',e=>appearance(e.matches))
+ // Jump straight into the answer, including from a shared link.
+ function showGuide(hash){
+  if(!['#upgrade','#xiaomi','#compare'].includes(hash))return
+  const answer=pick(hash)
+  answer.open=true
+  answer.querySelector('summary').focus({preventScroll:true})
+ }
+ document.querySelectorAll('a[href^="#"]').forEach(link=>link.addEventListener('click',()=>showGuide(link.hash)))
+ window.addEventListener('hashchange',()=>showGuide(location.hash))
+ showGuide(location.hash)
  const menu=pick('.menu'),links=pick('#links')
  function close(){links.classList.remove('open');menu.setAttribute('aria-expanded','false')}
  menu.addEventListener('click',()=>menu.setAttribute('aria-expanded',String(links.classList.toggle('open'))))
@@ -82,7 +103,12 @@
  }
  const modal=pick('dialog'),large=modal.querySelector('img')
  if(typeof modal.showModal!=='function')return
- const previews=new Map([...document.querySelectorAll('img[data-preview]')].map(img=>[img.dataset.preview,img]))
+ // Snapshot the sources before the hero's Android preview can be switched.
+ const previews=new Map([...document.querySelectorAll('img[data-preview]')].map(img=>
+  [img.dataset.preview,{src:img.src,alt:img.alt,href:img.closest('a').href}]))
+ const keys=[...previews.keys()]
+ const count=modal.querySelector('.slides span')
+ let current=0
  let returnTo,ticket=0
  // Attach the local recording only on request. Stopping playback also
  // releases the media buffer when the visitor returns to the gallery.
@@ -128,24 +154,42 @@
   modal.showModal()
   v.play().catch(()=>{})
  })
+ function showSlide(index){
+  current=(index+keys.length)%keys.length
+  const key=keys[current],preview=previews.get(key)
+  const id=++ticket
+  large.alt=preview.alt
+  large.src=preview.src
+  count.textContent=(current+1)+' / '+keys.length
+  const original=new Image()
+  original.onload=()=>{
+   if(id===ticket&&modal.open)large.src=original.src
+  }
+  original.src=preview.href
+ }
+ for(const arrow of modal.querySelectorAll('[data-delta]')){
+  arrow.addEventListener('click',()=>showSlide(current+Number(arrow.dataset.delta)))
+ }
+ modal.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){
+   e.preventDefault()
+   modal.close()
+   return
+  }
+  if(video||!['ArrowRight','ArrowLeft'].includes(e.key))return
+  e.preventDefault()
+  showSlide(current+(e.key==='ArrowRight'?1:-1))
+ })
  for(const control of document.querySelectorAll('a[data-zoom]')){
   control.addEventListener('click',event=>{
    if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return
-   const preview=previews.get(control.dataset.zoom)
-   if(!preview)return
+   const index=keys.indexOf(control.dataset.zoom)
+   if(index<0)return
    event.preventDefault()
    stopVideo()
    returnTo=control
-   const id=++ticket
-   large.alt=preview.alt
-   large.src=preview.src
+   showSlide(index)
    modal.showModal()
-   // Only upgrade the open dialog after the full-size image is ready.
-   const original=new Image()
-   original.onload=()=>{
-    if(id===ticket&&modal.open)large.src=original.src
-   }
-   original.src=control.href
   })
  }
  modal.querySelector('.close').onclick=()=>modal.close()
