@@ -83,6 +83,28 @@ test('SwiftUI 交互卡片、彩色课表、选项列表与设置分组各用一
   assert.doesNotMatch(swift,/\.surface\([^)]*\)\.glassCard\(|\.glassCard\([^)]*\)\.surface\(/)
 })
 
+test('SwiftUI 纯标题、状态、通知提示和只读统计使用普通内容层，保留真正的按钮',()=>{
+  const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
+  const view=name=>{
+    const start=swift.indexOf('private struct '+name+':')
+    assert.notEqual(start,-1,name)
+    return swift.slice(start,swift.indexOf('\nprivate ',start+1))
+  }
+  for(const name of ['Announcement','TodayDate','TodayLesson','SchoolOverview','ClassHero','GradeDetailHeading']){
+    assert.doesNotMatch(view(name),/\.glass(?:Effect|Card|Panel)\(|\.bubble\(|in:Capsule\(/,name)
+  }
+  for(const name of ['TodayFocus','AgendaRow','EventText','CourseText','TermCalendar','CreditRow','LineItem']){
+    assert.doesNotMatch(view(name),/\.background\([^\n]*in:Capsule\(/,name)
+  }
+  assert.match(view('TabletTimeline'),/app\.tap\("homeTable"\)[\s\S]*?\.bubble\(\)[\s\S]*?\.surface\(24\)/)
+  assert.match(view('TodaySchedule'),/TodayLesson\(item:[\s\S]*?\.surface\(19\)/)
+  assert.match(view('SchoolOverview'),/\.surface\(23\)[\s\S]*if item\["action"\]\.isEmpty[\s\S]*Button \{ app\.tap\(item\["action"\]\) \}/)
+  assert.match(view('CenterList'),/controlsOnly:!rows\.isEmpty && rows\.allSatisfy \{ !\$0\["action"\]\.isEmpty \}/)
+  assert.match(view('CenterMetrics'),/if !interactive \|\| key\.isEmpty \{ label\(metric\) \}[\s\S]*Button \{ app\.tap\(key\) \}[\s\S]*\.glassCard\(12\)/)
+  assert.match(view('ListRows'),/CenterMetrics\(entries:row\.items\("choices"\)\)\.padding\(14\)\.surface\(19\)/)
+  assert.match(view('PaperCanvas'),/Text\(board\["sub"\]\)[\s\S]*?\.gridLabelContrast\(style\.hasGridWall\)\s+Spacer/)
+})
+
 test('SwiftUI uses the profile model and keeps both grade actions independently reachable',()=>{
   const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
   const profile=swift.slice(swift.indexOf('private struct ProfileContent {'),swift.indexOf('private struct Landing:'))
@@ -200,7 +222,7 @@ test('iPad dashboard keeps one scrolling header and aligned columns with a compa
   assert.match(wide,/header\s+HStack\(alignment:\.top,[\s\S]*overview\.frame[\s\S]*TabletTimeline\(home:[\s\S]*if expanded \{\s+AgendaPage/)
   assert.match(wide,/TodayFocus\(hero:hero,tabletGap:gap\)[\s\S]*GridRow \{[\s\S]*row\*2\+1<metrics\.count/)
   assert.match(wide,/app\.tap\("homeTable"\)[\s\S]*accessibilityLabel\("完整课表"\)/)
-  assert.match(wide,/TodayLesson\(item:[^\n]*tabletGap:gap\)[\s\S]*\.glassPanel\(24\)\s+TodayActions\(home:home,screen:screen,tablet:true\)/)
+  assert.match(wide,/TodayLesson\(item:[^\n]*tabletGap:gap\)[\s\S]*\.surface\(24\)\s+TodayActions\(home:home,screen:screen,tablet:true\)/)
   assert.match(swift,/func surface\([^{]+\{\s+self\.background\(Color\(uiColor:\.secondarySystemGroupedBackground\)/)
   assert.match(wide,/\.scrollDismissesKeyboard\(\.interactively\)/)
   assert.match(wide,/\.animation\(reduced \? nil:/)

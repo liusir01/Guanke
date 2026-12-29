@@ -1446,7 +1446,7 @@ final class NativeUI extends FrameLayout {
         if(key.startsWith("widgetHelp|")){
             TextView status=label(widgetSummary(),14,blue,true,Gravity.START);
             status.setTag(WIDGET_STATUS);status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-            status.setBackground(round(pale(0),16,0));pad(status,13,11);place(body,status,6);
+            pad(status,4,5);place(body,status,6);
         }
         if(query)studyRows.update(body,panel.optJSONArray("rows"),true);
         else if(SettingsPanel.render(this,body,panel)){ /* grouped preferences */ }

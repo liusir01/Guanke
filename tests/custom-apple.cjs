@@ -230,8 +230,7 @@ test('Preview and the three pages budget for actual teaching spans, wrapped time
 })
 
 test('Native secondary navigation follows destinations and explicit sections, not deliveries or row refreshes',()=>{
-  const route=section('private struct PanelDestination {', 'private struct PanelGlassTitle:')
-  const title=section('private struct PanelGlassTitle:', 'private struct FormPanel:')
+  const route=section('private struct PanelDestination {', 'private struct PanelHeight:')
   const form=section('private struct FormPanel:', 'private struct PairedInputs:')
   const bridge=load('web/native.js')
   assert.match(bridge,/const stage=modal==='outline'\?GKOutline.stage\(\):modal==='study'\?GKStudyUI.academicStage\(\):null/)
@@ -240,15 +239,14 @@ test('Native secondary navigation follows destinations and explicit sections, no
   assert.match(route,/case "study","outline","schoolGroup","gridStyle":\s+route=path/)
   assert.match(bridge,/paperDraft\?'gridPaper':'gridStyle'/)
   assert.match(route,/case "semesterReport":[\s\S]*"report-select"[\s\S]*\["value"\]/)
-  assert.match(form,/@Namespace private var navigationGlass/)
+  assert.doesNotMatch(swift,/PanelGlassTitle|navigationGlass|ToolbarItem\(placement:\s*\.principal\)/)
   assert.match(form,/\.modifier\(Arrival\(\)\)\s+\.id\(destination.route\)\s+\.transition\(\.identity\)/)
   assert.match(form,/\.animation\(reduced \? nil:[^\n]*value:destination.section\)/)
   assert.doesNotMatch(form,/\.id\(data\["key"\]\)|value:layout|panel.rows.map|UUID\(/)
   assert.equal(form.match(/ListRows\(/g).length,1)
-  assert.match(form,/if #available\(iOS 26.0, \*\)[\s\S]*ToolbarItem\(placement:.principal\)[\s\S]*PanelGlassTitle\(navigationGlass:navigationGlass/)
+  assert.match(form,/\.navigationTitle\(data\["title"\]\)\s+\.navigationBarTitleDisplayMode\(\.inline\)\s+\.campusBars\(\)/)
   assert.match(form,/Button \{ app.back\(\) \}[\s\S]*Button \{ app.tap\("close"\) \}/)
-  assert.match(title,/GlassEffectContainer[\s\S]*\.glassEffect\(\.regular,in:\.capsule\)[\s\S]*\.glassEffectID\("destination",in:navigationGlass\)/)
-  assert.match(title,/\.animation\(reduced \? nil:[^\n]*value:route\)/)
+  assert.doesNotMatch(form,/\.glassEffect\(|\.glassEffectID\(|\.glassPanel\(/)
   assert.doesNotMatch(section('private struct ListRows:', 'private struct Note:'),/glassEffectID|GlassEffectContainer/)
 })
 

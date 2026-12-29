@@ -89,7 +89,7 @@ final class PaperPreview extends FrameLayout {
         removeCallbacks(clearStatus);
         clearStatus.run();
         status=ui.label(value,14,Color.WHITE,false,Gravity.CENTER);
-        ui.pad(status,16,10);status.setElevation(ui.dp(12));status.setBackground(ui.round(0xf221304a,22,0));
+        ui.pad(status,16,10);status.setElevation(ui.dp(12));status.setBackground(ui.round(0xf221304a,10,0));
         LayoutParams lp=new LayoutParams(-2,-2,Gravity.CENTER);
         lp.setMargins(ui.dp(18),0,ui.dp(18),0);
         screen.addView(status,lp);status.announceForAccessibility(value);

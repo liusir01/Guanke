@@ -15,6 +15,12 @@ test('顶栏 · 只让可滚动内容进入底图，标题与手势保护层独�
   assert.doesNotMatch(file,/takeScreenshot|WebView|PixelCopy|Bitmap\.create|postDelayed|postInvalidateOnAnimation/)
  }
  assert.match(header,/AndroidView\(factory = \{ scroll \}[\s\S]*?\.mochiBackdropSource\(glass\)/)
+ assert.match(header,/it\.isClickable && it\.background is GlassMaterial\.Shell/)
+ assert.match(header,/if \(buttons\.isEmpty\(\)\) Modifier else Modifier\.mochiBackdropSource\(glass\)/)
+ assert.match(header,/if \(scrolled && height > 0\.dp\)/)
+ assert.match(header,/visible\.minOf \{ it\.left \}[\s\S]*?visible\.maxOf \{ it\.right \}/)
+ assert.match(header,/if \(area\.width > 0 && area\.height > 0\)[\s\S]*?modifier = size/)
+ assert.doesNotMatch(header,/MochiGlassSurface\(\s*modifier = (?:wide|Modifier\.fillMaxWidth)/)
  assert.match(header,/shield\.addView\(heading,[\s\S]*?addView\(shield,/)
  assert.match(header,/override fun onTouchEvent\(event: MotionEvent\): Boolean = true/)
  assert.match(header,/val height = heading.measuredHeight[\s\S]*?scroll.setPadding\(0, height, 0, 0\)/)

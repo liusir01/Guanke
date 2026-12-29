@@ -173,8 +173,8 @@ final class StudyRows {
         if(!warn&&reading(title,sub))return passage(title,sub);
         int color=ui.statusInk(data,warn?ui.front(2):ui.blue);
         LinearLayout row=ui.row();row.setGravity(Gravity.TOP);
-        row.setBackground(ui.round(warn?ui.pale(2):NativeUI.alpha(color,ui.night()?20:12),16,0));
-        ui.pad(row,13,11);
+        if(warn)row.setBackground(ui.round(ui.pale(2),9,0));
+        ui.pad(row,warn?12:5,warn?10:5);
         String icon=data.optString("glyph",warn?"badge-info":"info");
         row.addView(Glyph.icon(ui,icon,color,18),ui.lp(dp(18),dp(18)));
         LinearLayout labels=ui.column();

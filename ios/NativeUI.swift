@@ -341,9 +341,10 @@ private extension View {
     }
     // A list of related controls shares one surface. The individual rows,
     // switches and menus keep their own press feedback and accessibility.
-    @ViewBuilder func glassPanel(_ radius:CGFloat) -> some View {
+    @ViewBuilder func glassPanel(_ radius:CGFloat,controlsOnly:Bool=true) -> some View {
         let shape=RoundedRectangle(cornerRadius:radius,style:.continuous)
-        if #available(iOS 26.0, *) { self.glassEffect(.regular,in:shape) }
+        if !controlsOnly { self.surface(radius) }
+        else if #available(iOS 26.0, *) { self.glassEffect(.regular,in:shape) }
         else { self.background(.regularMaterial,in:shape) }
     }
     // Apply before the colour layer so it stays behind the text. An opaque
@@ -385,7 +386,7 @@ private struct Announcement: View {
             Text(app.toast).font(.subheadline.weight(.medium))
                 .multilineTextAlignment(.center)
                 .padding(.vertical,12).padding(.horizontal,18)
-                .glassPanel(22)
+                .surface(12)
                 .frame(maxWidth:500).padding(.horizontal,18).padding(.top,8)
                 .allowsHitTesting(false)
                 .transition(reduced ? .identity:.opacity.combined(with:.move(edge:.top)))
@@ -691,8 +692,8 @@ private struct TabletTimeline:View {
                 HStack(spacing:5) {
                     Text("完整课表")
                     Image(systemName:"chevron.right").font(.caption.bold())
-                }.font(.body.weight(.medium)).frame(minHeight:44)
-            }.accessibilityLabel("完整课表")
+                }.font(.body.weight(.medium)).padding(.horizontal,12).frame(minHeight:44)
+            }.buttonStyle(.plain).foregroundStyle(Color.accentColor).bubble().accessibilityLabel("完整课表")
         }
     }
     private var emptyState:some View {
@@ -731,7 +732,7 @@ private struct TabletTimeline:View {
                 }
             }
             .padding(.horizontal,gap+3).padding(.top,gap-4).padding(.bottom,8)
-            .glassPanel(24)
+            .surface(24)
             TodayActions(home:home,screen:screen,tablet:true)
         }
     }
@@ -872,8 +873,6 @@ private struct TodayFocus: View {
             line {
                 if !hero["label"].isEmpty {
                     Label(hero["label"],systemImage:icon).font(bodyFont.bold())
-                        .padding(.horizontal,tablet ? 13:10).padding(.vertical,tablet ? 7:5)
-                        .background(Color.white.opacity(0.16),in:Capsule())
                 }
                 if !stack { Spacer(minLength:0) }
                 if !hero["countdown"].isEmpty {
@@ -908,8 +907,7 @@ private struct TodayFocus: View {
             if !hero["hint"].isEmpty {
                 if login {
                     Label(hero["hint"],systemImage:"arrow.right.circle.fill")
-                        .font(bodyFont.weight(.semibold)).padding(.horizontal,12).padding(.vertical,8)
-                        .background(Color.white.opacity(0.16),in:Capsule())
+                        .font(bodyFont.weight(.semibold))
                 } else { Text(hero["hint"]).font(bodyFont).lineSpacing(3) }
             }
         }.font(bodyFont).foregroundStyle(Color.white).multilineTextAlignment(.leading)
@@ -1055,7 +1053,7 @@ private struct TodaySchedule: View {
                     ForEach(timeline.indices,id:\.self) { i in
                         TodayLesson(item:timeline[i],first:i==0,last:i==timeline.count-1)
                     }
-                }.padding(.horizontal,15).padding(.vertical,5).glassPanel(19)
+                }.padding(.horizontal,15).padding(.vertical,5).surface(19)
             }
             TodayActions(home:home,screen:screen)
             if expanded {
@@ -1104,7 +1102,6 @@ private struct TodayLesson: View {
                 }
                 if !item["label"].isEmpty {
                     Text(item["label"]).font(tablet ? .footnote.weight(.semibold):.caption.weight(.semibold)).foregroundStyle(tint)
-                        .padding(.horizontal,7).padding(.vertical,3).background(tint.opacity(0.11),in:Capsule())
                 }
             }
             HStack(alignment:.firstTextBaseline,spacing:6) {
@@ -1249,8 +1246,6 @@ private struct AgendaRow: View {
                 if !row["value"].isEmpty || live {
                     Text(live ? "进行中":row["value"]).font(.caption.weight(.medium))
                         .foregroundStyle(color).lineLimit(2).minimumScaleFactor(0.82)
-                        .padding(.horizontal,7).padding(.vertical,4)
-                        .background(color.opacity(0.10),in:Capsule())
                 }
             }.padding(.vertical,8).padding(.horizontal,2).multilineTextAlignment(.leading)
                 .cardContour(20)
@@ -1449,7 +1444,7 @@ private struct AvatarEditor:View {
                     choices(tone,colors:true,columns:3)
                 }
             }
-        }.padding(14).glassPanel(20)
+        }.padding(14).surface(20)
     }
     private func choices(_ field:Entry,colors:Bool,columns:Int) -> some View {
         let values=field.items("choices")
@@ -1469,7 +1464,7 @@ private struct AvatarEditor:View {
                 .accessibilityLabel(choice["title"])
                 .accessibilityAddTraits(selected ? .isSelected:[])
             }
-        }
+        }.glassPanel(14)
     }
     private func option(_ choice:Entry,colors:Bool,selected:Bool) -> some View {
         VStack(spacing:5) {
@@ -1692,8 +1687,8 @@ private struct CenterMetrics:View {
                 let key=metric["action"]
                 if !interactive || key.isEmpty { label(metric) }
                 else {
-                    Button { app.tap(key) } label: { label(metric) }
-                        .buttonStyle(.plain).accessibilityHint("查看详情")
+                    Button { app.tap(key) } label: { label(metric).padding(.vertical,4) }
+                        .buttonStyle(.plain).glassCard(12).accessibilityHint("查看详情")
                 }
             }
         }
@@ -1836,7 +1831,7 @@ private struct CenterList:View {
                         CenterListLine(item:rows[index])
                     }
                 }
-            }.glassPanel(21)
+            }.glassPanel(21,controlsOnly:!rows.isEmpty && rows.allSatisfy { !$0["action"].isEmpty })
         }
     }
 }
@@ -1975,7 +1970,7 @@ private struct SchoolOverview:View {
         .background(LinearGradient(colors:[Color.indigo.opacity(0.10),Color.blue.opacity(0.04),.clear],
                                    startPoint:.topLeading,endPoint:.bottomTrailing),
                     in:RoundedRectangle(cornerRadius:23,style:.continuous))
-        .glassPanel(23)
+        .surface(23)
     }
     @ViewBuilder private func entry(_ item:Entry,credit:Bool) -> some View {
         let empty=item["value"].isEmpty || item["value"]=="—" || item["value"]=="— / —"
@@ -2820,8 +2815,7 @@ private struct EventText:View {
             if metrics.grouped {
                 Text(width>=72 && !row["flag"].isEmpty ? row["flag"]:(conflict ? "! "+count:count))
                     .font(.system(size:10,weight:.bold)).lineLimit(1).minimumScaleFactor(0.74)
-                    .padding(.horizontal,3).frame(height:14)
-                    .background(mark.opacity(0.18),in:Capsule())
+                    .frame(height:14)
             }
             title(lines,grouped:metrics.grouped).font(.system(size:wide ? 14:11,weight:.semibold))
                 .minimumScaleFactor(0.86)
@@ -3225,8 +3219,7 @@ private struct CourseText: View {
             if !row["flag"].isEmpty && !single {
                 Text(row["flag"]).font(.system(size:wide ? 11:10,weight:.bold))
                     .foregroundStyle(row.signal ?? .primary).lineLimit(1).minimumScaleFactor(0.76)
-                    .padding(.horizontal,4).padding(.vertical,1.5)
-                    .background(Color(uiColor:.secondarySystemGroupedBackground).opacity(0.9),in:Capsule())
+                    .padding(.vertical,1.5)
             }
             Text(single && !row["flag"].isEmpty ? row["flag"]+" · "+name:name).font(.system(size:font,weight:style.int("bold")==1 ? .semibold:.regular))
                 .lineLimit(lines).minimumScaleFactor(0.86).lineSpacing(0.7)
@@ -3398,8 +3391,6 @@ private struct GradeDetailHeading:View {
                 Text(item["value"]).font(.system(.title3,design:.rounded,weight:.semibold))
                     .monospacedDigit().foregroundStyle(item.signal ?? .blue)
                     .layoutPriority(1)
-                    .padding(.horizontal,7).padding(.vertical,4)
-                    .background((item.signal ?? .clear).opacity(0.1),in:RoundedRectangle(cornerRadius:10))
             }
         }
         .fixedSize(horizontal:false,vertical:true).padding(.horizontal,15).padding(.vertical,12)
@@ -3694,9 +3685,7 @@ private struct TermCalendar: View {
                     Text(week["title"]).font(.system(.callout,design:.rounded,weight:.semibold)).monospacedDigit()
                     if current {
                         Spacer(minLength:0)
-                        Text("本周").font(.caption2.bold())
-                            .foregroundStyle(on ? fill:Color.white).padding(.horizontal,4).padding(.vertical,2)
-                            .background(on ? Color.white:fill,in:Capsule())
+                        Text("本周").font(.caption2.bold()).foregroundStyle(on ? Color.white:accent)
                     }
                 }.foregroundStyle(ink)
                 Text(week["sub"]).font(.system(.caption,design:.rounded)).monospacedDigit()
@@ -3748,7 +3737,6 @@ private struct ClassHero: View {
                     .monospacedDigit().fixedSize(horizontal:false,vertical:true)
                 if !stacked { Spacer(minLength:0) }
                 Text(data["value"]).font(.caption.weight(.semibold)).foregroundStyle(color)
-                    .padding(.horizontal,10).padding(.vertical,6).background(color.opacity(0.13),in:Capsule())
             }
             ViewThatFits(in:.horizontal) {
                 HStack(alignment:.firstTextBaseline,spacing:10) { time; period }.fixedSize()
@@ -4137,7 +4125,7 @@ private struct CourseColors:View {
             ForEach(0..<8,id:\.self) { index in
                 TonePicker(index:index,initial:style.swatch(index) ?? .blue)
             }
-        }
+        }.glassPanel(16)
     }
     var body:some View {
         VStack(alignment:.leading,spacing:4) {
@@ -4146,7 +4134,7 @@ private struct CourseColors:View {
                 palette(8).frame(minWidth:366)
                 palette(4)
             }
-        }.padding(12).glassPanel(19)
+        }.padding(12).surface()
     }
 }
 
@@ -4375,7 +4363,7 @@ private struct PaperCanvas:View {
                     Text(board["sub"]).font(.caption2).foregroundStyle(.secondary).monospacedDigit()
                 }.lineLimit(1).minimumScaleFactor(0.74)
             }.padding(.horizontal,12).frame(maxWidth:topTabs ? 154:nil,minHeight:44,alignment:.leading)
-            .modifier(PaperCapsule())
+            .gridLabelContrast(style.hasGridWall)
             Spacer(minLength:0)
             HStack(spacing:16) {
                 Image(systemName:"calendar.day.timeline.leading")
@@ -5246,8 +5234,6 @@ private struct CreditRow: View {
                 if !item["value"].isEmpty {
                     Text(item["value"]).font(.caption.weight(.semibold)).foregroundStyle(tint)
                         .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
-                        .padding(.horizontal,8).padding(.vertical,5)
-                        .background(tint.opacity(0.1),in:Capsule())
                 }
             }
             if !item["sub"].isEmpty || !item["action"].isEmpty {
@@ -5388,7 +5374,7 @@ private struct ListRows: View {
                 case "figure" where ["academic-gpa","academic-average"].contains(row["rowKey"]):
                     ReportChart(data:row)
                 case "stats" where (academic || gradePage) && !row.flag("emphasis"):
-                    CenterMetrics(entries:row.items("choices")).padding(14).glassPanel(19)
+                    CenterMetrics(entries:row.items("choices")).padding(14).surface(19)
                 case "item" where academic && row["editAction"].isEmpty && !row["action"].hasPrefix("nativeExpand:"):
                     if row["action"].isEmpty { CenterListLine(item:row).surface(18) }
                     else { CenterListLine(item:row).glassCard(18) }
@@ -5587,8 +5573,6 @@ private struct LineItem: View {
                     Text(item["value"]).font(.system(size:kind=="item" ? 13:19,weight:.semibold,design:.rounded))
                         .lineLimit(2).minimumScaleFactor(0.80).foregroundStyle(item.signal ?? .blue)
                         .multilineTextAlignment(.trailing).layoutPriority(0.3)
-                        .padding(.horizontal,item.signal == nil ? 0:7).padding(.vertical,item.signal == nil ? 0:4)
-                        .background((item.signal ?? .clear).opacity(0.1),in:Capsule())
                 }
                 if !action.isEmpty {
                     Image(systemName:action.hasPrefix("nativeExpand:") ? (item.flag("open") ? "chevron.up":"chevron.down"):"chevron.right")
@@ -5999,26 +5983,6 @@ private struct PanelDestination {
     }
 }
 
-@available(iOS 26.0, *)
-private struct PanelGlassTitle:View {
-    @Environment(\.campusReducedMotion) private var reduced
-    let navigationGlass:Namespace.ID
-    let title:String
-    let route:String
-    var body:some View {
-        GlassEffectContainer(spacing:4) {
-            Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
-                .padding(.horizontal,14).padding(.vertical,7)
-                .glassEffect(.regular,in:.capsule)
-                .glassEffectID("destination",in:navigationGlass)
-                .id(route)
-                .transition(reduced ? .identity:.opacity)
-                .accessibilityAddTraits(.isHeader)
-        }
-        .animation(reduced ? nil:.easeInOut(duration:0.24),value:route)
-    }
-}
-
 // The sheet's viewport is deliberately not its content measurement.
 // Measuring the unconstrained stack inside the scroll view also catches
 // line wrapping, disclosures, asynchronous results and Dynamic Type.
@@ -6078,7 +6042,6 @@ private struct FormPanel: View {
     @State private var choices:[FieldRoute]=[]
     @State private var choiceHeight:CGFloat=0
     @Environment(\.verticalSizeClass) private var vertical
-    @Namespace private var navigationGlass
     @Environment(\.campusReducedMotion) var reduced
     @Environment(\.dynamicTypeSize) private var type
     @EnvironmentObject var app: Campus
@@ -6144,13 +6107,6 @@ private struct FormPanel: View {
             }
             .accessibilityAction(.escape) { app.back() }
             .toolbar {
-                if #available(iOS 26.0, *) {
-                    if !data["title"].isEmpty && !type.isAccessibilitySize {
-                        ToolbarItem(placement:.principal) {
-                            PanelGlassTitle(navigationGlass:navigationGlass,title:data["title"],route:destination.route)
-                        }
-                    }
-                }
                 if data.flag("back") {
                     ToolbarItem(placement:.cancellationAction) {
                         Button { app.back() } label: { Label("返回",systemImage:"chevron.backward") }

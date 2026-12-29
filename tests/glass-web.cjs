@@ -41,18 +41,25 @@ test('网页玻璃 · 真实首页、设置、周选择、课程详情、分享�
  const style=(selector,pseudo=null)=>p.locator(selector).first().evaluate((el,part)=>{
   const css=getComputedStyle(el,part)
   return {blur:css.backdropFilter,shadow:css.boxShadow,fill:css.backgroundColor,image:css.backgroundImage,
-   color:css.color,pointer:css.pointerEvents,transform:css.transform}
+   color:css.color,content:css.content,radius:css.borderRadius,position:css.position,transform:css.transform}
  },pseudo)
  const bar=await style('#tabs')
  assert.match(bar.blur,/blur\(.+saturate\(/)
- const checkBar=async(selector,part=null)=>{
-  const value=await style(selector,part)
-  assert.equal(value.blur,bar.blur,selector)
-  if(part)assert.equal(value.pointer,'none',selector)
+ const checkBar=async selector=>assert.equal((await style(selector)).blur,bar.blur,selector)
+ const plain=async selector=>{
+  const value=await style(selector)
+  assert.equal(value.fill,'rgba(0, 0, 0, 0)',selector)
+  assert.equal(value.image,'none',selector)
+  assert.equal(value.shadow,'none',selector)
+  assert.equal(value.blur,'none',selector)
+  assert.equal(value.radius,'0px',selector)
+  assert.equal((await style(selector,'::before')).content,'none',selector)
  }
- await checkBar('.homeHead','::before')
- assert.equal((await style('.homeHead','::before')).shadow,bar.shadow)
- for(const selector of ['.homeSync','.homeHead .icon','.homeAll','.homeNew'])assert.match((await style(selector)).shadow,/inset/,selector)
+ for(const selector of ['.homeHead','.homeHead h1','.homeHead>small','.homeDay .section .text'])await plain(selector)
+ for(const selector of ['.homeSync','.homeHead .icon','.homeAll','.homeNew']){
+  await checkBar(selector)
+  assert.match((await style(selector)).shadow,/inset/,selector)
+ }
  const add=p.locator('.homeNew')
  await add.hover()
  const normal=await style('.homeNew')
@@ -63,6 +70,12 @@ test('网页玻璃 · 真实首页、设置、周选择、课程详情、分享�
  await p.mouse.up()
  await checkBar('#sheet')
  await checkBar('#sheet .sheethead')
+ const sticky=await style('#sheet .sheethead')
+ assert.equal(sticky.position,'sticky')
+ assert.equal(sticky.radius,'0px')
+ assert.equal(sticky.shadow,'none')
+ await plain('#subject')
+ assert.match((await style('#sheet .sheethead button')).shadow,/inset/)
  assert.match((await style('#sheet select')).image,/gradient/)
  assert.match((await style('#sheet [type=submit]')).shadow,/inset/)
  await tap('close');await tap('settings')
@@ -76,9 +89,19 @@ test('网页玻璃 · 真实首页、设置、周选择、课程详情、分享�
  assert.match((await style('#tabs')).fill,/^rgb\(/)
  await p.emulateMedia({contrast:'no-preference'})
  await tap('close');await tap('tab:school')
- await checkBar('.pagehead','::before')
+ for(const selector of ['.pagehead','.pagehead h1','.pagehead small'])await plain(selector)
+ await checkBar('button.studyTile')
+ await tap('tab:me')
+ await plain('.pagehead')
+ await plain('.pagehead h1')
  await tap('tab:table')
- await checkBar('.weekHead','::before')
+ await plain('.weekHead')
+ for(const selector of ['.weekSteps','.weekTools .segment','.quickAdd','.overview'])await checkBar(selector)
+ await tap('overview')
+ await plain('.weekOverview .pagehead')
+ await plain('.weekOverview .subhead')
+ await checkBar('.weekOverview .actions .icon')
+ await tap('overview')
  await checkBar('#board .days')
  assert.equal((await style('#board .course')).blur,'none')
  await p.locator('#board .course').first().click()
@@ -90,6 +113,18 @@ test('网页玻璃 · 真实首页、设置、周选择、课程详情、分享�
  await checkBar('.pictureSave')
  assert.equal((await style('#weekPrint')).blur,'none')
  assert.ok(await p.locator('#weekPrint').evaluate(canvas=>canvas.width>0&&canvas.height>0))
+ await tap('close')
+ // These rows normally require a school response. Model both the read-only
+ // first page and the final interactive rows without connecting to a school.
+ await p.evaluate(()=>show('模拟成绩','<section class="study"><div class="segment progressFilter">'+
+  ['done','active','remaining'].map((key,i)=>'<button class="'+(i?'':'on')+'" data-a="studyStatus:'+key+'">'+key+'</button>').join('')+
+  '</div><div class="gradeDetail">读取中</div><button class="gradeDetail">查看分项</button></section>','testGrades'))
+ const signals=await p.locator('.progressFilter button').evaluateAll(buttons=>buttons.map(el=>getComputedStyle(el).color))
+ assert.equal(new Set(signals).size,3)
+ await p.locator('div.gradeDetail').hover()
+ await plain('div.gradeDetail')
+ await p.locator('button.gradeDetail').hover()
+ assert.notEqual((await style('button.gradeDetail')).fill,'rgba(0, 0, 0, 0)')
  await tap('close')
  for(const width of [320,1100]){
   await p.setViewportSize({width,height:768})

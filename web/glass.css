@@ -199,22 +199,18 @@ button:not(:disabled):active{filter:none}
 #board .tick span,#board.all .tick span{font-size:.61rem;letter-spacing:0;line-height:1.08}
 #board .tick span:last-child{opacity:.8}
 
-/* One live surface behind a row of actions. The inset rim is painted
-   outside the title's content box without changing its hit area or width. */
-:is(.homeHead,.pagehead,.weekHead){position:relative;isolation:isolate}
-:is(.homeHead,.pagehead,.weekHead)::before{
- content:"";position:absolute;pointer-events:none;z-index:-1;inset:-5px -8px;border-radius:24px;
- background:var(--sheen),var(--glass);box-shadow:var(--bar-shade)
-}
-.weekHead::before{inset:-2px -3px}
-.weekOverview .pagehead::before{inset:-2px -4px}
-:is(.homeHead,.pagehead,.weekHead)::before,#sheet,#sheet .sheethead,#main .days,.pictureSave{
+/* Keep greetings, dates, page titles and descriptions on the page itself.
+   Only the week picker and its arrows form a shared navigation control. */
+#main :is(.homeHead>button,.pagehead .actions button,.weekSteps,.weekTools button.icon,.weekTools button.overview,
+ .weekTools .segment,.homeAll,.homeNew,.syncMini,.homeNotice,.studyTile,.weekChanges),
+#sheet,#sheet .sheethead,#main .days,.pictureSave{
  -webkit-backdrop-filter:var(--bar-optics);backdrop-filter:var(--bar-optics)
 }
-#sheet,#sheet .sheethead,#main .days,.pictureSave{background:var(--sheen),var(--frost)}
-#sheet .sheethead,.pictureSave{box-shadow:var(--bar-shade)}
-#sheet .sheethead{border-radius:0 0 17px 17px}
-.pictureSave{border-radius:17px 17px 0 0}
+.weekSteps{border-radius:23px;background:var(--sheen),var(--glass);box-shadow:var(--lens-edge)}
+#sheet,#main .days,.pictureSave{background:var(--sheen),var(--frost)}
+/* Keep the sticky title legible while sheet content scrolls beneath it. */
+#sheet .sheethead{background:linear-gradient(var(--frost) 75%,var(--glass))}
+.pictureSave{border-radius:17px 17px 0 0;box-shadow:var(--bar-shade)}
 @media(min-width:950px){
  #tabs{background:var(--sheen),var(--glass);box-shadow:var(--bar-shade);
   -webkit-backdrop-filter:var(--bar-optics);backdrop-filter:var(--bar-optics)}
@@ -223,18 +219,13 @@ button:not(:disabled):active{filter:none}
 
 /* Buttons in a bar, selector or sheet share its backdrop. A long list
    should never need a separate compositor layer per icon, option or row. */
-:is(#main,#sheet) :is(.secondary,.text,.icon:not(.filled),.overview,.homeSync,.homeAll,.profileTerm,.jumpWeek,
- .actionTile,.studyTile,.homeNotice,.studyChoice,.gridWeeks button:not(.chosen)){
+:is(#main,#sheet) :is(button.secondary,button.icon:not(.filled),button.overview,button.homeSync,button.homeAll,
+ button.profileTerm,button.actionTile,button.studyTile,button.homeNotice,label.studyChoice,.gridWeeks button:not(.chosen)){
  background:var(--sheen),var(--glass);box-shadow:var(--lens-edge)
 }
-:is(#main,#sheet) :is(.text,.secondary,.jumpWeek,.prevWeek,.nextWeek,.weekPick,.title){border-radius:22px}
-#main :is(.homeAll,.homeNew,.syncMini,.homeNotice,.firstSync,.studyTile,.weekChanges){
- -webkit-backdrop-filter:var(--bar-optics);backdrop-filter:var(--bar-optics)
-}
-#main :is(.pagehead,.weekHead) :is(.segment,.icon),#main .firstSync .primary,#sheet :is(.primary,.segment){
- -webkit-backdrop-filter:none;backdrop-filter:none
-}
-#main :is(.homeSteps,.homeMetric,.homePlan){background:var(--sheen),var(--frost)}
+button.secondary,.weekSteps button{border-radius:22px}
+#sheet :is(.primary,.segment){-webkit-backdrop-filter:none;backdrop-filter:none}
+#main button.homeMetric{background:var(--sheen),var(--frost)}
 :is(#main,#sheet) :is(.segment .on,.studyChoice.applied,.homeAll[aria-expanded=true]){
  background:var(--sheen),var(--selected);box-shadow:var(--lens-edge)
 }
@@ -245,14 +236,14 @@ button:not(:disabled):active{filter:none}
 :is(#main,#sheet) .primary.danger{background:linear-gradient(153deg,#b52f3dfc,#9b2336f8)}
 #sheet .gridWeeks button.actual{box-shadow:inset 0 0 0 2px var(--blue),var(--lens-edge)}
 #sheet .gridWeeks button.actual.chosen{box-shadow:inset 0 0 0 2px #ffffffa3,inset 0 0 0 3px #0b429d}
-:is(#main,#sheet) :is(.line>.iconBg,.quick .badge,.palette .dot,.avatarEdit){box-shadow:var(--lens-edge)}
+:is(#main,#sheet) :is(button.line>.iconBg,.quick button .badge,.palette button .dot,button.avatarEdit){box-shadow:var(--lens-edge)}
 :is(#main,#sheet) :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=file],[type=range]),select,textarea){
  background-color:var(--glass);border-color:var(--inner);box-shadow:var(--lens-edge)
 }
 /* Leave the native select hit layer clear; the label paints the control. */
 #sheet .studyChoice select{box-shadow:none}
 @media(hover:hover){
- :is(#main,#sheet) :is(.weekSteps button,.profileAccount,.line,.homeRow,.agendaItem,.gradeDetail,summary):not(:disabled):hover{
+ :is(#main,#sheet) :is(.weekSteps button,button.profileAccount,button.line,button.homeRow,button.agendaItem,button.gradeDetail,summary):not(:disabled):hover{
   background-color:var(--press)
  }
 }

@@ -24,7 +24,6 @@ final class XiaomiWidgetGuide {
         TextView row=ui.label(text,14,focus?ui.blue:ui.ink,focus,Gravity.START|Gravity.CENTER_VERTICAL);
         Glyph.prefix(row,glyph,ui.dp(19),ui.dp(9));
         ui.pad(row,9,8);
-        if(focus)row.setBackground(ui.round(ui.pale(0),13,0));
         ui.place(list,row,3);
     }
     // A system dialog is in a separate window. Reusing the page's glass
