@@ -302,15 +302,30 @@ window.GKStudyUI=(()=>{
  }
  const lifetime=k=>(k==='grade'?60:15)*60*1000
  const studyScope=()=>JSON.stringify([demo,t.id,t.start])
+ let profilePending=false
  function refreshProfile(){
-  if(tab==='me')queueMicrotask(()=>{if(tab==='me')render()})
+  if(tab!=='me'||profilePending)return
+  profilePending=true
+  queueMicrotask(()=>{
+   profilePending=false
+   if(tab!=='me')return
+   // The open account sheet has its own copy of the rendered name and
+   // masked number. Never reopen it over an editor or an auth confirmation.
+   if(modal==='centerAccount')window.GKCenters?.action('centerAccount')
+   render()
+  })
  }
  // Never copy a school record into the saved, user-authored profile.
  function schoolSummary(){
   if(!GKLink.available||!GKLink.canAttach()||scope!==studyScope()||db.campus?.error==='login')return null
   for(const k of ['record','graduation']){
    const s=cache.get(k)
-   if(!fresh(s,lifetime(k))||s.more!==false)continue
+   if(!fresh(s,lifetime(k))){
+    // A foreground layout may run before the suspended expiry timer.
+    if(s&&modal==='centerAccount')removeCached(k)
+    continue
+   }
+   if(s.more!==false)continue
    const read=labels=>{
     const values=new Set(s.rows.filter(r=>labels.includes(r.name)).map(r=>r.value.trim()))
     const [value]=values

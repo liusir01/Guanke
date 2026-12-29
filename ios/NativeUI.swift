@@ -543,25 +543,35 @@ private struct Dashboard: View {
     }
 }
 
-// Keep today's date and teaching week together when a long term needs a line.
+// Keep the date and teaching week together, with a quieter term caption.
 private struct TodayDate:View {
     let home:Entry
     var tablet=false
-    var body:some View {
-        let day=[home["dateLabel"],home["weekLabel"]].filter { !$0.isEmpty }.joined(separator:" · ")
-        let term=home["term"]
-        let full=[day,term].filter { !$0.isEmpty }.joined(separator:" · ")
-        if !full.isEmpty {
-            ViewThatFits(in:.horizontal) {
-                Text(full).fixedSize()
-                VStack(alignment:.leading,spacing:3) {
-                    if !day.isEmpty { Text(day) }
-                    if !term.isEmpty { Text(term) }
-                }.fixedSize(horizontal:false,vertical:true)
-            }
-            .font(tablet ? .body:.subheadline).monospacedDigit().foregroundStyle(.secondary)
-            .accessibilityElement(children:.combine)
+    @ViewBuilder private var day:some View {
+        if !home["dateLabel"].isEmpty {
+            Text(home["dateLabel"]).font(tablet ? .body.weight(.medium):.subheadline.weight(.medium))
         }
+    }
+    @ViewBuilder private var week:some View {
+        if !home["weekLabel"].isEmpty {
+            Text(home["weekLabel"]).font(tablet ? .subheadline.weight(.semibold):.footnote.weight(.semibold))
+                .foregroundStyle(Color.accentColor)
+        }
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:2) {
+            if !home["dateLabel"].isEmpty || !home["weekLabel"].isEmpty {
+                ViewThatFits(in:.horizontal) {
+                    HStack(alignment:.firstTextBaseline,spacing:10) { day; week }
+                    VStack(alignment:.leading,spacing:2) { day; week }
+                }.monospacedDigit()
+            }
+            if !home["term"].isEmpty {
+                Text(home["term"]).font(tablet ? .footnote:.caption).foregroundStyle(.secondary)
+            }
+        }
+        .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
+        .accessibilityElement(children:.combine)
     }
 }
 
@@ -1458,19 +1468,9 @@ private struct ProfileIdentity:View {
     @EnvironmentObject private var app:Campus
     @Environment(\.dynamicTypeSize) private var type
     let account:Entry
-    private var status:[String] {
-        let state=account["status"]
-        let stamp=account["stamp"]
-        let label=state.replacingOccurrences(of:"•••• ",with:"••••\u{00A0}")
-        return [label,stamp.isEmpty || state.contains(stamp) ? "":stamp].filter { !$0.isEmpty }
-    }
-    private var affiliation:String {
-        let text=account["sub"]
-        let parts=text.components(separatedBy:" · ")
-        // Only group a full set of four fields. Missing fields must not be
-        // assigned a different meaning or replaced with invented labels.
-        guard parts.count==4 else {return text}
-        return parts.prefix(2).joined(separator:" · ")+"\n"+parts.suffix(2).joined(separator:" · ")
+    private var hasDetails:Bool {
+        !account["college"].isEmpty || !account["major"].isEmpty ||
+        !account["yearLabel"].isEmpty || !account["classLabel"].isEmpty
     }
     @ViewBuilder private var avatar:some View {
         if account["editAction"].isEmpty {
@@ -1489,45 +1489,59 @@ private struct ProfileIdentity:View {
             .buttonStyle(.plain).accessibilityLabel(account.flag("guest") ? "自定义头像":"编辑个人资料和头像")
         }
     }
-    private var name:some View {
-        Text(account["title"]).font(.title2.bold())
-            .fixedSize(horizontal:false,vertical:true)
-    }
-    @ViewBuilder private var school:some View {
-        if !account["sub"].isEmpty {
-            Text(affiliation).font(.subheadline).foregroundStyle(.secondary).lineSpacing(3)
-                .fixedSize(horizontal:false,vertical:true)
-                .accessibilityLabel(account["sub"])
-        }
-    }
     private var identity:some View {
-        ViewThatFits(in:.horizontal) {
-            if !type.isAccessibilitySize {
-                HStack(spacing:14) {
-                    avatar
-                    VStack(alignment:.leading,spacing:5) { name; school }
-                        .accessibilityElement(children:.combine)
+        let status=account["status"],tail=account["accountTail"],stamp=account["stamp"]
+        let state=Text(status).foregroundStyle(.secondary)
+        let number=Text(tail).monospacedDigit().accessibilityLabel("教务账号，"+tail)
+        return VStack(alignment:.leading,spacing:4) {
+            Text(account["title"]).font(.title2.bold())
+            if !status.isEmpty && !tail.isEmpty {
+                ViewThatFits(in:.horizontal) {
+                    HStack(alignment:.firstTextBaseline,spacing:10) { state; number }
+                    VStack(alignment:.leading,spacing:3) { state; number }
                 }
+            } else if !status.isEmpty { state }
+            else if !tail.isEmpty { number }
+            if !stamp.isEmpty && !status.contains(stamp) {
+                Text(stamp).font(.caption).foregroundStyle(.secondary)
             }
-            // Let a long school or class name wrap across the whole card.
-            VStack(alignment:.leading,spacing:9) {
-                if type.isAccessibilitySize { avatar; name }
-                else { HStack(spacing:14) { avatar; name } }
-                school
+            if !hasDetails && !account["sub"].isEmpty {
+                Text(account["sub"]).foregroundStyle(.secondary)
             }
         }
+        .font(.footnote).fixedSize(horizontal:false,vertical:true)
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .accessibilityElement(children:.combine)
     }
-    @ViewBuilder private var state:some View {
-        if !status.isEmpty {
-            VStack(alignment:.leading,spacing:4) {
-                ForEach(status.indices,id:\.self) { index in
-                    Text(status[index]).font(index==0 ? .footnote.weight(.medium):.caption)
-                        .foregroundStyle(index==0 ? Color.primary:Color.secondary)
-                        .monospacedDigit().fixedSize(horizontal:false,vertical:true)
+    private func detail(_ label:String,_ value:String)->some View {
+        let line=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:2)):
+            AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:12))
+        return line {
+            Text(label).font(.footnote).foregroundStyle(.secondary).layoutPriority(1)
+            Text(value).font(.subheadline).fixedSize(horizontal:false,vertical:true)
+        }
+        .accessibilityElement(children:.combine)
+    }
+    private var details:some View {
+        let year=account["yearLabel"],group=account["classLabel"]
+        return VStack(alignment:.leading,spacing:6) {
+            if !account["college"].isEmpty { detail("学院",account["college"]) }
+            if !account["major"].isEmpty { detail("专业",account["major"]) }
+            if !year.isEmpty && !group.isEmpty {
+                ViewThatFits(in:.horizontal) {
+                    if !type.isAccessibilitySize {
+                        HStack(alignment:.firstTextBaseline,spacing:24) {
+                            detail("年级",year)
+                            detail("班级",group)
+                        }
+                    }
+                    VStack(alignment:.leading,spacing:6) {
+                        detail("年级",year)
+                        detail("班级",group)
+                    }
                 }
-            }
-            .frame(maxWidth:.infinity,alignment:.leading)
-            .accessibilityElement(children:.combine)
+            } else if !year.isEmpty { detail("年级",year) }
+            else if !group.isEmpty { detail("班级",group) }
         }
     }
     @ViewBuilder private var manage:some View {
@@ -1540,18 +1554,25 @@ private struct ProfileIdentity:View {
         }
     }
     var body:some View {
-        VStack(alignment:.leading,spacing:13) {
-            identity
+        VStack(alignment:.leading,spacing:10) {
             ViewThatFits(in:.horizontal) {
-                if !type.isAccessibilitySize { HStack(spacing:14) { state; manage } }
-                VStack(alignment:.leading,spacing:10) { state; manage }
+                if !type.isAccessibilitySize {
+                    HStack(spacing:12) { avatar; identity; manage }
+                }
+                VStack(alignment:.leading,spacing:10) {
+                    if type.isAccessibilitySize { avatar; identity }
+                    else { HStack(spacing:12) { avatar; identity } }
+                    manage
+                }
+            }
+            if hasDetails {
+                Divider()
+                details
             }
         }
         .lineLimit(nil).multilineTextAlignment(.leading)
-        .padding(17).frame(maxWidth:.infinity,alignment:.leading)
-        .background(LinearGradient(colors:[Color.accentColor.opacity(0.10),.clear],
-                                   startPoint:.topLeading,endPoint:.bottomTrailing),
-                    in:RoundedRectangle(cornerRadius:24,style:.continuous))
+        .padding(.horizontal,16).padding(.vertical,14)
+        .frame(maxWidth:.infinity,alignment:.leading)
         .surface(24)
     }
 }

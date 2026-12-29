@@ -598,5 +598,76 @@ test('dashboard idle study requests',async t=>{
    assert.deepEqual(await commands(),[],mode)
   }
  })
+ await t.test('manual results on a local timetable match on both cards only for this session',async()=>{
+  await open('local');await advance(2000)
+  assert.deepEqual(await starts(),[])
+  for(const phase of ['grade','completion']){
+   await tap('study:'+phase)
+   const request=(await starts()).at(-1)
+   assert.equal(request.phase,phase)
+   assert.equal(request.interactive,true)
+   await reply(request)
+   await tap('close')
+  }
+  assert.deepEqual(await values(),['—','3','3.000'])
+  assert.deepEqual((await priorOverview()).values,['3.000','67.5','3 / 144'])
+  assert.equal((await priorOverview()).sub,'本次查询')
+  assert.equal(await preview(),null)
+  assert.equal(await p.evaluate(()=>GKStudyUI.academicContext().grades),null)
+  await tap('tab:school');await advance(1000)
+  assert.equal((await starts()).length,2)
+  await resume()
+  assert.deepEqual((await priorOverview()).values,['—','—','—'])
+  assert.equal(await preview(),null)
+ })
+ const accountDetail=async()=>{
+  await open();await tap('tab:me');await advance(800)
+  const [job]=await starts()
+  assert.equal(job.phase,'record')
+  await reply(job)
+  await tap('centerAccount')
+  const sheet=(await state()).modal
+  assert.match(JSON.stringify(sheet),/测试同学/)
+  assert.match(JSON.stringify(sheet),/•••• 4321/)
+  return sheet
+ }
+ await t.test('an open account sheet expires with the profile, even before a suspended timer fires',async()=>{
+  for(const suspended of [false,true]){
+   const sheet=await accountDetail()
+   if(suspended){
+    await p.evaluate(()=>gkSyncPause())
+    await p.clock.setSystemTime(new Date(await p.evaluate(()=>Date.now()+16*60000)))
+    await p.evaluate(()=>gkSyncResume())
+   }else await p.clock.fastForward(16*60000)
+   const after=await state()
+   assert.equal(after.modal.key,sheet.key)
+   assert.equal(after.modal.back,false)
+   assert.doesNotMatch(JSON.stringify(after),/测试同学|4321|合成学院/)
+   assert.doesNotMatch(await p.evaluate(()=>SHEET.textContent),/测试同学|4321/)
+   assert.equal((await starts()).length,1)
+   await back()
+   assert.equal((await state()).modal,null)
+  }
+ })
+ await t.test('profile expiry leaves a draft or authentication confirmation in place',async()=>{
+  for(const action of ['centerEdit','centerSwitch','centerReauth','syncOff']){
+   await accountDetail()
+   await tap(action)
+   const sheet=(await state()).modal
+   assert.ok(sheet.key.startsWith((action==='syncOff'?'断开教务同步':action)+'|'),sheet.key)
+   if(action==='centerEdit')await p.evaluate(()=>{
+    const field=SHEET.querySelector('input[name=name]')
+    field.value='手填昵称'
+    field.focus()
+   })
+   await p.clock.fastForward(16*60000)
+   assert.equal((await state()).modal.key,sheet.key)
+   if(action==='centerEdit')assert.equal(await p.evaluate(()=>document.activeElement.value),'手填昵称')
+   await back()
+   assert.ok((await state()).modal.key.startsWith('centerAccount|'))
+   assert.doesNotMatch(JSON.stringify(await state()),/测试同学|4321|合成学院/)
+   assert.equal((await starts()).length,1)
+  }
+ })
  assert.deepEqual(unexpected,[])
 })

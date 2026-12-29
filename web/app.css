@@ -237,7 +237,14 @@ p{line-height:1.62}
 .avatarEdit{position:relative;flex:none}
 .avatarEdit>svg{position:absolute;right:-1px;bottom:-2px;color:var(--blue);background:var(--surface);box-shadow:var(--liquid);border-radius:50%;width:20px;height:20px;padding:4px}
 .centerStatus,.emptyTasks{display:flex;gap:6px;align-items:center;color:var(--soft);font-size:.8rem}
-.centerStatus{margin-top:11px;padding-top:11px;border-top:1px solid var(--line)}
+.centerIdentity .profileAccount{flex-wrap:wrap;row-gap:4px}
+.centerIdentity .profileAccount .grow{flex:1 1 7.5em;min-width:0;overflow-wrap:anywhere}
+.centerStatus{flex-wrap:wrap;gap:3px 10px;font-weight:400;font-variant-numeric:tabular-nums;line-height:1.4}
+.centerFacts{display:grid;gap:6px 20px;border-top:1px solid var(--line);margin:10px 0 0;padding:10px 0 0;line-height:1.45;font-size:.85rem}
+.centerFacts>div{display:grid;grid-template-columns:2.4em minmax(0,1fr);gap:8px;align-items:baseline}
+.centerFacts dt{font-size:.79rem;color:var(--soft)}
+.centerFacts dd{margin:0;font-weight:500;overflow-wrap:anywhere}
+@media(min-width:430px){.centerFacts{grid-template-columns:repeat(auto-fit,minmax(min(100%,13em),1fr))}}
 .centerStatus svg,.emptyTasks svg{color:var(--blue)}
 .semesterStats{display:block;width:100%;border-radius:12px}
 .centerProgress,.centerProgress progress,.academicCard progress{display:block;width:100%}

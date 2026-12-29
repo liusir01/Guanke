@@ -84,16 +84,21 @@ test('iOS 手机和平板 · 今日时间轴、焦点卡和时间轴条目保留
   assert.match(lesson,/app\.tap\(item\["action"\]\)/)
 })
 
-test('iOS 个人中心 · 长院系资料与账号状态独立换行，沿用脱敏展示模型',()=>{
+test('iOS 个人中心 · 资料按字段显示，状态和掩码分组，长班名与大字号可换行',()=>{
   const account=section('private struct ProfileIdentity:','private struct SemesterCard:')
-  assert.equal(account.match(/ViewThatFits\(in:\.horizontal\)/g)?.length,2)
-  assert.match(account,/if type\.isAccessibilitySize \{ avatar; name \}/)
-  assert.match(account,/VStack\(alignment:\.leading,spacing:10\) \{ state; manage \}/)
-  for(const key of ['title','sub','status','stamp'])assert.ok(account.includes('account["'+key+'"]'))
-  assert.match(account,/guard parts\.count==4 else \{return text\}/)
-  assert.match(account,/parts\.prefix\(2\)\.joined\(separator:" · "\)\+"\\n"\+parts\.suffix\(2\)/)
-  assert.match(account,/\.accessibilityLabel\(account\["sub"\]\)/)
-  assert.match(account,/replacingOccurrences\(of:"•••• ",with:"••••\\u\{00A0\}"\)/)
+  for(const key of ['title','sub','status','stamp','accountTail','college','major','yearLabel','classLabel']){
+    assert.ok(account.includes('account["'+key+'"]'),key)
+  }
+  assert.doesNotMatch(account,/\.components\(|\.split\(|\.replacingOccurrences\(|joined\(separator:/)
+  assert.match(account,/HStack\(spacing:12\) \{ avatar; identity; manage \}/)
+  assert.match(account,/if type\.isAccessibilitySize \{ avatar; identity \}/)
+  assert.match(account,/!status\.isEmpty && !tail\.isEmpty[\s\S]*?ViewThatFits[\s\S]*?\{ state; number \}[\s\S]*?else if !tail\.isEmpty \{ number \}/)
+  assert.match(account,/if !hasDetails && !account\["sub"\]\.isEmpty/)
+  assert.match(account,/if hasDetails \{\s*Divider\(\)\s*details/)
+  assert.match(account,/if !account\["college"\]\.isEmpty \{ detail\("学院",account\["college"\]\) \}/)
+  assert.match(account,/if !account\["major"\]\.isEmpty \{ detail\("专业",account\["major"\]\) \}/)
+  assert.match(account,/if !year\.isEmpty && !group\.isEmpty[\s\S]*?ViewThatFits[\s\S]*?if !type\.isAccessibilitySize[\s\S]*?HStack\([^\n]*\) \{\s*detail\("年级",year\)\s*detail\("班级",group\)/)
+  assert.match(account,/VStack\([^\n]*\) \{\s*detail\("年级",year\)\s*detail\("班级",group\)[\s\S]*?else if !year\.isEmpty[\s\S]*?else if !group\.isEmpty/)
   assert.match(account,/\.lineLimit\(nil\)/)
   assert.doesNotMatch(account,/\.lineLimit\(\d|\.minimumScaleFactor|\.fixedSize\(horizontal:true|studentId|UserDefaults/)
   assert.match(swift,/ProfileIdentity\(account:profile\.account\)\.privacySensitive\(\)/)

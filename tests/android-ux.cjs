@@ -330,6 +330,28 @@ test('安卓游客课表 · 欢迎、示例、同步中和分栏使用一个明�
  assert.equal((term.match(/"syncMain"/g)||[]).length,1)
 })
 
+test('安卓首页 · 日期、教学周和学期独立排版，手机与平板按实际可用宽度换行',()=>{
+ const home=java('HomePane'),tablet=java('TabletOverview')
+ const calendar=home.slice(home.indexOf('static final class CalendarLine'),home.indexOf('private View heading('))
+ assert.match(home,/new CalendarLine\(ui,false\)/)
+ assert.match(tablet,/new HomePane\.CalendarLine\(ui,true\)/)
+ for(const pane of [home,tablet]){
+  assert.match(pane,/calendar\.bind\(data\)/)
+  assert.doesNotMatch(pane,/(?:combine|join)\(data\.optString\("(?:dateLabel|term|weekLabel)"\)/)
+ }
+ for(const [field,key] of [['date','dateLabel'],['week','weekLabel'],['term','term']])
+  assert.ok(calendar.includes('bind('+field+',data.optString("'+key+'")'))
+ assert.match(calendar,/week=ui\.label\([^\n]*ui\.blue,true/)
+ assert.match(calendar,/week\.setBackground\(/)
+ assert.match(calendar,/term=ui\.label\([^\n]*ui\.muted,false/)
+ assert.match(calendar,/MeasureSpec\.getSize\(ws\)/)
+ assert.match(calendar,/firstWidth\+gap\+lastWidth>room/)
+ assert.match(calendar,/arrange\(day,week,d,w,room\)/)
+ assert.match(calendar,/arrange\(this,term,[^\n]+natural\(term\),room\)/)
+ assert.doesNotMatch(calendar,/setMaxLines|setEllipsize|setSingleLine|removeAllViews|setOnClickListener/)
+ assert.match(home,/greeting\.getMeasuredWidth\(\)\+link\.getMeasuredWidth\(\)\+settings\.getMeasuredWidth\(\)/)
+})
+
 test('安卓首屏 · 仅隐藏整组无数据的占位，学分预留箭头，保留异常同步信息',()=>{
  const home=java('HomePane'),tablet=java('TabletOverview'),school=java('SchoolPane')
  assert.match(home,/boolean compact=hintsOnly\(items\)/)

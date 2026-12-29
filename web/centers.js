@@ -31,19 +31,19 @@ window.GKCenters=(()=>{
   const school=state.linked&&state.editable?GKStudyUI.schoolSummary():null
   const schoolName=safe(school?.name,20)
   const tail=/^•••• [0-9]{4}$/.test(school?.account)?school.account:''
-  const status=tail?[state.status,tail].join(' · '):state.status
+  const status=state.status
   const icon=index(user.icon,badges),tone=index(user.tone,colors)
   const [,glyph,symbol]=badges[icon]
-  const parts=fields.slice(1).map(([key])=>{
-   const text=user[key]||school?.[key]
-   return key==='year'&&/^20\d{2}$/.test(text)?text+'级':text
-  }).filter(Boolean)
+  // Preserve field boundaries even with missing data or a middle dot inside a name.
+  const [college,major,year,classLabel]=fields.slice(1).map(([key])=>user[key]||school?.[key]||'')
+  const yearLabel=/^20\d{2}$/.test(year)?year+'级':year
   const guest=demo
   const action=guest?GKLink.available?'syncNow':'import':'centerAccount'
-  const sub=guest?(GKLink.available?'同步课表与调停课':'导入个人课表'):[...new Set(parts)].join(' · ')||'东莞理工学院'
+  const sub=guest?(GKLink.available?'同步课表与调停课':'导入个人课表'):college||major||yearLabel||classLabel?'':'东莞理工学院'
   const fallback=state.linked&&state.editable?(GKLink.homeReading?.()==='record'?'正在读取学籍…':'我的账号'):'i莞大'
   return {...item(guest?'欢迎使用 i莞大':user.name||schoolName||fallback,action,sub,tone,guest?(GKLink.available?'登录教务':'导入课表'):'管理账号'),
-   rowKey:'profile-account',guest,status,stamp:state.stamp,editAction:guest||state.editable?'centerEdit':'',
+   rowKey:'profile-account',guest,status,stamp:state.stamp,accountTail:tail,
+   college,major,yearLabel,classLabel,editAction:guest||state.editable?'centerEdit':'',
    customAvatar:!!icon||!!tone,glyph,symbol}
  }
  // Profile progress and the read-only historical report share one definition
@@ -95,7 +95,7 @@ window.GKCenters=(()=>{
    steps.push(row('centerSwitch','shuffle','切换账号','另存新账号的课表',2),
     row('syncOff','lock-keyhole','退出教务账号','退出学校登录，保留本机课表',4,'','danger'))
   }
-  show('教务账号','<h3>'+E(a.title)+'</h3><p class="muted">'+E([a.sub,a.status,a.stamp].filter(Boolean).join(' · '))+'</p>'+
+  show('教务账号','<h3>'+E(a.title)+'</h3><p class="muted">'+E([a.status,a.accountTail].filter(Boolean).join('　'))+'</p>'+
    (steps.length?group(steps.join('')):'')+'<p class="hint">账号尾号和学籍资料仅在当前会话中显示。</p>','centerAccount')
  }
  function edit(){
@@ -280,14 +280,20 @@ window.GKCenters=(()=>{
   const preview=GKStudyUI.dashboardSnapshot?.(live||GKStudyUI.homeSnapshot?.()||{})
   const oldGrade=context.grades==null&&preview?.previousGrade
   const oldPlan=context.progress==null&&preview?.previousPlan
-  const {gpa,weighted}=oldGrade?preview:model
-  const earned=oldGrade?preview.earned:hasScores?model.earned:null
-  const required=oldPlan?preview.required:model.required
+  // A local-only timetable can still have an explicit, complete school
+  // query in this session. Share its summary with Home, never its raw rows.
+  const local=!!preview&&!demo&&!broken&&GKLink.available&&GKLink.canAttach()&&!GKLink.entry(t.id)?.courseAt&&db.campus?.error!=='login'
+  const manualGrade=local&&[preview?.earned,preview?.gpa,preview?.weighted].some(Number.isFinite)
+  const manualPlan=local&&Number.isFinite(preview?.required)
+  const useSummary=oldGrade||manualGrade
+  const {gpa,weighted}=useSummary?preview:model
+  const earned=useSummary?preview.earned:hasScores?model.earned:null
+  const required=oldPlan||manualPlan?preview.required:model.required
   const ratio=required>0&&earned!=null?Math.min(1,earned/required):null
   const credit=earned==null&&required==null?'—':[fmt(earned),fmt(required)].join(' / ')
   const previous=oldGrade||oldPlan
-  const hint=previous?(pending?'上次结果 · 正在刷新':'上次结果'):pending||(hasScores?'按通过成绩统计学分':context.grades?'暂无已发布成绩':demo?'登录教务后查看':context.progress?'查询课程成绩后显示':'查询成绩和学业进度后显示')
-  const partial=oldGrade?preview.creditPartial:model.partial
+  const hint=previous?(pending?'上次结果 · 正在刷新':'上次结果'):manualGrade||manualPlan?'本次查询':pending||(hasScores?'按通过成绩统计学分':context.grades?'暂无已发布成绩':demo?'登录教务后查看':context.progress?'查询课程成绩后显示':'查询成绩和学业进度后显示')
+  const partial=useSummary?preview.creditPartial:model.partial
   // The overview already reports the last grade read. Keep actual events
   // and notices, without adding a second shortcut for that read status.
   const tasks=model.items.filter(x=>x.action!=='academic:analysis')
@@ -394,12 +400,17 @@ window.GKCenters=(()=>{
   const pick=key=>model.rows.find(x=>x.rowKey==='profile-'+key)
   const image=a.customAvatar?'<span class="profileIcon c'+a.tone+'">'+I(a.glyph,26)+'</span>':'<img width="49" height="49" alt="" src="icon-192.png">'
   const avatar=a.editAction?btn(a.editAction,image+I('pencil',13),'avatarEdit',a.guest?'编辑头像':'编辑个人资料'):image
-  const accountRow=avatar+btn(a.action,'<span class="grow"><b>'+E(a.title)+'</b><small>'+E(a.sub)+'</small></span><span class="profileLink">'+E(a.value)+I('chevron-right',14)+'</span>','profileAccount')
+  const info=[['学院',a.college],['专业',a.major],['年级',a.yearLabel],['班级',a.classLabel]]
+   .filter(([,v])=>v).map(([label,v])=>'<div><dt>'+label+'</dt><dd>'+E(v)+'</dd></div>').join('')
+  const details=info?'<dl class="centerFacts">'+info+'</dl>':''
+  const status='<span class="centerStatus">'+[a.status,a.accountTail,a.stamp].filter(Boolean).map(v=>'<span>'+E(v)+'</span>').join('')+'</span>'
+  const accountRow=avatar+btn(a.action,'<span class="grow"><b>'+E(a.title)+'</b>'+status+
+   (a.sub?'<small>'+E(a.sub)+'</small>':'')+'</span><span class="profileLink">'+E(a.value)+I('chevron-right',14)+'</span>','profileAccount')
   const semesterRow=btn(s.action,I('calendar-days',19)+'<span class="grow"><b>'+E(s.title)+'</b><small>'+E(s.sub)+'</small></span>'+E(s.value)+I('chevron-down',15),'profileTerm')
   const stats=pick('stats'),report=pick('report')
   const reportCard=stats?'<div class="semesterStats">'+progress(s)+totals(stats)+'</div>':''
   return title(model.title,'')+'<div class="centerPage"><div class="box centerIdentity"><div class="row">'+accountRow+'</div>'+
-   '<div class="centerStatus">'+I('shield-check',16)+E([a.status,a.stamp].filter(Boolean).join(' · '))+'</div></div>'+
+   details+'</div>'+
    '<div class="box profileCard">'+semesterRow+reportCard+'</div><div class="centerQuick">'+quick(pick('tools'))+
    (report?group(link(report)):'')+'</div><div class="columns">'+['settings','links'].map(key=>{
     const g=pick(key)

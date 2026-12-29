@@ -17,7 +17,8 @@ final class TabletOverview extends CenterViews {
     final LinearLayout header,summary,timeline;
     private final boolean compact,shortPane;
     private final int spacing;
-    private final TextView greeting,date,sync,source,headline,stamp,timelineTitle;
+    private final TextView greeting,sync,source,headline,stamp,timelineTitle;
+    private final HomePane.CalendarLine calendar;
     private final LinearLayout notice,phase,details,schedule,empty;
     private final FrameLayout hero;
     private final ImageView dial,emptyIcon,emptyArrow;
@@ -39,9 +40,10 @@ final class TabletOverview extends CenterViews {
         spacing=shortPane?11:ui.safeHeight()>=dp(700)?20:14;
         header=ui.column();summary=ui.column();timeline=ui.column();
         LinearLayout line=ui.row(),intro=ui.column();
+        line.setBaselineAligned(false);
         greeting=text("",27,ui.ink,true);
-        date=text("",14,ui.muted,false);
-        ui.place(intro,greeting,0);ui.place(intro,date,5);
+        calendar=new HomePane.CalendarLine(ui,true);
+        ui.place(intro,greeting,0);ui.place(intro,calendar,2);
         line.addView(intro,ui.flex(-2));
         sync=ui.pill("","",false);sync.setMaxWidth(width*2/3);sync.setMinHeight(dp(48));
         ui.addSpace(line,sync,15);
@@ -143,7 +145,7 @@ final class TabletOverview extends CenterViews {
     }
     void refresh(JSONObject data){
         write(greeting,data.optString("greeting"));
-        write(date,combine(data.optString("dateLabel"),combine(data.optString("term"),data.optString("weekLabel"))));
+        calendar.bind(data);
         String syncAction=data.optString("syncAction"),state=data.optString("sync");
         write(sync,state.isEmpty()&&!syncAction.isEmpty()?"同步课表":state);
         action(sync,syncAction);

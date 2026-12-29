@@ -48,15 +48,18 @@ test('手机和平板首页 · 当天出现日程后更新标题、类型和原�
  }
 })
 
-test('个人中心 · 长昵称与院系资料可换行，登录状态和管理按钮按实际字宽排列',()=>{
- const pane=java('ProfilePane'),card=pane.slice(pane.indexOf('private View account('),pane.indexOf('private View term('))
- assert.match(card,/naturalWidth\(school\)>beside/)
- assert.match(card,/if\(fullSchool\)ui\.place\(content,school,8\)/)
- assert.match(card,/identityLines\(sub,available,school\.getPaint\(\)::measureText\)/)
- assert.match(card,/identityLines\(status,available,login\.getPaint\(\)::measureText\)/)
- assert.match(card,/if\(below\)portrait\.bottomMargin/)
- assert.match(card,/accountStack\(available,\s*Math\.max\(naturalWidth\(login\),naturalWidth\(updated\)\),dp\(8\),naturalWidth\(link\)\)/)
- assert.match(card,/detail=stack\?ui\.column\(\):ui\.row\(\)/)
+test('个人中心 · 学籍字段分别展示，长姓名和大字可换行，状态与尾号独立',()=>{
+ const pane=java('ProfilePane'),card=pane.slice(pane.indexOf('private LinearLayout field('),pane.indexOf('private View term('))
+ for(const [label,key] of [['学院','college'],['专业','major'],['年级','yearLabel'],['班级','classLabel']])
+  assert.ok(card.includes('field("'+label+'",display(item,"'+key+'"))'))
+ assert.match(card,/if\(value\.isEmpty\(\)\)return null/)
+ assert.match(card,/if\(box\.getChildCount\(\)==0\)return;/)
+ assert.match(card,/accountStack\(side,titleWidth,dp\(8\),button\)/)
+ assert.match(card,/ui\.roundControl\("user-round",action,caption,20\)[\s\S]*titleWidth>room/)
+ assert.match(card,/if\(below\)ui\.place\(content,copy,8\)/)
+ assert.match(card,/if\(!guest\)schoolFields\(content,item,available\)/)
+ assert.match(card,/tail=display\(item,"accountTail"\)/)
+ assert.doesNotMatch(card,/identityLines|split\(/)
  assert.doesNotMatch(card,/setSingleLine|setMaxLines|setEllipsize|\.substring\(|\.bounded\(/)
 })
 
@@ -67,7 +70,7 @@ test('JVM · 穷举 12 处课间组合，跨节课程、长按和个人中心窄
  try{
   const file=path.join(dir,'BandTest.java')
   const stack=java('ProfilePane').match(/static boolean accountStack\([\s\S]*?\n    \}/)[0]
-  const identity=java('ProfilePane').match(/static String identityLines\([\s\S]*?\n    \}/)[0]
+  const identity=java('ProfilePane').match(/static int firstColumn\([\s\S]*?\n    \}/)[0]
   fs.writeFileSync(file,`package app.guanke.campus;
 public class BandTest {
  ${stack}
@@ -78,16 +81,15 @@ public class BandTest {
    for(int button:new int[]{99,130,163,201})
     ok(accountStack(room,state,8,button)==(state+8+button>room));
   ok(!accountStack(250,0,8,288)&&!accountStack(250,278,8,0));
-  String info="文创学院 · 广播电视学 · 2026级 · 2班";
-  ok(identityLines(info,60,String::length).equals(info));
-  ok(identityLines(info,14,String::length).equals("文创学院 · 广播电视学\\n2026级 · 2班"));
-  ok(identityLines(info,8,String::length).equals("文创学院\\n广播电视学\\n2026级\\n2班"));
-  ok(identityLines("已登录 · •••• 1234",10,String::length).equals("已登录\\n•••• 1234"));
-  for(int available=1;available<=70;available++){
-   String grouped=identityLines(info,available,String::length);
-   ok(grouped.replace("\\n"," · ").equals(info));
-   ok(!grouped.contains("·\\n")&&!grouped.contains("\\n·"));
-  }
+  for(int room=1;room<=924;room++)for(int a:new int[]{0,72,118,142,214,293})
+   for(int b:new int[]{0,84,122,170,249,433}){
+    int width=firstColumn(room,18,a,b);
+    if(a==0||b==0||a+b+18>room)ok(width==0);
+    else{
+     ok(width>=a&&room-width-18>=b);
+     if(Math.max(a,b)<=(room-18)/2)ok(width==(room-18)/2);
+    }
+   }
   for(int days:new int[]{5,7})for(int mask=0;mask<4096;mask++){
    int header=65,line=53,gap=49;
    TimetableBands b=new TimetableBands(days,header,line,gap);

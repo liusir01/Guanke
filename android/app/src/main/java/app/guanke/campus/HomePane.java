@@ -106,27 +106,83 @@ final class HomePane extends LinearLayout {
         if(!key.equals(dayKey)){dayKey=key;replace(day,today(data));}
     }
 
+    // The tablet heading shares space with its actions. Measure the space
+    // actually granted by the parent, not the width of a dashboard column.
+    static final class CalendarLine extends LinearLayout {
+        private final LinearLayout day;
+        private final TextView date,week,term;
+        private final int gap,leading;
+        CalendarLine(NativeUI ui,boolean tablet){
+            super(ui.host);
+            gap=ui.dp(tablet?11:8);leading=ui.dp(2);
+            setGravity(Gravity.START|Gravity.CENTER_VERTICAL);setBaselineAligned(false);
+            day=ui.row();day.setBaselineAligned(false);
+            date=ui.label("",tablet?14:13,ui.ink,true,Gravity.START|Gravity.CENTER_VERTICAL);
+            week=ui.label("",tablet?13:12,ui.blue,true,Gravity.CENTER);
+            week.setBackground(ui.round(NativeUI.alpha(ui.blue,ui.night()?36:21),15,0));
+            ui.pad(week,tablet?9:7,2);
+            term=ui.label("",tablet?14:12.5f,ui.muted,false,Gravity.START|Gravity.CENTER_VERTICAL);
+            term.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+            day.addView(date,ui.lp(-2,-2));day.addView(week,ui.lp(-2,-2));
+            addView(day,ui.lp(-2,-2));addView(term,ui.lp(-2,-2));
+        }
+        private void bind(TextView label,String text){
+            if(!TextUtils.equals(label.getText(),text))label.setText(text);
+            label.setVisibility(text.isEmpty()?GONE:VISIBLE);
+        }
+        void bind(JSONObject data){
+            bind(date,data.optString("dateLabel").trim());
+            bind(week,data.optString("weekLabel").trim());
+            bind(term,data.optString("term").trim());
+            day.setVisibility(date.getVisibility()==GONE&&week.getVisibility()==GONE?GONE:VISIBLE);
+            setVisibility(day.getVisibility()==GONE&&term.getVisibility()==GONE?GONE:VISIBLE);
+        }
+        private int natural(TextView label){
+            if(label.getVisibility()==GONE)return 0;
+            return (int)Math.ceil(label.getPaint().measureText(label.getText().toString()))
+                    +label.getCompoundPaddingLeft()+label.getCompoundPaddingRight();
+        }
+        private void arrange(LinearLayout group,View last,int firstWidth,int lastWidth,int room){
+            boolean both=firstWidth>0&&lastWidth>0;
+            boolean wrap=both&&firstWidth+gap+lastWidth>room;
+            group.setOrientation(wrap?VERTICAL:HORIZONTAL);
+            LayoutParams p=(LayoutParams)last.getLayoutParams();
+            p.setMarginStart(both&&!wrap?gap:0);p.resolveLayoutDirection(group.getLayoutDirection());
+            p.topMargin=wrap?leading:0;
+        }
+        @Override protected void onMeasure(int ws,int hs){
+            int room=MeasureSpec.getMode(ws)==MeasureSpec.UNSPECIFIED?Integer.MAX_VALUE:MeasureSpec.getSize(ws);
+            int d=natural(date),w=natural(week);
+            arrange(day,week,d,w,room);
+            arrange(this,term,d+w+(d>0&&w>0?gap:0),natural(term),room);
+            super.onMeasure(ws,hs);
+        }
+    }
+
     private View heading(JSONObject data){
         LinearLayout box=ui.column(),line=ui.row();
         TextView greeting=text(data.optString("greeting"),narrow?22:24,ui.ink,true);
         line.addView(greeting,ui.flex(-2));
         String sync=data.optString("sync"),action=data.optString("syncAction");
         String icon=data.optBoolean("busy")?"hourglass":"refresh-cw";
+        ImageView settings=ui.roundControl("settings-2","settings","设置",19);
+        boolean inline=false;
         if(!action.isEmpty()){
-            if(!narrow&&!sync.isEmpty()&&sync.length()<=10){
+            if(!sync.isEmpty()){
                 TextView link=ui.pill(sync,action,false);
                 link.setTextSize(13);link.setMinHeight(dp(44));
-                Glyph.prefix(link,icon,dp(16),dp(6));side(line,link,6);
-            }else side(line,ui.roundControl(icon,action,sync.isEmpty()?"同步课表":sync,18),6);
+                Glyph.prefix(link,icon,dp(16),dp(6));
+                greeting.measure(0,0);link.measure(0,0);settings.measure(0,0);
+                inline=greeting.getMeasuredWidth()+link.getMeasuredWidth()+settings.getMeasuredWidth()+dp(6)+dp(7)<=width;
+                if(inline)side(line,link,6);
+            }
+            if(!inline)side(line,ui.roundControl(icon,action,sync.isEmpty()?"同步课表":sync,18),6);
         }
-        side(line,ui.roundControl("settings-2","settings","设置",19),7);
+        side(line,settings,7);
         box.addView(line,ui.lp(-1,-2));
-        String term=join(data.optString("term"),data.optString("weekLabel"));
-        String date=data.optString("dateLabel");
-        String dates=join(date,term);
-        if(!term.isEmpty()&&text("",13,ui.muted,false).getPaint().measureText(dates)>width)dates=date+"\n"+term;
-        if(!dates.isEmpty())ui.place(box,text(dates,13,ui.muted,false),3);
-        if(!sync.isEmpty()&&(narrow||sync.length()>10)){
+        CalendarLine calendar=new CalendarLine(ui,false);
+        calendar.bind(data);ui.place(box,calendar,1);
+        if(!sync.isEmpty()&&!inline){
             TextView state=text(sync,13,ui.blue,true);
             ui.place(box,state,5);
         }
