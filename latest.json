@@ -1,26 +1,26 @@
 {
-  "id": 501340000,
-  "tag_name": "v3.2.5",
+  "id": 501856858,
+  "tag_name": "v3.2.6",
   "draft": false,
   "prerelease": false,
-  "published_at": "2026-12-28T19:08:38Z",
-  "body": "## 本次更新\n\n- 新增整屏壁纸预览和课程配色，点周次即可选周。\n- 优化安卓底栏实时模糊、平板布局和面板高度，返回时保留上一级页面。\n- 精简个人中心，新增全局设置和学期报告。\n- 成绩支持预加载和分类色标，新增绩点试算、学期趋势及学分缺口分析。\n- 改进桌面小组件和应用更新。",
+  "published_at": "2026-12-29T04:20:52Z",
+  "body": "## 本次更新\n\n- 莞课更名为 i莞大，保留原有课表和设置。\n- 学期和查询选项按内容展开，长列表支持搜索。\n- 修复学业对比里院系、年级和专业有时无法选择的问题。\n- 安卓更新底栏、开关和筛选控件，改进桌面组件添加和刷新，新增小米桌面添加指引。\n- 优化调课记录、成绩统计和备份恢复。",
   "assets": [
     {
-      "id": 960345988,
-      "name": "Guanke-3.2.5-android.apk",
+      "id": 962746403,
+      "name": "Guanke-3.2.6-android.apk",
       "state": "uploaded",
-      "size": 1723146,
-      "digest": "sha256:b746c5c77dfc911c5c18b6bfcb674285ceb1d9a6aefa4ac8635bafa1c51e532a",
-      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.5/Guanke-3.2.5-android.apk"
+      "size": 3028872,
+      "digest": "sha256:d9e705bde2a04828b3c6f7eb0442ed8550c8204c438e6f17cfeaa241c7cab030",
+      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.6/Guanke-3.2.6-android.apk"
     },
     {
-      "id": 960372564,
-      "name": "Guanke-3.2.5-ios-unsigned.ipa",
+      "id": 962747066,
+      "name": "Guanke-3.2.6-ios-unsigned.ipa",
       "state": "uploaded",
-      "size": 3512487,
-      "digest": "sha256:a0ae57d7c7ffb612abe99a688f8e19656cca89713427ea38e7e022f330b2ea32",
-      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.5/Guanke-3.2.5-ios-unsigned.ipa"
+      "size": 3561677,
+      "digest": "sha256:cfa6c9fbef6a8b681cc7ab8c40c164b694016c97c1f16ad7bb6e7acad95e87ee",
+      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.6/Guanke-3.2.6-ios-unsigned.ipa"
     }
   ]
 }
