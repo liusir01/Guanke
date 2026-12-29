@@ -75,8 +75,7 @@ final class TabletOverview extends CenterViews {
         hero.addView(dial,corner);
         LinearLayout copy=ui.column();ui.pad(copy,compact?18:24,shortPane?11:spacing+2);
         phase=ui.row();phase.setBaselineAligned(false);
-        badge=text("",14,Color.WHITE,true);ui.pad(badge,12,shortPane?4:6);
-        badge.setBackground(ui.round(0x2effffff,18,0));
+        badge=text("",14,Color.WHITE,true);
         phase.addView(badge,ui.lp(-2,-2));
         countdown=ui.label("",15,Color.WHITE,true,Gravity.END);
         countdown.setFontFeatureSettings("tnum");phase.addView(countdown,ui.flex(-2));
@@ -182,7 +181,7 @@ final class TabletOverview extends CenterViews {
         boolean changed=!TextUtils.equals(countdown.getText(),left);
         write(badge,label);write(countdown,left);
         int usable=width-dp(compact?36:48);
-        boolean wrap=badge.getPaint().measureText(label)+countdown.getPaint().measureText(left)+dp(40)>usable;
+        boolean wrap=badge.getPaint().measureText(label)+countdown.getPaint().measureText(left)+dp(24)>usable;
         if(wrap!=(phase.getOrientation()==LinearLayout.VERTICAL)){
             phase.setOrientation(wrap?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
             countdown.setLayoutParams(wrap?ui.lp(-1,-2):ui.flex(-2));
@@ -305,7 +304,7 @@ final class TabletOverview extends CenterViews {
         final TextView begin=text("",17,ui.ink,true),end=text("",14,ui.muted,false),
                 name=text("",17,ui.ink,true),room=text("",14,ui.muted,false),status=text("",13,ui.muted,true);
         final View before=new View(ui.host),after=new View(ui.host);
-        final GradientDrawable dot=ui.round(Color.TRANSPARENT,6,0),tag=ui.round(Color.TRANSPARENT,15,0);
+        final GradientDrawable dot=ui.round(Color.TRANSPARENT,6,0);
         Slot(){
             row.setBaselineAligned(false);row.setMinimumHeight(dp(shortPane?60:spacing==20?84:74));
             LinearLayout hours=ui.column();hours.setGravity(Gravity.CENTER);
@@ -321,7 +320,6 @@ final class TabletOverview extends CenterViews {
             row.addView(rail,ui.lp(dp(compact?26:39),-1));
             LinearLayout copy=ui.column();ui.pad(copy,0,spacing-4);
             ui.place(copy,name,0);ui.place(copy,room,shortPane?4:6);row.addView(copy,ui.flex(-2));
-            status.setBackground(tag);ui.pad(status,9,5);
             if(compact){p=ui.lp(-2,-2);p.topMargin=dp(7);copy.addView(status,p);}
             else{status.setMaxWidth(width/4);ui.addSpace(row,status,9);}
         }
@@ -332,7 +330,7 @@ final class TabletOverview extends CenterViews {
             int line=NativeUI.alpha(ui.muted,52);
             before.setBackgroundColor(first?Color.TRANSPARENT:line);after.setBackgroundColor(last?Color.TRANSPARENT:line);
             dot.setColor(done?NativeUI.alpha(ui.muted,115):live?ui.tint(1):next?ui.tint(0):ui.tint(item.optInt("color")));
-            tag.setColor(NativeUI.alpha(color,ui.night()?28:17));status.setTextColor(color);
+            status.setTextColor(color);
             if(item.optBoolean("changed")&&!label.contains("调")&&!label.contains("补"))label=combine(label,"变动");
             begin.setTextColor(done?ui.muted:ui.ink);name.setTextColor(done?ui.muted:ui.ink);
             write(begin,display(item,"begin"));write(end,display(item,"end"));write(name,display(item,"name"));

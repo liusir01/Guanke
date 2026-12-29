@@ -90,7 +90,7 @@ final class HomePane extends LinearLayout {
         }
         countdown.setVisibility(remaining.isEmpty()?GONE:VISIBLE);
         if(timeChanged&&statusLine!=null&&phaseBadge!=null){
-            float required=countdown.getPaint().measureText(remaining)+phaseBadge.getPaint().measureText(phaseBadge.getText().toString())+dp(44);
+            float required=countdown.getPaint().measureText(remaining)+phaseBadge.getPaint().measureText(phaseBadge.getText().toString())+dp(24);
             boolean wrap=!remaining.isEmpty()&&required>width-dp(narrow?32:40);
             statusLine.setOrientation(wrap?VERTICAL:HORIZONTAL);
             int limit=width-dp(narrow?32:40);
@@ -119,8 +119,7 @@ final class HomePane extends LinearLayout {
             day=ui.row();day.setBaselineAligned(false);
             date=ui.label("",tablet?14:13,ui.ink,true,Gravity.START|Gravity.CENTER_VERTICAL);
             week=ui.label("",tablet?13:12,ui.blue,true,Gravity.CENTER);
-            week.setBackground(ui.round(NativeUI.alpha(ui.blue,ui.night()?36:21),15,0));
-            ui.pad(week,tablet?9:7,2);
+            week.setFontFeatureSettings("tnum");
             term=ui.label("",tablet?14:12.5f,ui.muted,false,Gravity.START|Gravity.CENTER_VERTICAL);
             term.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
             day.addView(date,ui.lp(-2,-2));day.addView(week,ui.lp(-2,-2));
@@ -225,7 +224,6 @@ final class HomePane extends LinearLayout {
         String label=hero.optString("label");
         if(!label.isEmpty()){
             TextView badge=text(label,13,Color.WHITE,true);
-            badge.setBackground(ui.round(0x2effffff,16,0));ui.pad(badge,10,5);
             phaseBadge=badge;status.addView(badge,ui.lp(-2,-2));
         }
         countdown=ui.label("",14,Color.WHITE,true,Gravity.END|Gravity.CENTER_VERTICAL);
@@ -396,7 +394,6 @@ final class HomePane extends LinearLayout {
         if(data.optBoolean("changed")&&!status.contains("调")&&!status.contains("补"))status=join(status,"变动");
         if(!status.isEmpty()){
             TextView badge=text(status,12,color,true);
-            ui.pad(badge,7,4);badge.setBackground(ui.round(NativeUI.alpha(color,ui.night()?28:17),12,0));
             if(narrow||status.length()>5){
                 LinearLayout.LayoutParams lp=ui.lp(-2,-2);lp.topMargin=dp(5);copy.addView(badge,lp);
             }else side(row,badge,5);

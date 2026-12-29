@@ -221,11 +221,10 @@ final class AgendaPane extends LinearLayout {
         final View dot=new View(ui.host);
         final ImageView edit;
         final GradientDrawable dotStyle=ui.round(Color.TRANSPARENT,4,0);
-        final GradientDrawable tagStyle=ui.round(Color.TRANSPARENT,12,0);
         private String detailAction="",editAction="";
         Item(){
             line.setBaselineAligned(false);
-            dot.setBackground(dotStyle);state.setBackground(tagStyle);
+            dot.setBackground(dotStyle);
             line.setBackground(ui.round(ui.card,21,0));ui.pad(line,10,13);
             LinearLayout time=ui.column();time.setGravity(Gravity.CENTER);
             start.setFontFeatureSettings("tnum");end.setFontFeatureSettings("tnum");
@@ -233,7 +232,7 @@ final class AgendaPane extends LinearLayout {
             line.addView(time,ui.lp(Math.max(dp(53),(int)Math.ceil(start.getPaint().measureText("00:00"))+dp(3)),-2));
             LinearLayout.LayoutParams mark=ui.lp(dp(8),dp(8));mark.leftMargin=dp(6);mark.rightMargin=dp(11);line.addView(dot,mark);
             LinearLayout content=ui.column();content.addView(title,ui.lp(-1,-2));ui.place(content,place,5);
-            line.addView(content,ui.flex(-2));state.setMaxWidth(dp(88));ui.pad(state,7,4);
+            line.addView(content,ui.flex(-2));state.setMaxWidth(dp(88));
             LinearLayout.LayoutParams tag=ui.lp(-2,-2);
             if(compact){tag.topMargin=dp(5);state.setMaxWidth(Integer.MAX_VALUE);content.addView(state,tag);}
             else{tag.leftMargin=dp(6);line.addView(state,tag);}
@@ -250,7 +249,6 @@ final class AgendaPane extends LinearLayout {
             String label=data.optString("value");
             if(data.optBoolean("live")&&data.optInt("signal",-1)<0){label="进行中";color=ui.blue;}
             state.setText(label);state.setTextColor(color);state.setVisibility(label.isEmpty()?GONE:VISIBLE);
-            tagStyle.setColor(NativeUI.alpha(color,ui.night()?24:16));
             detailAction=data.optString("action");editAction=data.optString("editAction");
             edit.setVisibility(editAction.isEmpty()?GONE:VISIBLE);
             if(!editAction.isEmpty())edit.setContentDescription("编辑日程，"+data.optString("title"));

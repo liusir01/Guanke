@@ -45,9 +45,10 @@ internal class CampusNavigation(
             .filter { it.isClickable && it.background is GlassMaterial.Shell }
     }.orEmpty()
     private var controls by mutableStateOf(IntRect.Zero)
-    private var scrolled by mutableStateOf(false)
+    private val fadeDistance = ui.dp(7f).coerceAtLeast(1)
+    private var scrolled by mutableIntStateOf(0)
     private val tracking = ViewTreeObserver.OnScrollChangedListener {
-        scrolled = scroll.scrollY > 0
+        scrolled = scroll.scrollY.coerceIn(0, fadeDistance)
     }
     private val surface = ComposeView(context).apply {
         setContent {
@@ -74,11 +75,12 @@ internal class CampusNavigation(
                         // The text has no lens. A flat fade only appears when
                         // rows scroll underneath it. The separate action group
                         // samples the unmodified rows, just like the tab bar.
-                        if (scrolled && height > 0.dp) {
-                            Box(Modifier.fillMaxWidth().height(height).background(
+                        if (scrolled > 0 && height > 0.dp) {
+                            val edge = backdrop.copy(alpha = scrolled.toFloat() / fadeDistance)
+                            Box(Modifier.fillMaxWidth().height(height + 8.dp).background(
                                 Brush.verticalGradient(
-                                    0f to backdrop, .77f to backdrop.copy(alpha = .985f),
-                                    .91f to backdrop.copy(alpha = .90f), 1f to Color.Transparent
+                                    0f to edge, .82f to edge,
+                                    .89f to edge.copy(alpha = edge.alpha * .93f), 1f to Color.Transparent
                                 )
                             ))
                         }
@@ -119,7 +121,7 @@ internal class CampusNavigation(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         viewTreeObserver.addOnScrollChangedListener(tracking)
-        scrolled = scroll.scrollY > 0
+        scrolled = scroll.scrollY.coerceIn(0, fadeDistance)
     }
 
     override fun onDetachedFromWindow() {

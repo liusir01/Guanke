@@ -17,7 +17,7 @@ test('顶栏 · 只让可滚动内容进入底图，标题与手势保护层独�
  assert.match(header,/AndroidView\(factory = \{ scroll \}[\s\S]*?\.mochiBackdropSource\(glass\)/)
  assert.match(header,/it\.isClickable && it\.background is GlassMaterial\.Shell/)
  assert.match(header,/if \(buttons\.isEmpty\(\)\) Modifier else Modifier\.mochiBackdropSource\(glass\)/)
- assert.match(header,/if \(scrolled && height > 0\.dp\)/)
+ assert.match(header,/if \(scrolled > 0 && height > 0\.dp\)/)
  assert.match(header,/visible\.minOf \{ it\.left \}[\s\S]*?visible\.maxOf \{ it\.right \}/)
  assert.match(header,/if \(area\.width > 0 && area\.height > 0\)[\s\S]*?modifier = size/)
  assert.doesNotMatch(header,/MochiGlassSurface\(\s*modifier = (?:wide|Modifier\.fillMaxWidth)/)
@@ -58,6 +58,11 @@ test('控件 · 主要与次要操作采用 Mochi 原生玻璃，列表复用背
  assert.match(material,/if\s*\(target.getBackground\(\) instanceof Shell \|\| target.getForeground\(\)!=null\)return/)
  assert.match(material,/feedback && flash <= .001f/)
  assert.match(source('ProfilePane'),/GlassMaterial.Shell.embedded\(ui,22\)/)
+ for(const file of ['HomePane','TabletOverview','AgendaPane']) {
+  assert.doesNotMatch(source(file),/\b(?:week|badge|state|status)\.setBackground\(/)
+ }
+ assert.doesNotMatch(ui,/status\.setBackground\(round\(pale\(0\),16,0\)\)/)
+ assert.match(source('Panels'),/TextView courseBadge[\s\S]*?label\.setBackground/)
 })
 
 test('学业对比 · 选择行直接改院系年级专业，不重复展示一排改选按钮',()=>{
