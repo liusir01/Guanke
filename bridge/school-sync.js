@@ -591,6 +591,9 @@ function notice(doc,kind){
 }
 function academicCard(doc,mem){
  const keys=new Set(['学院','所属院系','所在院系','院系','专业','专业名称','班级','所在班级','层次','培养层次','学制','校区','年级','学籍状态','在校状态','入学日期'])
+ // The read-only student card is the only source of display identity. Never
+ // inspect login fields or retain a full identifier in a message or snapshot.
+ if(options.phase==='record'){keys.add('姓名');keys.add('学号')}
  const found=new Map()
  let recognized=false
  for(const labelCell of find(doc,'.layui-form-item label.layui-form-label')){
@@ -601,11 +604,20 @@ function academicCard(doc,mem){
   if(!block?.matches('.layui-input-block')||block.closest('.layui-form-item')!==item)continue
   const inputs=find(block,'input:not([type]),input[type=text],input[type=date]').filter(n=>n.closest('.layui-form-item')===item)
   if(inputs.length!==1)continue
+  let value=clean(inputs[0].value).replace(/\s+/g,' ')
+  const field=name==='学号'?'教务账号':name
+  if(name==='学号'){
+   if(!/^\d{8,13}$/.test(value)||/^1[3-9]\d{9}$/.test(value))continue
+   value='•••• '+value.slice(-4)
+  }else if(name==='姓名'){
+   if(!/^[A-Za-z\u3400-\u9fff· ]{1,20}$/.test(value)||
+      !/[\u3400-\u9fff]|[A-Za-z] +[A-Za-z]/.test(value)||
+      /姓名|学号|账号|身份证|密码|保密|未填|未知|暂无|请选择|未设置/.test(value))continue
+  }
   recognized=true
-  const value=clean(inputs[0].value).replace(/\s+/g,' ')
-  if(!value||/^请选择/.test(value)||value.length>100||/[<>@\u0000-\u001f]|\d{9,}/.test(value))continue
-  if(found.has(name)&&found.get(name)!==value)return invalid
-  found.set(name,value)
+  if(!value||/^请选择/.test(value)||value.length>100||/[<>@\u0000-\u001f]|\d{8,}/.test(value))continue
+  if(found.has(field)&&found.get(field)!==value)return invalid
+  found.set(field,value)
  }
  const rows=Array.from(found,([name,value])=>({name,value}))
  if(!recognized)return wait

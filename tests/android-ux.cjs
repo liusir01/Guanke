@@ -228,8 +228,18 @@ test('安卓双中心 · 访客、头像选择、课表计划和空学业概览�
  assert.equal(origin['profile-report'],undefined)
  assert.ok(school['school-overview'].progress<0)
  assert.ok(school['school-overview'].choices.every(item=>item.action&&!/\d/.test(item.value)))
- assert.equal(school['school-tasks'].choices.length,0)
- for(const key of ['school-major','school-common','school-business','profile-tools']){
+ assert.equal(school['school-tasks'],undefined)
+ const shortcuts=[
+  ['课程成绩','study:grade'],['等级考试','study:level'],['教学大纲','outline'],['学业进度','study:completion']
+ ]
+ assert.deepEqual(Array.from(school['school-major'].choices,x=>[x.title,x.action]),shortcuts)
+ assert.equal(school['school-services'].title,'全部服务')
+ assert.equal(school['school-services'].action,'allServices')
+ assert.match(school['school-services'].sub,/搜索/)
+ assert.equal(school['school-services'].glyph,'search')
+ assert.equal(c.GKCenters.school().rows.filter(row=>row.action==='allServices').length,1)
+ for(const removed of ['school-plans','school-common','school-business'])assert.equal(school[removed],undefined)
+ for(const key of ['school-major','profile-tools']){
   const actions=(school[key]||origin[key]).choices
   assert.equal(actions.length,4)
   for(const x of actions)assert.ok(x.action&&x.glyph!=='grid-2x2'&&c.GKIcons[x.glyph])
@@ -241,6 +251,10 @@ test('安卓双中心 · 访客、头像选择、课表计划和空学业概览�
  assert.ok(icons.choices.every(x=>c.GKIcons[x.glyph]))
  assert.deepEqual(tones.choices.map(x=>x.tone),[0,1,2,3,4,5])
  c.demo=false;c.db.centerProfiles=[{id:term.id,linked:false,name:'同学甲',icon:2,tone:4}]
+ c.GKAcademics.build=()=>({items:[{title:'测试考试安排',action:'study:exam',glyph:'calendar-days'}]})
+ const active=rows('school')
+ assert.deepEqual(Array.from(active['school-tasks'].choices,x=>[x.title,x.action]),[['测试考试安排','study:exam']])
+ assert.deepEqual(Array.from(active['school-major'].choices,x=>[x.title,x.action]),shortcuts)
  const current=rows('profile')
  assert.equal(current['profile-account'].title,'同学甲')
  assert.equal(current['profile-account'].glyph,icons.choices[2].glyph)
@@ -256,9 +270,20 @@ test('安卓双中心 · 访客、头像选择、课表计划和空学业概览�
 test('安卓学期报告和学业规划 · 原生图表、选项、数值与操作路径',()=>{
  const charts=java('ReportCharts'),profile=java('ProfilePane'),school=java('SchoolPane')
  assert.match(source,/tab\.equals\("school"\)&&SchoolPane\.supports/)
+ assert.match(source,/tab\.equals\("school"\)&&SchoolPane\.replacesSearch\(model\.optJSONArray\("rows"\),model\.optString\("action"\)\)/)
+ assert.match(school,/case "school-major":group\(right,row,true\);break;/)
+ assert.match(school,/case "school-tasks":group\(left,row,false\);break;/)
+ assert.match(school,/ui\.place\(panel,entry\(services\),0\);ui\.place\(right,panel,12\)/)
+ assert.doesNotMatch(school,/暂无可显示的事项|school-plans|school-common|school-business/)
  assert.match(profile,/item\.optBoolean\("customAvatar"\)/)
  assert.match(profile,/ui\.field\(field\.optInt\("id"\),display\(option,"value"\)\)/)
- assert.match(profile,/action\.isEmpty\(\)\?report:action/)
+ const totals=profile.slice(profile.indexOf('private void totals('),profile.indexOf('static View reportSummary('))
+ assert.doesNotMatch(totals,/ui\.tap\(|setOnClickListener|setClickable\(true\)/)
+ assert.match(totals,/cell\.setImportantForAccessibility\(View\.IMPORTANT_FOR_ACCESSIBILITY_YES\)/)
+ assert.match(totals,/cell\.setContentDescription\(join\(key,value\)\)/)
+ assert.match(profile,/case "profile-term":[\s\S]*?ui\.place\(left,term\(row,stats\),12\)[\s\S]*?entry\(report\)[\s\S]*?else if\(!fallback\.isEmpty\(\)\)ui\.place\(left,ui\.pill\("学期报告",fallback,false\)/)
+ assert.match(profile,/case "profile-report":break;/)
+ assert.match(profile,/ui\.tap\(line,item\.optString\("action"\)\)/)
  assert.match(profile,/不代表实际出勤/)
  assert.match(school,/if\(amount>=0&&!Double\.isInfinite\(amount\)\)/)
  assert.match(school,/stack\?ui\.lp\(-1,-2\):ui\.flex\(-2\)/,'绩点和加权均分随文字测高，不能被中间 44dp 分隔线限高')
@@ -294,7 +319,30 @@ test('安卓平板首页保留通栏、双栏滚动和原生控件，手机沿�
  assert.match(report,/scrollable\(panel,barRow,chartWidth\(viewport,widthNeeded,barRow\.getChildCount\(\)\)\)/)
 })
 
-test('安卓 JVM · 长按阴影不超出图层，窄屏和大字自动换列',t=>{
+test('安卓游客课表 · 欢迎、示例、同步中和分栏使用一个明显的入口，日课表保留明细',()=>{
+ const term=java('TermViews')
+ assert.match(source,/if\(!wk\.optBoolean\("demo"\)\|\|cur==null\)\{\s*ImageView sync=roundControl\([\s\S]*?"syncMain"/)
+ assert.match(source,/if\(wk\.optBoolean\("welcome"\)\)\{[\s\S]*?tap\(login,"syncMain"\)[\s\S]*?dismissWelcome/)
+ assert.match(source,/else if\(wk\.optBoolean\("demo"\)&&!TermViews\.sidebarLogin\(wk,split\)\|\|wk\.optBoolean\("problem"\)\|\|wk\.optBoolean\("busy"\)\)/)
+ assert.match(source,/tap\(act,demo\?"syncMain":"syncPanel"\)/)
+ assert.match(source,/if\(wk!=null&&wk\.optBoolean\("daily"\)\)\{\s*LinearLayout rows=column\(\);addRows\(rows,model\.optJSONArray\("rows"\)\)/)
+ assert.match(term,/if\(sidebarLogin\(model,true\)\)centeredAction\(pane,"登录教务","syncMain"[\s\S]*?board\.optJSONArray\("timeline"\)/)
+ assert.equal((term.match(/"syncMain"/g)||[]).length,1)
+})
+
+test('安卓首屏 · 仅隐藏整组无数据的占位，学分预留箭头，保留异常同步信息',()=>{
+ const home=java('HomePane'),tablet=java('TabletOverview'),school=java('SchoolPane')
+ assert.match(home,/boolean compact=hintsOnly\(items\)/)
+ assert.match(home,/if\(!compact\)\{[\s\S]*?value\.setFontFeatureSettings\("tnum"\)/)
+ assert.match(tablet,/boolean hintsOnly=HomePane\.hintsOnly\(values\)/)
+ assert.match(tablet,/write\(value,hintsOnly\?"":amount\)/)
+ assert.match(school,/compact\?query\(credits\):credits\(credits,item\)/)
+ assert.match(school,/count\.getCompoundPaddingLeft\(\)-count\.getCompoundPaddingRight\(\)/)
+ assert.match(school,/p\.topMargin=dp\(4\);block\.addView\(count,p\)/)
+ assert.match(java('CenterViews'),/!"已同步"\.equals\(sync\)/)
+})
+
+test('安卓 JVM · 长按阴影不超出图层，窄屏和大字自动换列，访客登录不重复',t=>{
  const {spawnSync}=require('node:child_process'),os=require('node:os')
  const bin=name=>process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin',name+(process.platform==='win32'?'.exe':'')):name
  const probe=spawnSync(bin('javac'),['-version'],{encoding:'utf8'})
@@ -316,8 +364,64 @@ test('安卓 JVM · 长按阴影不超出图层，窄屏和大字自动换列',t
     ${method('ReportCharts','int barHeight(')}
     ${method('ReportCharts','int load(')}
     ${method('SchoolPane','String spokenValue(')}
+    static class JSONObject {
+        String key,action;
+        java.util.Set<String> flags=new java.util.HashSet<>();
+        boolean optBoolean(String key){return flags.contains(key);}
+        JSONObject(String k,String a){key=k;action=a;}
+        String optString(String k){return "rowKey".equals(k)||"detail".equals(k)?key:action;}
+        boolean isNull(String k){return optString(k)==null;}
+    }
+    static class JSONArray {
+        JSONObject[] rows;
+        JSONArray(JSONObject... rows){this.rows=rows;}
+        int length(){return rows.length;}
+        JSONObject optJSONObject(int i){return rows[i];}
+    }
+    ${method('CenterViews','JSONObject find(')}
+    ${method('CenterViews','String display(')}
+    ${method('SchoolPane','boolean supports(')}
+    ${method('SchoolPane','boolean replacesSearch(')}
+    ${method('SchoolPane','boolean queriesOnly(')}
+    ${method('HomePane','boolean hintsOnly(')}
+    ${method('TermViews','boolean sidebarLogin(')}
     static void check(boolean ok){if(!ok)throw new AssertionError();}
     public static void main(String[] args){
+        JSONObject missing=new JSONObject("查看成绩","—"),blank=new JSONObject("待查",""),zero=new JSONObject("已修","0");
+        check(hintsOnly(new JSONArray(missing,blank)));
+        check(!hintsOnly(null)&&!hintsOnly(new JSONArray()));
+        check(!hintsOnly(new JSONArray(missing,zero)));
+        check(!hintsOnly(new JSONArray(missing,new JSONObject("","—"))));
+        check(!hintsOnly(new JSONArray(missing,null)));
+        JSONArray empty=new JSONArray(missing,missing,new JSONObject("学分","— / —"));
+        check(queriesOnly(empty,"请查询",-1));
+        check(!queriesOnly(empty,"",-1)&&!queriesOnly(empty,"请查询",0));
+        for(String value:new String[]{"0","3.300","0 / 145.5","— / 145.5","45 / —"}){
+            JSONObject actual=new JSONObject("数据",value);
+            check(!queriesOnly(new JSONArray(missing,missing,actual),"上次结果",-1));
+            check(!queriesOnly(new JSONArray(missing,actual,missing),"请查询",-1));
+        }
+        JSONObject overview=new JSONObject("school-overview",null),services=new JSONObject("school-services","allServices");
+        check(replacesSearch(new JSONArray(overview,services),"allServices"));
+        check(!replacesSearch(new JSONArray(overview,services),"settings"));
+        check(!replacesSearch(new JSONArray(overview),"allServices"));
+        check(!replacesSearch(new JSONArray(services),"allServices"));
+        check(!replacesSearch(new JSONArray(overview,new JSONObject("school-services","")),"allServices"));
+        for(int mask=0;mask<64;mask++){
+            boolean visitor=(mask&1)!=0,wide=(mask&2)!=0,daily=(mask&4)!=0;
+            boolean welcome=(mask&8)!=0,problem=(mask&16)!=0,busy=(mask&32)!=0;
+            JSONObject model=new JSONObject("week",null);
+            if(visitor)model.flags.add("demo");
+            if(welcome)model.flags.add("welcome");
+            if(problem)model.flags.add("problem");
+            if(busy)model.flags.add("busy");
+            boolean split=wide&&!daily,side=sidebarLogin(model,split);
+            check(side==(visitor&&split&&!welcome&&!problem&&!busy));
+            if(visitor){
+                boolean banner=welcome||!split||problem||busy;
+                check((side?1:0)+(banner?1:0)==1);
+            }
+        }
         for(float d:new float[]{1,1.5f,2,2.625f,3,4}){
             check(shadowUnit(d,10*d,12*d)==d);
             for(float h:new float[]{.35f*d,d,2*d,4*d,12*d}){

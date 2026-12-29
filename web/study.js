@@ -41,7 +41,19 @@ function validAcademic(kind,d){
  if(!d.rows.length)return d.empty===true&&(!['record','graduation'].includes(kind)||!!d.notice)
  const card=kind==='record'||kind==='graduation'
  const academicLabels=['学院','所属院系','所在院系','院系','专业','专业名称','班级','所在班级','层次','培养层次','学制','校区','年级','学籍状态','在校状态','入学日期']
- return d.rows.every(r=>validFields(r,academicKeys[kind])&&(!card||academicLabels.includes(r.name)))
+ const unique=new Set()
+ return d.rows.every(r=>{
+  if(!validFields(r,academicKeys[kind]))return false
+  if(!card)return true
+  if(kind==='record'&&(r.name==='姓名'||r.name==='教务账号')){
+   if(unique.has(r.name))return false
+   unique.add(r.name)
+   if(r.name==='教务账号')return /^•••• [0-9]{4}$/.test(r.value)
+   return /^[A-Za-z\u3400-\u9fff· ]{1,20}$/.test(r.value)&&/[A-Za-z\u3400-\u9fff]/.test(r.value)&&
+    !/姓名|学号|账号|身份证|密码|保密|未填|未知|暂无|请选择|未设置/.test(r.value)
+  }
+  return academicLabels.includes(r.name)
+ })
 }
 function valid(kind,d){
  if(!kinds.includes(kind)||!d||!isText(d.term)||!d.term||!Array.isArray(d.rows)||d.rows.length>1100)return false

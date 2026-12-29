@@ -50,10 +50,11 @@ final class XiaomiWidgetGuide {
         LinearLayout content=ui.column();
         ui.pad(content,18,19);
         ui.place(content,ui.label("小米桌面添加指引",19,ui.ink,true,Gravity.START),0);
+        ui.place(content,ui.label("没看到确认框？可点「精简重试」重新请求，这次不附带预览。也可以回到桌面手动添加。",14,ui.muted,false,Gravity.START),8);
         ui.place(content,steps(ui),11);
         LinearLayout actions=ui.row();
         actions.setBaselineAligned(false);
-        LinearLayout again=action(ui,"refresh-cw","重新请求",false);
+        LinearLayout again=action(ui,"refresh-cw","精简重试",false);
         LinearLayout desktop=action(ui,"layout-grid","回到桌面",true);
         again.setOnClickListener(v->{retry.run();dialog.dismiss();});
         desktop.setOnClickListener(v->{dialog.dismiss();home.run();});

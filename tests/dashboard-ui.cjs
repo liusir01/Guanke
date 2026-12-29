@@ -24,7 +24,7 @@ async function open(browser,engine,native,modelTerm=schedule){
  })
  const page=await context.newPage()
  page.on('pageerror',e=>unexpected.push(e.message))
- page.setDefaultTimeout(8000)
+ page.setDefaultTimeout(engine==='webkit'?30000:8000)
  await page.addInitScript(({native,ios,at,schedule})=>{
   const key='guanke-local-1'
   if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({current:schedule.id,terms:[schedule]}))
@@ -34,10 +34,11 @@ async function open(browser,engine,native,modelTerm=schedule){
   const sync=raw=>{const cmd=JSON.parse(raw);if(cmd.cmd==='start')requests.push(cmd)}
   const layout=raw=>{window.model=JSON.parse(raw);framesSent++;if(model.fault)throw Error('dashboard bridge fault')}
   const noop=()=>{}
+  const preview=raw=>{window.widgetRows=raw?JSON.parse(raw):[]}
   if(ios)Object.defineProperty(window,'webkit',{value:{messageHandlers:{
-    layout:{postMessage:layout},sync:{postMessage:sync},school:{postMessage:noop},dock:{postMessage:noop}
+    layout:{postMessage:layout},sync:{postMessage:sync},school:{postMessage:noop},dock:{postMessage:noop},widget:{postMessage:preview}
   }}})
-  else window.GuankeDevice={layout,sync,preview:noop,theme:noop,school:noop}
+  else window.GuankeDevice={layout,sync,preview,theme:noop,school:noop}
   window.dispatchHome=args=>window.gkNativeEvent(ios?JSON.stringify(args):args)
   window.complete=(phase,data)=>{
    const req=requests.at(-1)
@@ -144,11 +145,18 @@ async function runNative(page){
  await set('name','拍摄准备');await set('begin','12:00');await set('end','13:00')
  m=await tap('nativeSubmit')
  assert.equal(m.filter,'plans');assert.equal(slot(m).title,'拍摄准备')
+ assert.equal(m.home.hasEvents,true)
+ assert.deepEqual(m.home.timeline.map(x=>[x.name,x.state]),[['合成课堂','active'],['拍摄准备','next'],[schedule.courses[0].name,'later']])
+ assert.equal(m.home.metrics[0].value,'2 节')
+ const widget=()=>page.evaluate(()=>widgetRows.filter(x=>x[0]==='2026-09-07').map(x=>x.slice(1,4)))
+ assert.deepEqual(await widget(),m.home.timeline.map(x=>[x.begin,x.end,x.name]))
  const original=slot(m).editAction
  await tap(original);await set('name','配音准备')
  m=await tap('nativeSubmit')
  assert.equal(slot(m).editAction,original)
  assert.equal(slot(m).title,'配音准备')
+ assert.equal(m.home.timeline[1].name,'配音准备')
+ assert.deepEqual(await widget(),m.home.timeline.map(x=>[x.begin,x.end,x.name]))
  await tap('tab:table');m=await tap('tab:agenda')
  if(!m.home.expanded)m=await tap('homePlans')
  m=await tap('filter:plans')
@@ -158,6 +166,9 @@ async function runNative(page){
  assert.equal(m.modal.title,'确认删除')
  m=await tap(button(m,'remove:delEvent:'))
  assert.equal(slot(m),undefined)
+ assert.equal(m.home.hasEvents,false)
+ assert.deepEqual(m.home.timeline,first.home.timeline)
+ assert.deepEqual(await widget(),m.home.timeline.map(x=>[x.begin,x.end,x.name]))
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('guanke-local-1')).terms[0].events.length),0)
  assert.equal((await back()).home.expanded,false)
  const before=await advance('07T09:49')
@@ -232,12 +243,18 @@ for(const engine of ['chromium','webkit'])test(engine+' · 首页课程、缓存
   if(native){
    const h=await page.evaluate(()=>window.model.home)
    assert.equal(h.metrics[0].value,'0 节')
-   assert.equal(h.emptyAction,'detail:club')
-   await page.evaluate(action=>dispatchHome(['do',action,'']),h.emptyAction)
+   assert.equal(h.hasEvents,true)
+   assert.equal(h.hero.action,'detail:club')
+   assert.equal(h.hero.kind,'活动')
+   assert.deepEqual(h.timeline.map(x=>x.action),[h.hero.action])
+   await page.evaluate(action=>dispatchHome(['do',action,'']),h.timeline[0].action)
    await page.waitForFunction(()=>window.model.modal?.title==='社团例会')
   }else{
-   assert.equal(await page.locator('.homeRow').count(),0)
-   await page.locator('.homePlan').click()
+   assert.equal(await page.locator('.homeRow').count(),1)
+   assert.match(await page.locator('.homeDay').innerText(),/今日时间轴/)
+   assert.match(await page.locator('.homeRow').innerText(),/活动 · 活动中心/)
+   assert.equal(await page.locator('.homeFocus strong').innerText(),event.name)
+   await page.locator('.homeRow').click()
    assert.equal(await page.locator('#subject').innerText(),event.name)
   }
   assert.deepEqual(unexpected,[])

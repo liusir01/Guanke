@@ -66,7 +66,8 @@
  const available=android||ios
  const key='guanke-updates-v1'
  const DAY=86400000
- let task='',message='',latest=null,last=0,userCheck=false,notes=[],seen=''
+ let task='',message='',latest=null,last=0,userCheck=false,notes=[]
+ let queued=false,viewed='',idleTimer=null,schoolOpen=false
  let trouble='',watch=null,id=0,origin='',initialized=false,checkedAtLaunch=false
  const newer=()=>!!latest&&compare(latest.v,version)>0
  const waiting=()=>newer()&&latest.waiting===true
@@ -84,11 +85,10 @@
    else return
    if(latest.hash&&Number.isSafeInteger(x.assetId)&&x.assetId>0)latest.assetId=x.assetId
    if(Array.isArray(s.notes)&&s.notes.length<=8&&s.notes.every(n=>typeof n==='string'&&n.length<=360))notes=releaseNotes(s.notes.join('\n'))
-   if(s.seen===x.v)seen=x.v
    last=s.at;origin=['github','gitee','snapshot'].includes(s.origin)?s.origin:''
   }catch(_){}
  }
- function write(){if(!last||!latest)return;try{localStorage.setItem(key,JSON.stringify({version,at:last,latest,origin,notes,seen}))}catch(_){}}
+ function write(){if(!last||!latest)return;try{localStorage.setItem(key,JSON.stringify({version,at:last,latest,origin,notes}))}catch(_){}}
  function title(){
   if(task==='check')return '正在检查更新'
   if(task==='download')return '正在下载安装包'
@@ -120,10 +120,29 @@
    noteTitle:newer()?'更新日志':'本版更新',check:trouble||waiting()?'重新检查':'立即检查',
    download:android?'下载并安装':'下载未签名 IPA'}
  }
+ // Only a validated response for this launch can queue a prompt. A cached
+ // version can still be inspected manually but never starts a download.
+ function canPrompt(){
+  return queued&&!task&&!trouble&&pending()&&viewed!==latest.v&&!modal&&
+   !schoolOpen&&!document.hidden&&root.GKNative?.canShowUpdate?.()
+ }
+ function idle(){
+  if(!queued||idleTimer!==null||!canPrompt())return
+  // Allow a sheet transition to finish. A new form can open in the meantime.
+  idleTimer=setTimeout(()=>{
+   idleTimer=null
+   if(canPrompt())panel()
+  },360)
+ }
+ function cancelPrompt(){
+  queued=false
+  if(idleTimer!==null)clearTimeout(idleTimer)
+  idleTimer=null
+ }
  function panel(){
+  cancelPrompt()
   const v=view()
-  if(pending())seen=latest.v
-  write()
+  if(pending())viewed=latest.v
   const list=v.changes.length?'<section class="studyExplain"><h3>'+v.noteTitle+'</h3><ul>'+v.changes.map(s=>'<li>'+E(s)+'</li>').join('')+'</ul></section>':''
   const more=v.ready?'<details class="studyExplain"><summary>'+v.size+' · SHA-256</summary><p style="overflow-wrap:anywhere">'+E(latest.hash)+'</p></details>':''
   show('应用更新','<div class="studyTop"><b>'+E(v.title)+'</b><small>当前版本 '+version+'</small><strong>'+(!task&&!trouble&&current()?'✓':'')+'</strong></div>'+
@@ -177,9 +196,9 @@
     latest=candidate;origin=['gitee','snapshot'].includes(response.origin)?response.origin:'github'
     last=Date.now()
     write()
-    if(pending()&&!userCheck&&!modal&&seen!==latest.v){
-     if(notes.length&&root.GKNative?.canShowUpdate?.()){panel();return}
-     toast('发现新版 '+latest.v+'，可在「我的」查看更新日志。')
+    if(pending()&&!userCheck&&viewed!==latest.v&&modal!=='version'){
+     queued=true
+     if(canPrompt()){panel();return}
     }
    }
   }catch(_){
@@ -216,7 +235,12 @@
   }
   if(!available)return false
   switch(code){
-   case 'version':if(!task&&(!last||Date.now()-last>=DAY)&&!trouble)check(true);else panel();return true
+   case 'version':
+    // A manually opened check takes ownership of the existing request.
+    if(task==='check')userCheck=true
+    if(!task&&(!last||Date.now()-last>=DAY)&&!trouble)check(true)
+    else panel()
+    return true
    case 'versionCheck':check(true);return true
    case 'versionDownload':
     if(!task&&pending()){task='download';message='';trouble='';userCheck=true;panel();try{post('download')}catch(_){result({type:'error'})}}
@@ -232,9 +256,10 @@
   initialized=true
   read()
   root.gkRelease=result
+  root.gkUpdateSchool=visible=>{schoolOpen=!!visible;if(!schoolOpen)idle()}
   // One check per cold launch. Opening the panel early consumes the same check.
   // Returning from a browser, reconnecting or leaving the app open never polls.
   setTimeout(()=>check(false),1600)
  }
- root.GKUpdate={available,version,action,summary,view,init}
+ root.GKUpdate={available,version,action,summary,view,init,idle}
 })(globalThis)

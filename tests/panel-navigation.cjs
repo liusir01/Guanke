@@ -91,6 +91,10 @@ for(const engine of ['chromium','webkit'])test(engine+' · nested panels restore
  await open('BACK','tableMenu',false,-1)
  await open('BACK','')
  await open('allServices','nativeServices',false)
+ await open('schoolGroup:common','schoolGroup',true,1)
+ await open('study:exam','study',true,1)
+ await open('BACK','schoolGroup',true,-1)
+ await open('BACK','nativeServices',false,-1)
  await p.evaluate(()=>{
   const e=document.getElementById('allNativeServices')
   e.value='考试';e.dispatchEvent(new Event('input'))

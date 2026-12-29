@@ -201,6 +201,10 @@ final class TermViews {
         LinearLayout.LayoutParams p=params(WRAP_CONTENT,WRAP_CONTENT);p.gravity=Gravity.CENTER_HORIZONTAL;p.topMargin=dp(15);
         parent.addView(control,p);
     }
+    static boolean sidebarLogin(JSONObject model,boolean split){
+        return split&&model.optBoolean("demo")&&!model.optBoolean("welcome")
+                &&!model.optBoolean("problem")&&!model.optBoolean("busy");
+    }
     View dayPane(JSONObject model,JSONObject board){
         ScrollView scroll=new ScrollView(ctx);scroll.setVerticalScrollBarEnabled(false);
         LinearLayout root=ui.column();root.setPadding(dp(1),dp(4),dp(16),dp(16));
@@ -219,6 +223,7 @@ final class TermViews {
             ribbon.addView(day,ui.flex(dp(36)));
         }
         ui.place(pane,ribbon,17);
+        if(sidebarLogin(model,true))centeredAction(pane,"登录教务","syncMain","lock-keyhole",true);
         JSONArray events=board.optJSONArray("timeline");int count=events==null?0:events.length();
         ui.place(pane,label("当日安排  ·  "+count,14,ui.muted,true),19);
         if(count==0)ui.place(pane,label("这一天没有安排",16,ui.ink,false),15);
@@ -258,7 +263,6 @@ final class TermViews {
         graph.addView(label("本周每天的上课节数",16,ui.ink,true));
         ui.place(graph,loadMeter(board.optJSONArray("load"),false,false),12);
         ui.place(root,graph,14);
-        if(model.optBoolean("demo"))centeredAction(root,"登录教务","syncMain","lock-keyhole",true);
         scroll.addView(root);return scroll;
     }
 }

@@ -14,10 +14,26 @@ public final class ScheduleWidget extends AppWidgetProvider {
     private static final String PINNED="app.guanke.campus.PINNED",TICK="app.guanke.campus.WIDGET_CLOCK";
     private static final String RETRY="app.guanke.campus.WIDGET_RETRY";
     private static final int FLAGS=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
-    // Receiver and foreground view run on the main thread. This marker only
-    // suppresses a fallback if a callback beats the launcher's ID list.
+    // The receiver and the foreground view run on the main thread. Use a
+    // distinct callback per attempt, including a late result after a retry.
     private static long pinResponses;
+    private static long pinAttempt;
+    private static java.lang.ref.WeakReference<Runnable> pinObserver;
     static long pinResponses(){return pinResponses;}
+    static long pinAttempt(){return pinAttempt;}
+    static void watch(Runnable observer){pinObserver=new java.lang.ref.WeakReference<>(observer);}
+    static void unwatch(Runnable observer){
+        if(pinObserver!=null&&pinObserver.get()==observer)pinObserver=null;
+    }
+    private static void changed(){
+        Runnable observer=pinObserver==null?null:pinObserver.get();
+        if(observer!=null)observer.run();
+    }
+    private static void pinned(Intent intent){
+        long id=intent.getLongExtra("pinAttempt",0);
+        if(id>0&&id==pinAttempt)pinResponses=id;
+        changed();
+    }
     private static SharedPreferences store(Context c){return c.getSharedPreferences("preview",Context.MODE_PRIVATE);}
     // null means that the launcher could not be queried, not an empty desktop.
     static int[] installed(Context c){
@@ -42,17 +58,24 @@ public final class ScheduleWidget extends AppWidgetProvider {
     enum Pin { SENT, UNSUPPORTED, REJECTED, RESTRICTED, LOCKED, UNAVAILABLE }
     // A capability probe is advisory. Always try the public API once on an
     // explicit foreground tap, even if the previous probe failed on this ROM.
-    static Pin requestPin(Context c){
+    static Pin requestPin(Context c){return requestPin(c,false);}
+    static Pin requestPin(Context c,boolean minimal){
         try{
             AppWidgetManager manager=AppWidgetManager.getInstance(c);
             if(manager==null)return Pin.UNAVAILABLE;
             // The callback does not need mutable extras. Read the authoritative
             // instance IDs from the system, including any added manually.
+            pinAttempt=Math.max(pinAttempt+1,android.os.SystemClock.elapsedRealtime());
             PendingIntent result=PendingIntent.getBroadcast(c,703,new Intent(c,ScheduleWidget.class)
+                    .setData(android.net.Uri.fromParts("widget-pin",Long.toString(pinAttempt),null))
+                    .putExtra("pinAttempt",pinAttempt)
                     .setAction(PINNED),FLAGS);
-            android.os.Bundle extras=new android.os.Bundle();
-            extras.putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW,
-                    new RemoteViews(c.getPackageName(),R.layout.widget_preview));
+            android.os.Bundle extras=null;
+            if(!minimal){
+                extras=new android.os.Bundle();
+                extras.putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW,
+                        new RemoteViews(c.getPackageName(),R.layout.widget_preview));
+            }
             if(manager.requestPinAppWidget(new ComponentName(c,ScheduleWidget.class),extras,result))return Pin.SENT;
             return supported(c)?Pin.REJECTED:Pin.UNSUPPORTED;
         }catch(SecurityException denied){return Pin.RESTRICTED;}
@@ -144,7 +167,7 @@ public final class ScheduleWidget extends AppWidgetProvider {
             Toast.makeText(c,refreshMessage(refresh(c,id,true,true)),Toast.LENGTH_SHORT).show();
             return;
         }
-        if(PINNED.equals(action))pinResponses++;
+        if(PINNED.equals(action))pinned(intent);
         if(RETRY.equals(action)){refresh(c,0,false,false);return;}
         if(PINNED.equals(action)||TICK.equals(action)||Intent.ACTION_BOOT_COMPLETED.equals(action)
                 ||Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)||Intent.ACTION_TIME_CHANGED.equals(action)
@@ -158,6 +181,7 @@ public final class ScheduleWidget extends AppWidgetProvider {
     @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){
         if(ids!=null&&ids.length>0)deliver(c,m,ids,true);
         else refresh(c,0,true,true);
+        changed();
     }
     @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,android.os.Bundle options){
         deliver(c,m,new int[]{id},true);

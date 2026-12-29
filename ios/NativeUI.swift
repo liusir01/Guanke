@@ -543,6 +543,28 @@ private struct Dashboard: View {
     }
 }
 
+// Keep today's date and teaching week together when a long term needs a line.
+private struct TodayDate:View {
+    let home:Entry
+    var tablet=false
+    var body:some View {
+        let day=[home["dateLabel"],home["weekLabel"]].filter { !$0.isEmpty }.joined(separator:" · ")
+        let term=home["term"]
+        let full=[day,term].filter { !$0.isEmpty }.joined(separator:" · ")
+        if !full.isEmpty {
+            ViewThatFits(in:.horizontal) {
+                Text(full).fixedSize()
+                VStack(alignment:.leading,spacing:3) {
+                    if !day.isEmpty { Text(day) }
+                    if !term.isEmpty { Text(term) }
+                }.fixedSize(horizontal:false,vertical:true)
+            }
+            .font(tablet ? .body:.subheadline).monospacedDigit().foregroundStyle(.secondary)
+            .accessibilityElement(children:.combine)
+        }
+    }
+}
+
 // One scroll surface keeps the two columns aligned as a window is resized.
 // Only spacing depends on the viewport; content owns its natural height.
 private struct TabletDashboard:View {
@@ -551,17 +573,12 @@ private struct TabletDashboard:View {
     let home:Entry
     let space:CGSize
     private var gap:CGFloat { min(22,max(15,min(space.width/50,space.height/44))) }
-    private var date:String {
-        [home["dateLabel"],home["term"],home["weekLabel"]].filter { !$0.isEmpty }.joined(separator:" · ")
-    }
     private var header:some View {
         VStack(alignment:.leading,spacing:gap) {
             HStack(alignment:.center,spacing:gap) {
                 VStack(alignment:.leading,spacing:7) {
                     Text(home["greeting"]).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                    if !date.isEmpty {
-                        Text(date).font(.body).monospacedDigit().foregroundStyle(.secondary)
-                    }
+                    TodayDate(home:home,tablet:true)
                 }
                 .fixedSize(horizontal:false,vertical:true)
                 .frame(maxWidth:.infinity,alignment:.leading)
@@ -627,7 +644,7 @@ private struct TabletTimeline:View {
     let gap:CGFloat
     private var heading:some View {
         HStack(spacing:12) {
-            Text("课程时间轴").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text(home.flag("hasEvents") ? "今日时间轴":"课程时间轴").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 .frame(maxWidth:.infinity,alignment:.leading)
             Button { app.tap("homeTable") } label: {
                 HStack(spacing:5) {
@@ -708,7 +725,7 @@ private struct TodayNotice: View {
                                 Text(date).font(.caption).monospacedDigit().foregroundStyle(.secondary).fixedSize()
                             }
                         }
-                        Text(title).lineLimit(tablet ? nil:(large ? 2:1)).truncationMode(.tail)
+                        Text(title).lineLimit(tablet || large ? nil:2).truncationMode(.tail)
                             .fixedSize(horizontal:false,vertical:true)
                             .frame(maxWidth:.infinity,alignment:.leading)
                     }.font(tablet ? .body:.subheadline).foregroundStyle(.primary)
@@ -730,13 +747,13 @@ private struct TodayControls:View {
     var tablet=false
     var body:some View {
         HStack(spacing:tablet ? 12:8) {
-            if !home["syncAction"].isEmpty {
+            if !home["syncAction"].isEmpty && home["syncAction"] != home.group("hero")["action"] {
                 let sync=home["sync"].isEmpty ? "同步":home["sync"]
                 Button { app.tap(home["syncAction"]) } label: {
                     HStack(spacing:5) {
                         if home.flag("busy") { ProgressView().controlSize(.small) }
                         else { Image(systemName:"arrow.triangle.2.circlepath") }
-                        Text(sync).lineLimit(tablet ? nil:2).fixedSize(horizontal:false,vertical:true)
+                        Text(sync).fixedSize(horizontal:false,vertical:true)
                     }.font(tablet ? .body.weight(.medium):.subheadline.weight(.medium)).padding(.horizontal,tablet ? 16:12)
                         .frame(minWidth:44,minHeight:tablet ? 48:44)
                         .interactionContour(Capsule())
@@ -755,10 +772,8 @@ private struct TodaySummary: View {
     let home:Entry
     var tablet=false
     var body:some View {
-        let actions=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)) :
+        let actions=type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)) :
             AnyLayout(HStackLayout(alignment:.center,spacing:8))
-        let term=[home["term"],home["weekLabel"]].filter{ !$0.isEmpty }.joined(separator:" · ")
-        let date=[home["dateLabel"],term].filter{ !$0.isEmpty }.joined(separator:" · ")
         let metrics=home.items("metrics")
         VStack(alignment:.leading,spacing:14) {
             VStack(alignment:.leading,spacing:3) {
@@ -767,15 +782,7 @@ private struct TodaySummary: View {
                         .frame(maxWidth:.infinity,alignment:.leading)
                     TodayControls(home:home,tablet:tablet)
                 }
-                if !date.isEmpty {
-                    ViewThatFits(in:.horizontal) {
-                        Text(date).fixedSize(horizontal:true,vertical:true)
-                        VStack(alignment:.leading,spacing:2) {
-                            Text(home["dateLabel"])
-                            if !term.isEmpty { Text(term) }
-                        }
-                    }.font(.subheadline).foregroundStyle(.secondary)
-                }
+                TodayDate(home:home)
                 let notice=home.group("notice")
                 if notice["action"]=="noticeList", !notice["source"].isEmpty,
                    !notice["title"].trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
@@ -785,10 +792,17 @@ private struct TodaySummary: View {
             let hero=home.group("hero")
             if !hero.empty { TodayFocus(hero:hero) }
             if !metrics.isEmpty {
-                let count=type.isAccessibilitySize || (tablet && type >= .xxxLarge) ? 1:2
-                LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:1),spacing:10),count:count),spacing:10) {
-                    ForEach(metrics.indices,id:\.self) { index in
-                        TodayMetric(metric:metrics[index])
+                // Grid sizes both cells to the taller sibling, even when an
+                // exam name or a progress annotation takes an extra line.
+                let count=type >= .xxLarge ? 1:2
+                Grid(alignment:.topLeading,horizontalSpacing:10,verticalSpacing:10) {
+                    ForEach(0..<((metrics.count+count-1)/count),id:\.self) { row in
+                        GridRow {
+                            TodayMetric(metric:metrics[row*count])
+                            if count==2 && row*count+1<metrics.count {
+                                TodayMetric(metric:metrics[row*count+1])
+                            }
+                        }
                     }
                 }
             }
@@ -811,7 +825,7 @@ private struct TodayFocus: View {
             AnyLayout(HStackLayout(alignment:.center,spacing:8))
         let place=[hero["room"],hero["campus"]].filter { !$0.isEmpty }.joined(separator:" · ")
         let login=hero["state"]=="login"
-        let icon=login ? "building.columns" : "clock"
+        let icon=login ? "building.columns" : hero.flag("event") ? "calendar.badge.clock":"clock"
         return VStack(alignment:.leading,spacing:tablet ? gap-2:10) {
             line {
                 if !hero["label"].isEmpty {
@@ -860,11 +874,6 @@ private struct TodayFocus: View {
             .fixedSize(horizontal:false,vertical:true)
             .padding(tablet ? gap+7:18).padding(.vertical,tablet ? 6:0)
             .frame(maxWidth:.infinity,alignment:.leading)
-            .background(alignment:.bottomTrailing) {
-                Image(systemName:login ? "building.columns":"clock")
-                    .font(.system(size:tablet ? 165:132,weight:.ultraLight)).foregroundStyle(Color.white.opacity(0.11))
-                    .offset(x:24,y:29).accessibilityHidden(true)
-            }
             .background(LinearGradient(colors:[Color(red:0.06,green:0.35,blue:0.76),
                                                Color(red:0.25,green:0.20,blue:0.65)],
                                        startPoint:.topLeading,endPoint:.bottomTrailing))
@@ -883,7 +892,6 @@ private struct TodayFocus: View {
 private struct TodayMetric: View {
     @EnvironmentObject private var app:Campus
     @Environment(\.campusReducedMotion) private var reduced
-    @ScaledMetric(relativeTo:.subheadline) private var diameter:CGFloat=30
     let metric:Entry
     var tabletGap:CGFloat?=nil
     private var symbol:String {
@@ -900,21 +908,26 @@ private struct TodayMetric: View {
         let progress=metric.number("progress")
         let tablet=tabletGap != nil
         let gap=tabletGap ?? 13
-        let iconSize=tablet ? diameter+6:diameter
         let bodyFont:Font=tablet ? .body:.subheadline
         let valueFont:Font=tablet ? (metric["id"]=="exam" ? .title2:.title):.title3
-        return VStack(alignment:.leading,spacing:tablet ? gap*0.45:5) {
-            HStack(spacing:tablet ? 9:6) {
-                Image(systemName:symbol).foregroundStyle(accent).font(bodyFont.weight(.semibold))
-                    .frame(width:iconSize,height:iconSize).background(accent.opacity(0.12),in:Circle())
-                Text(metric["title"]).font(bodyFont.weight(.medium))
+        let value=metric["value"]
+        let empty=(value.isEmpty || value=="—") && !metric["detail"].isEmpty
+        return VStack(alignment:.leading,spacing:tablet ? gap*0.45:6) {
+            HStack(alignment:.firstTextBaseline,spacing:6) {
+                Image(systemName:symbol).foregroundStyle(accent).accessibilityHidden(true)
+                Text(metric["title"]).foregroundStyle(.secondary)
+            }.font(bodyFont.weight(.semibold))
+            if !empty {
+                Text(value).font(valueFont.bold()).monospacedDigit()
+                    .contentTransition(reduced ? .identity:.opacity)
+                    .animation(reduced ? nil:.easeOut(duration:0.17),value:value)
             }
-            Text(metric["value"]).font(valueFont.bold()).monospacedDigit()
-                .contentTransition(reduced ? .identity:.opacity)
-                .animation(reduced ? nil:.easeOut(duration:0.17),value:metric["value"])
-            if !metric["detail"].isEmpty { Text(metric["detail"]).font(tablet ? .subheadline:.caption).foregroundStyle(.secondary) }
+            if !metric["detail"].isEmpty {
+                Text(metric["detail"]).font(empty ? bodyFont.weight(.medium):(tablet ? .subheadline:.caption))
+                    .foregroundStyle(empty ? Color.primary:Color.secondary)
+            }
             if progress>=0 { ProgressView(value:min(1,progress)).tint(accent).controlSize(.small) }
-        }.multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true).padding(gap)
+        }.lineLimit(nil).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true).padding(gap)
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
             .surface(18).cardContour(18).accessibilityElement(children:.combine)
     }
@@ -980,7 +993,7 @@ private struct TodaySchedule: View {
             AnyLayout(HStackLayout(alignment:.center,spacing:10))
         LazyVStack(alignment:.leading,spacing:12) {
             line {
-                Text("课程时间轴").font(.headline).accessibilityAddTraits(.isHeader)
+                Text(home.flag("hasEvents") ? "今日时间轴":"课程时间轴").font(.headline).accessibilityAddTraits(.isHeader)
                     .frame(maxWidth:.infinity,alignment:.leading)
                 Button { app.tap("homeTable") } label: {
                     HStack(spacing:4) {
@@ -1052,8 +1065,14 @@ private struct TodayLesson: View {
                         .padding(.horizontal,7).padding(.vertical,3).background(tint.opacity(0.11),in:Capsule())
                 }
             }
-            Text(item["name"]).font(tablet ? .title3.weight(.semibold):.headline)
-                .foregroundStyle(item["state"]=="ended" ? Color.secondary:Color.primary)
+            HStack(alignment:.firstTextBaseline,spacing:6) {
+                if item.flag("event") {
+                    Image(systemName:"calendar.badge.clock").font(.subheadline).foregroundStyle(tint)
+                        .accessibilityLabel(item["kind"].isEmpty ? "日程":item["kind"])
+                }
+                Text(item["name"]).font(tablet ? .title3.weight(.semibold):.headline)
+                    .foregroundStyle(item["state"]=="ended" ? Color.secondary:Color.primary)
+            }
             if !place.isEmpty { Text(place).font(bodyFont).foregroundStyle(.secondary) }
         }.fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading).multilineTextAlignment(.leading)
             .padding(.vertical,inset).padding(.leading,tablet ? 28:23)
@@ -1223,6 +1242,7 @@ private struct ProfileContent {
     let account:Entry
     let term:Entry
     let stats:[Entry]
+    let report:Entry?
     let groups:[Entry]
     init?(screen:Entry) {
         let rows=screen.items("rows")
@@ -1231,8 +1251,9 @@ private struct ProfileContent {
         self.account=account
         self.term=term
         stats=rows.first(where: { $0["rowKey"]=="profile-stats" })?.items("choices") ?? []
+        report=rows.first { $0["rowKey"]=="profile-report" && !$0["action"].isEmpty }
         groups=rows.compactMap { row -> Entry? in
-            if ["profile-account","profile-term","profile-stats"].contains(row["rowKey"]) {return nil}
+            if ["profile-account","profile-term","profile-stats","profile-report"].contains(row["rowKey"]) {return nil}
             guard row["rowKey"]=="profile-links" else {return row}
             var links=row
             let choices=row.items("choices")
@@ -1289,6 +1310,7 @@ private struct ProfilePage:View {
             VStack(alignment:.leading,spacing:16) {
                 ProfileIdentity(account:profile.account).privacySensitive()
                 SemesterCard(term:profile.term,stats:profile.stats)
+                if let report=profile.report { SemesterReportLink(item:report) }
                 ProfileGroups(rows:Array(groups.prefix(split)))
             }
         } rest: {
@@ -1439,7 +1461,16 @@ private struct ProfileIdentity:View {
     private var status:[String] {
         let state=account["status"]
         let stamp=account["stamp"]
-        return [state,stamp.isEmpty || state.contains(stamp) ? "":stamp].filter { !$0.isEmpty }
+        let label=state.replacingOccurrences(of:"•••• ",with:"••••\u{00A0}")
+        return [label,stamp.isEmpty || state.contains(stamp) ? "":stamp].filter { !$0.isEmpty }
+    }
+    private var affiliation:String {
+        let text=account["sub"]
+        let parts=text.components(separatedBy:" · ")
+        // Only group a full set of four fields. Missing fields must not be
+        // assigned a different meaning or replaced with invented labels.
+        guard parts.count==4 else {return text}
+        return parts.prefix(2).joined(separator:" · ")+"\n"+parts.suffix(2).joined(separator:" · ")
     }
     @ViewBuilder private var avatar:some View {
         if account["editAction"].isEmpty {
@@ -1458,44 +1489,65 @@ private struct ProfileIdentity:View {
             .buttonStyle(.plain).accessibilityLabel(account.flag("guest") ? "自定义头像":"编辑个人资料和头像")
         }
     }
-    var body:some View {
-        let stack=type.isAccessibilitySize
-        let line=stack ? AnyLayout(VStackLayout(alignment:.leading,spacing:10)):
-            AnyLayout(HStackLayout(alignment:.center,spacing:14))
-        VStack(alignment:.leading,spacing:13) {
-            line {
-                avatar
-                VStack(alignment:.leading,spacing:5) {
-                    Text(account["title"]).font(.title2.bold())
-                    if !account["sub"].isEmpty {
-                        Text(account["sub"]).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
+    private var name:some View {
+        Text(account["title"]).font(.title2.bold())
+            .fixedSize(horizontal:false,vertical:true)
+    }
+    @ViewBuilder private var school:some View {
+        if !account["sub"].isEmpty {
+            Text(affiliation).font(.subheadline).foregroundStyle(.secondary).lineSpacing(3)
                 .fixedSize(horizontal:false,vertical:true)
-                .frame(maxWidth:.infinity,alignment:.leading)
-                .accessibilityElement(children:.combine)
+                .accessibilityLabel(account["sub"])
+        }
+    }
+    private var identity:some View {
+        ViewThatFits(in:.horizontal) {
+            if !type.isAccessibilitySize {
+                HStack(spacing:14) {
+                    avatar
+                    VStack(alignment:.leading,spacing:5) { name; school }
+                        .accessibilityElement(children:.combine)
+                }
             }
-            line {
-                if !status.isEmpty {
-                    VStack(alignment:.leading,spacing:4) {
-                        ForEach(status.indices,id:\.self) { index in
-                            Text(status[index]).font(index==0 ? .footnote.weight(.medium):.caption)
-                                .foregroundStyle(index==0 ? Color.primary:Color.secondary)
-                                .monospacedDigit().fixedSize(horizontal:false,vertical:true)
-                        }
-                    }
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                    .accessibilityElement(children:.combine)
-                }
-                if !account["action"].isEmpty {
-                    Button { app.tap(account["action"]) } label: {
-                        Text(account["value"]).font(.subheadline.weight(.semibold))
-                            .fixedSize(horizontal:!stack,vertical:true).frame(minHeight:32)
-                    }
-                    .actionMaterial(prominent:account.flag("guest"))
-                }
+            // Let a long school or class name wrap across the whole card.
+            VStack(alignment:.leading,spacing:9) {
+                if type.isAccessibilitySize { avatar; name }
+                else { HStack(spacing:14) { avatar; name } }
+                school
             }
         }
+    }
+    @ViewBuilder private var state:some View {
+        if !status.isEmpty {
+            VStack(alignment:.leading,spacing:4) {
+                ForEach(status.indices,id:\.self) { index in
+                    Text(status[index]).font(index==0 ? .footnote.weight(.medium):.caption)
+                        .foregroundStyle(index==0 ? Color.primary:Color.secondary)
+                        .monospacedDigit().fixedSize(horizontal:false,vertical:true)
+                }
+            }
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .accessibilityElement(children:.combine)
+        }
+    }
+    @ViewBuilder private var manage:some View {
+        if !account["action"].isEmpty {
+            Button { app.tap(account["action"]) } label: {
+                Text(account["value"]).font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal:false,vertical:true).frame(minHeight:32)
+            }
+            .actionMaterial(prominent:account.flag("guest"))
+        }
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:13) {
+            identity
+            ViewThatFits(in:.horizontal) {
+                if !type.isAccessibilitySize { HStack(spacing:14) { state; manage } }
+                VStack(alignment:.leading,spacing:10) { state; manage }
+            }
+        }
+        .lineLimit(nil).multilineTextAlignment(.leading)
         .padding(17).frame(maxWidth:.infinity,alignment:.leading)
         .background(LinearGradient(colors:[Color.accentColor.opacity(0.10),.clear],
                                    startPoint:.topLeading,endPoint:.bottomTrailing),
@@ -1557,7 +1609,7 @@ private struct SemesterCard:View {
             if !term["week"].isEmpty || !term["remaining"].isEmpty || term.number("progress")>=0 { schedule }
             if !stats.isEmpty {
                 Divider()
-                CenterMetrics(entries:stats,fallback:term["reportAction"])
+                CenterMetrics(entries:stats,interactive:false)
                 if term["rowKey"] != "report-summary" {
                     Text("按课表计划统计，不代表实际出勤。")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
@@ -1572,7 +1624,7 @@ private struct CenterMetrics:View {
     @EnvironmentObject private var app:Campus
     @Environment(\.dynamicTypeSize) private var type
     let entries:[Entry]
-    var fallback:String = ""
+    var interactive=true
     private var count:Int {
         if type.isAccessibilitySize { return 1 }
         if type > .large || entries.count>4 { return min(2,max(1,entries.count)) }
@@ -1583,8 +1635,8 @@ private struct CenterMetrics:View {
         LazyVGrid(columns:columns,spacing:10) {
             ForEach(entries.indices,id:\.self) { index in
                 let metric=entries[index]
-                let key=metric["action"].isEmpty ? fallback:metric["action"]
-                if key.isEmpty { label(metric) }
+                let key=metric["action"]
+                if !interactive || key.isEmpty { label(metric) }
                 else {
                     Button { app.tap(key) } label: { label(metric) }
                         .buttonStyle(.plain).accessibilityHint("查看详情")
@@ -1615,7 +1667,6 @@ private struct ProfileGroups:View {
                 let row=rows[index]
                 switch row["rowKey"] {
                 case "profile-tools": CenterShortcuts(group:row)
-                case "profile-report": SemesterReportLink(item:row)
                 case "profile-settings","profile-links": CenterList(group:row)
                 case "profile-brand":
                     VStack(spacing:4) {
@@ -1781,15 +1832,20 @@ private struct CenterListLine:View {
 
 private struct SchoolContent {
     let overview:Entry
-    let leading:[Entry]
-    let groups:[Entry]
+    let major:Entry
+    let services:Entry?
+    let tasks:Entry?
+    let notices:[Entry]
     init?(screen:Entry) {
         let rows=screen.items("rows")
-        guard let overview=rows.first(where:{ $0["rowKey"]=="school-overview" }) else { return nil }
+        guard let overview=rows.first(where:{ $0["rowKey"]=="school-overview" }),
+              let major=rows.first(where:{ $0["rowKey"]=="school-major" }) else { return nil }
         self.overview=overview
-        let tools=["school-major","school-common","school-business"]
-        groups=rows.filter { tools.contains($0["rowKey"]) }
-        leading=rows.filter { $0["rowKey"] != "school-overview" && !tools.contains($0["rowKey"]) }
+        self.major=major
+        services=rows.first { $0["rowKey"]=="school-services" && !$0["action"].isEmpty }
+        tasks=rows.first { $0["rowKey"]=="school-tasks" && !$0.items("choices").isEmpty }
+        // Preserve recovery and sync warnings supplied outside the school model.
+        notices=rows.filter { !$0["rowKey"].hasPrefix("school-") }
     }
 }
 
@@ -1799,24 +1855,18 @@ private struct SchoolPage:View {
     var body:some View {
         CenterColumns(screen:screen) {
             VStack(alignment:.leading,spacing:14) {
-                if !screen["sub"].isEmpty {
-                    Label(screen["sub"],systemImage:"building.columns").font(.subheadline)
-                        .foregroundStyle(.secondary).padding(.leading,4)
-                }
-                SchoolOverview(data:school.overview).privacySensitive()
-                ForEach(school.leading.indices,id:\.self) { index in
-                    let row=school.leading[index]
-                    switch row["rowKey"] {
-                    case "school-plans": CenterListLine(item:row).surface(19)
-                    case "school-tasks": CenterList(group:row).privacySensitive()
-                    default: ListRows(rows:[row])
-                    }
-                }
+                if !school.notices.isEmpty { ListRows(rows:school.notices) }
+                SchoolOverview(data:school.overview,school:screen["sub"]).privacySensitive()
             }
         } rest: {
-            VStack(alignment:.leading,spacing:19) {
-                ForEach(school.groups.indices,id:\.self) { index in
-                    CenterShortcuts(group:school.groups[index])
+            VStack(alignment:.leading,spacing:14) {
+                CenterShortcuts(group:school.major)
+                if let services=school.services {
+                    CenterListLine(item:services).surface(19)
+                        .accessibilityIdentifier("gk-school-services")
+                }
+                if let tasks=school.tasks {
+                    CenterList(group:tasks).privacySensitive()
                 }
             }
         }
@@ -1828,13 +1878,29 @@ private struct SchoolOverview:View {
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.campusReducedMotion) private var reduced
     let data:Entry
+    let school:String
+    private var heading:some View {
+        let title=Label(data["title"],systemImage:"graduationcap.fill")
+            .font(.headline).accessibilityAddTraits(.isHeader)
+        let subtitle=Text(school).font(.footnote).foregroundStyle(.secondary)
+        return ViewThatFits(in:.horizontal) {
+            HStack(alignment:.firstTextBaseline,spacing:8) {
+                title
+                Spacer(minLength:0)
+                if !school.isEmpty { subtitle }
+            }
+            VStack(alignment:.leading,spacing:5) {
+                title
+                if !school.isEmpty { subtitle }
+            }.fixedSize(horizontal:false,vertical:true)
+        }
+    }
     var body:some View {
         let values=data.items("choices")
-        let layout=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)):
+        let layout=type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)):
             AnyLayout(HStackLayout(alignment:.top,spacing:10))
         VStack(alignment:.leading,spacing:12) {
-            Label(data["title"],systemImage:"graduationcap.fill")
-                .font(.headline).accessibilityAddTraits(.isHeader)
+            heading
             layout {
                 ForEach(values.indices.prefix(2),id:\.self) { index in
                     entry(values[index],credit:false)
@@ -1872,7 +1938,7 @@ private struct SchoolOverview:View {
     }
     private func metric(_ item:Entry,value:String,credit:Bool) -> some View {
         let amount=data.number("progress")
-        let line=credit && !type.isAccessibilitySize
+        let line=credit && type <= .large
         let layout=line ? AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:8)):
             AnyLayout(VStackLayout(alignment:.leading,spacing:4))
         return VStack(alignment:.leading,spacing:9) {
@@ -1888,8 +1954,8 @@ private struct SchoolOverview:View {
                 .fixedSize(horizontal:false,vertical:true)
                 .frame(maxWidth:.infinity,alignment:.leading)
                 Text(value).font(.system(credit ? .headline:.title,design:.rounded,weight:.bold))
-                    .monospacedDigit().lineLimit(type.isAccessibilitySize ? nil:2)
-                    .minimumScaleFactor(0.78).foregroundStyle(credit ? Color.primary:Color.indigo)
+                    .monospacedDigit().lineLimit(nil).fixedSize(horizontal:false,vertical:true)
+                    .foregroundStyle(credit ? Color.primary:Color.indigo)
             }
             if credit && amount>=0 && amount<=1 {
                 ProgressView(value:amount).progressViewStyle(.linear).tint(.teal)
@@ -1969,12 +2035,28 @@ private struct Landing: View {
     }
 }
 
+private extension Entry {
+    func showsWeekStatus(split:Bool)->Bool {
+        (flag("demo") && !split) || flag("busy") || flag("problem")
+    }
+    func showsWeekLogin(split:Bool)->Bool {
+        flag("welcome") || (flag("demo") && showsWeekStatus(split:split))
+    }
+}
+
 private struct ScreenToolbar: ToolbarContent {
     @EnvironmentObject var app: Campus
     let screen: Entry
     var split = false
     var week: Entry { screen.group("week") }
     private var daily: Bool { week.flag("daily") }
+    // The directory row already opens the searchable service catalog.
+    // Keep the toolbar as a fallback for screens without that row.
+    private var hasDirectory:Bool {
+        screen["tab"]=="school" && screen.items("rows").contains {
+            $0["rowKey"]=="school-services" && $0["action"]==screen["action"]
+        }
+    }
     private var perspective: Binding<Bool> {
         Binding(get:{ daily }, set:{ if daily != $0 { app.tap($0 ? "view:day":"view:week") } })
     }
@@ -2002,10 +2084,13 @@ private struct ScreenToolbar: ToolbarContent {
                 }
                 .accessibilityLabel("切换课表视图")
                 .accessibilityValue(daily ? "日课表":"周课表")
-                Button { app.tap("syncMain") } label: {
-                    if week.flag("busy") { ProgressView() }
-                    else { Label("同步",systemImage:"arrow.triangle.2.circlepath") }
-                }.accessibilityLabel(week.flag("busy") ? "查看同步进度":"手动同步课表和调停课")
+                if !week.showsWeekLogin(split:split) {
+                    Button { app.tap("syncMain") } label: {
+                        if week.flag("busy") { ProgressView() }
+                        else if week.flag("demo") { Label("登录教务",systemImage:"person.crop.circle") }
+                        else { Label("同步",systemImage:"arrow.triangle.2.circlepath") }
+                    }.accessibilityLabel(week.flag("busy") ? "查看同步进度":week.flag("demo") ? "登录教务":"手动同步课表和调停课")
+                }
                 Menu {
                     if !split { item("添加安排","calendar.badge.plus","add") }
                     item("查空闲","cup.and.saucer","free")
@@ -2015,7 +2100,7 @@ private struct ScreenToolbar: ToolbarContent {
                 } label: { Label("更多课表操作",systemImage:"slider.horizontal.3").font(.body.weight(.semibold)) }
                     .accessibilityLabel("更多课表操作")
             }
-        } else if !screen["action"].isEmpty {
+        } else if !screen["action"].isEmpty && !hasDirectory {
             ToolbarItem(placement:.navigationBarTrailing) {
                 let key = screen["tab"]
                 let title = screen["actionLabel"].isEmpty ? (key=="school" ? "教务系统":key=="agenda" ? "添加安排":"设置"):screen["actionLabel"]
@@ -2125,7 +2210,7 @@ private struct DayInspector: View {
                             .frame(maxWidth:.infinity,minHeight:34)
                             .background((free.contains(i) ? Color.teal:Color.secondary).opacity(free.contains(i) ? 0.14:0.06),
                                         in:RoundedRectangle(cornerRadius:10))
-                            .accessibilityLabel("第 \(i) 节，"+(free.contains(i) ? "空闲":"有课"))
+                        .accessibilityLabel("第 \(i) 节，"+(free.contains(i) ? "空闲":"已有安排"))
                     }
                 }.animation(reduced ? nil:.easeOut(duration:0.16),value:day)
                 Button { app.tap("study:classroom") } label: {
@@ -2178,7 +2263,7 @@ private struct WeekBanner: View {
                     }.buttonStyle(.plain).foregroundStyle(.secondary).bubble().accessibilityLabel("先看示例")
                 }.fixedSize(horizontal:!stacked,vertical:true)
             }.padding(.leading,14).padding(.trailing,4).padding(.vertical,7).timetablePanel(wallpaper)
-        } else if demo && !split || busy || week.flag("problem") {
+        } else if week.showsWeekStatus(split:split) {
             layout {
                 VStack(alignment:.leading,spacing:4) {
                     Text(busy ? "正在同步" : demo ? "示例课表" : "查看同步状态")
@@ -2245,7 +2330,7 @@ private struct SwipeWeek: View {
             let gap=min(CGFloat(style.int("gap")),thin ? 8:12)
             let cell=(availableWidth-(tall ? 52:39)-3)/CGFloat(columns)
             let width=max(1,cell-gap)
-            for row in board.items("courses") {
+            for row in board.items("courses") where !row.includesEvent {
                 let span=row.periodSpan
                 let text=CourseText(row:row,style:style,span:span,width:width,height:0,
                                     thin:thin,wide:tall,short:week.flag("short"))
@@ -2259,9 +2344,16 @@ private struct SwipeWeek: View {
         let header:CGFloat = tall ? 60:52
         let rowHeight = daily ? 0 : Self.rowHeight(week:week,boards:boards,split:split,tall:tall,
                                                   availableWidth:availableWidth,availableHeight:availableHeight)
-        WeekPages(app:app,week:week,boards:boards,split:split,wide:tall,step:rowHeight,header:header)
+        // Each page keeps its own row coordinates before and after settlement.
+        // Don't charge the other 10 periods (or adjacent weeks) for one event.
+        let plans=boards.map { board in
+            BoardPlan(board:board,style:week.group("style"),width:availableWidth,
+                      step:rowHeight,wide:tall,short:week.flag("short"),daily:daily)
+        }
+        let bodyHeight=plans.indices.contains(1) ? plans[1].height:11*rowHeight
+        WeekPages(app:app,week:week,boards:boards,plans:plans,split:split,wide:tall,step:rowHeight,header:header)
             .frame(maxWidth:.infinity)
-            .frame(height:header+(daily ? 0:11*rowHeight+4))
+            .frame(height:header+(daily ? 0:bodyHeight+4))
     }
 }
 
@@ -2282,6 +2374,7 @@ private struct WeekPages: UIViewControllerRepresentable {
     let app: Campus
     let week: Entry
     let boards: [Entry]
+    let plans: [BoardPlan]
     let split,wide: Bool
     let step,header: CGFloat
     // In week mode the selected weekday is content, not the page's identity.
@@ -2380,7 +2473,8 @@ private final class WeekController: UIViewController, UIScrollViewDelegate {
         guard let model=current,!settling else {return}
         let size=view.bounds.size
         guard size.width>1,size.height>1 else {return}
-        let boards=model.boards.filter{ !$0.empty }
+        let indices=model.boards.indices.filter{ !model.boards[$0].empty }
+        let boards=indices.map{model.boards[$0]}
         let keys=boards.map{model.pageID($0)}
         guard let center=keys.firstIndex(of:model.center) else {return}
         settling=true;generation+=1
@@ -2405,9 +2499,10 @@ private final class WeekController: UIViewController, UIScrollViewDelegate {
             let daily=model.week.flag("daily")
             for (index,board) in boards.enumerated() {
                 let id=keys[index]
-                let body=AnyView(Board(app:model.app,data:board,cards:daily ? [] : board.items("courses"),style:style,times:times,split:model.split,
+                let plan=model.plans[indices[index]]
+                let body=AnyView(Board(app:model.app,data:board,cards:plan.cards,plan:plan,style:style,times:times,split:model.split,
                     daily:daily,short:model.week.flag("short"),wide:model.wide,
-                    width:size.width,step:model.step,head:model.header)
+                    width:size.width,head:model.header)
                     .frame(width:size.width,height:size.height,alignment:.topLeading)
                     .ignoresSafeArea())
                 let host:Host
@@ -2496,6 +2591,7 @@ private final class WeekController: UIViewController, UIScrollViewDelegate {
 }
 
 private extension Entry {
+    var includesEvent:Bool {flag("event") || flag("hasEvent")}
     var hasGridWall:Bool {(1...5).contains(int("wall"))}
     var periodSpan:Int {
         let first=int("first"),last=int("last")
@@ -2616,9 +2712,157 @@ private struct CourseSurface: ViewModifier {
     }
 }
 
+// A clock on an event always describes the user's actual times. Unlike a
+// course it can't be inferred from the lesson numbers on the left.
+private struct EventMetrics {
+    let width:CGFloat
+    let wide:Bool
+    let row:Entry
+    var grouped:Bool {row.int("count")>1}
+    var clockSize:CGFloat {wide ? 12:10}
+    var split:Bool {width-2*inset<clockSize*6.8}
+    var clockHeight:CGFloat {(wide ? 16:13)*(split ? 2:1)}
+    var titleHeight:CGFloat {wide ? 19:15}
+    var inset:CGFloat {width<48 ? 2:5}
+    var lines:Int {
+        if grouped {return 2}
+        let capacity=max(1,Int((width-2*inset)/(wide ? 14:11)))
+        return row["title"].count>capacity ? 2:1
+    }
+    var reserved:CGFloat {clockHeight+(grouped ? 16:0)+10}
+    var minimumHeight:CGFloat {max(44,reserved+titleHeight*CGFloat(lines))}
+}
+
+private struct EventText:View {
+    let row,style:Entry
+    let width,height:CGFloat
+    let wide:Bool
+    private var begin:String {row["begin"].isEmpty ? String(row["time"].prefix(5)):row["begin"]}
+    private var end:String {row["end"].isEmpty ? String(row["time"].suffix(5)):row["end"]}
+    @ViewBuilder private func title(_ lines:Int,grouped:Bool)->some View {
+        let text=row["title"]
+        if grouped,let divider=text.range(of:" · ") {
+            // A long course name must not consume the event's line.
+            VStack(spacing:0) {
+                Text(String(text[..<divider.lowerBound])).lineLimit(lines/2)
+                Text(String(text[divider.upperBound...])).lineLimit(lines-lines/2)
+            }
+        } else {
+            Text(text).lineLimit(lines)
+        }
+    }
+    var body:some View {
+        let metrics=EventMetrics(width:width,wide:wide,row:row)
+        let conflict=row["flag"].contains("冲突")
+        let count=String(row.int("count"))+"项"
+        let color=style.int("past")==1 && row.flag("past") ? Color.secondary:style.courseColor(row)
+        let mark=metrics.grouped && conflict ? Color.red:color
+        let clock=begin+(metrics.split ? "\n":"–")+end
+        let extra=height-metrics.minimumHeight
+        let place=style.int("room")==1 && !row["sub"].isEmpty && extra>=18
+        let titleBudget=height-metrics.reserved-(place ? 16:0)
+        let lines=max(metrics.lines,min(5,Int(titleBudget/metrics.titleHeight)))
+        VStack(alignment:.center,spacing:1) {
+            if metrics.grouped {
+                Text(width>=72 && !row["flag"].isEmpty ? row["flag"]:(conflict ? "! "+count:count))
+                    .font(.system(size:10,weight:.bold)).lineLimit(1).minimumScaleFactor(0.74)
+                    .padding(.horizontal,3).frame(height:14)
+                    .background(mark.opacity(0.18),in:Capsule())
+            }
+            title(lines,grouped:metrics.grouped).font(.system(size:wide ? 14:11,weight:.semibold))
+                .minimumScaleFactor(0.86)
+            if place {
+                Text(row["sub"]).font(.system(size:11)).lineLimit(1).minimumScaleFactor(0.85)
+            }
+            Text(clock).font(.system(size:metrics.clockSize,weight:.medium,design:.rounded))
+                .monospacedDigit().lineLimit(metrics.split ? 2:1).minimumScaleFactor(0.72)
+                .layoutPriority(1)
+        }
+        .multilineTextAlignment(.center).foregroundStyle(.primary)
+        .padding(.horizontal,metrics.inset).padding(.top,6).padding(.bottom,2)
+        .frame(width:width,height:height)
+        .overlay(alignment:.top) {
+            Capsule().fill(mark).frame(width:min(width*0.55,28),height:3).padding(.top,2)
+        }
+        .clipped()
+    }
+}
+
+// Lesson numbers are one-based. A break belongs to its preceding lesson,
+// including 0 before school and 11 after the final bell. Several days may
+// use the same break; they share its height, never a single tap destination.
+private struct BoardPlan {
+    struct Part {
+        let row:Entry
+        let first,last:Int
+        var span:Int {last-first+1}
+        var continuation:Bool {first != row.int("first")}
+    }
+    let cards:[Entry]
+    let pieces:[Part]
+    let gaps:[Entry]
+    let starts,ends,breakHeights:[CGFloat]
+    let height:CGFloat
+    @MainActor init(board:Entry,style:Entry,width:CGFloat,step:CGFloat,wide:Bool,short:Bool,daily:Bool=false) {
+        let columns=max(1,board.int("cols"))
+        let thin = !wide && columns==7
+        let cell=max(1,(width-(wide ? 52:39)-3)/CGFloat(columns))
+        let cardWidth=max(1,cell-min(CGFloat(style.int("gap")),thin ? 8:12))
+        let spacing=CGFloat(style.int("vertical"))
+        let lessons=daily ? []:board.items("courses")
+        let breaks=daily ? []:board.items("gaps").filter {
+            (0...11).contains($0.int("after")) && (1...columns).contains($0.int("day"))
+        }
+        var inserts=[CGFloat](repeating:0,count:12)
+        var occupied=[Set<Int>](repeating:[],count:12)
+        var sizes=[CGFloat](repeating:step,count:12)
+        for row in breaks {
+            let after=row.int("after")
+            let metrics=EventMetrics(width:cardWidth,wide:wide,row:row)
+            inserts[after]=max(inserts[after],metrics.minimumHeight+4)
+            occupied[after].insert(row.int("day"))
+        }
+        var parts:[Part]=[]
+        for row in lessons {
+            let first=row.int("first"),last=row.int("last"),day=row.int("day")
+            guard (1...11).contains(first),last>=first,last<=11,(1...columns).contains(day) else {continue}
+            var start=first
+            // Only cut a spanning card where a break is occupied in its own
+            // column. Both fragments keep the same original bridge action.
+            for lastPart in first...last where lastPart==last || occupied[lastPart].contains(day) {
+                let part=Part(row:row,first:start,last:lastPart)
+                parts.append(part)
+                if row.includesEvent || part.span != row.periodSpan {
+                    let needed:CGFloat
+                    if row.includesEvent {
+                        needed=EventMetrics(width:cardWidth,wide:wide,row:row).minimumHeight
+                    } else {
+                        needed=CourseText(row:row,style:style,span:part.span,width:cardWidth,height:0,
+                                          thin:thin,wide:wide,short:short).minimumHeight
+                    }
+                    let minimum=(needed+spacing)/CGFloat(part.span)
+                    for period in start...lastPart {sizes[period]=max(sizes[period],minimum)}
+                }
+                start=lastPart+1
+            }
+        }
+        var top=[CGFloat](repeating:0,count:12),bottom=top
+        for period in 1...11 {
+            top[period]=bottom[period-1]+inserts[period-1]
+            bottom[period]=top[period]+sizes[period]
+        }
+        cards=lessons;pieces=parts;gaps=breaks
+        starts=top;ends=bottom;breakHeights=inserts;height=bottom[11]+inserts[11]
+    }
+    func period(at y:CGFloat)->Int? {
+        (1...11).first { y>=starts[$0] && y<ends[$0] }
+    }
+}
+
 private struct CalendarGrid: View {
     let data,style:Entry
-    let side,head,cell,step:CGFloat
+    let side,head,cell:CGFloat
+    let plan:BoardPlan
     let split:Bool
     var body:some View {
         let days=data.items("days")
@@ -2631,19 +2875,23 @@ private struct CalendarGrid: View {
                 let rest=value.flag("off") || value["campus"].hasSuffix("假")
                 let hue:Color=rest ? Color.gray.opacity(0.21):today ? Color.blue.opacity(0.14):selected ? Color.blue.opacity(0.045):.clear
                 let start:CGFloat=style.hasGridWall ? head:4
-                let band=CGRect(x:x+0.8,y:start,width:max(1,cell-1.6),height:head+11*step-start)
+                let band=CGRect(x:x+0.8,y:start,width:max(1,cell-1.6),height:head+plan.height-start)
                 context.fill(Path(roundedRect:band,cornerRadius:14),with:.color(hue))
             }
             if style.verticalRules {
                 for i in days.indices.dropFirst() {
                     let x=side+CGFloat(i)*cell
-                    context.fill(Path(CGRect(x:x,y:head,width:0.55,height:11*step)),with:.color(Color.secondary.opacity(style.flag("lines") ? 0.31:0.18)))
+                    context.fill(Path(CGRect(x:x,y:head,width:0.55,height:plan.height)),with:.color(Color.secondary.opacity(style.flag("lines") ? 0.31:0.18)))
                 }
+            }
+            for after in 0...11 where plan.breakHeights[after]>0 {
+                let rect=CGRect(x:side,y:head+plan.ends[after],width:CGFloat(days.count)*cell,height:plan.breakHeights[after])
+                context.fill(Path(rect),with:.color(Color.secondary.opacity(0.065)))
             }
             if style.horizontalRules {
                 for i in 1..<11 {
                     let key=i==4 || i==8
-                    let line=CGRect(x:side,y:head+CGFloat(i)*step,width:CGFloat(days.count)*cell,height:key ? 0.8:0.55)
+                    let line=CGRect(x:side,y:head+plan.starts[i+1],width:CGFloat(days.count)*cell,height:key ? 0.8:0.55)
                     let alpha=style.flag("lines") ? (key ? 0.39:0.26):(key ? 0.23:0.14)
                     context.fill(Path(line),with:.color(Color.secondary.opacity(alpha)))
                 }
@@ -2682,10 +2930,11 @@ private struct Board: View {
     let app: Campus
     let data: Entry
     let cards: [Entry]
+    let plan: BoardPlan
     let style: Entry
     let times: [[String]]
     let split, daily, short, wide: Bool
-    let width, step, head: CGFloat
+    let width, head: CGFloat
     var side: CGFloat { wide ? 52 : 39 }
     var cell: CGFloat { max(1,(width-side-3)/CGFloat(max(1,data.int("cols")))) }
     private func openCell(_ day:Int,_ period:Int) -> Bool {
@@ -2703,13 +2952,15 @@ private struct Board: View {
         let days = data.items("days")
         ZStack(alignment:.topLeading) {
             if !daily {
-                CalendarGrid(data:data,style:style,side:side,head:head,cell:cell,step:step,split:split)
-                    .frame(width:width,height:head+11*step+4)
+                CalendarGrid(data:data,style:style,side:side,head:head,cell:cell,plan:plan,split:split)
+                    .frame(width:width,height:head+plan.height+4)
                     .allowsHitTesting(false).accessibilityHidden(true)
                 EmptySlotPress { point in
-                    addSlot(Int(point.x/cell)+1,Int(point.y/step)+1)
+                    if let period=plan.period(at:point.y) {
+                        addSlot(Int(point.x/cell)+1,period)
+                    }
                 }
-                .frame(width:cell*CGFloat(data.int("cols")),height:step*11)
+                .frame(width:cell*CGFloat(data.int("cols")),height:plan.height)
                 .offset(x:side,y:head)
                 .accessibilityHidden(true)
             }
@@ -2722,13 +2973,30 @@ private struct Board: View {
                 dayLabel(days[i],i+1).offset(x:side+CGFloat(i)*cell)
             }
             if !daily {
-                ForEach(times.indices,id:\.self) { i in
-                    axis(i).offset(y:head+CGFloat(i)*step)
+                Group {
+                    ForEach(times.indices.prefix(11),id:\.self) { i in
+                        axis(i).offset(y:head+plan.starts[i+1])
+                    }
+                    ForEach(0...11,id:\.self) { after in
+                        if plan.breakHeights[after]>0 {
+                            breakLabel(after).offset(y:head+plan.ends[after])
+                        }
+                    }
+                }.gridLabelContrast(style.hasGridWall)
+                ForEach(plan.pieces.indices,id:\.self) { i in
+                    let part=plan.pieces[i]
+                    let top=plan.starts[part.first]
+                    course(part.row,top:top,height:plan.ends[part.last]-top,span:part.span,isGap:false)
+                        .accessibilityHidden(part.continuation)
                 }
-                ForEach(cards.indices,id:\.self) { i in course(cards[i]) }
+                ForEach(plan.gaps.indices,id:\.self) { i in
+                    let row=plan.gaps[i]
+                    let after=row.int("after")
+                    course(row,top:plan.ends[after],height:plan.breakHeights[after],span:1,isGap:true)
+                }
             }
         }
-        .frame(width:width,height:head+(daily ? 0:11*step+4),alignment:.topLeading)
+        .frame(width:width,height:head+(daily ? 0:plan.height+4),alignment:.topLeading)
         .background {
             if !style.hasGridWall {
                 RoundedRectangle(cornerRadius:22,style:.continuous)
@@ -2793,27 +3061,57 @@ private struct Board: View {
         }
         .font(.system(size:wide ? 11:9.3,design:.rounded))
         .foregroundStyle(Color.primary.opacity(style.hasGridWall ? 1:0.66))
-        .gridLabelContrast(style.hasGridWall)
         .monospacedDigit().lineLimit(1).minimumScaleFactor(0.92)
-        .frame(width:side,height:step)
+        .frame(width:side,height:plan.ends[i+1]-plan.starts[i+1])
         .accessibilityElement(children:.combine)
     }
-
-    func course(_ row: Entry) -> some View {
-        let start = row.int("first")
-        let span = row.periodSpan
+    private func breakLabel(_ after:Int)->some View {
+        let text=after==0 ? "课前":after==11 ? "课后":"课间"
+        return Text(text)
+            .font(.system(size:wide ? 12:11,weight:.medium))
+            .foregroundStyle(Color.primary.opacity(style.hasGridWall ? 1:0.7))
+            .frame(width:side,height:plan.breakHeights[after])
+            .accessibilityLabel(after==0 ? "第一节课前":"第 \(after) 节后")
+    }
+    private func description(_ row:Entry,isGap:Bool)->String {
+        let days=data.items("days")
+        let day=row.int("day")-1
+        let weekday=days.indices.contains(day) ? days[day]["title"]:""
+        let event=row.includesEvent || isGap
+        let category=event ? (row["kind"].isEmpty ? "日程":row["kind"]):""
+        let location=row["place"].isEmpty ? row["sub"]:row["place"]
+        let parts=[weekday,category,row["title"],row["time"],location,row["teacher"],row["flag"]]
+        return parts.filter{!$0.isEmpty}.joined(separator:"，")
+    }
+    private func course(_ row:Entry,top:CGFloat,height:CGFloat,span:Int,isGap:Bool) -> some View {
         let thin = !wide && data.int("cols")==7
-        let spacing = CGFloat(style.int("vertical"))
+        let spacing:CGFloat = isGap ? 4:CGFloat(style.int("vertical"))
         let gap = min(CGFloat(style.int("gap")),thin ? 8:12)
-        let w = max(1,cell-gap), h = max(1,step*CGFloat(span)-spacing)
+        let w = max(1,cell-gap), h = max(1,height-spacing)
+        let grouped=row.int("count")>1
+        let event=row.includesEvent || isGap
         return Button { app.tap(row["action"]) } label: {
-            CourseText(row:row,style:style,span:span,width:w,height:h,thin:thin,wide:wide,short:short)
-                .frame(width:w,height:h,alignment:.topLeading)
-                .modifier(CourseSurface(item:row,style:style,thin:thin))
+            Group {
+                if event {
+                    EventText(row:row,style:style,width:w,height:h,wide:wide)
+                } else {
+                    CourseText(row:row,style:style,span:span,width:w,height:h,thin:thin,wide:wide,short:short)
+                }
+            }
+            .frame(width:w,height:h,alignment:.topLeading)
+            .modifier(CourseSurface(item:row,style:style,thin:thin))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel([row["title"],row["flag"],row["time"],row["sub"],row["teacher"]].joined(separator:" "))
-        .offset(x:side+CGFloat(row.int("day")-1)*cell+gap/2,y:head+CGFloat(start-1)*step+spacing/2)
+        .contextMenu {
+            if event && !row["action"].isEmpty {
+                Button {app.tap(row["action"])} label:{
+                    Label(grouped ? "查看同一时段的安排":"查看日程详情",systemImage:"calendar")
+                }
+            }
+        }
+        .accessibilityLabel(description(row,isGap:isGap))
+        .accessibilityHint(grouped ? "展开查看同一时段的各项安排":"查看详情")
+        .offset(x:side+CGFloat(row.int("day")-1)*cell+gap/2,y:head+top+spacing/2)
     }
 }
 
@@ -4049,8 +4347,9 @@ private struct PaperCanvas:View {
                         }
                     }
                 ScrollView {
-                    Board(app:app,data:board,cards:board.items("courses"),style:style,times:times,
-                          split:false,daily:false,short:week.flag("short"),wide:wide,width:width,step:step,head:wide ? 60:52)
+                    Board(app:app,data:board,cards:board.items("courses"),
+                          plan:BoardPlan(board:board,style:style,width:width,step:step,wide:wide,short:week.flag("short")),
+                          style:style,times:times,split:false,daily:false,short:week.flag("short"),wide:wide,width:width,head:wide ? 60:52)
                         .allowsHitTesting(false).accessibilityHidden(true)
                         .frame(maxWidth:.infinity)
                 }
@@ -4080,6 +4379,10 @@ private struct StylePreview: View {
         let spacing=CGFloat(style.int("vertical"))
         var height:CGFloat=0
         for item in items {
+            if item.includesEvent {
+                height=max(height,EventMetrics(width:40,wide:wide,row:item).minimumHeight)
+                continue
+            }
             let span=item.periodSpan
             let text=CourseText(row:item,style:style,span:span,width:40,height:0,
                                 thin:false,wide:wide,short:compact)
@@ -4104,8 +4407,10 @@ private struct StylePreview: View {
                 ForEach(items.indices,id:\.self) { index in
                     let c=items[index]
                     VStack(spacing:y) {
-                        CourseText(row:c,style:style,span:c.periodSpan,width:w,height:h,thin:false,wide:wide,short:compact)
-                            .modifier(CourseSurface(item:c,style:style,thin:false))
+                        Group {
+                            if c.includesEvent { EventText(row:c,style:style,width:w,height:h,wide:wide) }
+                            else { CourseText(row:c,style:style,span:c.periodSpan,width:w,height:h,thin:false,wide:wide,short:compact) }
+                        }.modifier(CourseSurface(item:c,style:style,thin:false))
                         RoundedRectangle(cornerRadius:4).fill(style.courseColor(c).opacity(0.19*style.courseOpacity))
                             .frame(width:w,height:9)
                     }

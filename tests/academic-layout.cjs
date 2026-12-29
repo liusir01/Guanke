@@ -99,7 +99,14 @@ async function exercise(engine){
   check(week,'extra','10:30 – 12:05','补课')
   check(week,'move','10:30 – 12:05','调课')
   assert.match(check(other,'clash','10:30 – 12:05','2 项冲突').action,/^overlaps:/)
-  check(other,'busy','10:30 – 12:05','冲突')
+  const combined=check(other,'busy','10:30 – 12:05','2 项冲突')
+  assert.equal(combined.hasEvent,true);assert.equal(combined.count,2)
+  assert.match(combined.title,/课程busy.*时间重叠/)
+  assert.match(combined.action,/^overlaps:/)
+  await tap(combined.action)
+  const detailKeys=await page.evaluate(()=>[...SHEET.querySelectorAll('[data-a]')].map(el=>el.getAttribute('data-a')))
+  assert.ok(detailKeys.includes('detail:event')&&detailKeys.includes('detail:busy_3'))
+  await tap('close')
   for (const [id,sub,full] of [
    ['oldTown','7A302','莞城校区 7A-302'],
    ['suffix','6B203','6B-203（松山湖校区）'],

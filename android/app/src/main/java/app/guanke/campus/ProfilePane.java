@@ -21,20 +21,26 @@ final class ProfilePane extends CenterViews {
     void populate(LinearLayout page,JSONArray rows){
         LinearLayout[] lanes=sections(page);
         LinearLayout left=lanes[0],right=lanes[1];
-        JSONObject stats=find(rows,"profile-stats"),brand=find(rows,"profile-brand");
+        JSONObject stats=find(rows,"profile-stats"),brand=find(rows,"profile-brand"),report=find(rows,"profile-report");
         for(int i=0;i<rows.length();i++){
             JSONObject row=rows.optJSONObject(i);if(row==null)continue;
             switch(row.optString("rowKey")){
                 case "profile-account":ui.place(left,account(row),6);break;
-                case "profile-term":ui.place(left,term(row,stats),12);break;
-                case "profile-stats":case "profile-brand":break;
-                case "profile-tools":group(left,row,true);break;
-                case "profile-report":{
-                    LinearLayout panel=card();
-                    panel.setBackground(gradient(new int[]{0xffe0ecff,0xfff5f1ff},
-                            new int[]{0xff233d5a,0xff343050},18));
-                    ui.place(panel,entry(row),0);ui.place(left,panel,11);break;
+                case "profile-term":{
+                    ui.place(left,term(row,stats),12);
+                    // Keep one named report action next to the figures. Older
+                    // snapshots may have the term link without a report row.
+                    String fallback=display(row,"reportAction");
+                    if(!display(report,"action").isEmpty()){
+                        LinearLayout panel=card();
+                        panel.setBackground(gradient(new int[]{0xffe0ecff,0xfff5f1ff},
+                                new int[]{0xff233d5a,0xff343050},18));
+                        ui.place(panel,entry(report),0);ui.place(left,panel,8);
+                    }else if(!fallback.isEmpty())ui.place(left,ui.pill("学期报告",fallback,false),8);
+                    break;
                 }
+                case "profile-stats":case "profile-brand":case "profile-report":break;
+                case "profile-tools":group(left,row,true);break;
                 case "profile-settings":case "profile-links":group(right,row,false);break;
                 default:fallback(left,row);
             }
@@ -88,6 +94,39 @@ final class ProfilePane extends CenterViews {
         }
         return control;
     }
+    static boolean accountStack(int room,int state,int gap,int link){
+        return state>0&&link>0&&state>room-gap-link;
+    }
+    private static int naturalWidth(TextView text){
+        return (int)Math.ceil(text.getPaint().measureText(text.getText().toString()))
+                +text.getCompoundPaddingLeft()+text.getCompoundPaddingRight();
+    }
+    // Let school, major, year and class stay intact when two lines fit.
+    // At very large font sizes the TextView can still wrap a long field.
+    static String identityLines(String value,int room,java.util.function.ToDoubleFunction<String> measure){
+        if(value.indexOf(" · ")<0||value.indexOf('\n')>=0||measure.applyAsDouble(value)<=room)return value;
+        String[] parts=value.split(" · ",-1);
+        String result="";
+        double best=Double.POSITIVE_INFINITY;
+        for(int cut=1;cut<parts.length;cut++){
+            String first=String.join(" · ",java.util.Arrays.copyOfRange(parts,0,cut));
+            String second=String.join(" · ",java.util.Arrays.copyOfRange(parts,cut,parts.length));
+            double longest=Math.max(measure.applyAsDouble(first),measure.applyAsDouble(second));
+            if(longest<=room&&longest<best){
+                best=longest;result=first+"\n"+second;
+            }
+        }
+        if(!result.isEmpty())return result;
+        // On three or more lines, keep the year next to the class if possible.
+        StringBuilder lines=new StringBuilder();
+        String line=parts[parts.length-1];
+        for(int i=parts.length-2;i>=0;i--){
+            String joined=parts[i]+" · "+line;
+            if(measure.applyAsDouble(joined)<=room)line=joined;
+            else{lines.insert(0,"\n"+line);line=parts[i];}
+        }
+        return line+lines;
+    }
     private View account(JSONObject item){
         boolean guest=item.optBoolean("guest");
         FrameLayout shell=new FrameLayout(ui.host);
@@ -99,27 +138,46 @@ final class ProfilePane extends CenterViews {
         corner.rightMargin=-dp(29);corner.topMargin=-dp(46);shell.addView(emblem,corner);
         LinearLayout content=ui.column();ui.pad(content,16,15);
         String name=display(item,"title"),sub=display(item,"sub"),action=display(item,"action");
-        LinearLayout identity=ui.row();
-        LinearLayout.LayoutParams portrait=ui.lp(dp(59),dp(59));portrait.rightMargin=dp(12);
+        int available=Math.max(1,width-dp(32)),beside=available-dp(71);
+        TextView title=text(name,21,Color.WHITE,true);
+        TextView school=sub.isEmpty()?null:text(sub,13,0xffeef6ff,false);
+        // Preserve the avatar action, but let long identity fields use the
+        // full card width instead of wrapping in a narrow strip beside it.
+        boolean below=beside<dp(86*scale)&&naturalWidth(title)>beside;
+        boolean fullSchool=!below&&school!=null&&naturalWidth(school)>beside;
+        if(school!=null&&(below||fullSchool))
+            school.setText(identityLines(sub,available,school.getPaint()::measureText));
+        LinearLayout identity=below?ui.column():ui.row();
+        LinearLayout.LayoutParams portrait=ui.lp(dp(59),dp(59));
+        if(below)portrait.bottomMargin=dp(8);else portrait.rightMargin=dp(12);
         identity.addView(avatar(item),portrait);
         LinearLayout copy=ui.column();
-        ui.place(copy,text(name,21,Color.WHITE,true),0);
-        if(!sub.isEmpty())ui.place(copy,text(sub,13,0xffeef6ff,false),5);
-        identity.addView(copy,ui.flex(-2));ui.place(content,identity,0);
+        ui.place(copy,title,0);
+        if(school!=null&&!fullSchool)ui.place(copy,school,5);
+        identity.addView(copy,below?ui.lp(-1,-2):ui.flex(-2));ui.place(content,identity,0);
+        if(fullSchool)ui.place(content,school,8);
         String status=display(item,"status"),stamp=display(item,"stamp"),caption=display(item,"value");
         if(status.equals(sub))status="";
         if(status.contains(stamp))stamp="";
-        boolean stack=width<dp(299*scale);
-        LinearLayout detail=stack?ui.column():ui.row(),state=ui.column();
-        if(!status.isEmpty())ui.place(state,text(status,13,Color.WHITE,true),0);
-        if(!stamp.isEmpty())ui.place(state,text(stamp,12,0xffe6f2ff,false),status.isEmpty()?0:3);
-        if(state.getChildCount()>0)detail.addView(state,stack?ui.lp(-1,-2):ui.flex(-2));
+        LinearLayout state=ui.column();
+        TextView login=text(status,13,Color.WHITE,true),updated=text(stamp,12,0xffe6f2ff,false);
+        login.setFontFeatureSettings("tnum");
+        if(!status.isEmpty())ui.place(state,login,0);
+        if(!stamp.isEmpty())ui.place(state,updated,status.isEmpty()?0:3);
+        TextView link=null;
         if(!action.isEmpty()&&!caption.isEmpty()){
-            TextView link=ui.label(caption,13.5f,guest?0xff124da6:Color.WHITE,true,Gravity.CENTER);
+            link=ui.label(caption,13.5f,guest?0xff124da6:Color.WHITE,true,Gravity.CENTER);
             link.setBackground(ui.round(guest?0xfff6faff:0x26ffffff,24,0));ui.pad(link,13,8);
             link.setCompoundDrawablesRelative(null,null,Glyph.from(ui.host,"chevron-right",link.getCurrentTextColor(),dp(15)),null);
             link.setCompoundDrawablePadding(dp(4));link.setMinHeight(dp(46));
-            link.setMaxWidth(Math.max(dp(100),stack?width-dp(32):Math.round(width*.48f)));
+        }
+        boolean stack=link!=null&&accountStack(available,
+                Math.max(naturalWidth(login),naturalWidth(updated)),dp(8),naturalWidth(link));
+        if(stack)login.setText(identityLines(status,available,login.getPaint()::measureText));
+        LinearLayout detail=stack?ui.column():ui.row();
+        if(state.getChildCount()>0)detail.addView(state,stack?ui.lp(-1,-2):ui.flex(-2));
+        if(link!=null){
+            link.setMaxWidth(available);
             ui.tap(link,action);
             LinearLayout.LayoutParams p=ui.lp(-2,-2);
             if(state.getChildCount()>0){if(stack)p.topMargin=dp(8);else p.leftMargin=dp(8);}
@@ -168,11 +226,14 @@ final class ProfilePane extends CenterViews {
                 JSONObject metric=items.optJSONObject(i+j);
                 if(metric==null){line.addView(new Space(ui.host),ui.flex(1));continue;}
                 LinearLayout cell=ui.column();cell.setGravity(Gravity.CENTER);
-                String key=display(metric,"title"),value=display(metric,"value"),action=display(metric,"action");
+                String key=display(metric,"title"),value=display(metric,"value");
                 TextView count=number(value,19,ui.ink,Gravity.CENTER);ui.place(cell,count,0);
-                ui.place(cell,ui.label(key,12,ui.muted,false,Gravity.CENTER),4);
+                TextView label=ui.label(key,12,ui.muted,false,Gravity.CENTER);ui.place(cell,label,4);
+                count.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                cell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
                 cell.setMinimumHeight(dp(52));cell.setContentDescription(join(key,value));
-                ui.tap(cell,action.isEmpty()?report:action);line.addView(cell,ui.flex(-1));
+                line.addView(cell,ui.flex(-1));
             }
             ui.place(panel,line,i==0?10:5);
         }

@@ -364,6 +364,13 @@ a.inline{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
 .course span{flex-shrink:0}
 .course span.code{white-space:nowrap;display:inline-block;font-family:Arial,sans-serif;font-weight:600;letter-spacing:-.035em;font-size:.76rem;line-height:1.2}
 .course .flag{font-style:normal}
+.matrix{--plan-height:max(3.85rem,56px)}
+#board .planTick{font-size:.74rem;color:var(--soft)}
+#board .course.planTile{gap:2px;padding:4px 3px}
+#board .course.planTile .planTime{display:block;font-size:.72rem;font-variant-numeric:tabular-nums;letter-spacing:-.035em;line-height:1.18;white-space:nowrap}
+#board .course.single.planTile b{font-size:.79rem;line-height:1.2;-webkit-line-clamp:2}
+#board .course.planTile:not(.single){padding-bottom:1.35rem}
+#board .course.planTile .flag{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:100%}
 .hero .copy{max-width:68%}
 .hero h2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .hero .copy p{overflow-wrap:anywhere}

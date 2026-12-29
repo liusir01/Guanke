@@ -5,6 +5,20 @@ const test=require('node:test'),assert=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {spawnSync}=require('node:child_process')
 
+test('安卓桌面 · 精简重试保留公开的确认回调，不自动重复请求或打开厂商私有页面',()=>{
+ const src=name=>fs.readFileSync(path.resolve(__dirname,'../android/app/src/main/java/app/guanke/campus/'+name+'.java'),'utf8')
+ const provider=src('ScheduleWidget'),ui=src('NativeUI'),guide=src('XiaomiWidgetGuide')
+ assert.match(guide,/精简重试[\s\S]*?retry\.run\(\);dialog\.dismiss\(\)/)
+ assert.match(provider,/Bundle extras=null;\s*if\(!minimal\)[\s\S]*?EXTRA_APPWIDGET_PREVIEW/)
+ assert.match(provider,/FLAG_IMMUTABLE/)
+ assert.match(provider,/if\(PINNED\.equals\(action\)\)pinned\(intent\)/)
+ assert.equal((provider.match(/manager\.requestPinAppWidget\(/g)||[]).length,1)
+ assert.equal((ui.match(/queuePin\(true\)/g)||[]).length,1)
+ assert.match(ui,/XiaomiWidgetGuide\.create\(this,\(\)->queuePin\(true\)/)
+ assert.match(ui,/widgetFeedback\(minimal\?[^\n]+[\s\S]*?postDelayed\(retryPin,32\)/)
+ assert.doesNotMatch(provider+guide+ui,/appWidgetDetail|ACTION_APPWIDGET_PICK|com\.miui\.personalassistant|K70/)
+})
+
 test('安卓桌面 · 拒绝、无响应、取消、延迟绑定和组件编号暂不可读',t=>{
  const tool=name=>process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin',name+(process.platform==='win32'?'.exe':'')):name
  if(spawnSync(tool('javac'),['-version']).error?.code==='ENOENT')return t.skip('需要 JDK')
@@ -25,7 +39,11 @@ class Parent {
 public class WidgetLauncherTest extends Parent {
  static long now=100;
  static class Build {static String BRAND="generic",MANUFACTURER="generic";}
- static class android { static class os {
+ static class android {
+ static class net {static class Uri {
+  static String fromParts(String scheme,String value,String part){return scheme+":"+value;}
+ }}
+ static class os {
   static class SystemClock { static long elapsedRealtime(){return now;} }
   static class Bundle {
    RemoteViews preview;
@@ -64,11 +82,18 @@ public class WidgetLauncherTest extends Parent {
  }
  static class ComponentName {ComponentName(Context c,Class<?> type){}}
  static class Intent {
+  String data;long attempt;
   Intent(Context c,Class<?> type){}
+  Intent setData(String value){data=value;return this;}
+  Intent putExtra(String name,long value){check("pinAttempt".equals(name));attempt=value;return this;}
+  long getLongExtra(String key,long fallback){return "pinAttempt".equals(key)?attempt:fallback;}
   Intent setAction(String a){return this;}
  }
  static class PendingIntent {
-  static PendingIntent getBroadcast(Context c,int n,Intent i,int f){return new PendingIntent();}
+  Intent intent;
+  static PendingIntent getBroadcast(Context c,int n,Intent i,int f){
+   PendingIntent result=new PendingIntent();result.intent=i;return result;
+  }
  }
  static class AppWidgetManager {
   static final String EXTRA_APPWIDGET_PREVIEW="preview";
@@ -76,6 +101,8 @@ public class WidgetLauncherTest extends Parent {
   static AppWidgetManager getInstance(Context c){return instance;}
   int[] ids={3};
   int attempts;
+  boolean minimal;
+  Intent last;
   boolean supported=true,accepted=true;
   RuntimeException failure;
   int[] getAppWidgetIds(ComponentName n){
@@ -84,7 +111,9 @@ public class WidgetLauncherTest extends Parent {
   }
   boolean isRequestPinAppWidgetSupported(){return supported;}
   boolean requestPinAppWidget(ComponentName n,Object extras,PendingIntent callback){
-   attempts++;check(callback!=null&&((android.os.Bundle)extras).preview!=null);
+   attempts++;check(callback!=null);
+   last=callback.intent;minimal=extras==null;
+   if(!minimal)check(((android.os.Bundle)extras).preview!=null);
    if(failure!=null)throw failure;
    return accepted;
   }
@@ -113,12 +142,23 @@ public class WidgetLauncherTest extends Parent {
  void widgetSettings(String action){check("widgetHome".equals(action));}
  void post(Runnable r){r.run();}
  boolean destroyed;
- String message;
+ String message,feedback;
+ void notice(String s){feedback=s;}
  Runnable pending;
+ Map<Runnable,Long> scheduled=new LinkedHashMap<>();
  void widgetMessage(String s){message=s;}
- void removeCallbacks(Runnable r){if(pending==r)pending=null;}
- void postDelayed(Runnable r,long ms){check(pending==null&&ms>0);pending=r;}
- void advance(long ms){now+=ms;check(pending!=null);pending.run();}
+ void removeCallbacks(Runnable r){
+  scheduled.remove(r);pending=scheduled.isEmpty()?null:scheduled.keySet().iterator().next();
+ }
+ void postDelayed(Runnable r,long ms){check(ms>0);scheduled.put(r,now+ms);pending=r;}
+ void advance(long ms){
+  now+=ms;
+  for(Runnable r:new ArrayList<>(scheduled.keySet()))if(scheduled.getOrDefault(r,Long.MAX_VALUE)<=now){
+   removeCallbacks(r);r.run();
+  }
+ }
+ void focus(boolean value){host.focused=value;onWindowFocusChanged(value);}
+ void tap(){pinWidget();advance(40);}
  ${ui('private static final String WIDGET_STATUS=', 'void widgetMessage(')}
  ${ui('private void pinWidget(', 'else if(body!=null&&body.findViewWithTag(WIDGET_STATUS)')}
  }
@@ -145,32 +185,67 @@ public class WidgetLauncherTest extends Parent {
   m.ids=null;pinWidget();m.ids=new int[]{3};advance(5100);
   check(message.contains("手动添加")&&!message.contains("已添加"));
   pinWidget();advance(1000);check(!message.contains("已添加"));
-  m.ids=new int[]{3,7};advance(1000);
+  m.ids=new int[]{3,7};advance(3000);
   check(message.contains("已添加到桌面")&&host.published==1&&pending==null);
   check(XiaomiWidgetGuide.created==0);
 
   Build.BRAND="ReDmI";m.accepted=false;
-  checkFailure("未提供直接添加");
+  before=m.attempts;pinWidget();pinWidget();
+  check(feedback.contains("正在请求")&&m.attempts==before);
+  advance(40);check(message.contains("未提供直接添加")&&m.attempts==before+1&&!m.minimal);
   check(widgetDialog!=null&&widgetDialog.isShowing()&&XiaomiWidgetGuide.created==1);
-  // An explicit retry waits for the app window to be focused again.
-  onWindowFocusChanged(false);widgetDialog.again.run();widgetDialog.dismiss();
+  // An explicit retry waits for the app window to be focused again. No
+  // preview bundle on the second request, and no auto-retry after silence.
+  focus(false);widgetDialog.again.run();widgetDialog.dismiss();
   m.accepted=true;before=m.attempts;
-  onWindowFocusChanged(true);check(m.attempts==before+1&&pending!=null);
-  advance(1000);check(widgetDialog==null);
-  advance(1200);check(widgetDialog!=null&&XiaomiWidgetGuide.created==2);
+  advance(110);check(m.attempts==before);
+  focus(true);advance(40);check(m.attempts==before+1&&m.minimal);
+  advance(2300);check(widgetDialog==null&&message.contains("桌面已有 2"));
+  advance(6000);check(m.attempts==before+1);
+  // The primary tap can arrive during a transient focus loss.
+  focus(false);before=m.attempts;pinWidget();advance(200);
+  check(m.attempts==before&&feedback.contains("等待窗口"));
+  focus(true);advance(40);check(m.attempts==before+1&&!m.minimal);
+  advance(2300);check(widgetDialog!=null&&XiaomiWidgetGuide.created==2);
+  widgetDialog.dismiss();focus(false);before=m.attempts;pinWidget();advance(1600);
+  check(m.attempts==before&&message.contains("尚未发出"));
+  focus(true);advance(2000);check(m.attempts==before);
+  // The launcher can briefly take focus without showing confirmation.
+  tap();focus(false);advance(180);focus(true);advance(1600);
+  check(widgetDialog!=null&&XiaomiWidgetGuide.created==3);
+  widgetDialog.dismiss();focus(true);advance(6000);check(widgetDialog==null);
+  tap();focus(false);pauseWidget();advance(180);resumeWidget();
+  advance(400);check(widgetDialog==null);
+  focus(true);advance(1700);check(widgetDialog!=null&&XiaomiWidgetGuide.created==4);
   widgetDialog.dismiss();
-  pinWidget();onWindowFocusChanged(false);onWindowFocusChanged(true);advance(2300);
-  check(widgetDialog==null);
-  pinWidget();pauseWidget();resumeWidget();advance(1700);check(widgetDialog==null);
-  pinWidget();panelKey="other";advance(2300);check(widgetDialog==null);
+  // An OEM overlay goes away but the view never receives focus(true).
+  tap();before=m.attempts;focus(false);advance(350);
+  check(widgetDialog==null&&pending!=null);
+  host.focused=true;advance(350);advance(1600);
+  check(m.attempts==before&&widgetDialog!=null);
+  widgetDialog.dismiss();
+  tap();focus(false);pauseWidget();advance(5500);resumeWidget();focus(true);advance(1600);
+  check(widgetDialog==null&&message.contains("尚未确认"));
+  tap();panelKey="other";advance(2300);check(widgetDialog==null);stopWidgetPin();
   panelKey="widgetHelp|fixture";pinWidget();stopWidgetPin();check(pending==null);
-  pinWidget();ScheduleWidget.pinResponses++;advance(2300);
+  // Reject a stale callback from attempt A while B is still pending.
+  tap();Intent stale=m.last;advance(2300);check(widgetDialog!=null);
+  widgetDialog.dismiss();tap();check(!m.last.data.equals(stale.data));
+  ScheduleWidget.pinned(stale);advance(2300);check(widgetDialog!=null);
+  // A late current callback closes the guide and beats a queued retry.
+  before=m.attempts;widgetDialog.again.run();ScheduleWidget.pinned(m.last);
   check(message.contains("桌面已响应")&&widgetDialog==null);
-  pinWidget();m.ids=new int[]{3,7,8};advance(2300);
+  advance(800);check(m.attempts==before);
+  tap();m.ids=new int[]{3,7,8};advance(2300);
   check(message.contains("已添加到桌面")&&widgetDialog==null);
-  pinWidget();host.finishing=true;advance(2300);check(widgetDialog==null);
-  host.finishing=false;pinWidget();onDetachedFromWindow();
-  check(widgetDialog==null&&pending==null&&XiaomiWidgetGuide.created==2);
+  tap();advance(2300);check(widgetDialog!=null);
+  m.ids=new int[]{3,7,8,9};new ScheduleWidget().onUpdate(host,m,new int[]{9});
+  check(widgetDialog==null&&message.contains("共 4 个组件"));
+  tap();host.finishing=true;advance(2300);check(widgetDialog==null);
+  host.finishing=false;stopWidgetPin();tap();onDetachedFromWindow();
+  check(widgetDialog==null&&pending==null);
+  String closed=message;ScheduleWidget.pinned(m.last);
+  check(closed.equals(message)&&pending==null);
 
   m.ids=null;
   ScheduleWidget provider=new ScheduleWidget();

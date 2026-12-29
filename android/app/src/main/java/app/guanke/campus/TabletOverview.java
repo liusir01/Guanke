@@ -17,7 +17,7 @@ final class TabletOverview extends CenterViews {
     final LinearLayout header,summary,timeline;
     private final boolean compact,shortPane;
     private final int spacing;
-    private final TextView greeting,date,sync,source,headline,stamp;
+    private final TextView greeting,date,sync,source,headline,stamp,timelineTitle;
     private final LinearLayout notice,phase,details,schedule,empty;
     private final FrameLayout hero;
     private final ImageView dial,emptyIcon,emptyArrow;
@@ -93,7 +93,8 @@ final class TabletOverview extends CenterViews {
 
         LinearLayout card=ui.column();ui.surface(card,26);ui.pad(card,compact?16:22,spacing-8);
         LinearLayout title=ui.row();
-        title.addView(text("课程时间轴",20,ui.ink,true),ui.flex(-2));
+        timelineTitle=text("",20,ui.ink,true);
+        title.addView(timelineTitle,ui.flex(-2));
         TextView full=text("完整课表",14,ui.blue,true);
         full.setMinHeight(dp(48));full.setMaxWidth(width/2);
         full.setCompoundDrawablesRelative(null,null,Glyph.from(ui.host,"chevron-right",ui.blue,dp(16)),null);
@@ -166,9 +167,10 @@ final class TabletOverview extends CenterViews {
         key=data.optString("metrics");
         if(!key.equals(previousStats)){
             previousStats=key;JSONArray values=data.optJSONArray("metrics");
-            for(int i=0;i<metrics.length;i++)metrics[i].bind(values==null?null:values.optJSONObject(i));
+            boolean hintsOnly=HomePane.hintsOnly(values);
+            for(int i=0;i<metrics.length;i++)metrics[i].bind(values==null?null:values.optJSONObject(i),hintsOnly);
         }
-        key=data.optString("timeline")+"|"+data.optString("emptyTitle")+"|"+data.optString("emptySub")+"|"+data.optString("emptyAction");
+        key=data.optBoolean("hasEvents")+"|"+data.optString("timeline")+"|"+data.optString("emptyTitle")+"|"+data.optString("emptySub")+"|"+data.optString("emptyAction");
         if(!key.equals(previousDay)){previousDay=key;bindDay(data);}
     }
     private void bindHero(JSONObject item){
@@ -246,7 +248,7 @@ final class TabletOverview extends CenterViews {
             track.addView(fill,new FrameLayout.LayoutParams(-1,dp(5)));fill.setPivotX(0);
             ui.place(box,track,shortPane?5:8);
         }
-        void bind(JSONObject info){
+        void bind(JSONObject info,boolean hintsOnly){
             box.setVisibility(info==null?View.GONE:View.VISIBLE);if(info==null)return;
             int tone=info.optInt("tone");String glyph=info.optString("glyph");
             if(!symbol.equals(glyph+tone)){
@@ -258,8 +260,8 @@ final class TabletOverview extends CenterViews {
             String name=display(info,"title"),amount=display(info,"value"),note=display(info,"detail");
             if(amount.isEmpty())amount="—";
             boolean changed=!TextUtils.equals(value.getText(),amount);
-            write(title,name);write(value,amount);write(detail,note);
-            if(changed)fade(value);
+            write(title,name);write(value,hintsOnly?"":amount);write(detail,note);
+            if(changed&&!hintsOnly)fade(value);
             double ratio=info.optDouble("progress",-1);
             boolean show=!amount.equals("—")&&ratio>=0&&!Double.isInfinite(ratio);
             track.setVisibility(show?View.VISIBLE:View.GONE);
@@ -270,6 +272,7 @@ final class TabletOverview extends CenterViews {
     }
 
     private void bindDay(JSONObject data){
+        write(timelineTitle,data.optBoolean("hasEvents")?"今日时间轴":"课程时间轴");
         JSONArray rows=data.optJSONArray("timeline");int count=rows==null?0:rows.length();
         schedule.setVisibility(count==0?View.GONE:View.VISIBLE);
         empty.setVisibility(count==0?View.VISIBLE:View.GONE);
@@ -329,7 +332,9 @@ final class TabletOverview extends CenterViews {
             if(item.optBoolean("changed")&&!label.contains("调")&&!label.contains("补"))label=combine(label,"变动");
             begin.setTextColor(done?ui.muted:ui.ink);name.setTextColor(done?ui.muted:ui.ink);
             write(begin,display(item,"begin"));write(end,display(item,"end"));write(name,display(item,"name"));
-            write(room,combine(display(item,"room"),display(item,"campus")));write(status,label);
+            String where=combine(display(item,"room"),display(item,"campus"));
+            if(item.optBoolean("event"))where=combine(display(item,"kind"),where);
+            write(room,where);write(status,label);
             action(row,display(item,"action"));
         }
     }

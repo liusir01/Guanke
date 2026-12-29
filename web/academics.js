@@ -33,9 +33,11 @@
   return {earned,required,ratio,gap,partial,groups}
  }
  function retakes(grades){
+  const profile=performanceOf(grades)
+  if(profile?.risks)return profile.risks
   const output={failed:[],history:[],delayed:[],unknown:[]}
   const seen=new Set()
-  for(const e of performanceOf(grades)?.all.entries||[]){
+  for(const e of profile?.all.entries||[]){
    const r=e.row,meta=norm([r.examType,r.flag].join(' ')),mark=norm(r.score)
    const state=S.gradeState(r)
    if(state==='invalid')continue
@@ -48,6 +50,7 @@
    }else if(/补考|重修|重考/.test(meta))output.history.push(r)
    else if(e.points===0&&e.mark==null&&state!=='passed')output.unknown.push(r)
   }
+  if(profile)profile.risks=output
   return output
  }
  function trend(grades){

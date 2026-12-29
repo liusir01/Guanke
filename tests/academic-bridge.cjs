@@ -191,6 +191,21 @@ for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','w
    field('所属院系：','模拟院系')+field('* 专业名称：','基础学科','<input type="hidden" value="FORBIDDEN">')+
    field('班级','甲班')+field('在校状态','正常')+field('校区','请选择')+field('年级','2027')+
    '<div hidden>'+field('学院','FORBIDDEN')+'</div>'
+  await t.test('学籍卡只返回姓名与学号末四位，毕业页和其他字段不带回账号',async()=>{
+   const profile=field('姓名','模拟同学')+field('学号','209912345678')+field('班级','合成班')+
+    field('家长姓名','FORBIDDEN')+field('手机号','13800000000')+
+    '<div hidden>'+field('学号','202699999999')+'</div>'
+   await open('record',profile)
+   const result=await study()
+   assert.deepEqual(result.rows,[{name:'姓名',value:'模拟同学'},{name:'教务账号',value:'•••• 5678'},{name:'班级',value:'合成班'}])
+   assert.doesNotMatch(JSON.stringify(result),/20991234|138000|20269999|家长/)
+   await open('graduation',profile)
+   assert.deepEqual((await study()).rows,[{name:'班级',value:'合成班'}])
+   await open('record',field('姓名','张同学1234')+field('学号','13800000000')+field('专业','合成专业'))
+   assert.deepEqual((await study()).rows,[{name:'专业',value:'合成专业'}])
+   await open('record',profile+field('学号','209988887654'))
+   assert.equal((await poll()).type,'invalid')
+  })
   await t.test('只读取批准字段，不把相似名称、隐藏值、登录或错误来源当作学籍',async()=>{
    for(const kind of ['graduation','record']){
     await open(kind,card)

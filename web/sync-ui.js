@@ -204,6 +204,7 @@ function end(job){
  clearTimeout(job.timer);clearTimeout(job.watch);job.observer?.disconnect();current=null
  if(!job.detached)post('finish',job)
  if(job.identity&&modal==='syncIdentity')close()
+ window.GKUpdate?.idle?.()
  return true
 }
 function onTermSelection(){
@@ -212,7 +213,12 @@ function onTermSelection(){
  if(modal==='study')close()
  // A query can finish under a new login while the previous term is still
  // selected. Clear its rows before that term can be reopened from the archive.
- if(t&&t.id!==db.current)window.GKStudyUI?.forget()
+ if(t&&t.id!==db.current){
+  window.GKStudyUI?.forget()
+  // Forgetting these results also invalidates the completed pass. An
+  // explicit clear or expired login must still suppress it on returning.
+  if(!overviewBlocked)resetOverview(null)
+ }
 }
 function ownsSheet(job){
  const sheet=db.campus?.sheets?.[job.code]
@@ -225,7 +231,8 @@ function error(job,code){
  if(job.study){
   if(job.homeSheet){
    end(job)
-   if(!['invalid','incomplete'].includes(code))skipHome()
+   if(code==='offline'||code==='network'||code==='timeout')retryOnConnection=job.phase
+   else if(!['invalid','incomplete'].includes(code))skipHome()
    if(code==='login')GKStudyUI.forget()
    window.GKNative?.schedule()
    return
@@ -296,6 +303,7 @@ function presentTimetable(job,source,reuse){
    if(saved.length)s.campus.retained=saved
   }))return error(job,'storage')
   sessionWarning=''
+  window.GKStudyUI?.forget()
   if(same){t=result.term;items=K.slots(t)}
   else{
    job.installing=true
@@ -353,7 +361,7 @@ function commitChanges(job){
   }))return error(job,'storage')
   end(job)
   t=result.term;items=K.slots(t)
-  if(job.held){sessionWarning='';window.GKCalendar?.refresh(t)}
+  if(job.held){sessionWarning='';window.GKStudyUI?.forget();window.GKCalendar?.refresh(t)}
   render()
   if(modal==='syncPanel')panel()
   if(changed&&!modal)toast('校方调停课有更新')
@@ -364,7 +372,7 @@ function retryDelay(reply,fallback){
  return Number.isFinite(delay)?Math.max(55,Math.min(750,delay)):fallback
 }
 function pulse(job,delay=650){
- if(job!==current||job.committing||job.detached||job.identity||job.parked)return
+ if(job!==current||job.committing||job.detached||job.identity)return
  if(job.homeSheet&&Date.now()-job.started>18000)return error(job,'timeout')
  clearTimeout(job.timer);clearTimeout(job.watch)
  if(paused||document.hidden)return
@@ -380,22 +388,21 @@ function pulse(job,delay=650){
 function report(ticket,reply){
  const job=current
  if(!job||job.ticket!==ticket||job.detached||job.committing)return
- if(job.homeSheet&&(job.homeTab!==tab||job.homeSheet!==linkedHome()))return stopHome(true)
+ if(job.homeSheet&&job.homeSheet!==linkedHome())return stopHome(true)
  if(typeof reply==='string')try{reply=JSON.parse(reply)}catch(_){reply={type:'invalid'}}
  if(reply?.phase&&reply.phase!==job.phase)return
  const type=reply?.type
- if(job.parked&&['pageReady','wait','study','trusted','portal'].includes(type))return
  if(job.adopted&&['login','session'].includes(type)){
   // Native interactivity is fixed at start. A manual tap may authorize a
   // fresh login, but must never join pages from two authentication sessions.
-  end(job);GKStudyUI.forget(true);queryStudy('grade');return
+  end(job);GKStudyUI.forget(true);queryStudy(job.phase);return
  }
  // A brief SSO redirect before the first row can settle without interaction.
  // Never carry an already-read page across a login or identity mismatch.
- if(job.homeSheet&&job.phase==='grade'&&(type==='mismatch'||type==='login'&&job.pages.length))
+ if(job.homeSheet&&(type==='mismatch'||type==='authInteraction'||type==='login'&&job.pages.length))
   return error(job,'login')
- if(job.homeTab==='school'&&job.homeSheet&&['blocked','emptyHome'].includes(type))
-  return error(job,'network')
+ if(job.homeSheet&&['blocked','emptyHome','denied'].includes(type))
+  return error(job,'blocked')
  if(job.identity){
   if(['login','session','network','tls','blocked','cancel'].includes(type))error(job,'cancel')
   return
@@ -479,6 +486,7 @@ function report(ticket,reply){
    if(!data||!Array.isArray(data.rows)||job.pages.length>=50||typeof data.more!=='boolean'||
       !data.term||job.pages.length&&(data.term!==job.pages[0].term||data.total!==job.pages[0].total)||
       !data.rows.length&&(!data.empty||data.more||job.seen))return error(job,'incomplete')
+   if(job.homeSheet&&data.more&&(!Number.isInteger(data.total)||data.total>1100||!GKStudy.valid(job.phase,data)))return error(job,'incomplete')
    const hash=JSON.stringify(data.rows)
    if(job.keys.has(hash)||hash.length>450000)return error(job,'incomplete')
    job.keys.add(hash);job.pages.push(data);job.seen+=data.rows.length
@@ -489,22 +497,16 @@ function report(ticket,reply){
     const snapshot={...job.pages[0],rows:job.pages.flatMap(s=>s.rows),more:false,at:Date.now()}
     if(!GKStudy.valid(job.phase,snapshot))return error(job,'incomplete')
     end(job)
-    if(job.homeSheet){
-     GKStudyUI.acceptHome(job.phase,snapshot)
-     if(job.phase==='grade'&&!GKStudyUI.homeNeeds('grade'))overviewTried.delete(job.attempt)
-     return
+    if(job.homeSheet)GKStudyUI.acceptHome(job.phase,snapshot)
+    else{
+     if(job.phase==='cal')applyCalendar(snapshot)
+     GKStudyUI.loaded(job.phase,snapshot)
     }
-    if(job.phase==='cal')applyCalendar(snapshot)
-    GKStudyUI.loaded(job.phase,snapshot)
-    if(job.adopted&&job.attempt&&!GKStudyUI.homeNeeds('grade'))overviewTried.delete(job.attempt)
-    return
-   }
-   if(job.homeSheet&&job.homeTab==='school'){
-    if(!GKStudy.valid('grade',data)||!Number.isInteger(data.total)||data.total>1000)return error(job,'incomplete')
-    // The school pager already advanced. Hold its ticket briefly without
-    // polling or exposing partial grades to summaries, storage or analytics.
-    clearTimeout(job.timer);job.parked=true
-    job.timer=setTimeout(()=>end(job),15000)
+    if(overviewSheet&&!overviewBlocked&&overviewKinds.includes(job.phase)&&!GKStudyUI.homeNeeds(job.phase)){
+     overviewReady.add(job.phase)
+     overviewTried.add(job.phase)
+     if(retryOnConnection===job.phase)retryOnConnection=''
+    }
     return
    }
    if(!job.part&&!job.homeSheet)GKStudyUI.progress(job.seen,data.total,job.pages[0])
@@ -541,24 +543,33 @@ function report(ticket,reply){
  const elapsed=Date.now()-job.since
  pulse(job,type==='trusted'?60:retryDelay(reply,elapsed<3300?190:elapsed<9000?360:650))
 }
-// Read-only, once per linked timetable or expired grade snapshot. The school
-// tab's short first-page read must not consume the dashboard's full pass.
-// Never start authentication, resume in the background, or compete with an
-// explicit request. A course/adjustment read still requires the sync button.
-const overviewKinds=['exam','completion','grade']
-let idleTimer=0,idleTab='',overviewSheet=null,overviewTried=new Set()
-const interrupted=new Set()
+// One foreground pass per linked sheet. All main tabs share the same ticket.
+// Grades alone supply both GPA and earned credits, so read them first.
+const overviewKinds=['grade','completion','exam','record']
+let idleTimer=0,overviewSheet=null,overviewTab='',overviewBlocked=false,retryOnConnection=''
+const overviewTried=new Set(),overviewReady=new Set(),interrupted=new Set()
+function resetOverview(sheet){
+ clearTimeout(idleTimer);idleTimer=0
+ overviewSheet=sheet;overviewBlocked=false;retryOnConnection=''
+ overviewTried.clear();overviewReady.clear();interrupted.clear()
+}
+function nextOverview(){
+ if(overviewBlocked||retryOnConnection)return
+ const needed=k=>!overviewTried.has(k)&&GKStudyUI.homeNeeds(k)
+ return tab==='me'&&needed('record')?'record':overviewKinds.find(needed)
+}
 function linkedHome(takingOver=false){
- if(!available||!window.GKNative||!online||globalThis.navigator?.onLine===false||paused||document.hidden||(modal&&!takingOver)||!['agenda','school'].includes(tab)||
+ if(!available||!window.GKNative||!online||globalThis.navigator?.onLine===false||paused||document.hidden||(modal&&!takingOver)||
    demo||broken||!active()||!canAttach()||db.campus.error||db.current!==t.id)return null
- const sheet=db.campus.sheets?.[db.campus.lastCode]
+ const code=db.campus.lastCode,sheet=db.campus.sheets?.[code]
  const currentWeek=week(t)
- return sheet&&sheet.id===t.id&&sheet.courseAt&&!sheet.issue&&currentWeek>=1&&currentWeek<=t.count?sheet:null
+ return sheet&&sheet.id===t.id&&GKSchool.parseTerm(code)===code&&Number.isFinite(sheet.courseAt)&&sheet.courseAt>0&&
+  !sheet.issue&&currentWeek>=1&&currentWeek<=t.count?sheet:null
 }
 function stopHome(resume=false){
  clearTimeout(idleTimer);idleTimer=0
  if(!current?.homeSheet)return
- const k=current.attempt
+ const k=current.phase
  if(resume&&current.homeSheet===overviewSheet&&!interrupted.has(k)){
   interrupted.add(k)
   overviewTried.delete(k)
@@ -567,47 +578,54 @@ function stopHome(resume=false){
 }
 function warmHome(){
  const sheet=linkedHome()
- if(!sheet||idleTimer&&idleTab!==tab||current?.homeSheet&&(sheet!==current.homeSheet||current.homeTab!==tab))
-  stopHome(!!modal||document.hidden||paused||current?.homeTab!==tab)
- if(!sheet||current||idleTimer)return
- if(overviewSheet!==sheet){overviewSheet=sheet;overviewTried.clear();interrupted.clear()}
- const kind=tab==='school'?(!overviewTried.has('schoolGrade')&&GKStudyUI.homeNeeds('grade')?'grade':null)
-  :overviewKinds.find(k=>!overviewTried.has(k)&&GKStudyUI.homeNeeds(k))
- if(!kind)return
- idleTab=tab
+ if(!sheet||sheet!==overviewSheet)stopHome(!!modal||document.hidden||paused)
+ if(!sheet)return
+ if(overviewSheet!==sheet)resetOverview(sheet)
+ if(overviewBlocked)return
+ // A tab visit may renew expired, previously verified data. Rendering
+ // the same screen or expiring a cache entry never starts a periodic read.
+ if(overviewTab!==tab){
+  overviewTab=tab
+  for(const k of overviewReady){
+   const visible=k==='record'?tab==='me':tab==='agenda'||tab==='school'
+   if(visible&&GKStudyUI.homeNeeds(k)){
+    overviewReady.delete(k);overviewTried.delete(k);interrupted.delete(k)
+   }
+  }
+ }
+ if(current||idleTimer||!nextOverview())return
  idleTimer=setTimeout(()=>{
   idleTimer=0
-  if(tab!==idleTab||linkedHome()!==sheet||current||!GKStudyUI.homeNeeds(kind))return
+  if(linkedHome()!==sheet||current)return
+  const kind=nextOverview()
+  if(!kind)return
   queryStudy(kind,0,0,'',[],sheet)
   window.GKNative?.schedule()
- },tab==='school'?600:overviewTried.size?240:1050)
+ },overviewTried.size?200:550)
 }
 function skipHome(){
  stopHome()
- overviewSheet=db.campus?.sheets?.[db.campus.lastCode]||null
- overviewTried=new Set([...overviewKinds,'schoolGrade'])
+ resetOverview(db.campus?.sheets?.[db.campus.lastCode]||null)
+ overviewBlocked=true
 }
 function queryStudy(kind,week=0,part=0,keyword='',choices=[],homeSheet=null){
  if(!available||!GKStudy.kinds.includes(kind))return false
  if(kind==='comparison'&&!GKStudy.validChoices(choices))return false
  if(kind==='conclusion'&&(!Number.isInteger(week)||week<0||week>4))return false
  if(current){
-  if(!homeSheet&&kind==='grade'&&!part&&current.phase==='grade'&&current.homeSheet&&
-    current.homeTab===tab&&current.homeSheet===linkedHome(true)&&!current.authSince){
+  if(!homeSheet&&!part&&current.phase===kind&&current.homeSheet&&
+    current.homeSheet===linkedHome(true)&&!current.authSince){
    const job=current
    job.homeSheet=null;job.adopted=true;job.since=Date.now()
    if(job.pages.length)GKStudyUI.progress(job.seen,job.pages[0].total,job.pages[0])
-   if(job.parked){job.parked=false;pulse(job,0)}
    return true
   }
   if(!current.study&&current.interactive)return false
-  end(current)
+  if(current.homeSheet)stopHome(true)
+  else end(current)
  }
  const job=current={ticket:uid(),study:true,phase:kind,week,part,keyword,choices:kind==='comparison'?[...choices]:[],homeSheet,started:Date.now(),interactive:!homeSheet,pages:[],seen:0,keys:new Set(),since:Date.now()}
- if(homeSheet){
-  job.homeTab=tab;job.attempt=tab==='school'?'schoolGrade':kind
-  overviewTried.add(job.attempt)
- }
+ if(homeSheet||!part&&overviewKinds.includes(kind)&&overviewSheet&&overviewSheet===linkedHome(true))overviewTried.add(kind)
  try{post('start');pulse(job,110)}catch(_){error(job,'network')}
  return true
 }
@@ -637,7 +655,7 @@ function begin(){
 }
 function handle(k){
  if(!available)return false
- if(k.startsWith('sync'))stopHome()
+ if(k.startsWith('sync'))stopHome(k==='syncPanel')
  if(k.startsWith('syncSame:')||k.startsWith('syncOther:')){
   if(current&&k.split(':')[1]===current.ticket)chooseIdentity(current,k.startsWith('syncSame:'))
   return true
@@ -664,19 +682,33 @@ function handle(k){
 }
 function init(){
  if(!available)return
+ window.GKStudyUI?.prunePreview?.()
  window.gkSyncReport=report
  window.gkSchoolSession=externalSession
  window.gkSyncPause=()=>{paused=true;stopHome(true);if(current&&!current.detached){clearTimeout(current.watch);clearTimeout(current.timer)}}
  window.gkSyncResume=()=>{
+  const resumed=paused
   paused=false
   if(current){current.since=Date.now();pulse(current,230);return}
   if(window.gkReady)warmHome()
+  if(resumed&&window.gkReady&&(tab==='school'||tab==='me'))window.GKNative?.schedule()
+  window.GKUpdate?.idle?.()
  }
  document.addEventListener('visibilitychange',()=>document.hidden?window.gkSyncPause():window.gkSyncResume())
  window.addEventListener('storage',e=>{if((current?.phase==='changes'||current?.identity)&&(e.key===null||e.key===DB))end(current)})
  window.addEventListener('offline',()=>{online=false;if(current)error(current,'offline');else redraw()})
- window.addEventListener('online',()=>{online=true;redraw()})
+ window.addEventListener('online',()=>{
+  online=true
+  if(retryOnConnection){
+   overviewTried.delete(retryOnConnection);interrupted.delete(retryOnConnection)
+   retryOnConnection=''
+  }
+  redraw()
+ })
  window.gkSyncResume()
 }
-return {available,init,handle,queryStudy,cancelStudy,onTermSelection,cancelIdentity,canAttach,archived,status,welcome,preview,weekChanges,brief,profileStatus,accountState,restartLogin,entry,active,warmHome,skipHome,homeReading:()=>current?.homeSheet?current.phase:'',isBusy:()=>!!current&&!current.homeSheet}
+function homeReading(){
+ return current?.homeSheet?current.phase:idleTimer&&linkedHome()?nextOverview()||'':''
+}
+return {available,init,handle,queryStudy,cancelStudy,onTermSelection,cancelIdentity,canAttach,archived,status,welcome,preview,weekChanges,brief,profileStatus,accountState,restartLogin,entry,active,warmHome,skipHome,homeReading,isPaused:()=>paused,isBusy:()=>!!current&&!current.homeSheet}
 })()

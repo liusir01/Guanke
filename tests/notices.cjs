@@ -19,7 +19,7 @@ const detail=content=>'<div id="vsb_content"><div class="v_news_content">'+conte
 const academic=wrap('教务',[jrow('../info/100/200.htm','课程安排调整通知')])
 const campus=wrap('学校',[srow('/info/123/456.htm','学校校历公布通知','2026.12.27')])
 
-function launch(ios=false,saved=null){
+function launch(ios=false,saved=null,prefetch=undefined){
  let time=Date.parse(date+'T02:00:00Z'),visible=true,modal='',next=1,paints=0
  const timers=new Map(),requests=[],presentations=[],storage=new Map([['courses','private']])
  if(saved)storage.set(cache,saved)
@@ -34,7 +34,7 @@ function launch(ios=false,saved=null){
  const api=ctx.GKNotices
  api.init({
   now(t=time){const iso=new Date(t).toISOString();return {date:iso.slice(0,10),time:iso.slice(11,16)}},
-  md:d=>d.slice(5),visible:()=>visible,modal:()=>modal,
+  md:d=>d.slice(5),visible:()=>visible,modal:()=>modal,prefetch,
   present(title,kind){modal=kind;presentations.push(kind);api.view()},
   error:assert.fail,repaint(){paints++}
  })
@@ -73,6 +73,25 @@ for(const ios of [false,true])test((ios?'苹果':'安卓')+' 通知延后并发�
  b.trigger(18000);await turn()
  assert.equal(b.api.view().loading,false)
  assert.equal(b.storage.get('courses'),'private')
+})
+
+for(const ios of [false,true])test((ios?'苹果':'安卓')+' 非首页启动预载通知，先到达的一组不等另一站超时',async()=>{
+ let permit=true
+ const a=launch(ios,null,()=>permit)
+ a.hide();a.api.warm();a.api.warm();a.trigger(850)
+ assert.equal(a.requests.length,2)
+ a.received(0,academic);await turn()
+ assert.equal(a.api.headline().source,'教务')
+ assert.equal(a.api.view().loading,true)
+ assert.equal(a.paints(),0)
+ a.trigger(18000);await turn()
+ assert.equal(a.api.view().loading,false)
+ assert.equal(a.api.headline().source,'教务')
+ assert.equal(a.paints(),0)
+ const b=launch(ios,a.storage.get(cache),()=>permit)
+ b.hide();b.api.warm();permit=false;b.trigger(850)
+ assert.equal(b.api.headline().source,'教务')
+ assert.equal(b.requests.length,0)
 })
 
 test('关闭后的旧回调不能弹出详情，外链只可主动打开学校列表',async()=>{

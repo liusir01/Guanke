@@ -114,6 +114,18 @@ window.GKCampusGroups=[
   ["教务办理",["dean","news","guide","resources","print","change"]],
   ["教学安排",["classes","bells","calendar","calendarPrevious"]]
 ];
+// The original service paths remain available to the school navigator.
+// Search also recognises the short titles used in the app.
+window.GKServiceAliases={
+ grade:'GPA 绩点 均分 总评 分项 学分绩点 成绩分析 挂科 分数',level:'四六级 英语四级 英语六级 CET4 CET6 计算机等级 普通话',
+ exam:'考场 座位 考试时间 期末考',inclass:'随堂考 测验',attendance:'点名 签到 旷课 缺勤 迟到 请假',
+ classroom:'空教室 找教室 自习室 自习',cal:'校历 周次 开学 放假 假期 教学日历',completion:'学分 学业进度 剩余学分 毕业要求',
+ comparison:'培养方案 对比 学业差距 学业对比',plan:'培养计划',schedule:'个人课表',reschedule:'调课 停课 补课',
+ record:'学籍卡 学院 班级 年级',profile:'资料 姓名 联系方式',password:'改密',enroll:'抢课 选修 报名',
+ eval:'评教 教评 教师评价',evalNow:'过程评教',delay:'延期考试',repeat:'补考 重读',docs:'文件',home:'教务系统 官网',
+ outline:'课程大纲 考核方式 课程要求',free:'空闲节次 没课',syncPanel:'同步课表 更新课表',
+ calendarInfo:'放假 节假日 寒假 暑假',changes:'调停课',find:'查课 搜课',addExam:'添加考试 日程'
+};
 window.GKServices=[
   ["home","我的桌面","","个人中心","panels-top-left",0],
   ["profile","我的桌面","个人信息","修改个人信息","contact",0],

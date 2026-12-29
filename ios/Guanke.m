@@ -951,6 +951,7 @@ static const NSUInteger GKNoticeLimit=350*1024;
     if(b)[self.view bringSubviewToFront:self.panel];
     else{[self.panel endEditing:YES];[self.view sendSubviewToBack:self.panel];}
     self.nativeUI.showingSchool=b;
+    [self send:@"gkUpdateSchool" args:@[@(b)]];
 }
 - (void)removeSite{
     self.epoch++;self.siteReady=NO;self.deferredSchoolURL=nil;

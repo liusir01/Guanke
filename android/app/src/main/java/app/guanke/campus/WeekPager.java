@@ -53,7 +53,9 @@ final class WeekPager extends FrameLayout {
             JSONArray courses=b.optJSONArray("courses");if(courses==null)continue;
             for(int j=0;j<courses.length();j++){
                 JSONObject c=courses.optJSONObject(j);
-                if(c==null)continue;
+                // A clock or a grouped event badge fits inside its own card.
+                // It must never expand all eleven periods of adjacent weeks.
+                if(c==null||EventTile.matches(c))continue;
                 int span=Panels.courseSpan(c.optInt("first"),c.optInt("last"));
                 int details=Panels.detailHeight(style,tablet,wk.optBoolean("short"),span);
                 int flag=c.optString("flag").isEmpty()?0:20;
@@ -117,7 +119,17 @@ final class WeekPager extends FrameLayout {
     }
     @Override protected void onMeasure(int ws,int hs){
         int width=MeasureSpec.getSize(ws),height=header+(daily?0:line*11+ui.dp(4));
-        super.onMeasure(MeasureSpec.makeMeasureSpec(width,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(height,MeasureSpec.EXACTLY));
+        // A neighbouring week must already use its own final geometry during
+        // a drag. Reserving the union of breaks would shift empty weeks too.
+        int center=height;
+        for(int i=0;i<panes.length;i++)if(panes[i]!=null){
+            Pane pane=(Pane)panes[i];
+            int natural=height+pane.bands.extra();
+            pane.measure(MeasureSpec.makeMeasureSpec(width,MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(natural,MeasureSpec.EXACTLY));
+            if(i==1)center=natural;
+        }
+        setMeasuredDimension(width,center);
     }
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
         super.onLayout(changed,l,t,r,b);move(offset);
@@ -310,12 +322,15 @@ final class WeekPager extends FrameLayout {
         final int cols;
         final Paint grid=new Paint(Paint.ANTI_ALIAS_FLAG);
         final GridTheme theme=new GridTheme(ui,style);
+        final TimetableBands bands;
+        final java.util.ArrayList<JSONObject> gaps=new java.util.ArrayList<>();
         JSONObject board;
         final Runnable[] refreshHeader;
         final boolean wide,split;
         private int boardWidth=-1,firstCourse=-1;
         Pane(JSONObject b){
             super(ui.getContext());board=b;cols=b.optInt("cols",5);wide=ui.safeWidth()>=ui.dp(650);split=ui.landscapeTablet()&&!daily;
+            bands=new TimetableBands(cols,header,line,ui.dp((wide?54:46)*scale+4));
             setWillNotDraw(false);setClipToOutline(true);
             setBackground(ui.round(customPaper()?Color.TRANSPARENT:ui.night()?0x941b2a40:0xa1ffffff,wide?25:21,0));
             TextView month=ui.label(b.optString("month"),11,customPaper()?axisInk():ui.muted,true,Gravity.CENTER);
@@ -339,6 +354,17 @@ final class WeekPager extends FrameLayout {
                 if(!daily)slotActions(strip,i+1);
             }
             if(daily)return;
+            JSONArray breaks=b.optJSONArray("gaps");
+            for(int i=0;breaks!=null&&i<breaks.length();i++){
+                JSONObject entry=breaks.optJSONObject(i);
+                if(entry!=null&&bands.insert(entry.optInt("day"),entry.optInt("after",-1)))gaps.add(entry);
+            }
+            for(int after=0;after<=11;after++)if(bands.hasGap(after)){
+                String name=after==0?"课前":after==11?"课后":after==4?"午间":after==8?"傍晚":"课间";
+                TextView hint=axisText(name,wide,false);
+                hint.setContentDescription(after==0?"第一节前":after==11?"第十一节后":"第"+after+"节后，"+name);
+                cell(hint,0,after+1,0);
+            }
             JSONArray times=model.optJSONArray("times");
             for(int i=0;i<11;i++){
                 JSONArray pair=times.optJSONArray(i);
@@ -382,7 +408,7 @@ final class WeekPager extends FrameLayout {
                 case MotionEvent.ACTION_DOWN:
                     if(daily||busy||panes[1]!=this||getWidth()<=side+ui.dp(3))return false;
                     int day=TimetableMetrics.dayAt(e.getX(),boardWidth,side,cols);
-                    int period=1+(int)Math.floor((e.getY()-header)/line);
+                    int period=bands.periodAt(e.getY());
                     if(!openCell(day,period))return false;
                     heldDay=day;heldPeriod=period;
                     postDelayed(hold,ViewConfiguration.getLongPressTimeout());
@@ -420,12 +446,30 @@ final class WeekPager extends FrameLayout {
             if(c==null)return;
             int first=c.optInt("first"),last=c.optInt("last"),day=c.optInt("day");
             if(first<1||last<first||last>11||day<1||day>cols)return;
-            int span=last-first+1;
+            for(int start=first;start<=last;){
+                int end=bands.segmentEnd(day,start,last);
+                tile(c,gap,gapY,start,end-start+1,start!=first);
+                start=end+1;
+            }
+        }
+        private void tile(JSONObject c,int gap,int gapY,int first,int span,boolean continuation){
+            int day=c.optInt("day");
             boolean thin=!wide&&cols==7;
             int width=Math.max(1,edge(day)-edge(day-1)-2*gap);
-            int height=span*line-gapY;
-            LinearLayout card=ui.components.course(c,style,wide,thin,model.optBoolean("short"),width,height,span);
-            card.setTag(new int[]{day,first,span});
+            boolean event=span==0||EventTile.matches(c);
+            int space=event?Math.min(gapY,ui.dp(4)):gapY;
+            int height=(span==0?bands.gapHeight:bands.height(first,first+span-1))-space;
+            LinearLayout card=event?EventTile.create(ui,c,style,wide,thin,width,height):
+                    ui.components.course(c,style,wide,thin,model.optBoolean("short"),width,height,span);
+            if(continuation){
+                // Both visible parts open the same record. Only announce it once.
+                card.setFocusable(false);
+                card.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            }
+            // PaperPreview treats a zero row as the date header. Keep gaps
+            // one-based as well, so its fill slider includes pre-class cards.
+            if(event)card.setTag(new int[]{day,span==0?first+1:first,span,space});
+            else card.setTag(new int[]{day,first,span});
             addViewInLayout(card,-1,new LayoutParams(width,height),true);
         }
         void cell(View view,int column,int period,int length){
@@ -444,17 +488,22 @@ final class WeekPager extends FrameLayout {
                     if(getChildCount()>firstCourse)removeViewsInLayout(firstCourse,getChildCount()-firstCourse);
                     JSONArray courses=board.optJSONArray("courses");
                     for(int i=0;courses!=null&&i<courses.length();i++)course(courses.optJSONObject(i),gap,gapY);
+                    for(JSONObject entry:gaps)tile(entry,gap,gapY,entry.optInt("after"),0,false);
                 }
             }
             for(int i=0;i<getChildCount();i++){
                 View v=getChildAt(i);int[] info=(int[])v.getTag();int col=info[0],period=info[1];
                 LayoutParams p=(LayoutParams)v.getLayoutParams();
                 int left=col==0?0:edge(col-1),right=edge(col);
-                int margin=col==0?0:period==0?ui.dp(2):gap;
+                boolean inBreak=info[2]==0,heading=period==0&&!inBreak;
+                if(inBreak)period--;
+                int margin=col==0?0:heading?ui.dp(2):gap;
                 p.leftMargin=left+margin;
                 int space=col==0?0:gapY;
-                p.topMargin=period==0?ui.dp(4):header+(period-1)*line+space/2;
-                p.width=Math.max(1,right-p.leftMargin-margin);p.height=period==0?header-ui.dp(8):line*info[2]-space;
+                if(info.length>3)space=info[3];
+                p.topMargin=heading?ui.dp(4):(inBreak?bands.gapTop(period):bands.periodTop(period))+space/2;
+                p.width=Math.max(1,right-p.leftMargin-margin);
+                p.height=heading?header-ui.dp(8):(inBreak?bands.gapHeight:bands.height(period,period+info[2]-1))-space;
                 v.measure(MeasureSpec.makeMeasureSpec(p.width,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(p.height,MeasureSpec.EXACTLY));
             }
             setMeasuredDimension(width,height);
@@ -475,6 +524,16 @@ final class WeekPager extends FrameLayout {
                 }
             }
             // Keep the date strip and time gutter free of rules, including in split view.
+            if(bands.extra()!=0){
+                for(int i=1;i<cols;i++)theme.divider(c,false,edge(i),header,bands.bottom(),false);
+                for(int i=0;i<=11;i++){
+                    if(i>0&&(i<11||bands.hasGap(i)))
+                        theme.divider(c,true,side,bands.gapTop(i),edge(cols),i==4||i==8);
+                    if(i<11&&bands.hasGap(i))
+                        theme.divider(c,true,side,bands.periodTop(i+1),edge(cols),false);
+                }
+                return;
+            }
             for(int i=1;i<cols;i++)theme.divider(c,false,edge(i),header,header+11*line,false);
             for(int i=1;i<11;i++){
                 theme.divider(c,true,side,header+i*line,edge(cols),i==4||i==8);

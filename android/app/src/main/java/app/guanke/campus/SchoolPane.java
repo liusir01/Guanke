@@ -14,40 +14,40 @@ final class SchoolPane extends CenterViews {
     static boolean supports(JSONArray rows){
         return find(rows,"school-overview")!=null;
     }
+    static boolean replacesSearch(JSONArray rows,String action){
+        // A partial or older model must keep its toolbar fallback.
+        return "allServices".equals(action)&&supports(rows)
+                &&action.equals(display(find(rows,"school-services"),"action"));
+    }
     void populate(LinearLayout page,JSONArray rows){
         LinearLayout[] lanes=sections(page);
         LinearLayout left=lanes[0],right=lanes[1];
+        JSONObject services=find(rows,"school-services");
         for(int i=0;i<rows.length();i++){
             JSONObject row=rows.optJSONObject(i);if(row==null)continue;
             switch(row.optString("rowKey")){
-                case "school-overview":ui.place(left,overview(row,find(rows,"school-plans")),6);break;
-                case "school-plans":break;
-                case "school-tasks":tasks(left,row);break;
-                case "school-major":case "school-common":case "school-business":
-                    group(right,row,true);break;
+                case "school-overview":ui.place(left,overview(row),6);break;
+                case "school-tasks":group(left,row,false);break;
+                case "school-major":group(right,row,true);break;
+                case "school-services":break;
                 default:fallback(left,row);
             }
         }
+        if(services!=null&&!display(services,"action").isEmpty()){
+            LinearLayout panel=card();
+            ui.place(panel,entry(services),0);ui.place(right,panel,12);
+        }
     }
-    private View overview(JSONObject item,JSONObject plans){
+    private View overview(JSONObject item){
         JSONArray metrics=item.optJSONArray("choices");
-        LinearLayout panel=ui.column();ui.pad(panel,16,11);
+        String sub=display(item,"sub");
+        LinearLayout panel=ui.column();ui.pad(panel,16,15);
         panel.setBackground(gradient(new int[]{0xff1465c6,0xff2553c0,0xff4846ad},
                 new int[]{0xff144a87,0xff293f8e,0xff3e3674},24));
-        LinearLayout top=ui.row();
         TextView heading=text(display(item,"title"),16,Color.WHITE,true);
-        top.addView(heading,ui.flex(-2));
-        if(plans!=null){
-            TextView planning=ui.label(display(plans,"title"),13,Color.WHITE,true,Gravity.CENTER);
-            planning.setCompoundDrawablesRelative(null,null,Glyph.from(ui.host,"chevron-right",Color.WHITE,dp(14)),null);
-            planning.setCompoundDrawablePadding(dp(4));planning.setMinHeight(dp(44));
-            planning.setMaxWidth(Math.max(dp(102),width/2));ui.pad(planning,11,6);
-            planning.setBackground(ui.round(0x27ffffff,22,0));
-            planning.setContentDescription(join(display(plans,"title"),display(plans,"sub")));
-            ui.tap(planning,display(plans,"action"));ui.addSpace(top,planning,9);
-        }
-        ui.place(panel,top,0);
+        ui.place(panel,heading,0);
         if(metrics!=null&&metrics.length()>=3){
+            boolean compact=queriesOnly(metrics,sub,item.optDouble("progress",-1));
             // Keep both measures at one type size and align the first baseline
             // of the numbers, even when a translated label occupies two lines.
             int half=(width-dp(54))/2;
@@ -63,26 +63,44 @@ final class SchoolPane extends CenterViews {
                 JSONObject measure=metrics.optJSONObject(i);if(measure==null)continue;
                 if(!stack&&i==1){
                     View divider=new View(ui.host);divider.setBackgroundColor(0x38ffffff);
-                    pair.addView(divider,ui.lp(Math.max(1,dp(.65f)),dp(44)));
+                    LinearLayout.LayoutParams rule=ui.lp(Math.max(1,dp(.65f)),dp(compact?20:44));
+                    rule.gravity=Gravity.CENTER_VERTICAL;pair.addView(divider,rule);
                 }
-                View view=mark(measure,stack?26:size);
+                View view=compact?query(measure):mark(measure,stack?26:size);
                 // Measure both metrics at their text height. MATCH_PARENT here
                 // lets the 44dp divider determine the height of the whole row.
                 LinearLayout.LayoutParams p=stack?ui.lp(-1,-2):ui.flex(-2);
                 if(!stack)p.gravity=Gravity.TOP;
-                if(i>0){if(stack)p.topMargin=dp(8);else p.leftMargin=dp(16);}
+                if(i>0){if(stack)p.topMargin=dp(compact?0:8);else p.leftMargin=dp(16);}
                 pair.addView(view,p);
             }
-            ui.place(panel,pair,5);
+            ui.place(panel,pair,compact?4:13);
             JSONObject credits=metrics.optJSONObject(2);
-            if(credits!=null)ui.place(panel,credits(credits,item),8);
+            if(credits!=null)ui.place(panel,compact?query(credits):credits(credits,item),compact?0:10);
         }
-        String sub=display(item,"sub");
         if(!sub.isEmpty()){
             TextView detail=text(sub,12,0xffecf3ff,false);
             detail.setPadding(0,0,0,dp(3));ui.place(panel,detail,5);
         }
         return panel;
+    }
+    static boolean queriesOnly(JSONArray metrics,String sub,double progress){
+        if(sub.isEmpty()||progress>=0||metrics.length()!=3)return false;
+        for(int i=0;i<metrics.length();i++){
+            JSONObject metric=metrics.optJSONObject(i);
+            if(metric==null||display(metric,"action").isEmpty())return false;
+            String value=display(metric,"value");
+            if(!value.isEmpty()&&!"—".equals(value)&&!"— / —".equals(value))return false;
+        }
+        return true;
+    }
+    private View query(JSONObject metric){
+        String title=display(metric,"title");
+        TextView link=text(title,13.5f,Color.WHITE,true);link.setMinHeight(dp(48));
+        link.setCompoundDrawablesRelative(null,null,Glyph.from(ui.host,"chevron-right",0xffe6efff,dp(14)),null);
+        link.setCompoundDrawablePadding(dp(4));
+        link.setContentDescription(join(title,"待查询"));
+        ui.tap(link,display(metric,"action"));return link;
     }
     private View mark(JSONObject metric,int size){
         LinearLayout group=ui.column();group.setMinimumHeight(dp(50));
@@ -103,10 +121,12 @@ final class SchoolPane extends CenterViews {
         TextView key=text(title,13,0xffeef6ff,false),count=number(value,15,Color.WHITE,Gravity.END);
         if(!action.isEmpty())count.setCompoundDrawablesRelative(null,null,Glyph.from(ui.host,"chevron-right",0xffe6efff,dp(14)),null);
         count.setCompoundDrawablePadding(dp(3));
-        if(key.getPaint().measureText(title)+count.getPaint().measureText(value)+dp(63)>width){
-            ui.place(block,key,0);count.setGravity(Gravity.START);block.addView(count,ui.lp(-2,-2));
+        int room=width-dp(32)-count.getCompoundPaddingLeft()-count.getCompoundPaddingRight();
+        if(Math.ceil(key.getPaint().measureText(title))+Math.ceil(count.getPaint().measureText(count.getText().toString()))+dp(16)>room){
+            ui.place(block,key,0);count.setGravity(Gravity.START);
+            LinearLayout.LayoutParams p=ui.lp(-2,-2);p.topMargin=dp(4);block.addView(count,p);
         }else{
-            LinearLayout line=ui.row();line.setGravity(Gravity.TOP);line.addView(key,ui.flex(-2));ui.addSpace(line,count,7);ui.place(block,line,0);
+            LinearLayout line=ui.row();line.setGravity(Gravity.TOP);line.addView(key,ui.flex(-2));ui.addSpace(line,count,16);ui.place(block,line,0);
         }
         double amount=item.optDouble("progress",Double.NaN);
         if(amount>=0&&!Double.isInfinite(amount)){
@@ -122,17 +142,5 @@ final class SchoolPane extends CenterViews {
     static String spokenValue(String value){
         if(value.isEmpty()||value.equals("—")||value.equals("— / —"))return "待查询";
         return value.replace("—","待查询");
-    }
-    private void tasks(LinearLayout parent,JSONObject model){
-        JSONArray items=model.optJSONArray("choices");
-        if(items!=null&&items.length()>0){group(parent,model,false);return;}
-        heading(parent,display(model,"title"));
-        String message=display(model,"sub"),action=display(model,"action");
-        LinearLayout line=ui.row();line.setBackground(ui.round(ui.card,18,0));
-        ui.pad(line,14,12);line.setMinimumHeight(dp(52));
-        icon(line,model.optString("glyph","calendar-days"),0,30);
-        line.addView(text(message.isEmpty()?"暂无可显示的事项":message,13,ui.muted,false),ui.flex(-2));
-        if(!action.isEmpty())ui.addSpace(line,Glyph.icon(ui,"chevron-right",ui.muted,15),6);
-        ui.tap(line,action);ui.place(parent,line,8);
     }
 }

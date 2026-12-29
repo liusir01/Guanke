@@ -207,7 +207,7 @@ function updateSession(android,store=new Map()){
   const response={id:job.id,type:'metadata',origin,release:item}
   app.gkRelease(android?response:JSON.stringify(response))
  }
- return {app,jobs,panels,notices,respond,launch:timers.shift(),...app.GKUpdate}
+ return {app,jobs,panels,notices,respond,timers,launch:timers.shift(),...app.GKUpdate}
 }
 test('更新页不再打开官网，关于页仍能单独发出官网命令',()=>{
  for(const android of [true,false]){
@@ -224,7 +224,7 @@ test('更新页不再打开官网，关于页仍能单独发出官网命令',()=
 })
 for(const android of [true,false])for(const origin of ['gitee','github']){
  const channel=origin==='gitee'?'Gitee':'GitHub'
- test((android?'Android':'iOS')+' 从 '+channel+' 读取新版日志，只自动弹出一次，下载仅传安装包信息',()=>{
+ test((android?'Android':'iOS')+' 从 '+channel+' 读取新版日志，每次冷启动只弹一次，下载仅传安装包信息',()=>{
   const store=new Map(),session=updateSession(android,store)
   const body='## 本次更新\n- [横屏课表](https://example.invalid/notes)\n- 提醒更准\n## 安装说明\n- 先备份数据'
   const changes=['横屏课表','提醒更准']
@@ -241,7 +241,10 @@ for(const android of [true,false])for(const origin of ['gitee','github']){
   a.deepEqual([...next.view().changes],changes)
   a.equal(next.jobs.length,0)
   next.launch();next.respond(origin,'3.4.0',body)
-  a.deepEqual(next.panels,[]);a.deepEqual(next.notices,[])
+  a.equal(next.panels.length,1);a.deepEqual(next.notices,[])
+  next.app.modal=''
+  next.idle();next.launch()
+  a.equal(next.panels.length,1)
   next.action('version')
   a.match(next.panels[0],android?/下载并安装/:/下载未签名 IPA/)
   next.action('versionDownload')
@@ -262,6 +265,72 @@ test('后台更新不抢占当前表单，原生界面忙碌时也不弹窗，�
   a.equal(idle.panels.length,1);a.match(idle.panels[0],/新增课程提醒/)
  }
 })
+for(const android of [true,false]){
+ const os=android?'Android':'iOS'
+ test(os+' · 启动弹窗等候登录、表单、切后台和二级页面关闭，不轮询、不抢焦点',()=>{
+  for(const reason of ['form','busy','school','hidden']){
+   const s=updateSession(android)
+   const block=on=>{
+    if(reason==='form')s.app.modal=on?'arrangement':''
+    if(reason==='busy')s.app.GKNative.canShowUpdate=()=>!on
+    if(reason==='school')s.app.gkUpdateSchool(on)
+    if(reason==='hidden')s.app.document.hidden=on
+   }
+   s.launch();block(true);s.respond('gitee','3.4.0','- 课表和日程')
+   a.equal(s.timers.length,1) // completed request's watchdog, no retry timer
+   a.equal(s.panels.length,0);a.deepEqual(s.notices,[])
+   s.idle();a.equal(s.timers.length,1)
+   block(false);s.idle();s.idle()
+   a.equal(s.timers.length,2)
+   s.app.modal='editCourse';s.timers.pop()()
+   a.equal(s.app.modal,'editCourse');a.equal(s.panels.length,0)
+   s.app.modal='';s.idle();s.timers.pop()()
+   a.equal(s.panels.length,1);a.match(s.panels[0],/课表和日程/)
+   s.app.modal='';s.idle();s.idle();s.launch();a.equal(s.panels.length,1)
+   a.deepEqual(s.jobs,[{cmd:'check',id:1}])
+  }
+ })
+ test(os+' · 无日志的有效升级仍可提示，过期的已读状态不屏蔽本次启动',()=>{
+  const store=new Map(),s=updateSession(android,store)
+  s.launch();s.respond('gitee','3.4.0','')
+  a.equal(s.panels.length,1);a.match(s.panels[0],/发现新版本 3\.4\.0/)
+  a.doesNotMatch(s.panels[0],/更新日志|打开官网/)
+  const raw=JSON.parse(store.get('guanke-updates-v1'))
+  store.set('guanke-updates-v1',JSON.stringify({...raw,seen:'3.4.0'}))
+  const next=updateSession(android,store)
+  a.equal(next.panels.length,0)
+  next.launch();next.respond('snapshot','3.4.0')
+  a.equal(next.panels.length,1)
+  a.equal('seen' in JSON.parse(store.get('guanke-updates-v1')),false)
+ })
+ test(os+' · 手动打开、关闭或转到校验页不会再次自动打开',()=>{
+  const s=updateSession(android);s.launch();s.action('version');s.app.modal=''
+  s.respond('gitee','3.4.0','- 提升稳定性');s.idle()
+  a.equal(s.panels.length,1);a.equal(s.app.modal,'');a.equal(s.jobs.length,1)
+  const r=updateSession(android);r.launch()
+  r.app.modal='profile';r.respond('gitee','3.4.0','- 新版')
+  r.app.modal='';r.idle()
+  const delayed=r.timers.pop()
+  r.action('version');r.action('versionHash');delayed()
+  a.equal(r.app.modal,'versionDigest');a.equal(r.panels.length,2)
+  r.app.modal='';r.idle();a.equal(r.jobs.length,1);a.equal(r.panels.length,2)
+ })
+ test(os+' · 离线、无本端文件、未校验或同版本均不自动弹出',()=>{
+  const store=new Map(),ready=updateSession(android,store)
+  ready.launch();ready.respond('gitee','3.3.0','新版')
+  const offline=updateSession(android,store);offline.app.navigator.onLine=false
+  offline.launch();offline.idle();a.equal(offline.jobs.length,0);a.equal(offline.panels.length,0)
+  const error=updateSession(android,store);error.launch()
+  error.app.gkRelease({type:'error',id:1});error.idle();a.equal(error.panels.length,0)
+  for(const candidate of [release(),{...release('3.4.0'),assets:[]},{...release('3.4.0'),draft:true},
+   {...release('3.4.0'),assets:release('3.4.0').assets.map(x=>({...x,digest:'invalid'}))}]){
+   const s=updateSession(android)
+   s.launch();s.app.gkRelease({type:'metadata',id:1,origin:'gitee',release:candidate})
+   s.idle();a.equal(s.panels.length,0);a.equal(s.notices.length,0)
+   a.deepEqual(s.jobs,[{cmd:'check',id:1}])
+  }
+ })
+}
 test('同版本空日志沿用缓存，跨版本清空旧内容，当前版本可手动查看本版更新',()=>{
  const store=new Map(),session=updateSession(false,store)
  session.launch();session.respond('github',U.version,'修复周次显示')

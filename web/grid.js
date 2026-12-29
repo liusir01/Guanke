@@ -150,5 +150,71 @@ window.GKGrid=(()=>{
   const valid=c[4].find(([v])=>String(v)===value)
   return valid?{...normalize(style),[field]:valid[0]}:null
  }
- return {normalize,active,tone,rows,change}
+ // Position local events against the same bell table used by the time rail.
+ // A row collision can be caused by rounding two short events to a period.
+ // Only their original half-open time ranges can establish a real conflict.
+ function placements(entries,times){
+  const cells=[],gaps=[],gapSet=new Set()
+  const bell=Array.isArray(times)?times:[]
+  for(const item of entries){
+   let first=item.first,last=item.last
+   if(item.event){
+    let after=0
+    first=last=0
+    for(let i=0;i<bell.length;i++){
+     const [begin,end]=bell[i]
+     if(end<=item.begin)after=i+1
+     if(begin<item.end&&item.begin<end){if(!first)first=i+1;last=i+1}
+    }
+    if(!first){
+     gaps.push({day:item.day,after,item})
+     gapSet.add(after)
+     continue
+    }
+   }
+   cells.push({day:item.day,first,last,item})
+  }
+  function merge(source,gap){
+   const byClock=(a,b)=>a.begin.localeCompare(b.begin)||a.end.localeCompare(b.end)
+   source.sort((a,b)=>a.day-b.day||(gap?a.after-b.after:a.first-b.first)||byClock(a.item,b.item))
+   const groups=[]
+   for(const part of source){
+    const prev=groups[groups.length-1]
+    if(prev&&part.day===prev.day&&(gap?part.after===prev.after:part.first<=prev.last)){
+     prev.items.push(part.item)
+     if(!gap)prev.last=Math.max(prev.last,part.last)
+    }else{
+     const row=gap?{after:part.after}:{first:part.first,last:part.last}
+     groups.push({...row,day:part.day,items:[part.item]})
+    }
+   }
+   for(const g of groups){
+    const group=g.items.sort(byClock)
+    g.begin=group[0].begin;g.end='';g.clash=false
+    for(const x of group){
+     if(x.begin<g.end)g.clash=true
+     if(x.end>g.end)g.end=x.end
+    }
+    // Lead with the course even when a personal event starts slightly earlier.
+    g.main=group.find(x=>!x.event)||group[0]
+    g.event=group.find(x=>x.event)
+    g.hasEvent=!!g.event
+    g.count=group.length
+   }
+   return groups
+  }
+  return {cells:merge(cells,false),gaps:merge(gaps,true),breaks:[...gapSet].sort((a,b)=>a-b)}
+ }
+ function slotTitle(group,name){
+  const title=name(group.main)
+  if(!group.hasEvent||group.count===1)return title
+  const companion=group.main.event?group.items[1]:group.event
+  return title+' · '+name(companion)+(group.count>2?' 等':'')
+ }
+ function slotFlag(group){
+  const x=group.main
+  if(group.count>1)return group.count+(group.clash?' 项冲突':' 项安排')
+  return x.conflict?'冲突':x.event?x.kind||'日程':x.extra?'补课':x.change?'调课':''
+ }
+ return {normalize,active,tone,rows,change,placements,slotTitle,slotFlag}
 })()

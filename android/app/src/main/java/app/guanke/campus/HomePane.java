@@ -102,7 +102,7 @@ final class HomePane extends LinearLayout {
         }
         key=data.optString("metrics");
         if(!key.equals(statsKey)){statsKey=key;replace(stats,metrics(data.optJSONArray("metrics")));}
-        key=data.optString("timeline")+"|"+data.optString("emptyTitle")+"|"+data.optString("emptySub")+"|"+data.optString("emptyAction");
+        key=data.optBoolean("hasEvents")+"|"+data.optString("timeline")+"|"+data.optString("emptyTitle")+"|"+data.optString("emptySub")+"|"+data.optString("emptyAction");
         if(!key.equals(dayKey)){dayKey=key;replace(day,today(data));}
     }
 
@@ -210,29 +210,43 @@ final class HomePane extends LinearLayout {
         return line;
     }
 
+    // A guest dashboard has an action hint in every cell. Four identical
+    // placeholder rows add no information. Keep all value rows as soon as
+    // one real figure arrives so mixed results stay aligned.
+    static boolean hintsOnly(JSONArray items){
+        if(items==null||items.length()==0)return false;
+        for(int i=0;i<items.length();i++){
+            JSONObject item=items.optJSONObject(i);
+            if(item==null||item.optString("detail").trim().isEmpty())return false;
+            String value=item.optString("value").trim();
+            if(!value.isEmpty()&&!"—".equals(value))return false;
+        }
+        return true;
+    }
     private View metrics(JSONArray items){
         LinearLayout grid=ui.column();
         if(items==null||items.length()==0)return grid;
         ui.surface(grid,24);ui.pad(grid,5,5);
         int divider=NativeUI.alpha(ui.muted,ui.night()?42:27);
         boolean stacked=scale>=1.55f||width<dp(275);
+        boolean compact=hintsOnly(items);
         for(int i=0;i<items.length();i+=stacked?1:2){
             if(i>0){
                 View rule=new View(ui.host);rule.setBackgroundColor(divider);
                 LinearLayout.LayoutParams lp=ui.lp(-1,Math.max(1,dp(.8f)));lp.leftMargin=lp.rightMargin=dp(11);grid.addView(rule,lp);
             }
             LinearLayout row=ui.row();row.setBaselineAligned(false);row.setGravity(Gravity.TOP);
-            row.addView(metric(items.optJSONObject(i)),ui.flex(-2));
+            row.addView(metric(items.optJSONObject(i),compact),ui.flex(-2));
             if(!stacked&&i+1<items.length()){
                 View rule=new View(ui.host);rule.setBackgroundColor(divider);
                 LinearLayout.LayoutParams lp=ui.lp(Math.max(1,dp(.8f)),-1);lp.topMargin=lp.bottomMargin=dp(10);row.addView(rule,lp);
-                row.addView(metric(items.optJSONObject(i+1)),ui.flex(-2));
+                row.addView(metric(items.optJSONObject(i+1),compact),ui.flex(-2));
             }
             grid.addView(row,ui.lp(-1,-2));
         }
         return grid;
     }
-    private View metric(JSONObject info){
+    private View metric(JSONObject info,boolean compact){
         LinearLayout box=ui.column();if(info==null)return box;
         ui.pad(box,narrow?9:13,10);box.setGravity(Gravity.TOP);
         int tone=info.optInt("tone"),accent=ui.front(tone);
@@ -241,12 +255,20 @@ final class HomePane extends LinearLayout {
         icon.setBackground(ui.round(ui.pale(tone),9,0));ui.pad(icon,5,5);
         LinearLayout.LayoutParams lp=ui.lp(dp(26),dp(26));lp.rightMargin=dp(7);label.addView(icon,lp);
         label.addView(text(info.optString("title"),13,ui.muted,true),ui.flex(-2));box.addView(label,ui.lp(-1,-2));
-        TextView value=text(info.optString("value"),narrow?18:21,ui.ink,true);
-        value.setFontFeatureSettings("tnum");ui.place(box,value,5);
+        if(!compact){
+            String amount=info.optString("value");
+            TextView value=text(amount.isEmpty()?"—":amount,narrow?18:21,ui.ink,true);
+            value.setFontFeatureSettings("tnum");ui.place(box,value,5);
+        }
         String detail=info.optString("detail");
-        if(!detail.isEmpty())ui.place(box,text(detail,12,ui.muted,false),3);
+        if(!detail.isEmpty()){
+            TextView hint=text(detail,compact?13:12,ui.muted,false);
+            hint.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+            ui.place(box,hint,compact?7:3);
+        }
+        if(compact)box.setContentDescription(info.optString("title")+"，暂无数据，"+detail);
         double progress=info.optDouble("progress",-1);
-        if(progress>=0){
+        if(!compact&&progress>=0){
             float fraction=(float)Math.min(1,progress);
             LinearLayout track=ui.row();track.setWeightSum(1);track.setBackground(ui.round(ui.pale(tone),3,0));
             View fill=new View(ui.host);fill.setBackground(ui.round(ui.tint(tone),3,0));
@@ -259,7 +281,7 @@ final class HomePane extends LinearLayout {
 
     private View today(JSONObject data){
         LinearLayout box=ui.column(),heading=ui.row();
-        heading.addView(text("课程时间轴",18,ui.ink,true),ui.flex(-2));
+        heading.addView(text(data.optBoolean("hasEvents")?"今日时间轴":"课程时间轴",18,ui.ink,true),ui.flex(-2));
         TextView full=text("完整课表",14,ui.blue,true);
         full.setMinHeight(dp(44));full.setMaxWidth(width/2);
         full.setCompoundDrawablesRelative(null,null,Glyph.from(ui.host,"chevron-right",ui.blue,dp(16)),null);
@@ -309,6 +331,7 @@ final class HomePane extends LinearLayout {
         LinearLayout copy=ui.column();ui.pad(copy,0,10);
         copy.addView(text(data.optString("name"),16,ended?ui.muted:ui.ink,true),ui.lp(-1,-2));
         String where=join(data.optString("room"),data.optString("campus"));
+        if(data.optBoolean("event"))where=join(data.optString("kind"),where);
         if(!where.isEmpty())ui.place(copy,text(where,13,ui.muted,false),4);
         row.addView(copy,ui.flex(-2));
         String status=data.optString("label");

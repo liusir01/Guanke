@@ -415,7 +415,7 @@ function weekColumns(n,selectedDay,records,date,mode=view){
  })?7:5
 }
 function tablePage(){
- let list=byWeek(),normals=list.filter(x=>!x.event),events=list.filter(x=>x.event)
+ const list=byWeek(),normals=list.filter(x=>!x.event)
  const isHere=w===actual(),cols=weekColumns(w,d,list,today())
  const header=`<header class="pagehead"><div class="grow">${btn('terms','我的课表'+I('chevron-down',17),'title','我的课表，选择学期')}<span class="subhead">${demo?'i莞大 · 个人教务助手':E(t.title)+' · '+md(dateOf(t,w,1))+' – '+md(dateOf(t,w,7))}</span></div><div class="actions">${ib('find','search','搜索课程')}${ib('add','plus','添加或导入','filled')}</div></header>`
  const expanded=overviewOpen&&!focusMode
@@ -442,37 +442,65 @@ function tablePage(){
  if(view==='day'){
   const a=list.filter(o=>o.day===d)
   body=`<div style="padding:0 13px">${a.length?a.map(agendaItem).join(''):empty('coffee',pretty(dateOf(t,w,d))+' 没有安排',demo?'此处为示例。':'可以记下自习或考试时间。',btn('add','添加安排'))}</div>`
- }else if(!normals.length){
+ }else if(!list.length){
   const target=items.find(x=>x.week>w&&!x.event)||[...items].reverse().find(x=>x.week<w&&!x.event)
-  body=empty('calendar-check','第 '+w+' 周没有排课',events.length?'其他安排见下方日程。':'可查看其他周或添加日程。',target?btn('week:'+target.week,'查看第 '+target.week+' 周','secondary'):btn('newCourse','添加课程','secondary'))
- }else body=matrix(normals,cols)
+  body=empty('calendar-check','第 '+w+' 周没有排课','可查看其他周或添加日程。',target?btn('week:'+target.week,'查看第 '+target.week+' 周','secondary'):btn('newCourse','添加课程','secondary'))
+ }else body=matrix(list,cols)
  const first=demo?hero()+(db.campus?.error&&!expanded?GKLink.status():'')+note:''
  const status=!demo&&!expanded&&GKLink.available&&(db.campus?.error||GKLink.entry(t.id)?.issue)?GKLink.status():''
- return ctrls+overview+first+status+changesBar+`<section id="board" class="${changesBar||status?'hasAlert':''} ${changesBar&&status?'hasBoth':''} ${cols===7?'all':''} ${db.size==='small'?'short':''}" style="--cols:${cols}" aria-label="第 ${w} 周课表">${days}${body}</section>`+summary+(events.length&&view==='week'?section('本周日程')+group(events.map(agendaItem).join('')):'')+(!demo&&t.notes.length?group(row('notes','notebook-text','无课表课程',t.notes.length+' 条',3)):'')+(!demo?`<div class="spread top">${btn('find',I('list',18)+'全部课程')}${btn('bells',I('clock',18)+'作息时间')}${btn('export',I('bell',18)+'日历提醒')}</div>`:'')
+ return ctrls+overview+first+status+changesBar+`<section id="board" class="${changesBar||status?'hasAlert':''} ${changesBar&&status?'hasBoth':''} ${cols===7?'all':''} ${db.size==='small'?'short':''}" style="--cols:${cols}" aria-label="第 ${w} 周课表">${days}${body}</section>`+summary+(!demo&&t.notes.length?group(row('notes','notebook-text','无课表课程',t.notes.length+' 条',3)):'')+(!demo?`<div class="spread top">${btn('find',I('list',18)+'全部课程')}${btn('bells',I('clock',18)+'作息时间')}${btn('export',I('bell',18)+'日历提醒')}</div>`:'')
 }
 function matrix(list,cols){
- const n=now()
- let out=range(1,11).map(i=>`<div class="tick" style="grid-area:${i}/1"><b>${i}</b><span>${TIMES[i-1][0]}</span><span>${TIMES[i-1][1]}</span></div><div class="band ${[4,8].includes(i)?'split':''}" style="grid-row:${i}"></div>`).join('')
- if(actual()===w&&day(today())<=cols)out+=`<div class="ribbon" style="grid-column:${day(today())+1}"></div>`
- for(let i=1;i<=cols;i++){
-  const a=list.filter(x=>x.day===i)
-  for(let k=0;k<a.length;k++){
-   let set=[a[k]],end=a[k].last
-   while(k+1<a.length&&a[k+1].first<=end){set.push(a[++k]);end=Math.max(end,a[k].last)}
-   const x=set[0],live=x.date===n.date&&x.begin<=n.time&&n.time<x.end
-   const flag=set.length>1?`${set.length}项冲突`:x.conflict?'冲突':x.extra?'补课':x.change?'调课':''
-   const lines=(end-x.first+1)*2-1
-   const loc=shortRoom(x.room)
-   const compact=/^[0-9]{1,2}[A-Za-z]-?\d{3}$/.test(loc)
-   const room=compact?loc.replace(/-/g,''):loc
-   out+=btn(set.length>1?'overlaps:'+x.key:'detail:'+x.key,`<b>${E(compactName(x))}</b><span class="${compact?'code':''}">${E(room)}</span>${x.teacher&&end-x.first>=2&&!flag?`<span class="teacher">${E(x.teacher)}</span>`:''}${flag?`<em class="flag">${flag}</em>`:''}`,`course c${x.color} ${live?'live':''} ${x.first===end?'single':''}`,nameOf(x.day)+' '+fmtParts(x)+' '+x.name+' '+x.room+' '+flag,`style="grid-column:${i+1};grid-row:${x.first}/${end+1};--lines:${lines}"`)
+ const n=now(),layout=GKGrid.placements(list,TIMES)
+ const breaks=new Set(layout.breaks),tracks=[],rowIndex=[],gapIndex=[]
+ let out=''
+ for(let i=0;i<=TIMES.length;i++){
+  if(i){
+   rowIndex[i]=tracks.push('var(--tick)')
+   out+='<div class="tick" style="grid-area:'+rowIndex[i]+'/1"><b>'+i+'</b><span>'+TIMES[i-1][0]+'</span><span>'+TIMES[i-1][1]+'</span></div><div class="band '+([4,8].includes(i)?'split':'')+'" style="grid-row:'+rowIndex[i]+'"></div>'
+  }
+  if(breaks.has(i)){
+   gapIndex[i]=tracks.push('var(--plan-height)')
+   const caption=({0:'课前',4:'午间',8:'傍晚',11:'课后'})[i]||'课间'
+   out+='<div class="tick planTick" style="grid-area:'+gapIndex[i]+'/1">'+caption+'</div>'
   }
  }
+ if(actual()===w&&day(today())<=cols)out+='<div class="ribbon" style="grid-column:'+(day(today())+1)+'"></div>'
+ const holes=new Set(layout.gaps.map(g=>g.day+'/'+g.after))
+ function tile(group,start,end,continuation=false){
+  const {main:x,items:set,day:col,count,hasEvent,begin,end:finish}=group
+  const flag=GKGrid.slotFlag(group)
+  const name=GKGrid.slotTitle(group,compactName)
+  const live=x.date===n.date&&set.some(q=>q.begin<=n.time&&n.time<q.end)
+  const loc=shortRoom(x.room),compact=/^[0-9]{1,2}[A-Za-z]-?\d{3}$/.test(loc)
+  const room=compact?loc.replace(/-/g,''):loc
+  const single=start===end
+  const label=nameOf(col)+' '+begin+'–'+finish+' '+name+' '+room+' '+flag
+  const detail=hasEvent?'<span class="planTime">'+begin+(single?'':' – '+finish)+'</span>':''
+  const text=(continuation?'续 · ':'')+E(name)
+  const body=detail+'<b>'+text+'</b>'+(!single||!hasEvent?'<span class="'+(compact?'code':'')+'">'+E(room)+'</span>':'')+
+   (x.teacher&&end-start>=2&&!flag?'<span class="teacher">'+E(x.teacher)+'</span>':'')+
+   (flag&&!single?'<em class="flag">'+E(flag)+'</em>':'')
+  out+=btn((count>1?'overlaps:':'detail:')+x.key,body,'course c'+x.color+(live?' live':'')+(single?' single':'')+(hasEvent?' planTile':''),label,
+   'style="grid-column:'+(col+1)+';grid-row:'+start+'/'+(end+1)+';--lines:'+Math.max(1,(end-start+1)*2-1)+'"'+(continuation?' tabindex="-1" aria-hidden="true"':''))
+ }
+ for(const g of layout.cells){
+  let segment=g.first
+  for(let i=g.first;i<g.last;i++)if(holes.has(g.day+'/'+i)){
+   tile(g,rowIndex[segment],rowIndex[i],segment!==g.first)
+   segment=i+1
+  }
+  tile(g,rowIndex[segment],rowIndex[g.last],segment!==g.first)
+ }
+ for(const g of layout.gaps)tile(g,gapIndex[g.after],gapIndex[g.after])
  if(w===actual()&&day(n.date)<=cols){
   const j=TIMES.findIndex(r=>r[0]<=n.time&&r[1]>n.time)
-  if(j>=0)out+=`<div class="nowMark" style="top:${(j+(n.mins-mins(TIMES[j][0]))/45)*100/11}%"></div>`
+  if(j>=0){
+   const ratio=(n.mins-mins(TIMES[j][0]))/(mins(TIMES[j][1])-mins(TIMES[j][0]))
+   out+='<div class="nowMark" style="grid-row:'+rowIndex[j+1]+';top:'+(ratio*100)+'%"></div>'
+  }
  }
- return `<div class="matrix">${out}</div>`
+ return '<div class="matrix" style="grid-template-rows:'+tracks.join(' ')+'">'+out+'</div>'
 }
 function agendaItem(x){
  return btn('detail:'+x.key,`<span class="time">${x.begin}<small>${x.end}</small></span><span class="stripe"></span><span class="grow"><b>${E(x.name)}</b><small>${E(shortRoom(x.room))}${x.event?' · '+x.kind:' · '+fmtParts(x)}${x.change?' · 已调课':''}</small></span>${x.conflict?'<span class="tiny warn">冲突</span>':''}`,'agendaItem c'+x.color)
@@ -555,15 +583,15 @@ function agendaPage(){
   '<small>'+E([h.term,h.weekLabel].filter(Boolean).join(' · '))+'</small></header>'
  const news=h.notice?btn(h.notice.action,I('bell',16)+'<b>'+E(h.notice.source)+'</b><span>'+E(h.notice.title)+'</span><small>'+E(h.notice.date)+'</small>'+I('chevron-right',14),'homeNotice'):''
  const focus=btn(x.action,'<span class="homeStatus">'+E(x.label)+(x.countdown?'<b>'+E(x.countdown)+'</b>':'')+'</span>'+
-  '<strong>'+E(x.name)+'</strong><span class="homeInfo">'+info('user-round',x.teacher)+info('clock',x.time)+info('map-pin',[x.campus,x.room].filter(Boolean).join(' · '))+
+  '<strong>'+E(x.name)+'</strong><span class="homeInfo">'+info('calendar-days',x.kind)+info('user-round',x.teacher)+info('clock',x.time)+info('map-pin',[x.campus,x.room].filter(Boolean).join(' · '))+
   '</span><span class="homeMore'+(x.hint?'':' arrowOnly')+'">'+E(x.hint)+I('chevron-right',17)+'</span>','homeFocus '+x.state)
  const metrics='<div class="homeMetrics">'+h.metrics.map(m=>btn(m.action,'<span>'+I(m.glyph,18)+E(m.title)+'</span>'+
   '<b>'+E(m.value)+'</b><small>'+E(m.detail)+'</small>'+(m.progress>=0?'<progress value="'+m.progress+'" max="1" aria-label="学分进度"></progress>':''),'homeMetric c'+m.tone)).join('')+'</div>'
- const courses=h.timeline.map(z=>btn(z.action,'<span class="homeTimes">'+E(z.begin)+'<small>'+E(z.end)+'</small></span>'+
-  '<span class="homeLesson"><b>'+E(z.name)+'</b><small>'+E([z.campus,z.room].filter(Boolean).join(' · '))+'</small></span><span class="homeBadge">'+E(z.label)+'</span>','homeRow '+z.state)).join('')
- const empty=courses?'':'<span><b>'+E(h.emptyTitle)+'</b><small>'+E(h.emptySub)+'</small></span>'
- const today='<section class="homeDay">'+section('课程时间轴',btn('homeTable','完整课表'+I('chevron-right',16)))+
-  (courses?'<div class="homeSteps">'+courses+'</div>':h.emptyAction?btn(h.emptyAction,I('calendar-days',26)+empty+I('chevron-right',16),'homeEmpty homePlan'):'<div class="homeEmpty">'+I('coffee',28)+empty+'</div>')
+ const steps=h.timeline.map(z=>btn(z.action,'<span class="homeTimes">'+E(z.begin)+'<small>'+E(z.end)+'</small></span>'+
+  '<span class="homeLesson"><b>'+E(z.name)+'</b><small>'+E([z.kind,z.campus,z.room].filter(Boolean).join(' · '))+'</small></span><span class="homeBadge">'+E(z.label)+'</span>','homeRow '+z.state)).join('')
+ const empty=steps?'':'<span><b>'+E(h.emptyTitle)+'</b><small>'+E(h.emptySub)+'</small></span>'
+ const today='<section class="homeDay">'+section(h.hasEvents?'今日时间轴':'课程时间轴',btn('homeTable','完整课表'+I('chevron-right',16)))+
+  (steps?'<div class="homeSteps">'+steps+'</div>':'<div class="homeEmpty">'+I('coffee',28)+empty+'</div>')
  const actions=btn('homePlans',I('list-checks',18)+(h.expanded?'收起安排':'全部安排'),'homeAll','','aria-expanded="'+h.expanded+'"')+
   btn(h.expanded?'add':'homeAdd',I('plus',17)+'添加'+(h.expanded?agendaSections.find(([k])=>k===agendaFilter)[1]:'安排'),'homeNew')
  return '<div class="homeBoard"><section>'+head+news+focus+metrics+'</section>'+today+'<div class="homeActions">'+actions+'</div>'+
@@ -616,7 +644,12 @@ function detail(key){
 }
 function overlaps(key){
  const x=items.find(a=>a.key===key)
- show('当天安排 · '+pretty(x.date),`<p class="muted">有时间重叠，请逐项核对。</p>`+items.filter(a=>a.date===x.date).map(agendaItem).join(''))
+ if(!x)return close()
+ const parts=GKGrid.placements(items.filter(a=>a.date===x.date),TIMES)
+ const g=[...parts.cells,...parts.gaps].find(v=>v.items.includes(x))
+ if(!g||g.count<=1)return detail(key)
+ const heading=g.clash?'时间冲突':'同一时段的安排'
+ show(heading+' · '+pretty(x.date),g.items.map(agendaItem).join(''))
 }
 const periodFields=(x)=>`<div class="fieldrow" data-pair="period">${['first','last'].map((k,i)=>`<label>${i?'结束节次':'开始节次'}<select name="${k}">${range(1,11).map(v=>opt(v,`第 ${v} 节`,x[k])).join('')}</select></label>`).join('')}</div>`
 const bellField=x=>`<label>上课作息<select name="bell">${[['auto','按教室自动识别'],['normal','常规作息'],['late','松山湖 7 号楼错峰']].map(([v,k])=>opt(v,k,x.bell)).join('')}</select></label>`
@@ -976,17 +1009,6 @@ function schoolPage(){return GKCenters.schoolPage()}
 function divCards(cards){
  return '<div class="studyGrid">'+cards.map(([a,icon,name,sub,c])=>btn(a,badge(icon,c)+'<span><b>'+E(name)+'</b><small>'+E(sub)+'</small></span>','studyTile')).join('')+'</div>'
 }
-function serviceList(q=''){
- if(!q.trim())return ''
- const groups=new Map()
- for(const x of GKServices.filter(x=>GKCenters.matchesService(x,q))){
-  if(!groups.has(x[1]))groups.set(x[1],[])
-  groups.get(x[1]).push(x)
- }
- const personal=GKCenters.localSearch(q)
- const html=(personal?group(personal):'')+[...groups].map(([heading,rows])=>section(heading)+group(rows.map(([id,,sub,name,icon,c])=>row('service:'+id,icon,name,sub,c)).join(''))).join('')
- return html?html+'<p class="hint">学校办理的项目需在教务系统确认。</p>':empty('search','没有匹配的入口','换个关键词，或查看完整教务系统。',btn('service:home','完整教务系统','secondary'))
-}
 function serviceSheet(id){
  if(GKStudy.kinds.includes(id))return GKStudyUI.open(id)
  if(id==='schedule')return demo&&GKLink.available?GKLink.handle('syncNow'):go('table')
@@ -1258,7 +1280,6 @@ document.addEventListener('change',e=>{
 })
 document.addEventListener('input',e=>{
  if(e.target.id==='find')$('#results').innerHTML=rules(e.target.value)
- if(e.target.id==='serviceSearch'){$('#studyHome').hidden=!!e.target.value.trim();$('#serviceList').innerHTML=serviceList(e.target.value.trim())}
 })
 window.gkBack=()=>{
  if(modal==='noticeArticle'&&!GKPanelTrail.from('academicNotices'))return GKNotices.action('noticeList')
@@ -1329,11 +1350,12 @@ window.gkOpenNext=()=>{
  else if(demo)GKLink.available?GKLink.handle('syncPanel'):importSheet()
 }
 window.GKNotices?.init({now,md,modal:()=>modal,present:presentNotices,error:toast,
- visible:()=>db.bulletin!=='hide'&&tab==='agenda'&&!document.hidden&&!broken&&!GKLink.isBusy(),repaint:()=>render()})
+ visible:()=>db.bulletin!=='hide'&&(tab==='agenda'||tab==='school')&&!document.hidden&&!broken&&!GKLink.isBusy(),repaint:()=>render(),
+ prefetch:()=>db.bulletin!=='hide'&&!document.hidden&&!broken&&!GKLink.isBusy()&&!GKLink.isPaused?.()})
 selectData()
 // A guest must still see the welcome page even after deleting the last term.
 if(!demo&&!broken&&db.startAt==='table')tab='table'
-focusMode=tab==='table'&&startFull();render();GKLink.init();window.gkReady=true;GKUpdate.init();window.GKNative?.start()
+focusMode=tab==='table'&&startFull();render();GKLink.init();window.gkReady=true;GKUpdate.init();window.GKNative?.start();window.GKNotices?.warm?.()
 window.gkPlannerWake=()=>{
  lastMinute='';tick();window.GKPlanner?.refresh()
 }

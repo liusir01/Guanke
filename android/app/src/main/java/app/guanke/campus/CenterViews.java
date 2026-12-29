@@ -94,7 +94,7 @@ class CenterViews {
         JSONObject first=items.optJSONObject(0);
         String sync=display(first,"sub");
         if("profile-tools".equals(key)&&"syncPanel".equals(display(first,"action"))&&!sync.isEmpty()
-                &&!"同步课表和调停课".equals(sync)){
+                &&!"同步课表和调停课".equals(sync)&&!"已同步".equals(sync)){
             LinearLayout line=ui.row();ui.pad(line,4,1);
             TextView label=text(title,16,ui.ink,true);
             if(Build.VERSION.SDK_INT>=28)label.setAccessibilityHeading(true);

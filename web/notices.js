@@ -75,12 +75,15 @@
   const wait=data[s]?.at
   return !wait||wait>t||t-wait>=2*hour||ui.now(wait).date!==ui.now(t).date
  }
+ // Prime public headlines even when the user opens directly on the timetable.
+ // Redraw only a visible home header. The device may be editing another page.
+ const mayRead=()=>ui.prefetch?ui.prefetch():ui.visible()
  function warm(){
-  if(!initialized||loading||scheduled||!ui.visible()||!Object.keys(feeds).some(due))return
+  if(!initialized||loading||scheduled||!mayRead()||!Object.keys(feeds).some(due))return
   scheduled=true
   setTimeout(()=>{
    scheduled=false
-   if(ui.visible()&&root.navigator?.onLine!==false)refresh(false)
+   if(mayRead()&&root.navigator?.onLine!==false)refresh(false)
   },850)
  }
  function display(){
@@ -93,20 +96,32 @@
   if(!sources.length)return
   loading=true
   if(manual)display()
+  // A slow campus host must not block an available teaching notice.
+  // Coalesce replies from the same turn, keeping the list revision atomic.
+  let remaining=sources.length,queued=false
+  const publish=()=>{
+   if(queued)return
+   queued=true
+   Promise.resolve().then(()=>{
+    queued=false
+    if(!remaining)loading=false
+    revision++
+    for(const s of sources)if(data[s]&&Date.now()-data[s].at>maxAge)delete data[s]
+    sort()
+    try{root.localStorage.setItem(key,JSON.stringify(data))}catch(_){}
+    display()
+   })
+  }
   await Promise.all(sources.map(async s=>{
    try{
     const html=await request(feeds[s])
     const date=ui.now().date
     const items=html?tidy(parser.list(html,s,date),s,date):[]
     if(items.length){data[s]={items,at:Date.now()};failed.delete(s);return}
-   }catch(_){}
-   failed.set(s,Date.now())
+    failed.set(s,Date.now())
+   }catch(_){failed.set(s,Date.now())}
+   finally{remaining--;publish()}
   }))
-  loading=false;revision++
-  for(const s of sources)if(data[s]&&Date.now()-data[s].at>maxAge)delete data[s]
-  sort()
-  try{root.localStorage.setItem(key,JSON.stringify(data))}catch(_){}
-  display()
  }
  function headline(){
   if(!initialized)return null

@@ -8,6 +8,58 @@ const timetable={term,all:true,bound:true,rows:[
  ['节次','星期一','星期二','星期三','星期四','星期五','星期六','星期日'],
  ['第一节','模拟课程 教师：示例；时间：1-18周【1-2节】；地点：A101','','','','','','']
 ]}
+test('chromium · 网页教务只保留四个常用入口，原目录各项可查且返回保留关键词',async t=>{
+ const b=await require('playwright-core').chromium.launch({headless:true,executablePath:process.env.GK_CHROME})
+ t.after(()=>b.close())
+ const p=await b.newPage({viewport:{width:340,height:710},serviceWorkers:'block'})
+ const errors=[]
+ p.on('pageerror',e=>errors.push(e.message))
+ await p.route('**/*',r=>r.request().url().startsWith(home.slice(0,-10))?r.continue():r.abort())
+ await p.goto(home)
+ await p.evaluate(()=>go('school'))
+ const actions=selector=>p.locator(selector).evaluateAll(nodes=>nodes.map(n=>n.dataset.a))
+ const matching=()=>actions('#matchingServices [data-a]')
+ const back=()=>p.evaluate(()=>gkBack())
+ a.deepEqual(await actions('#studyHome .studyTile'),['study:grade','study:level','outline','study:completion'])
+ a.equal(await p.locator('#studyHome [data-a="allServices"]').count(),1)
+ a.equal(await p.locator('#main input[type="search"]').count(),0)
+ a.equal(await p.locator('#studyHome .emptyTasks').count(),0)
+ await p.locator('#studyHome [data-a="allServices"]').click()
+ const roots=await matching()
+ a.deepEqual(roots,['schoolGroup:common','academic:plans','schoolGroup:classes','schoolGroup:enrollment','schoolGroup:graduation','schoolGroup:campus'])
+ const accessible=await actions('#studyHome .studyTile')
+ for(const code of roots.filter(x=>x.startsWith('schoolGroup:'))){
+  await p.locator('#matchingServices [data-a="'+code+'"]').click()
+  accessible.push(...await actions('#sheet .group [data-a]'))
+  await back()
+  a.deepEqual(await matching(),roots)
+ }
+ a.equal(new Set(accessible).size,accessible.length)
+ const originals=await p.evaluate(()=>GKServices.map(([id,,,name])=>{
+  const expected=id==='schedule'?'tab:table':id==='reschedule'?'changes':GKStudy.kinds.includes(id)?'study:'+id:'service:'+id
+  const result=document.createElement('div')
+  result.innerHTML=GKCenters.serviceResults(name)
+  return {name,expected,results:[...result.querySelectorAll('[data-a]')].map(n=>n.dataset.a)}
+ }))
+ a.equal(originals.length,41)
+ for(const {name,expected,results} of originals){
+  a.ok(accessible.includes(expected),name+' · 分类')
+  a.equal(results.filter(x=>x===expected).length,1,name+' · 搜索')
+  a.equal(new Set(results).size,results.length,name+' · 重复')
+ }
+ const query=p.locator('#allNativeServices')
+ await query.fill('空教室')
+ a.deepEqual(await matching(),['study:classroom'])
+ await p.locator('#matchingServices [data-a="study:classroom"]').click()
+ await back()
+ a.equal(await query.inputValue(),'空教室')
+ a.deepEqual(await matching(),['study:classroom'])
+ await query.fill('没有此功能的模拟输入')
+ a.deepEqual(await matching(),[])
+ await query.fill('')
+ a.deepEqual(await matching(),roots)
+ a.deepEqual(errors,[])
+})
 for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期报告、搜索、重登与换号隔离',async t=>{
  const ios=engine==='webkit',errors=[]
  const launch=(options={})=>require('playwright-core')[engine].launch({
@@ -148,9 +200,13 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
   }),[0,true,false,1,true])
  }
  await tap('study:record')
- await query([{name:'学院',value:'测试学院'},{name:'专业',value:'示例专业'},{name:'年级',value:'2026级'},{name:'班级',value:'示例 2 班'}])
+ await query([{name:'学院',value:'测试学院'},{name:'专业',value:'示例专业'},{name:'年级',value:'2026级'},{name:'班级',value:'示例 2 班'},
+  {name:'姓名',value:'测试学生'},{name:'教务账号',value:'•••• 9876'}])
  await tap('close')
  a.match((await byKey('profile-account')).sub,/测试学院 · 示例专业 · 2026级 · 示例 2 班/)
+ a.equal((await byKey('profile-account')).title,'测试学生')
+ a.match((await byKey('profile-account')).status,/•••• 9876$/)
+ a.doesNotMatch(await p.evaluate(()=>JSON.stringify(localStorage)),/测试学生|•••• 9876/)
  await write({name:'123456789123'})
  a.ok(await p.evaluate(()=>!!document.querySelector('#centerForm .error')?.textContent))
  a.doesNotMatch(await p.evaluate(()=>JSON.stringify(localStorage)),/123456789123|测试学院/)
@@ -166,7 +222,7 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
  a.match(profile.sub,/测试学院 · 自填方向 · 2026级 · 示例 2 班/)
  a.doesNotMatch(await p.evaluate(()=>JSON.stringify(localStorage)),/测试学院|示例专业|示例 2 班/)
  await tap('backup')
- a.doesNotMatch(await p.evaluate(()=>JSON.stringify(downloads)),/模拟同学|自填方向|测试学院/)
+ a.doesNotMatch(await p.evaluate(()=>JSON.stringify(downloads)),/模拟同学|自填方向|测试学院|测试学生|•••• 9876/)
  await p.evaluate(()=>{
   const old=K.blank()
   old.title='历史模拟学期';old.start='2025-09-01';old.count=12
@@ -201,14 +257,22 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
  a.equal(await p.evaluate(()=>downloads.at(-1).name),'i莞大-学期报告.png')
  await tap('close');await tap('tab:school')
  a.deepEqual(await p.evaluate(()=>[model.title,model.sub]),['教务','东莞理工学院'])
- await tap('allServices')
+ a.deepEqual((await byKey('school-major')).choices.map(x=>x.action),['study:grade','study:level','outline','study:completion'])
+ a.ok((await rows()).every(x=>['school-overview','school-tasks','school-major','school-services'].includes(x.rowKey)))
+ await tap((await byKey('school-services')).action)
  const search=(await rows()).find(r=>r.input==='search')
- for(const [value,act] of [['GPA','service:grade'],['空教室','service:classroom'],['评教','service:eval'],
+ const entries=async()=>(await rows()).flatMap(r=>r.choices||[]).map(r=>r.action)
+ a.deepEqual(await entries(),['schoolGroup:common','academic:plans','schoolGroup:classes','schoolGroup:enrollment','schoolGroup:graduation','schoolGroup:campus'])
+ for(const [value,act] of [['GPA','study:grade'],['空教室','study:classroom'],['评教','service:eval'],
+  ['ＣＥＴ４','study:level'],['学业对比','study:comparison'],['调停课查询','changes'],['学期理论课表','tab:table'],
   ['绩点试算','academic:forecast'],['教学大纲','outline'],['课时统计','semesterReport']]){
   await field(search.id,value)
-  a.ok((await rows()).flatMap(r=>r.choices||[]).some(r=>r.action===act),value)
+  const actions=await entries()
+  a.equal(actions.filter(x=>x===act).length,1,value)
+  a.equal(actions.length,new Set(actions).size,value)
+  a.ok(!actions.some(x=>['service:classroom','service:grade','service:reschedule','service:schedule'].includes(x)))
  }
- await tap('close');await tap('schoolGroup:enrollment')
+ await field(search.id,'');await tap('schoolGroup:enrollment')
  a.ok((await rows()).flatMap(r=>r.choices||[]).some(c=>c.action==='service:delay'))
  await tap('service:delay')
  a.equal(await p.evaluate(()=>opened.length),0)
@@ -218,6 +282,9 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
  a.equal(await p.evaluate(()=>model.modal.back),true)
  await tap('nativeBack')
  a.equal(await p.evaluate(()=>model.modal.title),'选课与申请')
+ a.equal(await p.evaluate(()=>model.modal.back),true)
+ await tap('nativeBack')
+ a.equal(await p.evaluate(()=>model.modal.title),'全部服务')
  a.equal(await p.evaluate(()=>model.modal.back),false)
  await tap('close')
  a.equal(await p.evaluate(()=>model.modal),null)
@@ -237,7 +304,7 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
  a.deepEqual(await parts(),[{name:'期末',weight:'100%',score:'0'}])
  a.deepEqual(await p.evaluate(()=>GKStudyUI.academicParts({...selectedGrade})),[])
  await tap('close')
- a.deepEqual(await summary(),['3.75','—','2 / —'])
+ a.deepEqual(await summary(),['3.750','—','2 / —'])
  a.equal(await p.evaluate(()=>GKStudyUI.homeSnapshot().earned),2)
  const count=await starts()
  await tap('academic:analysis')
@@ -259,9 +326,11 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
  await query([{name:'合计',need:'140',got:'70',taking:'22',left:'48',status:'',courses:[]}])
  a.equal((await byKey('credit-overview')).choices.find(c=>c.title==='已修').value,'70')
  await tap('close')
- a.deepEqual(await summary(),['3.75','—','2 / 140'])
+ a.deepEqual(await summary(),['3.750','—','2 / 140'])
  a.equal((await byKey('school-overview')).progress,2/140)
- await tap((await byKey('school-plans')).action)
+ await tap((await byKey('school-services')).action)
+ a.ok((await entries()).includes('academic:plans'))
+ await tap('academic:plans')
  a.ok((await rows()).flatMap(r=>r.choices||[r]).some(c=>c.action==='academic:forecast'&&c.glyph==='calculator'))
  await tap('academic:forecast')
  a.equal((await rows()).filter(r=>r.type==='field'&&r.decimal&&r.glyph).length,3)
@@ -292,10 +361,10 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
  await p.waitForFunction(old=>model.session>old,beforeLogin,{timeout:5000})
  a.equal(await p.evaluate(()=>GKLink.canAttach()),false)
  await tap('tab:me')
- a.doesNotMatch(JSON.stringify(await rows()),/模拟同学|自填方向|测试学院/)
+ a.doesNotMatch(JSON.stringify(await rows()),/模拟同学|自填方向|测试学院|测试学生|•••• 9876/)
  await tap('centerAccount');await tap('centerSwitch');await tap('centerContinue')
  a.ok(await p.evaluate(()=>!db.centerAvatar))
- a.doesNotMatch(await p.evaluate(()=>JSON.stringify([model,localStorage])),/模拟同学|自填方向|测试学院/)
+ a.doesNotMatch(await p.evaluate(()=>JSON.stringify([model,localStorage])),/模拟同学|自填方向|测试学院|测试学生|•••• 9876/)
  await send('course',{source:timetable});await send('network',{},'changes');await tap('tab:me')
  a.notEqual(await p.evaluate(()=>db.current),id)
  await tap('tab:school')

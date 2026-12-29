@@ -1,6 +1,6 @@
 'use strict'
-// Query results stay in this in-memory session. Only an exam explicitly
-// added to the user's calendar is stored with their other local events.
+// Full query responses stay in memory. A bounded numerical dashboard
+// preview is kept separately from the timetable and its exported backups.
 window.GKStudyUI=(()=>{
  const titles={grade:'课程成绩',exam:'考试安排',attendance:'我的考勤',completion:'学业进度',classroom:'找教室',
   plan:'教学执行计划',result:'选课结果',teach:'授课安排',level:'等级考试成绩',inclass:'随堂考试',cal:'教学日历',list:'课程课表查询',
@@ -215,6 +215,7 @@ window.GKStudyUI=(()=>{
   }).join('')
  }
  function forget(redraw=false){
+  clearPreview()
   if(homeKinds.some(k=>cache.has(k)))invalidateHome()
   if(modal.startsWith('academic'))window.GKAcademics?.invalidate()
   if(cache.has('record')||cache.has('graduation'))refreshProfile()
@@ -290,7 +291,7 @@ window.GKStudyUI=(()=>{
   if(k==='conclusion'&&s.group!==graduateGroup)return failed(k,'学校返回了其他分组，请重新查询。')
   if(k==='completion'||k==='comparison')resetGroups()
   cache.set(k,s);requestError=''
-  if(homeKinds.includes(k))invalidateHome()
+  if(homeKinds.includes(k)){invalidateHome();savePreview(k)}
   if(k==='record'||k==='graduation')refreshProfile()
   armExpiry()
   if(k==='grade'&&analysisPending){
@@ -321,12 +322,24 @@ window.GKStudyUI=(()=>{
    const college=read(['学院','所属院系','所在院系','院系']),major=read(['专业','专业名称'])
    const year=read(['年级']),classLabel=read(['班级','所在班级'])
    const group=/班$|\d/.test(classLabel)?classLabel:''
-   if(college||major||year||group)return {college,major,year,group}
+   const profile={college,major,year,group}
+   if(k==='record'&&!demo&&!broken&&GKLink.active()&&GKLink.entry(t.id)?.courseAt){
+    const unique=label=>{
+     const values=new Set(s.rows.filter(r=>r.name===label).map(r=>r.value))
+     return values.size===1?[...values][0]:''
+    }
+    const name=unique('姓名'),account=unique('教务账号')
+    if(/^[A-Za-z\u3400-\u9fff· ]{1,20}$/.test(name)&&/[A-Za-z\u3400-\u9fff]/.test(name)&&
+       !/^(姓名|未知|未填|暂无|请选择)$/.test(name.trim()))profile.name=name.trim()
+    if(/^•••• [0-9]{4}$/.test(account))profile.account=account
+   }
+   if(Object.values(profile).some(Boolean))return profile
   }
   return null
  }
- const homeKinds=['grade','completion','exam','inclass']
+ const homeKinds=['grade','completion','exam','inclass','record']
  const emptyHome=Object.freeze({gpa:null,pointCredits:null,gradeCount:0,earned:null,required:null,exams:Object.freeze([])})
+ const homeGrades=new WeakMap()
  let home=null,homePending=false
  function invalidateHome(){
   home=null
@@ -345,12 +358,13 @@ window.GKStudyUI=(()=>{
   return homeKinds.includes(k)&&(scope!==studyScope()||!fresh(cache.get(k),lifetime(k)))
  }
  function acceptHome(k,s){
-  if(!homeNeeds(k)||!GKLink.canAttach()||modal||tab!=='agenda'&&!(k==='grade'&&tab==='school'))return
+  if(!homeNeeds(k)||!GKLink.canAttach()||modal||s.more!==false)return
   const context=studyScope()
-  if(scope!==context){forget();scope=context}
+  if(scope!==context){if(scope)forget();scope=context}
   if(k==='grade'){partCache.clear();resetAnalysis()}
   cache.set(k,s)
-  armExpiry();invalidateHome()
+  if(k==='record')refreshProfile()
+  armExpiry();invalidateHome();savePreview(k)
  }
  function homeSnapshot(){
   if(!scope||scope!==studyScope()||!GKLink.canAttach())return emptyHome
@@ -364,8 +378,12 @@ window.GKStudyUI=(()=>{
    return s.rows
   }
   const grades=read('grade'),progress=read('completion')
-  const stats=grades?.length?GKStudy.metrics(grades):null
-  const {earned,partial}=GKStudy.creditSummary(grades)
+  // Completion, exams and the profile can arrive independently. Index a
+  // complete immutable transcript only once over the lifetime of its rows.
+  if(grades&&!homeGrades.has(grades))homeGrades.set(grades,{
+   stats:grades.length?GKStudy.metrics(grades):null,...GKStudy.creditSummary(grades)
+  })
+  const {stats,earned,partial}=homeGrades.get(grades)??{earned:null,partial:false}
   const total=GKStudy.planTotal(progress)
   const exams=[],seen=new Set()
   for(const kind of ['exam','inclass']){
@@ -380,9 +398,91 @@ window.GKStudyUI=(()=>{
   }
   if(!Number.isFinite(until)){home=null;return emptyHome}
   exams.sort((a,b)=>a.date.localeCompare(b.date)||a.begin.localeCompare(b.begin)||a.end.localeCompare(b.end))
-  const value=Object.freeze({gpa:stats?.gpa??null,pointCredits:stats?.pointRows?stats.pointCredits:null,
+  const value=Object.freeze({gpa:stats?.gpa??null,weighted:stats?.weighted??null,pointCredits:stats?.pointRows?stats.pointCredits:null,
    gradeCount:stats?.pointRows??0,earned,creditPartial:partial,required:num(total?.need)||null,exams:Object.freeze(exams)})
   home={from,until,value}
+  return value
+ }
+ // The linked local term ID belongs to a single account. A new account
+ // receives a separate term, and every successful sync advances courseAt.
+ // No account identifier, course name, seat or profile enters this store.
+ const previewKey='guanke-home-summary-1',previewLife=24*60*60*1000
+ function clearPreview(){
+  try{localStorage.removeItem(previewKey)}catch(_){}
+ }
+ function previewScope(){
+  if(!window.GKNative||!GKLink.available||demo||broken||!GKLink.active()||!GKLink.canAttach()||
+     db.current!==t.id||db.campus.error==='login'||K.week(t)<1||K.week(t)>t.count)return ''
+  const code=db.campus.lastCode,sheet=db.campus.sheets?.[code]
+  if(!sheet||sheet.id!==t.id||sheet.issue||GKSchool.parseTerm(code)!==code||
+     !Number.isSafeInteger(sheet.courseAt)||sheet.courseAt<=0||sheet.courseAt>Date.now())return ''
+  return JSON.stringify([code,t.id,t.start,t.count,sheet.courseAt])
+ }
+ function writePreview(data){
+  if(!data.grade&&!data.plan&&!data.exam)return clearPreview()
+  try{localStorage.setItem(previewKey,JSON.stringify(data))}catch(_){clearPreview()}
+ }
+ function readPreview(){
+  const binding=previewScope(),clean={binding}
+  let raw,saved
+  try{
+   raw=localStorage.getItem(previewKey)
+   if(raw==null)return clean
+   if(binding&&raw.length<=1024)saved=JSON.parse(raw)
+  }catch(_){}
+  if(!binding||saved?.binding!==binding){clearPreview();return clean}
+  // Each field group expires independently. Reading the plan must never
+  // extend the lifetime of an older GPA or exam.
+  const verified=x=>Number.isSafeInteger(x?.at)&&x.at>=db.campus.sheets[db.campus.lastCode].courseAt&&fresh(x,previewLife)
+  const valid=(n,max)=>Number.isFinite(n)&&n>=0&&n<=max
+  const {grade,plan,exam}=saved
+  if(verified(grade)&&(grade.gpa===null||valid(grade.gpa,10))&&(grade.earned===null||valid(grade.earned,9999))&&
+     (grade.weighted==null||valid(grade.weighted,100))&&typeof grade.partial==='boolean')
+   clean.grade={at:grade.at,gpa:grade.gpa,weighted:grade.weighted??null,earned:grade.earned,partial:grade.partial}
+  if(verified(plan)&&valid(plan.required,9999)&&plan.required>0)clean.plan={at:plan.at,required:plan.required}
+  if(verified(exam)&&K.validDate(exam.date)&&[exam.begin,exam.end].every(x=>typeof x==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(x))&&
+     exam.begin<exam.end&&upcoming(exam))clean.exam={at:exam.at,date:exam.date,begin:exam.begin,end:exam.end}
+  if(JSON.stringify(clean)!==raw)writePreview(clean)
+  return clean
+ }
+ function upcoming(x){
+  const stamp=K.now(),w=K.week(t,x.date)
+  return w>=1&&w<=t.count&&(x.date>stamp.date||x.date===stamp.date&&x.end>stamp.time)
+ }
+ function savePreview(k){
+  if(!['grade','completion','exam'].includes(k))return
+  const data=readPreview()
+  if(!data.binding||scope!==studyScope())return
+  const at=cache.get(k).at,live=homeSnapshot()
+  if(k==='grade'){
+   if(!cache.get(k).rows.length||live.gpa==null&&live.weighted==null&&live.earned==null)delete data.grade
+   else data.grade={at,gpa:live.gpa,weighted:live.weighted,earned:live.earned,partial:live.creditPartial}
+  }else if(k==='completion'){
+   if(live.required==null)delete data.plan
+   else data.plan={at,required:live.required}
+  }else{
+   const x=live.exams.find(x=>!x.source&&upcoming(x))
+   if(!x)delete data.exam
+   else data.exam={at,date:x.date,begin:x.begin,end:x.end}
+  }
+  writePreview(data)
+ }
+ // Keep the preview out of homeNeeds(), academicContext() and manual queries.
+ // A newly verified empty response also supersedes the previous value.
+ function dashboardSnapshot(live){
+  const value={...live}
+  // An explicitly empty transcript has zero counted credits internally.
+  // Only show zero on this card if there were actual results to count.
+  if(cache.get('grade')?.rows.length===0)value.earned=null
+  const needGrade=homeNeeds('grade'),needPlan=homeNeeds('completion'),needExam=homeNeeds('exam')
+  if(!needGrade&&!needPlan&&!needExam)return value
+  const {grade,plan,exam}=readPreview()
+  if(grade&&needGrade)Object.assign(value,{gpa:grade.gpa,weighted:grade.weighted,earned:grade.earned,creditPartial:grade.partial,previousGrade:true})
+  if(plan&&needPlan)Object.assign(value,{required:plan.required,previousPlan:true})
+  if(exam&&needExam){
+   const {date,begin,end}=exam
+   value.exams=[...(live.exams||[]),{date,begin,end,name:K.md(date,true)+' '+begin,previous:true}]
+  }
   return value
  }
  function academicContext(){
@@ -459,7 +559,7 @@ window.GKStudyUI=(()=>{
    }
    dismiss()
   }
-  if(scope!==context){forget();scope=context}
+  if(scope!==context){if(scope)forget();scope=context}
   kind=k;query='';filter='';category='';order='';locationFilters={};hidden.clear();limit=30;wanted=week
   roomDay=day(today())
   first=Math.max(1,TIMES.findIndex(x=>x[1]>now().time)+1)
@@ -953,7 +1053,7 @@ window.GKStudyUI=(()=>{
   const record={id:uid(),addedAt:Date.now(),name:row.name,...x.slot,kind:'考试',color:4,room:strip(row.room),note:[row.campus,row.seat?'座位 '+row.seat:'',row.remark].filter(Boolean).join(' · ')}
   if(modify(a=>a.events.push(record))){
    window.GKPlanner?.examAdded(record)
-   results();render();toast(x.conflicts.length?'已加入日程，请注意时间冲突。':'已加入日程，可在「日程 → 考试」查看。')
+   results();render();toast(x.conflicts.length?'已加入日程，请注意时间冲突。':'已加入日程，可在首页查看。')
   }
  }
  function addSeat(i){
@@ -1053,5 +1153,5 @@ window.GKStudyUI=(()=>{
   }
   syncFilterCaptions();limit=30;results()
  })
- return {resumeSheet,title,figures,homeSnapshot,homeNeeds,acceptHome,schoolSummary,academicContext,academicParts,openAnalysis,academicStage,canCompareBack,reselectComparison,open,loaded,failed,progress,dismiss,forget,action,partLoaded,partFailed,partBack}
+ return {resumeSheet,title,figures,homeSnapshot,dashboardSnapshot,prunePreview:()=>{readPreview()},homeNeeds,acceptHome,schoolSummary,academicContext,academicParts,openAnalysis,academicStage,canCompareBack,reselectComparison,open,loaded,failed,progress,dismiss,forget,action,partLoaded,partFailed,partBack}
 })()

@@ -195,10 +195,18 @@ final class NativeUI extends FrameLayout {
             if("xiaomi".equalsIgnoreCase(name)||"redmi".equalsIgnoreCase(name)||"poco".equalsIgnoreCase(name))return true;
         return false;
     }
-    private boolean widgetForeground(){
-        return !destroyed&&!widgetPaused&&!host.isFinishing()&&!host.isDestroyed()
-                &&isAttachedToWindow()&&isShown()&&host.hasWindowFocus()&&hasWindowFocus()
+    private boolean widgetPanel(){
+        return !destroyed&&!host.isFinishing()&&!host.isDestroyed()
+                &&isAttachedToWindow()&&isShown()
                 &&panelKey.startsWith("widgetHelp|")&&body!=null&&body.findViewWithTag(WIDGET_STATUS)!=null;
+    }
+    private boolean widgetForeground(){
+        return widgetPanel()&&!widgetPaused&&host.hasWindowFocus()&&hasWindowFocus();
+    }
+    private void widgetFeedback(String text){
+        widgetMessage(text);
+        // The status row can be above the scroll viewport at larger font sizes.
+        if(xiaomiWidget()&&!widgetPaused)notice(text);
     }
     private void dismissWidgetGuide(){
         Dialog dialog=widgetDialog;widgetDialog=null;
@@ -206,7 +214,7 @@ final class NativeUI extends FrameLayout {
     }
     private void showWidgetGuide(){
         if(!xiaomiWidget()||!widgetForeground()||widgetDialog!=null)return;
-        Dialog dialog=XiaomiWidgetGuide.create(this,()->retryOnFocus=true,()->widgetSettings("widgetHome"));
+        Dialog dialog=XiaomiWidgetGuide.create(this,()->queuePin(true),()->widgetSettings("widgetHome"));
         dialog.setOnDismissListener(d->{if(widgetDialog==d)widgetDialog=null;});
         widgetDialog=dialog;
         try{dialog.show();}
@@ -214,27 +222,55 @@ final class NativeUI extends FrameLayout {
     }
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);
-        // NativeUI is an AndroidView child of the Compose root. Losing focus
-        // to any window (even without onPause) disarms the automatic guide.
-        if(!focused)guidePending=false;
-        else if(retryOnFocus){
-            retryOnFocus=false;
-            post(retryPin);
-        }
+        if(!focused)pinFocusLost();else continuePin();
+    }
+    private void pinFocusLost(){
+        removeCallbacks(checkPin);
+        if(pinDeadline==0)return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(lostAt==0)lostAt=now;
+        // A transient overlay may disappear without another focus callback
+        // reaching this child. Probe focus briefly, never send another request.
+        if(!widgetPaused&&now-lostAt<3000)postDelayed(checkPin,350);
+    }
+    private void continuePin(){
+        if(widgetPaused||!widgetPanel())return;
+        if(tapUntil>0){
+            removeCallbacks(retryPin);postDelayed(retryPin,32);
+        }else if(pinDeadline>0){
+            if(!widgetForeground()){
+                // onResume often precedes window focus. Check once after
+                // dispatch instead of counting that interval as user input.
+                removeCallbacks(checkPin);postDelayed(checkPin,350);return;
+            }
+            long now=android.os.SystemClock.elapsedRealtime();
+            if(lostAt>0){
+                // A very short focus loss can be a launcher that silently
+                // closed. A longer absence may mean the user cancelled.
+                if(now-lostAt>3000)guidePending=false;
+                lostAt=0;
+                pinDeadline=Math.max(now+450,Math.min(pinDeadline,now+1500));
+            }
+            removeCallbacks(checkPin);postDelayed(checkPin,300);
+        }else if(pinAttempt!=0)checkWidgetPlacement();
     }
     @Override protected void onDetachedFromWindow(){
         stopWidgetPin();
         super.onDetachedFromWindow();
     }
     private void stopWidgetPin(){
-        guidePending=false;retryOnFocus=false;previousWidgets=null;pinDeadline=0;
+        guidePending=false;previousWidgets=null;pinDeadline=pinAttempt=tapUntil=lostAt=0;
+        ScheduleWidget.unwatch(pinSignal);
         removeCallbacks(checkPin);removeCallbacks(retryPin);dismissWidgetGuide();
     }
     private int[] previousWidgets;
-    private long pinDeadline,priorPinResponses;
-    private boolean guidePending,retryOnFocus;
-    private final Runnable checkPin=()->checkWidgetPlacement();
-    private final Runnable retryPin=()->{if(widgetForeground())pinWidget();};
+    private long pinDeadline,pinAttempt,tapUntil,lostAt;
+    private boolean guidePending,minimalPin,pinAcknowledged;
+    private final Runnable checkPin=this::checkWidgetPlacement;
+    private final Runnable retryPin=this::sendWidgetTap;
+    private final Runnable pinSignal=()->{
+        if(pinAttempt!=0&&!widgetPaused&&widgetPanel())checkWidgetPlacement();
+    };
     private String widgetSummary(){
         if(pinDeadline>0)return "已请求添加，请在桌面弹窗中确认。";
         int[] ids=ScheduleWidget.installed(host);
@@ -250,7 +286,7 @@ final class NativeUI extends FrameLayout {
     }
     private void widgetSettings(String action){
         if(!panelKey.startsWith("widgetHelp|"))return;
-        guidePending=false;
+        stopWidgetPin();
         Intent target;
         switch(action){
             case "widgetHome":target=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -268,24 +304,57 @@ final class NativeUI extends FrameLayout {
             catch(RuntimeException ignored){/* Keep the manual instructions visible. */}
         }
     }
-    private void pinWidget(){
-        if(!widgetForeground())return;
-        if(pinDeadline>0){
-            checkWidgetPlacement();
-            if(pinDeadline>0)widgetMessage("正在等待桌面确认。若没有弹窗，可按下方说明添加。");
+    private void pinWidget(){queuePin(false);}
+    private void queuePin(boolean minimal){
+        if(!widgetPanel()){
+            if(!destroyed&&isAttachedToWindow()&&panelKey.startsWith("widgetHelp|"))
+                notice("组件面板尚未就绪，请稍后再点添加。");
             return;
         }
+        if(tapUntil>0)return;
+        if(pinDeadline>0){
+            checkWidgetPlacement();
+            if(pinDeadline>0)widgetFeedback("正在等待桌面确认。若没有弹窗，可按下方说明添加。");
+            return;
+        }
+        // One bounded foreground handoff for this tap only. In particular,
+        // dismissing our own guide need not generate a new focus callback.
+        minimalPin=minimal;
+        tapUntil=android.os.SystemClock.elapsedRealtime()+1500;
+        widgetFeedback(minimal?"正在尝试不带预览的添加请求…":
+                widgetForeground()?"正在请求桌面添加…":"正在等待窗口就绪…");
+        if(xiaomiWidget()||!widgetForeground())postDelayed(retryPin,32);
+        else sendWidgetTap();
+    }
+    private void sendWidgetTap(){
+        removeCallbacks(retryPin);
+        if(tapUntil==0)return;
+        if(!widgetPanel()){stopWidgetPin();return;}
+        if(android.os.SystemClock.elapsedRealtime()>tapUntil){
+            tapUntil=0;widgetFeedback("窗口未就绪，尚未发出请求。请再点添加到桌面。");return;
+        }
+        if(!widgetForeground()||widgetDialog!=null&&widgetDialog.isShowing()){
+            postDelayed(retryPin,100);return;
+        }
+        // A delayed success may beat a retry after the guide closed.
+        if(minimalPin&&pinAttempt!=0){
+            checkWidgetPlacement();
+            if(tapUntil==0)return;
+        }
+        tapUntil=0;lostAt=0;pinAcknowledged=false;
+        ScheduleWidget.unwatch(pinSignal);
+        previousWidgets=null;pinAttempt=0;
         int[] before=ScheduleWidget.installed(host);
-        priorPinResponses=ScheduleWidget.pinResponses();
-        guidePending=xiaomiWidget();
-        ScheduleWidget.Pin request=ScheduleWidget.requestPin(host);
+        boolean xiaomi=xiaomiWidget();
+        guidePending=xiaomi&&!minimalPin;
+        ScheduleWidget.Pin request=minimalPin?ScheduleWidget.requestPin(host,true):ScheduleWidget.requestPin(host);
         if(request!=ScheduleWidget.Pin.SENT){
             switch(request){
-                case UNSUPPORTED:widgetMessage("当前桌面未提供直接添加，或系统限制了请求。可回桌面手动添加。");break;
-                case RESTRICTED:widgetMessage("系统限制了添加请求。请检查应用信息中的权限，或回桌面手动添加。");break;
-                case LOCKED:widgetMessage("请解锁手机并回到本页重试，或回桌面手动添加。");break;
-                case REJECTED:widgetMessage("桌面未接受请求。请检查桌面布局锁定和空位，或手动添加。");break;
-                default:widgetMessage("暂时无法连接桌面。请重试或回桌面手动添加。");
+                case UNSUPPORTED:widgetFeedback("当前桌面未提供直接添加，或系统限制了请求。可回桌面手动添加。");break;
+                case RESTRICTED:widgetFeedback("系统限制了添加请求。请检查应用信息中的权限，或回桌面手动添加。");break;
+                case LOCKED:widgetFeedback("请解锁手机并回到本页重试，或回桌面手动添加。");break;
+                case REJECTED:widgetFeedback("桌面未接受请求。请检查桌面布局锁定和空位，或手动添加。");break;
+                default:widgetFeedback("暂时无法连接桌面。请重试或回桌面手动添加。");
             }
             if(guidePending)showWidgetGuide();
             guidePending=false;return;
@@ -293,44 +362,56 @@ final class NativeUI extends FrameLayout {
         // Some launchers allow pinning but hide widget IDs. Keep the timeout
         // active without treating an unknown set of previous IDs as empty.
         previousWidgets=before;
-        pinDeadline=android.os.SystemClock.elapsedRealtime()+(guidePending?2200:5000);
+        pinAttempt=ScheduleWidget.pinAttempt();
+        ScheduleWidget.watch(pinSignal);
+        pinDeadline=android.os.SystemClock.elapsedRealtime()+(xiaomi?2200:5000);
         widgetMessage(widgetSummary());postDelayed(checkPin,1000);
     }
     private void checkWidgetPlacement(){
         removeCallbacks(checkPin);
-        if(pinDeadline==0||destroyed)return;
+        if(pinAttempt==0||!widgetPanel()||widgetPaused)return;
+        if(pinDeadline>0&&!widgetForeground()&&ScheduleWidget.pinResponses()!=pinAttempt){
+            pinFocusLost();return;
+        }
         int[] after=previousWidgets==null?null:ScheduleWidget.installed(host);
         if(ScheduleWidget.added(previousWidgets,after)){
-            pinDeadline=0;previousWidgets=null;guidePending=false;
+            stopWidgetPin();
             host.refreshWidget(false);
-            widgetMessage("已添加到桌面，共 "+after.length+" 个组件。");return;
+            widgetFeedback("已添加到桌面，共 "+after.length+" 个组件。");return;
         }
+        if(ScheduleWidget.pinResponses()==pinAttempt){
+            pinDeadline=tapUntil=0;guidePending=false;
+            removeCallbacks(retryPin);dismissWidgetGuide();
+            if(!pinAcknowledged){
+                pinAcknowledged=true;
+                widgetMessage("桌面已响应添加请求，请返回桌面检查组件。");
+                // Some launchers publish the new ID just after the callback.
+                postDelayed(checkPin,650);
+            }
+            return;
+        }
+        if(pinDeadline==0)return;
+        if(lostAt>0){continuePin();return;}
         long left=pinDeadline-android.os.SystemClock.elapsedRealtime();
         if(left>0){postDelayed(checkPin,Math.min(3000,left));return;}
-        pinDeadline=0;previousWidgets=null;
+        // Keep observing callbacks while this panel stays open. Do not poll
+        // indefinitely or infer success from a pre-existing widget.
+        pinDeadline=0;
         boolean fallback=guidePending;
         guidePending=false;
-        if(ScheduleWidget.pinResponses()!=priorPinResponses){
-            widgetMessage("桌面已响应添加请求，请返回桌面检查组件。");return;
-        }
         if(after==null){
             widgetMessage("请先查看桌面。若没有新组件，可重试或按下方说明手动添加。");
         }else widgetMessage((after.length>0?"桌面已有 "+after.length+" 个组件。":"")+"尚未确认新增，可重新添加。");
         if(fallback)showWidgetGuide();
+        else if(xiaomiWidget())notice("尚未确认新增。请检查桌面，或按下方图示手动添加。");
     }
     void pauseWidget(){
-        widgetPaused=true;guidePending=false;retryOnFocus=false;
-        removeCallbacks(checkPin);removeCallbacks(retryPin);dismissWidgetGuide();
+        widgetPaused=true;pinFocusLost();
+        removeCallbacks(retryPin);dismissWidgetGuide();
     }
     void resumeWidget(){
         widgetPaused=false;
-        if(pinDeadline>0){
-            // There is no cancellation callback. Once the launcher gives
-            // focus back, allow a brief interval for delayed binding before
-            // offering a retry. A request that never opens still times out.
-            pinDeadline=Math.min(pinDeadline,android.os.SystemClock.elapsedRealtime()+1500);
-            removeCallbacks(checkPin);postDelayed(checkPin,450);
-        }
+        if(pinAttempt!=0||tapUntil!=0)continuePin();
         else if(body!=null&&body.findViewWithTag(WIDGET_STATUS)!=null)widgetMessage(widgetSummary());
     }
     boolean inPaperWindow(View v){return paperEditor!=null&&paperEditor.getRootView()==v.getRootView();}
@@ -572,7 +653,9 @@ final class NativeUI extends FrameLayout {
         boolean center=tab.equals("me")||tab.equals("school");
         int limit=dp(center?1090:890);
         JSONObject wk=model.optJSONObject("week");
-        boolean high=landscapeTablet(),split=high&&wk!=null&&!wk.optBoolean("daily");
+        JSONArray weekBoards=wk==null?null:wk.optJSONArray("boards");
+        JSONObject cur=weekBoards==null?null:weekBoards.optJSONObject(1);
+        boolean high=landscapeTablet(),split=high&&cur!=null&&!wk.optBoolean("daily");
         if(tab.equals("agenda")){
             mainScroll=null;
             JSONObject home=model.optJSONObject("home");
@@ -625,12 +708,17 @@ final class NativeUI extends FrameLayout {
                 Glyph.prefix(mode,daily?"list":"columns-3",dp(17),dp(6));
             pad(mode,narrow?10:12,6);
             addSpace(top,mode,7);
-            ImageView sync=roundControl(wk.optBoolean("busy")?"hourglass":"refresh-cw","syncMain",
-                wk.optBoolean("busy")?"查看同步进度":"手动同步课表和调停课",19);
-            addSpace(top,sync,6);
+            // Visitors have one labelled action in the banner or inspector.
+            // Keep the toolbar action for signed-in users and partial models.
+            if(!wk.optBoolean("demo")||cur==null){
+                ImageView sync=roundControl(wk.optBoolean("busy")?"hourglass":"refresh-cw","syncMain",
+                    wk.optBoolean("busy")?"查看同步进度":wk.optBoolean("demo")?"登录教务":"手动同步课表和调停课",19);
+                addSpace(top,sync,6);
+            }
             ImageView more=roundControl("settings-2","tableMenu","更多课表操作",22);
             more.setColorFilter(ink);addSpace(top,more,6);
-        }else if(!model.optString("action").isEmpty()){
+        }else if(!model.optString("action").isEmpty()&&
+                !(tab.equals("school")&&SchoolPane.replacesSearch(model.optJSONArray("rows"),model.optString("action")))){
             String fallback=tab.equals("school")?"教务系统":"设置";
             TextView b=pill(model.optString("actionLabel",fallback),model.optString("action"),false);
             b.setMaxWidth(Math.max(dp(106),safeWidth()/2));b.setMinHeight(dp(44));
@@ -643,8 +731,7 @@ final class NativeUI extends FrameLayout {
         mainScroll.setClipToPadding(false);
         LinearLayout page=column();int gutter=wk!=null?dp(getWidth()>dp(680)?18:8):inset;
         page.setPadding(gutter,dp(2),gutter,bottomSafe+dp(high?20:97));
-        if(wk!=null&&wk.optJSONArray("boards")!=null&&wk.optJSONArray("boards").optJSONObject(1)!=null){
-            JSONObject cur=wk.optJSONArray("boards").optJSONObject(1);
+        if(cur!=null){
             if(wk.optBoolean("welcome")){
                 LinearLayout intro=row();surface(intro,20);intro.setPadding(dp(14),dp(6),dp(4),dp(6));
                 LinearLayout copy=column();
@@ -657,7 +744,7 @@ final class NativeUI extends FrameLayout {
                 intro.addView(login,lp(-2,dp(44)));
                 intro.addView(roundControl("x","dismissWelcome","先看示例",17),lp(dp(44),dp(44)));
                 place(page,intro,3);
-            }else if(wk.optBoolean("demo")&&!split||wk.optBoolean("problem")||wk.optBoolean("busy")){
+            }else if(wk.optBoolean("demo")&&!TermViews.sidebarLogin(wk,split)||wk.optBoolean("problem")||wk.optBoolean("busy")){
                 LinearLayout intro=row();surface(intro,18);intro.setPadding(dp(14),dp(1),dp(6),dp(1));
                 boolean demo=wk.optBoolean("demo")&&!wk.optBoolean("busy");
                 String summary=wk.optBoolean("busy")?"正在同步":demo?"示例课表":"查看同步状态";
@@ -703,7 +790,7 @@ final class NativeUI extends FrameLayout {
         LinearLayout.LayoutParams fill=new LinearLayout.LayoutParams(-1,0,1);
         if(split){
             LinearLayout workspace=row();workspace.setGravity(Gravity.TOP);workspace.addView(mainScroll,flex(-1));
-            inspector=new TermViews(this).dayPane(wk,wk.optJSONArray("boards").optJSONObject(1));
+            inspector=new TermViews(this).dayPane(wk,cur);
             if(firstInspector)animateIn(inspector,13,0,1f,265);
             workspace.addView(inspector,
                 lp(Math.min(dp(380),Math.max(dp(296),Math.round(.26f*safeWidth()))),-1));
