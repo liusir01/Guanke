@@ -9,7 +9,29 @@ async function check(engine){
  const issues=[],ios=engine==='webkit'
  try{
   const ctx=await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true,locale:'zh-CN',timezoneId:'Asia/Shanghai',serviceWorkers:'block'})
-  const page=await ctx.newPage()
+  let page=await ctx.newPage()
+  if(ios&&process.platform==='win32'){
+   // Some Windows WebKit pages start without a working canvas backend.
+   // Retry that exact failure on about:blank only, before any app code runs.
+   const unavailable=()=>page.evaluate(()=>{
+    const canvas=document.createElement('canvas')
+    canvas.width=canvas.height=1
+    const ctx=canvas.getContext('2d',{willReadFrequently:true})
+    ctx.fillStyle='#00ff00';ctx.fillRect(0,0,1,1)
+    try{ctx.getImageData(0,0,1,1)}
+    catch(e){
+     if(e.name==='InvalidStateError'&&canvas.toDataURL('image/png')==='data:,')return true
+     throw e
+    }
+    return false
+   })
+   if(await unavailable()){
+    console.warn('Windows WebKit failed blank-page canvas readback and PNG encoding. Replacing the blank page once.')
+    await page.close()
+    page=await ctx.newPage()
+    assert.equal(await unavailable(),false,'Windows WebKit cannot read a 1×1 canvas on either blank page')
+   }
+  }
   page.on('pageerror',e=>issues.push(e.message))
   await page.route('**/*',r=>r.request().url().startsWith(home.slice(0,-10))?r.continue():r.abort())
   await page.addInitScript(ios=>{
@@ -425,7 +447,7 @@ async function check(engine){
   await page.waitForFunction(()=>window.requests.some(x=>x.cmd==='check'))
   await page.evaluate(v=>gkRelease({id:window.requests.at(-1).id,type:'metadata',release:{tag_name:'v'+v,draft:false,prerelease:false,assets:[]}}),version)
   await page.waitForFunction(()=>window.view.modal?.rows.some(r=>r.title==='已是最新版'),null,{timeout:5100})
-  assert.ok((await state()).modal.rows.some(r=>r.action==='versionCheck'))
+  assert.deepEqual(buttons((await state()).modal.rows).map(r=>r.action),['versionCheck'])
   await close()
   assert.ok(buttons((await state()).rows).some(r=>r.action==='version'&&r.sub.includes('已是最新版')))
   await tap('version')
@@ -434,7 +456,7 @@ async function check(engine){
   await page.waitForFunction(()=>window.view.modal?.rows.some(r=>r.title==='检查超时'),null,{timeout:5100})
   assert.ok((await state()).modal.rows.some(r=>r.action==='versionCheck'))
   // Drive the actual rows returned to both hosts. All release commands stop at
-  // the recording bridge above, including opening the release page and downloads.
+  // the recording bridge above. Only the About panel links to the website.
   const retry=(await state()).modal.rows.find(r=>r.action==='versionCheck')
   assert.equal(retry.value,'重新检查')
   assert.ok((await tap(retry.action)).modal.rows.some(r=>r.type==='loading'))
@@ -462,22 +484,22 @@ async function check(engine){
   assert.equal(refresh.value,'立即检查');assert.ok(refresh.title.endsWith(ios?'GitHub':'Gitee'))
   const controls=update.rows.find(r=>r.type==='actions').choices
   assert.deepEqual(controls.map(r=>[r.title,r.action]),[['稍后','close'],[ios?'下载未签名 IPA':'下载并安装','versionDownload']])
-  const tools=update.rows.find(r=>r.type==='tools').choices
-  assert.deepEqual(tools.map(r=>[r.title,r.action]),[['校验信息','versionHash'],['打开官网','versions']])
+  assert.deepEqual(buttons(update.rows).map(r=>r.action),['close','versionDownload','versionCheck','versionHash'])
+  const verify=update.rows.find(r=>r.action==='versionHash')
+  assert.deepEqual([verify.type,verify.title,verify.value],['inline','安装包校验','查看 SHA-256'])
   const later=await tap(controls[0].action)
   assert.equal(later.modal,null)
   const reopen=buttons(later.rows).find(r=>r.action==='version')
   assert.ok(reopen.sub.includes('发现新版本 '+newer))
   assert.ok((await tap(reopen.action)).modal.rows.some(r=>r.sub===notes.sub))
   assert.ok(await page.evaluate(()=>window.requests.every(r=>r.cmd==='check')))
-  const digest=(await tap(tools[0].action)).modal
+  const digest=(await tap(verify.action)).modal
   const target=assets[ios?1:0],hash=target.digest.slice(7)
   assert.equal(digest.title,'校验信息')
   assert.ok(digest.rows.some(r=>r.title==='SHA-256')&&digest.rows.some(r=>r.title===hash))
   const back=buttons(digest.rows).find(r=>r.title==='返回应用更新')
   assert.ok((await tap(back.action)).modal.rows.some(r=>r.sub===notes.sub))
-  await tap(tools[1].action)
-  assert.deepEqual(await page.evaluate(()=>window.requests.at(-1)),{cmd:'releases'})
+  assert.ok(await page.evaluate(()=>window.requests.every(r=>r.cmd==='check')),'viewing SHA-256 stays in the app')
   const downloading=(await tap(controls[1].action)).modal
   assert.ok(downloading.rows.some(r=>r.type==='loading'&&r.title==='正在下载并校验…'))
   const job=await page.evaluate(()=>window.requests.at(-1))

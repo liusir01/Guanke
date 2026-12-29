@@ -342,12 +342,14 @@ test('SwiftUI keeps calendar and compact 2 × 2 sheet actions on the existing co
   assert.match(options,/if compactTools \{ return typeSize.isAccessibilitySize \? 1:min\(count,2\) \}/)
   assert.match(options,/func compactTool\([\s\S]*?app\.tap\(action\)[\s\S]*?Image\(systemName:entry\.icon\)[\s\S]*?\.glassCard\(17\)/)
   const channel=swift.slice(swift.indexOf('func tap(_ key:'),swift.indexOf('func restore(_ url:'))
-  for(const action of ['aboutSite','aboutGitHub','aboutGitee','aboutFeedback','versions']){
+  for(const action of ['aboutSite','aboutGitHub','aboutGitee','aboutFeedback']){
     assert.ok(swift.includes('"'+action+'"'))
     assert.equal(channel.includes(action),false)
   }
   assert.match(channel,/dispatch\("do",key\)/)
-  assert.match(swift,/self\["action"\]=="versions" \? "打开官网"/)
+  assert.match(swift,/var actionTitle:String \{ self\["title"\] \}/)
+  assert.doesNotMatch(swift,/self\["action"\]=="versions"/)
+  assert.match(readFileSync(path.resolve(__dirname,'../ios/Guanke.m'),'utf8'),/@"aboutSite":@"https:\/\/spark-official701\.github\.io\/Guanke\/"/)
   assert.match(swift,/Label\(entry.actionTitle,systemImage:entry.icon\)/)
   assert.match(options,/Text\(entry.actionTitle\)/)
 })
@@ -363,8 +365,8 @@ test('Apple expands large course labels and keeps accessible form actions scroll
   assert.match(grade,/type > \.xLarge \? AnyLayout\(VStackLayout/)
   assert.match(grade,/score=stacked \? AnyLayout\(VStackLayout[\s\S]*weight=stacked \? AnyLayout\(VStackLayout/)
   const card=swift.slice(swift.indexOf('private struct GradeCard:'),swift.indexOf('private struct SettingSwitch:'))
-  assert.match(card,/if type > \.large \{\s+Text\(item\["title"\]\)[\s\S]*?\.lineLimit\(nil\)\.fixedSize\(horizontal:false,vertical:true\)/)
-  assert.match(card,/\.lineLimit\(2,reservesSpace:true\)/)
+  assert.match(card,/Text\(item\["title"\]\)\.font\(type\.isAccessibilitySize \? \.headline:\.subheadline\.weight\(\.semibold\)\)\s+\.lineLimit\(nil\)\.fixedSize\(horizontal:false,vertical:true\)/)
+  assert.doesNotMatch(card,/\.lineLimit\(2,reservesSpace:true\)/)
   const actions=swift.slice(swift.indexOf('private struct ActionRow:'),swift.indexOf('private struct TeachingWeekLink:'))
   assert.match(actions,/type\.isAccessibilitySize \? 1:min\(2,max\(1,entries\.count\)\)/)
   assert.match(actions,/lineLimit\(type > \.large \? nil:2\)/)

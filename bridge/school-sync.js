@@ -577,7 +577,13 @@ function notice(doc,kind){
   if(!n.querySelector('input,form,select,table,textarea,.layui-form-item')&&n.textContent.length<400)text.push(label(n))
  }
  for(const n of doc.body.childNodes)if(n.nodeType===3&&n.nodeValue.length<400)text.push(n.nodeValue.replace(/\s+/g,''))
- if(text.some(s=>/没有(?:访问|查看|查询)?权限|无(?:操作|查询|访问)?权限|无权(?:访问|查看|查询)/.test(s)))return 'blocked'
+ // A same-origin refusal is distinct from a native navigation rejection.
+ // An explicit session expiry takes precedence over a generic denial.
+ if(kind==='comparison'){
+  const messages=text.filter(s=>!/(?:如果|若|如)(?:您|当前账号)?(?:未登录|没有|无权|无查询权限)/.test(s))
+  if(messages.some(s=>/(?:登录(?:状态|信息)?|会话|身份认证)(?:已|已经)?(?:失效|过期|超时)|(?:请|需要|必须)(?:先|重新)?(?:登录|认证)|未登录/.test(s)))return 'login'
+  if(messages.some(s=>/(?:没有|无)(?:操作|查询|访问|查看)?权限|无权(?:访问|查看|查询)/.test(s)))return 'denied'
+ }else if(text.some(s=>/没有(?:访问|查看|查询)?权限|无(?:操作|查询|访问)?权限|无权(?:访问|查看|查询)/.test(s)))return 'blocked'
  if(kind==='graduation'&&text.some(s=>/(?:未到|尚未到|不在|未进入|未开始).{0,20}核对.{0,8}时间|核对时间.{0,6}(?:未到|未开始|已过|已结束)/.test(s)))return '当前不在毕业生信息核对时间内。'
  if(kind==='progress'&&text.some(s=>s.includes('不是当前毕业届别')&&s.includes('查询时间')))return '不属于当前毕业届别，或不在学校查询时间内。'
  if(kind==='progress'&&text.some(s=>/(?:不在|未到|尚未到|未进入).{0,20}查询.{0,8}时间|查询时间.{0,6}(?:未到|未开始|已过|已结束)/.test(s)))return '当前不在毕业情况查询时间内。'
@@ -756,56 +762,88 @@ function conclusion(doc,mem){
 }
 
 const choiceNames=['上课院系','年级','专业']
-function revealComparisonMajor(doc,mem){
- // On the narrow query form the label on this toggle never changes.
- // Expand only when the requested third field really is hidden. Snapshot
- // it before replaying the other two choices so late list updates are seen.
- if(mem.expanded||mem.sent)return
- const labels=find(doc,'.layui-form.qz-search .layui-form-item.qz-required label.layui-form-label')
- if(labels.length!==2||!choiceNames.slice(0,2).every(name=>labels.some(n=>titleOf(n)===name)))return
- const form=labels[0].closest('.layui-form.qz-search')
- if(labels[1].closest('.layui-form.qz-search')!==form)return invalid
- if(find(form,'.layui-form-item label').some(n=>titleOf(n)===choiceNames[2]))return
- const toggles=find(form,'button[type=button]').filter(n=>label(n).replace(iconsRE,'')==='展开')
+const choiceLabels=[
+ ['上课院系','开课院系','所属院系','所在院系','院系','上课学院','开课学院','所属学院','所在学院','学院'],
+ ['年级','入学年级','所在年级','学生年级'],
+ ['专业','专业名称','所在专业','所属专业']
+]
+const choiceLabel=(n,step)=>choiceLabels[step].includes(titleOf(n).replace(/[*＊]+$/,''))
+function revealComparisonField(doc,mem,step){
+ // On small screens the toggle can keep its caption even while expanded.
+ // Open only the school search form, once per mounted form.
+ const forms=find(doc,'.layui-form.qz-search').filter(form=>find(form,'label').some(n=>choiceLabel(n,0)))
+ if(!forms.length)return
+ if(forms.length!==1)return invalid
+ const form=forms[0],labels=find(form,'label')
+ if(mem.expanded===form||choiceLabels.slice(0,step+1).every((_,i)=>labels.some(n=>choiceLabel(n,i))))return
+ const toggles=find(form,'button[type=button]').filter(n=>/^(展开|展开更多|更多条件)$/.test(label(n).replace(iconsRE,'')))
  if(!toggles.length)return
  if(toggles.length!==1||toggles[0].querySelector('form,input,a[href],button'))return invalid
- if(click(toggles[0])){
-  mem.expanded=true
-  if(find(form,'.layui-form-item label').some(n=>titleOf(n)===choiceNames[2]))return
- }
- return wait
+ if(!click(toggles[0]))return wait
+ mem.expanded=form
+ if(busy(doc)||!find(form,'label').some(n=>choiceLabel(n,step)))return wait
 }
 const safeOption=s=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=90&&!/[\u0000-\u001f\u007f-\u009f<>]/.test(s)
 function comparisonControl(doc,mem,step){
- const labels=find(doc,'.layui-form-item label').filter(n=>titleOf(n)===choiceNames[step])
+ const labels=find(doc,'label').filter(n=>choiceLabel(n,step))
  if(!labels.length)return null
  if(labels.length!==1)return invalid
- // Some layouts put all three controls in a single form row. Scope to
- // the labelled inline block before looking for the single visible picker.
- const label=labels[0],field=label.closest('.layui-form-item')
- const inline=label.closest('.layui-inline'),next=label.nextElementSibling
- const area=next?.matches('.layui-input-inline,.layui-input-block')?next:inline&&field.contains(inline)?inline:field
- const inputs=find(area,'.layui-form-select .layui-select-title input').filter(n=>n.closest('.layui-form-item')===field)
- if(!inputs.length)return null
- if(inputs.length!==1||inputs[0].type!=='text')return invalid
- const input=inputs[0],box=input.closest('.layui-form-select')
- const items=snapshot(mem,'pick'+step,[box],()=>comparisonOptions(box))
+ // Prefer an explicit label association or the nearest labelled inline
+ // block. Never choose by global select order, IDs supplied by the app,
+ // or text from a neighbouring field.
+ const caption=labels[0],field=caption.closest('.layui-form-item,.layui-inline,.form-group')
+ const linked=caption.control?.matches('select:not([multiple])')?caption.control:null
+ const next=caption.nextElementSibling
+ const area=next?.matches('.layui-input-inline,.layui-input-block')?next:field||linked||next
+ if(!area)return null
+ const selects=linked?[linked]:area.matches('select:not([multiple])')?[area]:Array.from(area.querySelectorAll('select:not([multiple])'))
+ const inputs=find(area,'.layui-form-select .layui-select-title input')
+ if(inputs.length>1||selects.length>1||inputs.length&&inputs[0].type!=='text')return invalid
+ const source=selects[0],input=inputs[0]||(visible(source)?source:null)
+ if(!input)return null
+ const box=inputs[0]?.closest('.layui-form-select')
+ if(box&&visible(source))return invalid
+ // Layui can create its input before mounting any dd nodes. The associated
+ // select may supply labels, but only click the visible Layui list on replay.
+ let items=box?snapshot(mem,'pick'+step,[box],()=>comparisonOptions(box,false)):null
+ if(items?.type)return items
+ if(!items?.size&&source)items=snapshot(mem,'source'+step,[source],()=>comparisonOptions(source,true))
  if(items.type)return items
- return {items,input,disabled:input.disabled||!!input.closest('.layui-disabled,.layui-select-disabled,[aria-disabled=true]')}
+ const disabled=input.matches(':disabled')||!!input.closest('.layui-disabled,.layui-select-disabled,[aria-disabled=true]')
+ let selected=box?input.value.trim():source.selectedOptions[0]?.label.trim()
+ if(box&&source){
+  // The readonly title may lag the actual selection. Confirm the rendered
+  // highlight against the paired select; IDs always stay in the school page.
+  const option=source.selectedOptions[0],active=box.querySelectorAll('dl dd.layui-this[lay-value]')
+  if(active.length===1&&option&&option.value){
+   const name=option.label.trim(),dd=active[0]
+   selected=dd.getAttribute('lay-value')===option.value&&items.get(name)===dd?name:''
+  }
+ }
+ return {items,input,selected,disabled,box}
 }
-function comparisonOptions(box){
+function comparisonOptions(box,native){
  const items=new Map()
- // Layui collapses the list between polls. Read only this control's options,
- // and expand it only to replay an explicitly requested value.
- for(const dd of box.querySelectorAll('dl dd')){
-  if(dd.closest('.layui-form-select')!==box||dd.matches('[hidden],[disabled],[aria-disabled=true],.layui-disabled,.layui-select-tips,.disabled'))continue
-  const name=dd.textContent.trim()
-  if(!name||name==='请选择')continue
-  if(!safeOption(name)||items.has(name)||dd.querySelector('form,input,select,a[href],button'))return invalid
-  items.set(name,dd)
+ for(const node of native?box.options:box.querySelectorAll('dl dd')){
+  if(native?node.matches(':disabled,optgroup[hidden] option') : node.closest('.layui-form-select')!==box)continue
+  if(node.matches('[hidden],[disabled],[aria-disabled=true],.layui-disabled,.layui-select-tips,.layui-select-none,.disabled'))continue
+  const name=(native?node.label:node.textContent).trim()
+  if(!name||/^(?:[-—]*请选择.*|全部|暂无(?:数据|选项)|无可选项|加载中[.。…]*)$/.test(name))continue
+  if(!safeOption(name)||items.has(name)||node.querySelector('form,input,select,a[href],button'))return invalid
+  items.set(name,node)
  }
  if(items.size>1100)return incomplete
  return items
+}
+function openComparisonList(doc,mem,field){
+ // Opening can instantly replace the whole picker. Never toggle the same
+ // input repeatedly while waiting for deferred options.
+ const {input,box}=field
+ if(!box||field.disabled||visible(box.querySelector('dl')))return false
+ if(mem.opened===input&&(!mem.openedEmpty||!field.items.size))return false
+ if(!click(input))return false
+ mem.opened=input;mem.openedEmpty=!field.items.size
+ return !busy(doc)
 }
 function waitingForChoices(mem,index,field,showing){
  const previous=mem.pending
@@ -816,23 +854,21 @@ function waitingForChoices(mem,index,field,showing){
  // Repainting the old values into new nodes is not a fresh list either.
  const same=old&&(old.items===field.items||old.items.size===field.items.size&&
   Array.from(old.items.keys()).every(key=>field.items.has(key)))
- // Some cohorts share a static year list. Give a list which has not
- // changed time to refresh, then require the usual stable observation.
- if(field.disabled&&!field.input.value.trim()&&elapsed<5000||(same||!field.items.size)&&elapsed<2400){
+ // Some cohorts share a static year list. Allow delayed refresh even
+ // when the school first repaints old entries into a new list.
+ if(same&&elapsed<3500){
   previous.sig=null
   if(showing)mem.sig=null
-  if(elapsed>=600&&elapsed<2400)wait.after=Math.min(600,2405-elapsed)
+  if(elapsed>=600)wait.after=Math.min(600,3505-elapsed)
   return true
  }
- // Returning a list already requires a longer stable observation (450 ms,
- // 1100 ms for empty). Keep the stale-list guard active during that window.
  if(showing)return false
  if(!settle(previous,JSON.stringify(Array.from(field.items.keys())),250))return true
  delete mem.pending
  return false
 }
-const creditFields={name:'课程体系',need:'要求学分',got:'已修学分',taking:'正修读学分',left:'还需学分'}
-const courseFields={name:'课程名称',code:'课程编号',credit:'学分',status:'修读情况',attr:'课程属性',degree:'是否学位课',term:'修读学期',score:'课程成绩',nature:'课程性质'}
+const creditFields={name:['课程体系'],need:['要求学分','应修学分'],got:['已修学分','已修读学分'],taking:['正修读学分','正在修读学分','在修学分'],left:['还需学分','未修学分','还需修读学分']}
+const courseFields={name:['课程名称'],code:['课程编号','课程代码'],credit:['学分'],status:['修读情况','修读状态'],attr:['课程属性'],degree:['是否学位课'],term:['修读学期','学年学期'],score:['课程成绩','总成绩'],nature:['课程性质']}
 const compactTitle=s=>s.replace(iconsRE,'').replace(/\s+/g,'').replace(/^课程体系[:：]/,'')
 function comparisonRows(table,mapping){
  const header=mapping===creditFields?'.list-header-tr':'.sub-table-header-tr'
@@ -840,10 +876,13 @@ function comparisonRows(table,mapping){
  if(!titles.length)return wait
  if(mapping===creditFields&&!titles[0])titles[0]='课程体系'
  const fields=[]
- for(const [key,title] of Object.entries(mapping)){
-  const index=titles.indexOf(title)
-  if(index<0||index!==titles.lastIndexOf(title))return invalid
-  fields.push({key,index})
+ for(const [key,aliases] of Object.entries(mapping)){
+  const indexes=titles.flatMap((s,i)=>aliases.includes(s)?[i]:[])
+  if(indexes.length>1)return invalid
+  // A plan can omit a course's score or other optional columns. Never
+  // substitute positional data from the adjacent remarks column.
+  if(!indexes.length&&(mapping===creditFields||['name','status'].includes(key)))return invalid
+  fields.push({key,index:indexes[0]})
  }
  const lines=table.querySelectorAll(':scope > .list-tr')
  if(lines.length>(mapping===creditFields?1100:350))return incomplete
@@ -853,6 +892,7 @@ function comparisonRows(table,mapping){
   if(cells.length!==titles.length)return invalid
   const row={}
   for(const {key,index} of fields){
+   if(index===undefined){row[key]='';continue}
    const cell=cells[index]
    if(cell.querySelector('form,select,input,button,textarea'))return invalid
    const value=clean(cell.textContent.replace(iconsRE,'')).replace(/\s+/g,' ')
@@ -865,18 +905,21 @@ function comparisonRows(table,mapping){
  return rows
 }
 function comparisonDetails(doc,mem,summary){
- if(notice(doc,'comparison')==='blocked')return {type:'blocked'}
+ const message=notice(doc,'comparison')
+ if(message==='denied'||message==='login')return {type:message}
  const tables=find(doc,'.total-list')
  if(tables.length>1)return invalid
  if(!tables.length){
   const empty=find(doc,'.layui-none,.qz-table-empty,.layui-table-none,.no-data,.empty').some(n=>/未查询到|暂无数据|无相关记录|没有数据/.test(label(n)))
   return empty?observed(mem,[],{...summary,notice:emptyNotices.comparison},1000):wait
  }
- const parts=Array.from(doc.querySelectorAll('.mod-curriculum-system > .mod-item-detail > .sub-table'))
+ const parts=Array.from(doc.querySelectorAll('.mod-curriculum-system .mod-item-detail .sub-table'))
  const rows=snapshot(mem,'report',[tables[0],...parts.map(t=>t.parentElement)],()=>comparisonReport(tables[0],parts),parts)
  if(!Array.isArray(rows))return rows
- if(!rows.length)return observed(mem,[],{...summary,notice:emptyNotices.comparison},1000)
- return observed(mem,rows,summary,620)
+ // A skeleton or the totals can arrive ahead of the detail cards.
+ if(!rows.length)return observed(mem,[],{...summary,notice:emptyNotices.comparison},8000)
+ const waitingForDetails=doc.querySelector('.mod-curriculum-system .mod-item-detail')&&!rows.some(r=>r.courses.length)
+ return observed(mem,rows,summary,waitingForDetails?3500:620)
 }
 function comparisonReport(table,parts){
  const totals=comparisonRows(table,creditFields)
@@ -912,52 +955,68 @@ function comparison(doc,mem){
  if(mem.request&&mem.request!==request)return invalid
  mem.request=request
  const summary={step,choices}
+ // A fresh portal can return an empty 200 for the initial form iframe.
+ // A query that has reached a picker or report must never be replayed.
+ if(!mem.startedForm&&!doc.body.childElementCount&&!doc.body.textContent.trim()){
+  if(doc.readyState!=='complete'||doc.querySelector('meta[http-equiv="refresh" i]'))return wait
+  if(!mem.emptyFormAt)mem.emptyFormAt=Date.now()
+  return Date.now()-mem.emptyFormAt>=5000?{type:'emptyComparison'}:wait
+ }
+ mem.startedForm=true
  if(mem.changed&&Date.now()-mem.changed<170)return wait
- if(step>=2){
-  const opening=revealComparisonMajor(doc,mem)
+ if(step&&!mem.sent){
+  const opening=revealComparisonField(doc,mem,Math.min(2,step))
   if(opening)return opening
  }
- for(let i=0;i<=step&&i<choiceNames.length;i++){
+ for(let i=0;!mem.sent&&i<=step&&i<choiceNames.length;i++){
   const field=comparisonControl(doc,mem,i)
   if(!field||field.type)return field||wait
-  if(waitingForChoices(mem,i,field,i===step))return wait
-  const {input,items}=field
-  if(i===step){
-   const rows=Array.from(items.keys(),name=>({name}))
-   if(!rows.length)return observed(mem,[],{...summary,notice:'暂无可选的'+choiceNames[i]+'。'},1100)
-   return observed(mem,rows,summary,450)
-  }
+  const {input,items,box,disabled,selected}=field
   const requested=choices[i],item=items.get(requested)
-  if(!item){
-   return settle(mem,'missing:'+i+':'+JSON.stringify(Array.from(items.keys())),1700)?{type:'invalid',reselect:i}:wait
+  if(i<step&&selected===requested&&mem.selected>=i)continue
+  if(disabled||!items.size){
+   // A placeholder is not an empty answer. Lazy lists may remain blank
+   // until opened; a disabled picker can still contain the previous branch.
+   if(!disabled&&!items.size&&openComparisonList(doc,mem,field)){mem.sig=null;return wait}
+   if(i<step&&disabled&&item&&selected===requested)continue
+   if(i<step&&settle(mem,'unavailable:'+i,8000))return {type:'invalid',reselect:i}
+   if(i===step&&!disabled){
+    const reply=observed(mem,[],{...summary,notice:'暂无可选的'+choiceNames[i]+'。'},8000)
+    if(reply!==wait)return reply
+   }
+   if(wait.after&&Date.now()-mem.since<1800)wait.after=Math.min(wait.after,250)
+   return wait
   }
-  if(input.value.trim()===requested)continue
-  if(mem.sent||mem.selected>=i)return !mem.sent&&Date.now()-mem.changed<2800?wait:{type:'invalid',reselect:i}
-  if(field.disabled)return wait
-  if(!visible(item)){
-   // Re-rendering an upstream field can replace an already-open dropdown.
-   // Retry only on a new input; never toggle the same list on every poll.
-   if(mem.opened===input)return wait
-   if(!click(input))return invalid
-   mem.opened=input
-   // A synchronous open needs no extra round trip. If the school has
-   // rebuilt the picker, let the next poll validate the replacement.
-   if(!visible(item)||busy(doc))return wait
+  if(waitingForChoices(mem,i,field,i===step))return wait
+  if(i===step)return observed(mem,Array.from(items.keys(),name=>({name})),summary,450)
+  if(!item){
+   if(openComparisonList(doc,mem,field)){mem.sig=null;return wait}
+   return settle(mem,'missing:'+i+':'+JSON.stringify(Array.from(items.keys())),4500)?{type:'invalid',reselect:i}:wait
+  }
+  if(selected===requested)continue
+  if(mem.selected>=i)return Date.now()-mem.changed<4500?wait:{type:'invalid',reselect:i}
+  if(box&&(item.tagName!=='DD'||!visible(item))){
+   if(!openComparisonList(doc,mem,field)||!visible(item)||item.tagName!=='DD')return wait
    const opened=comparisonControl(doc,mem,i)
    if(!opened||opened.type)return opened||wait
    if(opened.input!==input||opened.disabled||opened.items.get(requested)!==item)return wait
   }
   const dependent=i<2?comparisonControl(doc,mem,i+1):null
-  if(!click(item))return invalid
+  if(box){
+   if(!click(item))return invalid
+  }else{
+   input.selectedIndex=item.index
+   for(const name of ['input','change'])input.dispatchEvent(new doc.defaultView.Event(name,{bubbles:true}))
+  }
   mem.selected=i;mem.changed=Date.now()
   if(i<2)mem.pending={index:i+1,field:dependent&&!dependent.type?dependent:null,at:mem.changed}
   return {type:'wait',after:175}
  }
- const frames=doc.querySelectorAll('iframe#tabIframe')
+ const frames=doc.querySelectorAll('iframe#tabIframe,iframe[name="tabIframe"]')
  if(frames.length>1)return invalid
  const frame=frames[0],path='/xxwcqk/xxwcqkonkctx.do'
  if(!mem.sent){
-  const buttons=find(doc,'button[type=button]').filter(n=>label(n).replace(iconsRE,'')==='查询')
+  const buttons=find(doc,'button[type=button],input[type=button]').filter(n=>(n.tagName==='INPUT'?value(n):label(n)).replace(iconsRE,'')==='查询')
   if(!buttons.length)return wait
   if(buttons.length!==1||buttons[0].querySelector('form,input,a[href],button'))return invalid
   mem.oldReport=frame?.contentDocument
@@ -965,10 +1024,12 @@ function comparison(doc,mem){
    mem.oldTable=mem.oldReport.querySelector('.total-list')
    mem.oldRows=Array.from(mem.oldReport.querySelectorAll('.total-list > .list-tr,.mod-item-detail .sub-table > .list-tr'))
   }
+  if(buttons[0].matches(':disabled,[aria-disabled=true],.layui-disabled'))return wait
   if(!click(buttons[0]))return invalid
   mem.sent=Date.now()
   return wait
  }
+ if(visible(frame)&&frame.contentDocument&&find(frame.contentDocument,'input[type=password]').length)return {type:'login'}
  const report=reportFrame(frame,path)
  if(!report||!visible(frame))return wait
  // The school may refresh the frame in place. A persistent wrapper is not
@@ -983,7 +1044,7 @@ function readAcademic(doc,mem){
  const kind=options.phase
  if(busy(doc))return wait
  const message=notice(doc,kind)
- if(message==='blocked')return {type:'blocked'}
+ if(message==='blocked'||message==='denied'||message==='login')return {type:message}
  if(message)return observed(mem,[],{notice:message},650)
  if(kind==='record'||kind==='graduation')return academicCard(doc,mem)
  if(kind==='conclusion')return conclusion(doc,mem)
@@ -1110,6 +1171,17 @@ function inspect(win,depth){
     }catch(_){continue}
    }
    const result=inspect(el.contentWindow,depth+1)
+   if(root&&options.phase==='comparison'&&el.id==='NEW_XSD_XJCJ_XJGL_XXWCQKLB'){
+    // A failed first subframe load may leave an unreadable document.
+    // Re-enter only the fixed HTTPS portal, never follow a supplied URL.
+    if(result)mem.sawForm=true
+    else if(!mem.sawForm&&link){
+     const endpoint=new URL(link,doc.baseURI)
+     if(endpoint.origin!==origin||endpoint.pathname.toLowerCase()!==wanted)return wait
+     if(!mem.loadingFormAt)mem.loadingFormAt=Date.now()
+     if(Date.now()-mem.loadingFormAt>=10000)return {type:'emptyComparison'}
+    }
+   }
    if(result)return result
    if(link.toLowerCase().includes(wanted))return wait
   }

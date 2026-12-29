@@ -1,4 +1,4 @@
-/* 莞课 · 校方只读课表与变动。仅处理页面明示的内容。 */
+/* i莞大 · 校方只读课表与变动。仅处理页面明示的内容。 */
 (function(g){
 'use strict'
 const K=g.K||require('./core.js'),read=g.fromSchool||require('./official.js')
@@ -294,7 +294,15 @@ function assign(t,old){
   // A week/room edit must not hand custom labels to another teacher.
   const exact=n.teacher?candidates.filter(c=>tight(c.teacher)===tight(n.teacher)):[]
   const pool=exact.length?exact:candidates.filter(c=>!n.teacher||!c.teacher)
-  const best=pool.sort((a,b)=>score(b)-score(a))[0]
+  let best=pool.sort((a,b)=>score(b)-score(a))[0]
+  // A whole section can move to another weekday/period. Only inherit notes
+  // if the old and new school timetables identify the same unique section.
+  if(!best&&n.teacher){
+   const sameSection=c=>eq(c.name,n.name)&&tight(c.teacher)===tight(n.teacher)
+   const prior=rest.filter(c=>c.school&&sameSection(c))
+   if(prior.length===1&&!adopted.has(prior[0].id)&&t.courses.filter(sameSection).length===1&&
+      prior[0].weeks.join()===n.weeks.join())best=prior[0]
+  }
   if(best&&(best.school||(!old.courses.some(c=>c.school)&&(!best.teacher||!n.teacher||best.teacher===n.teacher)))){
    adopted.add(best.id)
    Object.assign(n,{id:best.id,note:best.note,short:best.short,color:best.color,bell:best.bell})

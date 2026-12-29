@@ -6,6 +6,29 @@ const java=name=>fs.readFileSync(path.join(__dirname,'../android/app/src/main/ja
 const bar=java('GlassBar'),control=java('GlassSwitch')
 const ink=java('GlassInk'),highlight=java('KyantHighlight')
 
+test('Android Compose 主导航 · 四个原页面共用背景，弹层和学校登录期间停用导航',()=>{
+ const root=fs.readFileSync(path.join(__dirname,'../android/app/src/main/kotlin/app/guanke/campus/CampusRoot.kt'),'utf8')
+ const ui=java('NativeUI'),host=java('MainActivity')
+ assert.match(host,/frame\.addView\(ui\.scene\.create\(\)/)
+ assert.match(ui,/scene\.present\(Arrays\.asList\(tabs\)\.indexOf\(tab\),modal==null\)/)
+ assert.match(host,/ui\.scene\.cover\(shown\)/)
+ assert.match(root,/LocalMochiReduceMotion provides !animate/)
+ assert.match(root,/AndroidView\(factory = \{ ui \}[\s\S]*?\.mochiBackdropSource\(glass\)[\s\S]*?LocalMochiBackdrop provides glass/)
+ assert.match(root,/MochiTabBar\(\s*selectedIndex = selected, items = entries, enabled = visible && !covered/)
+ assert.match(root,/if \(index in ui\.tabs\.indices && visible && !covered\) ui\.send\("tab:" \+ ui\.tabs\[index\]\)/)
+ assert.match(root,/if \(spot\.wide\) Alignment\.TopCenter else Alignment\.BottomCenter/)
+ const pages=JSON.parse('['+ui.match(/String\[\] tabs=\{([^}]+)\}/)[1]+']')
+ const tabs=Array.from(root.matchAll(/tab\("([^"]+)", R\.drawable\.(gk_[a-z_]+)\)/g),m=>m.slice(1))
+ assert.deepEqual(tabs.map(([name],i)=>[pages[i],name]),[
+  ['agenda','首页'],['table','课表'],['school','教务'],['me','我的']
+ ])
+ assert.equal(tabs.length,pages.length)
+ // The build generates gk_* vectors from the shared source dictionary.
+ const window={}
+ require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname,'../web/icons.js'),'utf8'),{window})
+ for(const [,icon] of tabs)assert.ok(window.GKIcons[icon.slice(3).replaceAll('_','-')],icon)
+})
+
 test('Android 选中镜片 · 浅深色典型背景的蓝色覆层和文字对比度',()=>{
  // These four flat backgrounds exercise the palette alone, not the complete
  // screen or a claim about every frame of a moving backdrop.

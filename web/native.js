@@ -396,7 +396,7 @@
   if(s.examEnabled)rows.push(options(p.examTimes.map((v,i)=>[v===1440?'提前一天':v===120?'提前 2 小时':v===60?'提前 1 小时':v?'提前 '+v+' 分':'开考时','remind:examLead:'+v,s.examLead===v,i%4])))
   else if(!s.examChosen)rows.push(info('首次添加考试时会询问通知权限','默认提前 30 分钟，关闭后将不再自动开启。'))
   if(s.pending)rows.push(info('正在等待系统授权'))
-  if(s.error||s.permission==='denied')rows.push(info(s.error||'通知权限已关闭','可以在系统设置检查「莞课」的通知权限。'))
+  if(s.error||s.permission==='denied')rows.push(info(s.error||'通知权限已关闭','可以在系统设置检查「i莞大」的通知权限。'))
   if(p.active()&&s.permission==='granted'){
    if(s.count>0){
     const n=K.now(s.next)
@@ -618,7 +618,7 @@
   const nodes=[]
   const title=txt(SHEET.querySelector('#subject'))
   if(modal==='about'){
-   nodes.push({type:'aboutBrand',title:'莞课',sub:'非官方个人课表与教务助手',value:GKUpdate.version})
+   nodes.push({type:'aboutBrand',title:'i莞大',sub:'非官方个人课表与教务助手',value:GKUpdate.version})
    for(const [rowKey,head,entries] of aboutGroups){
     nodes.push(heading(head),{type:'commands',rowKey,choices:entries.map(([name,glyph,label,tone])=>({...item(label,'',name,'',tone),glyph}))})
    }
@@ -655,8 +655,7 @@
     if(v.detail)nodes.push(block(v.trouble?'warning':'note',v.detail))
     if(v.ready)nodes.push({type:'actions',choices:[item('稍后','','close'),button(v.download,'versionDownload')]})
     nodes.push(block('inline',v.stamp||'检查新版本','','versionCheck',v.check))
-    if(v.ready)nodes.push(tiles([['校验信息','versionHash','',0],['打开官网','versions','',3]],true))
-    else nodes.push({type:'actions',choices:[item('打开官网','','versions')]})
+    if(v.ready)nodes.push({...block('inline','安装包校验','','versionHash','查看 SHA-256'),glyph:'shield-check',symbol:'checkmark.shield'})
    }
   }else if(modal==='dataTools'){
    nodes.push(tiles([['备份学期','backup','保存到文件',1],['恢复课表','import','从备份或表格导入',5]]),info('备份含课表、日程和备注，请妥善保管。'))
@@ -664,7 +663,7 @@
   else if(modal==='weekImage'){
    const canvas=$('#weekPrint'),image=imagePreview(canvas),report=canvas?.dataset.semester==='1'
    if(image)nodes.push(image,tiles([['分享图片','shareImage','',0],android?['保存图片','saveImage','',3]:['关闭','close','',3]],true),info('点图片可放大',report?'报告不包含个人资料、课程名称和上课地点。':'已隐藏教师姓名和个人备注。'))
-   else nodes.push(info('未能生成预览','请关闭预览后重试。如果仍无法生成，请重新启动莞课。'))
+   else nodes.push(info('未能生成预览','请关闭预览后重试。如果仍无法生成，请重新启动i莞大。'))
   }
   else if(modal==='holidays')nodes.push(...calendarRows())
   else if(modal==='reminders')nodes.push(...reminderRows())
@@ -946,7 +945,7 @@
    }
   }catch(e){
    lastQueryLayout=''
-   const raw=JSON.stringify({version:3,tab:'me',title:'莞课',sub:'恢复本机界面',rows:[info('此页暂时无法显示，请返回课表或重试。'),{...button('返回课表','tab:table'),glyph:'calendar-days',symbol:'calendar'}],fault:true})
+   const raw=JSON.stringify({version:3,tab:'me',title:'i莞大',sub:'恢复本机界面',rows:[info('此页暂时无法显示，请返回课表或重试。'),{...button('返回课表','tab:table'),glyph:'calendar-days',symbol:'calendar'}],fault:true})
    if(android)window.GuankeDevice.layout(raw);else apple.postMessage(raw)
   }
  }
@@ -966,13 +965,14 @@
   const [cmd,code,value]=typeof event==='string'?JSON.parse(event):event
   if(cmd==='restore'&&modal&&SHEET.querySelector('[data-a="pick"]')){
    try{
-    if(typeof value!=='string'||value.length>5592408)throw Error()
+    if(typeof value!=='string'||value.length>4*Math.ceil(backupLimit/3))throw Error()
     const binary=atob(value)
-    if(!binary.length||binary.length>4194304)throw Error()
-    const a=Uint8Array.from(binary,x=>x.charCodeAt(0))
+    if(!binary.length||binary.length>backupLimit)throw Error()
+    const a=new Uint8Array(binary.length)
+    for(let i=0;i<a.length;i++)a[i]=binary.charCodeAt(i)
     const json=/^\s*\{/.test(new TextDecoder('utf-8').decode(a.subarray(0,160)))
     chosenFile(new File([a],json?'backup.json':'table.xlsx'))
-   }catch(_){toast('请选用不超过 4 MB 的课表备份或 Excel 文件。')}
+   }catch(_){toast('无法读取文件。'+importLimits+'。')}
    return
   }
   if(cmd==='field'){

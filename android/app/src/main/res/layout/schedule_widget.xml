@@ -7,17 +7,17 @@
         <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_marginEnd="6dp" android:src="@drawable/guanke" android:contentDescription="@null"/>
         <TextView android:id="@+id/tag" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
             android:textSize="13sp" android:textColor="@color/widget_accent" android:textStyle="bold" android:maxLines="1"
-            android:includeFontPadding="false" android:ellipsize="end" android:text="莞课 · 下一项"/>
-        <ImageView android:id="@+id/refresh" android:layout_width="34dp" android:layout_height="34dp"
+            android:includeFontPadding="false" android:ellipsize="end" android:text="i莞大 · 下一项"/>
+        <ImageView android:id="@+id/refresh" android:layout_width="44dp" android:layout_height="36dp"
             android:background="@drawable/widget_refresh" android:padding="9dp" android:src="@drawable/gk_refresh_cw"
-            android:tint="@color/widget_accent" android:contentDescription="刷新课程"/>
+            android:tint="@color/widget_accent" android:contentDescription="按本机课表刷新组件"/>
     </LinearLayout>
     <TextView android:id="@+id/course_title" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="2dp" android:textSize="18sp" android:textColor="@color/widget_ink" android:textStyle="bold"
         android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:text="查看我的课表"/>
     <TextView android:id="@+id/lesson_time" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="4dp" android:textSize="13sp" android:textColor="@color/widget_muted"
-        android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:text="轻点打开莞课"/>
+        android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:text="轻点打开i莞大"/>
     <LinearLayout android:id="@+id/featured_info" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:visibility="gone">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"

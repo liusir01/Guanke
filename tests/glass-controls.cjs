@@ -3,6 +3,47 @@ const test=require('node:test'),assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path')
 const java=name=>fs.readFileSync(path.join(__dirname,'../android/app/src/main/java/app/guanke/campus',name+'.java'),'utf8')
 const segments=java('GlassSegments'),toggle=java('GlassSwitch')
+const kotlin=name=>fs.readFileSync(path.join(__dirname,'../android/app/src/main/kotlin/app/guanke/campus',name+'.kt'),'utf8')
+
+test('Compose 控件 · 操作按钮保留命令和禁用状态，开关整行点击与拖动共用一次变更',()=>{
+ const controls=kotlin('CampusControls'),panels=java('Panels')
+ assert.match(controls,/LocalMochiReduceMotion provides !ui\.motion\(\)/)
+ assert.match(panels,/CampusControls\.actions\(ui,items\)/)
+ assert.match(controls,/records\(rows\)\.chunked\(2\)/)
+ assert.match(controls,/val code = item\.optString\("action"\)[\s\S]*?MochiButton\(onClick = \{ ui\.send\(code\) \}/)
+ assert.match(controls,/enabled = code\.isNotBlank\(\) && !item\.optBoolean\("disabled"\)/)
+ assert.match(controls,/Symbol\(glyph, tint, 18\.dp\)/)
+ assert.match(controls,/\.toggleable\(checked, role = Role\.Switch, onValueChange = update/)
+ assert.match(controls,/if \(checked != value\) \{\s*checked = value\s*change\.apply\(value\)/)
+ assert.match(controls,/Box\(Modifier\.clearAndSetSemantics \{\}\) \{\s*MochiSwitch\(checked, update,/)
+ assert.match(panels,/!ui\.isHardwareAccelerated\(\)[\s\S]*?new GlassSwitch\([\s\S]*?return CampusControls\.toggle\(/)
+})
+
+test('Compose 筛选项 · 宽度取完整文字，换行后按原字段打开，左右布局均使用相对位置',()=>{
+ const controls=kotlin('CampusControls')
+ assert.match(java('Panels'),/CampusControls\.filters\(ui,fields\)/)
+ assert.match(controls,/ui\.scene\.choose\(anchor, field\)/)
+ assert.match(controls,/maxIntrinsicWidth\(Constraints\.Infinity\)\.coerceAtLeast\(minCell\)/)
+ assert.match(controls,/FilterRow\.end\(widths, first, room, gap\)/)
+ assert.match(controls,/item\.placeRelative\(left\[index\], top\[index\]\)/)
+})
+
+test('Compose 分段控件 · 默认字色在亮暗主题各自的轨道和选中块上可读',()=>{
+ const row=kotlin('CampusSegments'),native=java('NativeUI')
+ const colors=source=>Array.from(source.matchAll(/0x[0-9a-f]{8}/ig),m=>Number(m[0]))
+ const pair=field=>colors(row.split(field+' = if (dark)')[1].split('\n')[0])
+ const thumb=pair('thumb'),track=pair('track'),selected=pair('selectedInk')
+ const normal=colors(native.split('muted=night?')[1].split(';')[0])
+ const lum=c=>[c>>16&255,c>>8&255,c&255].reduce((v,n,i)=>
+  v+[.2126,.7152,.0722][i]*(n<10.315?n/3294.6:((n/255+.055)/1.055)**2.4),0)
+ for(const pair of [thumb,track,selected,normal])assert.equal(pair.length,2)
+ for(const [i,fill] of thumb.entries()){
+  for(const [foreground,background] of [[selected[i],fill],[normal[i],track[i]]]){
+   const a=lum(foreground),b=lum(background)
+   assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5)
+  }
+ }
+})
 
 test('玻璃主按钮 · 正常和按住均使用带色折射，白字在最亮底色下保持可读',()=>{
  const shell=java('GlassMaterial'),ui=java('NativeUI'),panels=java('Panels')

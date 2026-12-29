@@ -68,7 +68,7 @@ window.drawWeek=function(canvas,opt){
  text('第 '+week+' 周',88,75,66,ink,760)
  text(dates[0].slice(0,4)+' 年  '+K.md(dates[0])+' – '+K.md(dates[6]),90,135,32,sub,500)
  const total=courses.reduce((n,x)=>n+x.last-x.first+1,0)
- text(opt.demo?'莞课  ·  示例课表':'莞课  ·  我的课表',W-49,70,39,accent,710,'right')
+ text(opt.demo?'i莞大  ·  示例课表':'i莞大  ·  我的课表',W-49,70,39,accent,710,'right')
  text(`${courses.length} 次课  ·  ${total} 节`+(events.length?'  ·  '+events.length+' 项日程':''),W-49,131,31,sub,500,'right')
  round(20,188,W-40,end-166,42,surface)
  center('节次',78,253,33,sub)

@@ -75,7 +75,7 @@ final class SettingsPanel {
         LinearLayout appearance=group("外观与动效",6);
         add(appearance,link(theme,"monitor",0,false));
         add(appearance,toggle(motion,3));
-        add(appearance,styleSwitch(ui.displayMode.setting(),"monitor-smartphone",2));
+        add(appearance,ui.displayMode.setting());
         LinearLayout home=group("启动与首页",20);
         add(home,link(start,"panels-top-left",1,false));
         add(home,toggle(news,2));
@@ -140,15 +140,7 @@ final class SettingsPanel {
         return tile;
     }
     private View toggle(JSONObject data,int tone){
-        // Keep the switch's full-row touch handling, spring and accessibility role.
-        return styleSwitch((TextView)ui.components.settingSwitch(data),data.optString("glyph"),tone);
-    }
-    private View styleSwitch(TextView row,String glyph,int tone){
-        row.setBackground(null);row.setMinHeight(ui.dp(58));
-        row.setMaxLines(Integer.MAX_VALUE);
-        row.setCompoundDrawablesRelative(icon(glyph,tone),null,null,null);
-        row.setCompoundDrawablePadding(ui.dp(12));
-        return row;
+        return ui.components.settingSwitch(data,tone);
     }
     private View link(JSONObject data,String glyph,int tone,boolean detail){
         boolean menu=data.has("choices");
@@ -161,12 +153,8 @@ final class SettingsPanel {
         left.setMarginEnd(ui.dp(12));line.addView(tile,left);
         LinearLayout copy=ui.column();
         TextView label=ui.label(title,15,ui.ink,true,Gravity.START);
-        // In the style index the subtitle describes the full scope of the page.
-        // Only show the selected value when it also fits on the first line.
         TextView current=ui.label(value,14,ui.muted,false,Gravity.START);
-        int room=ui.components.available()-ui.dp(108);
-        if(!value.isEmpty()&&(!detail||label.getPaint().measureText(title)+
-                current.getPaint().measureText(value)<room)){
+        if(!value.isEmpty()){
             ui.place(copy,new LabelPair(ui,label,current,10,-1),0);
         }else ui.place(copy,label,0);
         if(detail&&!sub.isEmpty())ui.place(copy,ui.label(sub,13,ui.muted,false,Gravity.START),5);

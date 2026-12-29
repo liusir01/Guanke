@@ -207,7 +207,7 @@ final class ProfilePane extends CenterViews {
         row.addView(portrait(display(shape,"glyph"),tone,custom),ui.lp(dp(56),dp(56)));
         LinearLayout copy=ui.column();
         ui.place(copy,text("头像预览",15,ui.ink,true),0);
-        String caption=custom?display(shape,"title")+" · "+display(color,"title"):"莞课徽标";
+        String caption=custom?display(shape,"title")+" · "+display(color,"title"):"i莞大徽标";
         ui.place(copy,text(caption,13,ui.muted,false),4);
         LinearLayout.LayoutParams p=ui.flex(-2);p.leftMargin=dp(12);row.addView(copy,p);
         ui.place(panel,row,0);

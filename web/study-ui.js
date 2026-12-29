@@ -254,6 +254,10 @@ window.GKStudyUI=(()=>{
   if(k!==kind||modal!=='study')return
   analysisPending=false
   if(code==='login')forget()
+  if(k==='comparison'&&code==='denied'){
+   // A denied refresh must not continue showing the old plan.
+   removeCached(k);past.clear();resetGroups();rows=[];selection=[];query=''
+  }
   loading=false;requestError=msg;draw()
  }
  function loaded(k,s){
@@ -275,6 +279,9 @@ window.GKStudyUI=(()=>{
    if(s.step!==selection.length||JSON.stringify(s.choices)!==JSON.stringify(selection))return failed(k,'培养方案发生变化，请重新选择。')
    if(past.size&&past.values().next().value.term!==s.term)past.clear()
    if(s.step<3){
+    // The search box disappears on a short list. A query from the old
+    // response would leave the new choices filtered with no way to clear it.
+    if(s.rows.length<6)query=''
     // A new parent response supersedes its old dependent choices.
     dropBranch(selection)
     if(s.rows.length)remember(past,JSON.stringify(selection),s,12)
@@ -464,7 +471,9 @@ window.GKStudyUI=(()=>{
   if(s&&!fresh(s,lifetime(kind))){removeCached(kind);if(kind==='grade'){partCache.clear();resetAnalysis()}}
   if(kind==='comparison'){
    if(!cache.has(kind))return choosePlan([])
-   selection=cache.get(kind).choices.slice()
+   const plan=cache.get(kind)
+   if(!plan.rows.length)return choosePlan(plan.choices)
+   selection=plan.choices.slice()
   }
   if(kind==='conclusion')graduateGroup=cache.get(kind)?.group||1
   if(kind==='list'){keyword=cache.get(kind)?.keyword||'';return draw()}
@@ -473,7 +482,7 @@ window.GKStudyUI=(()=>{
  }
  function refresh(){
   if(loading)return
-  if(!GKLink.available){requestError='请在安装版莞课中使用学校查询。';return draw()}
+  if(!GKLink.available){requestError='请在安装版i莞大中使用学校查询。';return draw()}
   progressAt=cache.has(kind)?Date.now():null
   loading=true;requestError='';draw()
   const group=kind==='conclusion'?graduateGroup:wanted

@@ -81,7 +81,6 @@ final class AgendaPane extends LinearLayout {
         if(split){
             summary=new ScrollView(ui.host);summary.setVerticalScrollBarEnabled(false);
             summary.setPadding(0,0,0,bottom);summary.setClipToPadding(false);
-            if(!topBar)summary.setOnScrollChangeListener((v,x,y,px,py)->ui.bar.requestSample());
             summary.addView(wide?tablet.summary:home.summary,new ScrollView.LayoutParams(-1,-2));
             if(old!=null&&old.summary!=null){
                 int offset=old.summary.getScrollY();
@@ -100,7 +99,7 @@ final class AgendaPane extends LinearLayout {
         list.setPadding(0,wide?0:dp(2),0,bottom);list.setClipToPadding(false);
         list.setOnScrollListener(new AbsListView.OnScrollListener(){
             public void onScrollStateChanged(AbsListView v,int state){}
-            public void onScroll(AbsListView v,int first,int count,int total){if(!topBar)ui.bar.requestSample();}
+            public void onScroll(AbsListView v,int first,int count,int total){}
         });
         list.addHeaderView(lead,null,false);
         if(expanded&&filters!=null&&filters.length()>0)

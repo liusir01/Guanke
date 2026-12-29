@@ -1,4 +1,4 @@
-// 莞课 · universal iPhone and iPad container. Web content is split across two unrelated
+// i莞大 · universal iPhone and iPad container. Web content is split across two unrelated
 // WKWebView configurations. Only the local app is a script-message sender.
 #import <UIKit/UIKit.h>
 #import <math.h>
@@ -563,7 +563,7 @@ static const NSUInteger GKNoticeLimit=350*1024;
     self.view.backgroundColor=[UIColor systemBackgroundColor];
     self.bootLabel=[[UILabel alloc]initWithFrame:self.view.bounds];
     self.bootLabel.textAlignment=NSTextAlignmentCenter;self.bootLabel.numberOfLines=3;
-    self.bootLabel.text=@"莞课\n正在打开本机课表";
+    self.bootLabel.text=@"i莞大\n正在打开本机课表";
     self.bootLabel.font=[UIFont systemFontOfSize:17];
     self.bootLabel.textColor=[UIColor secondaryLabelColor];
     [self.view addSubview:self.bootLabel];

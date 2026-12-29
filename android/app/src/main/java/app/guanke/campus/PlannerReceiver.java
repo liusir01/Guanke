@@ -42,7 +42,7 @@ public final class PlannerReceiver extends BroadcastReceiver {
             Intent launch=new Intent(c,MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
             PendingIntent open=PendingIntent.getActivity(c,714,launch,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             Notification visible=new Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.gk_bell)
-                .setContentTitle("莞课").setContentText("有一条日程提醒").build();
+                .setContentTitle("i莞大").setContentText("有一条日程提醒").build();
             Notification.Builder n=new Notification.Builder(c,CHANNEL).setContentTitle(title).setContentText(body)
                 .setSmallIcon(R.drawable.gk_bell).setContentIntent(open).setAutoCancel(true)
                 .setColor(0xff145cbe).setCategory(Notification.CATEGORY_REMINDER)
@@ -89,12 +89,12 @@ public final class PlannerReceiver extends BroadcastReceiver {
                     host.startActivity(page);
                 }catch(RuntimeException ignored){
                     try{host.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+host.getPackageName())));}
-                    catch(RuntimeException unavailable){host.note("请在系统设置中打开莞课的通知权限。");}
+                    catch(RuntimeException unavailable){host.note("请在系统设置中打开i莞大的通知权限。");}
                 }
                 break;
             case "preview":
                 JSONObject v=result("preview");
-                try{v.put("ok",notify(host,"莞课 · 测试提醒","可以收到本机通知。这条通知不会修改课表。",700,0));}
+                try{v.put("ok",notify(host,"i莞大 · 测试提醒","可以收到本机通知。这条通知不会修改课表。",700,0));}
                 catch(JSONException ignored){}host.plannerResult(v);
                 break;
             case "replace":case "cancel":

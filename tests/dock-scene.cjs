@@ -4,6 +4,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {spawnSync}=require('node:child_process')
 const read=name=>fs.readFileSync(path.join(__dirname,'../android/app/src/main/java/app/guanke/campus',name+'.java'),'utf8')
 const [ui,bar,page,material,tray,preview]=['NativeUI','GlassBar','GlassPage','GlassMaterial','PaperTray','PaperPreview'].map(read)
+const root=fs.readFileSync(path.join(__dirname,'../android/app/src/main/kotlin/app/guanke/campus/CampusRoot.kt'),'utf8')
 function part(text,from,to){
  const start=text.indexOf(from),end=text.indexOf(to,start+from.length)
  assert.ok(start>=0&&end>start,from)
@@ -14,13 +15,16 @@ test('课表附加日程只在页面源层控制可见性，系统边缘保护�
  const notes=part(ui,'LinearLayout notes=column()','}else if(tab.equals("me")')
  assert.match(notes,/page\.addView\(notes,[\s\S]*notes\.setAlpha\(opacity\)[\s\S]*opacity==0\?INVISIBLE:VISIBLE/)
  for(const view of ['notes','timeline'])assert.ok(notes.includes(view+'.addOnLayoutChangeListener('))
- assert.match(notes,/timeline\.setOnScrollChangeListener\([^\n]*reveal\.run\(\);bar\.requestSample\(\)/)
+ assert.match(notes,/timeline\.setOnScrollChangeListener\([^\n]*reveal\.run\(\)/)
  assert.doesNotMatch(notes,/postDelayed|\.animate\(|(?:page|timeline|bar)\.setAlpha/)
  const fade=part(material,'static final class EdgeFade','static final class Shell')
  assert.match(fade,/int height=Math\.max\(0,inset\);[\s\S]*lp\.height=height/)
  assert.match(fade,/if\(end<=0\|\|/)
  assert.doesNotMatch(fade,/pageHost|sheetImage|\.dp\(|postInvalidate/)
- assert.match(ui,/bar\.edgeFade\.insets\(bottomSafe,high\)[\s\S]*high\?0:bottomSafe\+dp\(2\)/)
+ assert.match(ui,/fade\.insets\(bottomSafe,landscapeTablet\(\)\);\s+scene\.place\(bottomSafe\)/)
+ assert.match(root,/AndroidView\(factory = \{ ui \}[\s\S]*?\.mochiBackdropSource\(glass\)[\s\S]*?LocalMochiBackdrop provides glass[\s\S]*?Dock\(\)/)
+ assert.match(root,/Alignment\.TopCenter else Alignment\.BottomCenter[\s\S]*?bottom = if \(spot\.wide\) 0\.dp else gap/)
+ assert.doesNotMatch(root,/postDelayed|Bitmap\.createBitmap|Thread\.sleep/)
 })
 
 test('编辑器屏幕、底栏和浮层同源，背景变色与课程滚动同步刷新',()=>{
@@ -41,7 +45,9 @@ test('编辑器屏幕、底栏和浮层同源，背景变色与课程滚动同�
 test('底栏与浮层分级降级，原生折射失败仍保留模糊，软件采样仅使用所属页面',()=>{
  assert.match(page,/Build\.VERSION\.SDK_INT>=33[\s\S]*noTrack=true;refract=false;[\s\S]*replay\(c,refract\?carrier:field\)/)
  const failure=part(page,'private void disable()','void release()')
- assert.match(failure,/localDock!=null\?localDock:ui\.bar[\s\S]*dock\.requestSample\(\)/)
+ assert.match(failure,/GlassBar dock=localDock;[\s\S]*if\(dock!=null\)dock\.requestSample\(\)/)
+ assert.match(page,/if\(localDock==null \|\| disabled [\s\S]*?super\.dispatchDraw\(canvas\);\s*return;/)
+ assert.doesNotMatch(page,/ui\.bar\b/)
  assert.match(tray,/SDK_INT<31\|\|!canvas\.isHardwareAccelerated\(\)/)
  assert.match(tray,/createBlurEffect\([\s\S]*SDK_INT>=33[\s\S]*lens=null;[\s\S]*field\.setRenderEffect\(effect\)/)
  const sample=part(bar,'private void resample()','private void sky(')
@@ -71,6 +77,7 @@ test('JVM · 日程逐像素往返与停稳，页面每帧仅遍历一次，预�
     }
     static class GlassPage extends Parent {
         boolean disabled,recording,fail;
+        Object localDock;
         Live live;
         void disable(){disabled=true;live=null;}
         class Live {
@@ -117,13 +124,16 @@ test('JVM · 日程逐像素往返与停稳，页面每帧仅遍历一次，预�
         previewPage.fail=fail;
         Canvas screen=new Canvas(),tray=new Canvas();
         screen.gpu=gpu;
+        pageHost.dispatchDraw(screen);
+        check(pageHost.draws==1 && pageHost.live==null && !pageHost.replayFrame(tray));
+        previewPage.localDock=new Object();
         boolean streaming=sdk>=31&&gpu&&!fail;
         for(int i=1;i<=120;i++){
             previewPage.dispatchDraw(screen);
             check(screen.frame==i&&previewPage.draws==i);
             check(previewPage.replayFrame(tray)==streaming);
             if(streaming)check(tray.frame==screen.frame);
-            check(pageHost.draws==0);
+            check(pageHost.draws==1);
             liveTrack=streaming;
             pending=false;
             for(int k=0;k<30;k++)requestSample();

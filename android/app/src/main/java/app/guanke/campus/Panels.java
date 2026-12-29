@@ -17,7 +17,7 @@ final class Panels {
     int dp(float n){return ui.dp(n);}
     int available(){return Math.min(dp(565),ui.safeWidth()-dp(14))-dp(30);}
     static String caption(JSONObject item){
-        return "versions".equals(item.optString("action"))?"打开官网":item.optString("title");
+        return item.optString("title");
     }
     TextView button(JSONObject r,String label){
         TextView t=ui.pill(label,r.optString("action"),false);
@@ -27,45 +27,7 @@ final class Panels {
     }
     // Compact standalone buttons and balanced pairs share the same touch targets.
     View actions(JSONArray items){
-        if(items==null||items.length()==0)return null;
-        LinearLayout out=ui.column();
-        out.setGravity(Gravity.CENTER_HORIZONTAL);
-        for(int i=0;i<items.length();i+=2){
-            int count=Math.min(2,items.length()-i);
-            LinearLayout pair=ui.row();pair.setGravity(Gravity.CENTER);pair.setBaselineAligned(false);
-            LinearLayout.LayoutParams box=ui.lp(count==1?-2:Math.min(available(),dp(362)),-2);
-            if(i>0)box.topMargin=dp(8);out.addView(pair,box);
-            for(int k=0;k<count;k++){
-                JSONObject item=items.optJSONObject(i+k);if(item==null)continue;
-                String type=item.optString("type"),code=item.optString("action");
-                boolean primary=type.equals("primary"),danger=type.equals("danger");
-                String title=caption(item);
-                TextView button=ui.pill(title,code,primary);
-                button.setMinHeight(dp(48));button.setMinWidth(dp(108));button.setMaxWidth(dp(240));
-                if(danger){
-                    int red=ui.night()?0xffffaba6:0xffa61d36;
-                    button.setTextColor(red);button.setBackground(GlassMaterial.Shell.action(ui,24,false));
-                }
-                String glyph=item.optString("glyph","");
-                if("pinWidget".equals(code)||"refreshWidget".equals(code)||"shareSemester".equals(code)){
-                    button.setMaxLines(Integer.MAX_VALUE);button.setEllipsize(null);
-                    button.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
-                    button.setContentDescription(title);
-                    if("pinWidget".equals(code))glyph="plus";
-                    else if("refreshWidget".equals(code))glyph="refresh-cw";
-                    else glyph="share-2";
-                }
-                if(code.equals("versions"))glyph="external-link";
-                if(code.equals("cancelDelete"))glyph="x";
-                else if(danger&&glyph.equals("x"))glyph="calendar-minus-2";
-                if(glyph.isEmpty()||glyph.equals("grid-2x2"))glyph=danger?"calendar-minus-2":primary?"check":"x";
-                Glyph.prefix(button,glyph,dp(18),dp(6));ui.pad(button,count==1?20:9,9);
-                LinearLayout.LayoutParams p=count==1?ui.lp(-2,-2):ui.flex(-1);
-                if(k>0)p.leftMargin=dp(10);
-                pair.addView(button,p);
-            }
-        }
-        return out;
+        return items==null||items.length()==0?null:CampusControls.actions(ui,items);
     }
     // The calendar supplies an action only for weeks in the current term.
     // Keep a single accessibility target and make its visible button tappable.
@@ -140,144 +102,11 @@ final class Panels {
         }
         return line;
     }
-    private View queryFilters(JSONArray fields){
-        FilterRow row=new FilterRow(host,dp(6));
-        for(int i=0;fields!=null&&i<fields.length();i++){
-            JSONObject f=fields.optJSONObject(i);if(f==null)continue;
-            JSONArray options=f.optJSONArray("choices");
-            String value=f.optString("value");
-            for(int j=0;options!=null&&j<options.length();j++){
-                JSONObject option=options.optJSONObject(j);
-                if(option.optBoolean("on")){value=option.optString("title");break;}
-            }
-            boolean active=f.optBoolean("applied");
-            LinearLayout cell=ui.column();cell.setGravity(Gravity.CENTER);
-            cell.setMinimumWidth(dp(48));cell.setMinimumHeight(dp(50));ui.pad(cell,6,6);
-            cell.setBackground(new GlassMaterial.Shell(ui,16,false));
-            TextView caption=ui.label(f.optString("caption",f.optString("title")),12,ui.muted,false,Gravity.CENTER);
-            Glyph.prefix(caption,f.optString("glyph","list-filter"),dp(14),dp(3));
-            cell.addView(caption,ui.lp(-2,-2));
-            TextView current=ui.label(f.optString("display",value),13.5f,active?ui.blue:ui.ink,true,Gravity.CENTER);
-            current.setFontFeatureSettings("tnum");current.setLineSpacing(dp(2),1);
-            LinearLayout.LayoutParams text=ui.lp(-2,-2);text.topMargin=dp(3);
-            cell.addView(current,text);
-            cell.setContentDescription(f.optString("title")+"，"+value);
-            cell.setFocusable(true);cell.setSelected(active);
-            cell.setOnClickListener(v->select(v,f));
-            cell.setForeground(new RippleDrawable(android.content.res.ColorStateList.valueOf(NativeUI.alpha(ui.blue,36)),null,ui.round(0xffffffff,16,0)));
-            row.addView(cell,new ViewGroup.LayoutParams(-2,-2));
-        }
-        return row;
-    }
     View filters(JSONObject data){
-        if(data.optBoolean("queryTools"))return queryFilters(data.optJSONArray("choices"));
-        LinearLayout group=ui.row();group.setBaselineAligned(false);
         JSONArray fields=data.optJSONArray("choices");
-        if(fields==null)return group;
-        for(int i=0;i<fields.length();i++){
-            JSONObject f=fields.optJSONObject(i);
-            String title=f.optString("title");JSONArray opts=f.optJSONArray("choices");
-            String value=f.optString("value");
-            if(opts==null)continue;
-            for(int j=0;j<opts.length();j++)if(opts.optJSONObject(j).optBoolean("on"))value=opts.optJSONObject(j).optString("title");
-            LinearLayout cell=ui.column();cell.setGravity(Gravity.CENTER);ui.pad(cell,4,9);
-            cell.setBackground(new GlassMaterial.Shell(ui,18,false));
-            TextView heading=ui.bounded(title,11.5f,ui.muted,false,1);
-            Glyph.prefix(heading,f.optString("glyph","list-filter"),dp(14),dp(4));
-            cell.addView(heading,ui.lp(-2,-2));
-            String brief=value.replace("成绩从高到低","按成绩").replace("绩点从高到低","按绩点").replace("学分从高到低","按学分");
-            TextView selected=ui.bounded(brief,13,ui.ink,true,1);selected.setGravity(Gravity.CENTER);
-            selected.setAutoSizeTextTypeUniformWithConfiguration(dp(10),dp(13),1,android.util.TypedValue.COMPLEX_UNIT_PX);
-            LinearLayout.LayoutParams lp=ui.lp(-1,dp(20));lp.topMargin=dp(3);cell.addView(selected,lp);
-            cell.setContentDescription(title+"，"+value);cell.setFocusable(true);
-            cell.setOnClickListener(v->select(v,f));
-            LinearLayout.LayoutParams metric=ui.flex(-2);
-            if(i>0)metric.leftMargin=dp(7);
-            group.addView(cell,metric);
-        }
-        return group;
+        return fields==null||fields.length()==0?null:CampusControls.filters(ui,fields);
     }
-    void select(View trigger,JSONObject f){
-        JSONArray items=f.optJSONArray("choices");if(items==null||items.length()==0)return;
-        int mode=ui.night()?android.R.style.Theme_Material:android.R.style.Theme_Material_Light;
-        boolean popup=Build.VERSION.SDK_INT>=29&&items.length()<=24;
-        if(popup&&f.has("caption")){
-            // A platform popup can ellipsize long department names. The
-            // existing full-width dialog supports wrapping and large fonts.
-            Paint measure=new Paint();
-            measure.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,16,host.getResources().getDisplayMetrics()));
-            float safe=Math.min(dp(175),ui.safeWidth()-dp(122));
-            for(int j=0;j<items.length()&&popup;j++)
-                popup=measure.measureText(items.optJSONObject(j).optString("title"))<=safe;
-        }
-        BaseAdapter adapter=new BaseAdapter(){
-            public int getCount(){return items.length();}
-            public long getItemId(int position){return position;}
-            public JSONObject getItem(int position){return items.optJSONObject(position);}
-            public View getView(int position,View old,ViewGroup parent){
-                JSONObject r=getItem(position);boolean on=r.optBoolean("on");
-                TextView text=ui.label(r.optString("title"),15,on?ui.blue:ui.ink,on,Gravity.CENTER_VERTICAL);
-                ui.pad(text,14,11);text.setMinHeight(dp(48));
-                text.setSelected(on);
-                if(on)text.setBackground(ui.round(NativeUI.alpha(ui.blue,ui.night()?39:22),15,0));
-                Glyph.prefix(text,on?"check":r.optString("glyph","list"),dp(19),dp(10));
-                return text;
-            }
-        };
-        if(popup){
-            // Let the platform place, scroll and dismiss the list. Its actual
-            // backdrop follows the same optical surface as larger selectors.
-            ListPopupWindow menu=new ListPopupWindow(new ContextThemeWrapper(host,mode));
-            menu.setAnchorView(trigger);menu.setModal(true);
-            menu.setAdapter(adapter);
-            menu.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            menu.setAnimationStyle(0);
-            Paint metric=new Paint(Paint.ANTI_ALIAS_FLAG);
-            metric.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,15,host.getResources().getDisplayMetrics()));
-            int width=dp(172),selected=0;
-            for(int i=0;i<items.length();i++){
-                JSONObject item=items.optJSONObject(i);
-                if(item.optBoolean("on"))selected=i;
-                width=Math.max(width,(int)Math.ceil(metric.measureText(item.optString("title")))+dp(84));
-            }
-            width=Math.max(1,Math.min(width,Math.min(dp(324),ui.safeWidth()-dp(20))));
-            menu.setWidth(width);
-            menu.setHorizontalOffset((trigger.getWidth()-width)/2);
-            menu.setVerticalOffset(dp(3));
-            menu.setOnItemClickListener((parent,v,index,id)->{
-                menu.dismiss();choose(f,items.optJSONObject(index));
-            });
-            View.OnAttachStateChangeListener anchorLife=new View.OnAttachStateChangeListener(){
-                public void onViewAttachedToWindow(View v){}
-                public void onViewDetachedFromWindow(View v){menu.dismiss();}
-            };
-            trigger.addOnAttachStateChangeListener(anchorLife);
-            menu.setOnDismissListener(()->trigger.removeOnAttachStateChangeListener(anchorLife));
-            menu.show();
-            ListView list=menu.getListView();
-            if(list!=null){
-                list.setDivider(null);list.setDividerHeight(0);
-                list.setSelector(ui.round(NativeUI.alpha(ui.blue,35),15,0));
-                list.setPadding(dp(6),dp(5),dp(6),dp(5));
-                list.setBackground(new GlassMaterial.Shell(ui,22,true));
-                list.setClipToOutline(true);list.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
-                if(selected>0)menu.setSelection(selected);
-                if(ui.motion()){
-                    list.setAlpha(.4f);list.setScaleX(.95f);list.setScaleY(.93f);
-                    list.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                            .setDuration(238).setInterpolator(SheetHeader.OPEN).start();
-                    GlassRoute.move(list,0);
-                }
-            }
-        }else{
-            ListView list=new ListView(host);
-            list.setAdapter(adapter);
-            AlertDialog sheet=new AlertDialog.Builder(host,ui.night()?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert)
-                .setTitle(f.optString("title")).setView(list).create();
-            list.setOnItemClickListener((parent,v,index,id)->{sheet.dismiss();choose(f,items.optJSONObject(index));});
-            GlassRoute.present(ui,sheet);
-        }
-    }
+    void select(View trigger,JSONObject f){ui.scene.choose(trigger,f);}
     void choose(JSONObject field,JSONObject item){
         if(item==null||item.optBoolean("on"))return;
         if(!item.optString("action").isEmpty())ui.send(item.optString("action"));
@@ -697,14 +526,22 @@ final class Panels {
         v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,font*Math.min(cap,Math.max(1,scale)));v.setGravity(align|Gravity.TOP);
         v.setLineSpacing(0,1f);return v;
     }
+    // The software renderer still draws the switch without requesting a GPU layer.
     private final GlassSwitch.Transition toggling=new GlassSwitch.Transition();
-    View settingSwitch(JSONObject data){
-        return new GlassSwitch(ui,data,true,toggling,value->{
-            if(value!=data.optBoolean("on"))ui.send(data.optString("action"));
-        });
+    View toggle(JSONObject data,boolean setting,int tone,CampusControls.Change changed){
+        if(ui.isAttachedToWindow()&&!ui.isHardwareAccelerated()){
+            View nativeSwitch=new GlassSwitch(ui,data,setting,toggling,changed::apply);
+            if(tone>=0)nativeSwitch.setBackground(null);
+            return nativeSwitch;
+        }
+        return CampusControls.toggle(ui,data,setting,tone,changed);
+    }
+    View settingSwitch(JSONObject data){return settingSwitch(data,-1);}
+    View settingSwitch(JSONObject data,int tone){
+        return toggle(data,true,tone,value->ui.send(data.optString("action")));
     }
     View formSwitch(JSONObject data){
-        return new GlassSwitch(ui,data,false,toggling,value->ui.field(data.optInt("id"),value?"1":"0"));
+        return toggle(data,false,-1,value->ui.field(data.optInt("id"),value?"1":"0"));
     }
     View preview(JSONObject data){
         JSONObject style=data.optJSONObject("style");JSONArray rows=data.optJSONArray("choices");

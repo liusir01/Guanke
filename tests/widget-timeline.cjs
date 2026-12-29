@@ -28,7 +28,7 @@ test('Signed group ID, bounded reads, family and refresh contracts',()=>{
   assert.match(source,/appendingPathComponent\("Today\.json"\)/)
   assert.match(source,/read\(upToCount:limit\+1\), data\.count<=limit/)
   assert.match(source,/kind:"app\.guanke\.campus\.today"/)
-  assert.match(source,/\.configurationDisplayName\("莞课 · 今日安排"\)/)
+  assert.match(source,/\.configurationDisplayName\("i莞大 · 今日安排"\)/)
   assert.match(source,/\.containerBackground\(for:\.widget\)/)
   assert.match(source,/\.supportedFamilies\(\[\.systemSmall,\.systemMedium,\.systemLarge\]\)/)
   assert.match(source,/points\.sorted\(\)\.prefix\(25\)/)

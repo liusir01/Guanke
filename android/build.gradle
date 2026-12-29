@@ -1,0 +1,16 @@
+buildscript {
+    repositories {
+        google { content { includeGroupByRegex 'androidx\\..*'; includeGroupByRegex 'com\\.android.*'; includeGroupByRegex 'com\\.google\\.android.*'; includeGroupByRegex 'com\\.google\\.testing.*' } }
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.13.2'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.21'
+        classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.3.21'
+    }
+}
+allprojects {
+    if (rootProject.hasProperty('outputRoot')) {
+        layout.buildDirectory = new File(rootProject.property('outputRoot'), name)
+    }
+}

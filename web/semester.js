@@ -110,7 +110,7 @@
   shade.addColorStop(0,'#114da9');shade.addColorStop(1,'#443ba7')
   rect(0,0,w,1680,'#eef4fc')
   rect(0,0,w,370,shade)
-  text('莞课   /   我的学期',62,76,32,'#e5f4ff',650)
+  text('i莞大   /   我的学期',62,76,32,'#e5f4ff',650)
   text(r.start.replaceAll('-','.')+'  —  '+r.end.replaceAll('-','.'),898,76,26,'#e5f4ff',550,'right')
   text('这学期的课，排成了这样',62,173,57,'#ffffff',740)
   text('共 '+r.count+' 个教学周   ·   早八 '+r.early+' 次   ·   统计截至 '+r.asOf,62,254,30,'#e3eeff')
@@ -142,7 +142,7 @@
    row.forEach((v,j)=>rect(173+94*j,y,84,25,v?'rgba(23,89,201,'+(0.2+v/peak*.8)+')':'#edf2f8',7))
   })
   text('按本机课表统计计划安排，不代表实际出勤。',64,1608,26,sub,490)
-  text('莞课',895,1607,31,blue,700,'right')
+  text('i莞大',895,1607,31,blue,700,'right')
  }
  async function share(r){
   if(!r)return

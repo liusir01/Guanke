@@ -139,9 +139,13 @@ test('两个平台只选择固定仓库、对应系统及完整校验值的正�
 test('版本和设备声明在项目、更新器与两端安装包中一致',()=>{
  const plist=src('ios/Info.plist'),android=src('android/app/src/main/AndroidManifest.xml')
  const build=plist.match(/<key>CFBundleVersion<\/key><string>(\d+)<\/string>/)[1]
+ a.deepEqual([U.version,build],['3.2.6','30'])
  a.ok(plist.includes('<string>'+U.version+'</string>')&&android.includes('versionName="'+U.version+'"')&&android.includes('versionCode="'+build+'"'))
+ const project=src('ios/Guanke.xcodeproj/project.pbxproj')
+ a.deepEqual([...new Set([...project.matchAll(/CURRENT_PROJECT_VERSION = (\d+);/g)].map(m=>m[1]))],[build])
+ a.deepEqual([...new Set([...project.matchAll(/MARKETING_VERSION = ([\d.]+);/g)].map(m=>m[1]))],[U.version])
  a.ok(src('ios/Guanke.xcodeproj/project.pbxproj').includes('TARGETED_DEVICE_FAMILY = "1,2"'))
- a.ok(src('web/app.js').includes('莞课 \'+E(GKUpdate.version)'))
+ a.ok(src('web/app.js').includes('i莞大 \'+E(GKUpdate.version)'))
  a.match(src('web/native.js'),/type:'aboutBrand'.*value:GKUpdate\.version/)
 })
 test('每次冷启动检查一次，恢复联网与返回前台不轮询，只有主动操作能下载',()=>{
@@ -205,6 +209,19 @@ function updateSession(android,store=new Map()){
  }
  return {app,jobs,panels,notices,respond,launch:timers.shift(),...app.GKUpdate}
 }
+test('更新页不再打开官网，关于页仍能单独发出官网命令',()=>{
+ for(const android of [true,false]){
+  const session=updateSession(android)
+  session.launch();session.respond('github','3.4.0');session.action('version')
+  a.equal(session.app.modal,'version')
+  a.doesNotMatch(session.panels.at(-1),/打开官网|i莞大官网/)
+  a.equal(session.action('versions'),false)
+  a.deepEqual(session.jobs,[{cmd:'check',id:1}])
+  session.app.modal='about'
+  a.equal(session.action('aboutSite'),true)
+  a.deepEqual(session.jobs.at(-1),{cmd:'aboutSite'})
+ }
+})
 for(const android of [true,false])for(const origin of ['gitee','github']){
  const channel=origin==='gitee'?'Gitee':'GitHub'
  test((android?'Android':'iOS')+' 从 '+channel+' 读取新版日志，只自动弹出一次，下载仅传安装包信息',()=>{

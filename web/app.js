@@ -34,6 +34,9 @@ const fmtParts=x=>'第 '+x.first+(x.first===x.last?'':'–'+x.last)+' 节'
 const label=x=>x.begin+'–'+x.end
 const bright=matchMedia('(prefers-color-scheme: dark)')
 const storageDefault=()=>({terms:[],current:'',view:'week',days:'auto',size:'default',theme:'auto',alarm:15})
+// The native mirror may be newer than localStorage (for example after a
+// quota failure). Compare to the actual local copy read by this tab.
+let localSnapshot
 let db=storageDefault(),msg='',noticeTimer,t,items,w,d,tab='agenda',demo=false,view,returnEl,modal='',pending=null,selectedWeeks,chosenColor,agendaFilter='courses',broken=false
 try{
  const copies=[]
@@ -47,8 +50,8 @@ try{
    copies.push(candidate)
   }catch(_){invalid=true}
  }
- try{inspectCopy(localStorage.getItem(DB));readable=true}catch(_){}
- if(window.GuankeDevice?.loadCached){inspectCopy(window.GuankeDevice.loadCached());readable=true}
+ try{localSnapshot=localStorage.getItem(DB);inspectCopy(localSnapshot);readable=true}catch(_){}
+ try{if(window.GuankeDevice?.loadCached){inspectCopy(window.GuankeDevice.loadCached());readable=true}}catch(_){}
  if(window.webkit?.messageHandlers?.cache){inspectCopy(window.gkBootSnapshot);delete window.gkBootSnapshot;readable=true}
  if(!readable||!copies.length&&invalid)throw Error('storage')
  const data=copies.sort((a,b)=>(Number(b.revision)||0)-(Number(a.revision)||0))[0]
@@ -77,7 +80,7 @@ function warnIOSSave(request,timeout){
   return
  }
  const title=timeout?'未能确认保存结果':'本次改动未保存'
- const advice='请先备份课表，暂时不要重启莞课。重启后可能恢复为改动前的数据。请检查设备剩余空间，再重新保存。课表备份不含个人资料和设置。'
+ const advice='请先备份课表，暂时不要重启i莞大。重启后可能恢复为改动前的数据。请检查设备剩余空间，再重新保存。课表备份不含个人资料和设置。'
  if(modal&&modal!=='iosSaveWarning'){
   // Keep the draft, ongoing login and confirmation controls intact. A custom
   // native panel may skip this note, so also show the warning on dismissal.
@@ -114,10 +117,19 @@ function save(){
  // A fallback write owns the photograph until the native cache confirms it.
  if(iosSavePending?.settlePaper)return false
  if(broken){toast('无法写入，请先检查本机存储。');return false}
+ // Never replace newer edits or a deletion in another open tab with this
+ // tab's entire old database, even if this edit only changes a preference.
+ try{
+  const current=localStorage.getItem(DB)
+  if(current!==(localSnapshot??null)){
+   fail('其他页面已更改课表，本次未保存。请先记下当前输入，再刷新页面。')
+   return false
+  }
+ }catch(_){/* Native storage may still be available. */}
  db.revision=(Number(db.revision)||0)+1
  const raw=JSON.stringify(db)
  let saved=false
- try{localStorage.setItem(DB,raw);saved=true}catch(_){}
+ try{localStorage.setItem(DB,raw);localSnapshot=raw;saved=true}catch(_){}
  clearIOSSave()
  try{
   if(window.GuankeDevice?.cache)saved=window.GuankeDevice.cache(raw)||saved
@@ -358,7 +370,7 @@ function render(top=false){
  publishWidget()
  paint()
  if(window.GKNative){GKNative.schedule();return}
- if(!TABS.childElementCount)TABS.innerHTML='<div class="brand"><img width="42" height="42" src="icon-192.png" alt="">莞课</div>'+[['agenda','house','首页'],['table','calendar-days','课表'],['school','graduation-cap','教务'],['me','user-round','我的']].map(([id,ic,n])=>btn('tab:'+id,I(ic,23)+`<span>${n}</span>`,'','',id===tab?'aria-current="page"':'')).join('')
+ if(!TABS.childElementCount)TABS.innerHTML='<div class="brand"><img width="42" height="42" src="icon-192.png" alt="">i莞大</div>'+[['agenda','house','首页'],['table','calendar-days','课表'],['school','graduation-cap','教务'],['me','user-round','我的']].map(([id,ic,n])=>btn('tab:'+id,I(ic,23)+`<span>${n}</span>`,'','',id===tab?'aria-current="page"':'')).join('')
  const arrived=lastTab!==tab
  if(arrived){
   for(const n of TABS.querySelectorAll('button[data-a]')){
@@ -405,7 +417,7 @@ function weekColumns(n,selectedDay,records,date,mode=view){
 function tablePage(){
  let list=byWeek(),normals=list.filter(x=>!x.event),events=list.filter(x=>x.event)
  const isHere=w===actual(),cols=weekColumns(w,d,list,today())
- const header=`<header class="pagehead"><div class="grow">${btn('terms','我的课表'+I('chevron-down',17),'title','我的课表，选择学期')}<span class="subhead">${demo?'莞课 · 个人教务助手':E(t.title)+' · '+md(dateOf(t,w,1))+' – '+md(dateOf(t,w,7))}</span></div><div class="actions">${ib('find','search','搜索课程')}${ib('add','plus','添加或导入','filled')}</div></header>`
+ const header=`<header class="pagehead"><div class="grow">${btn('terms','我的课表'+I('chevron-down',17),'title','我的课表，选择学期')}<span class="subhead">${demo?'i莞大 · 个人教务助手':E(t.title)+' · '+md(dateOf(t,w,1))+' – '+md(dateOf(t,w,7))}</span></div><div class="actions">${ib('find','search','搜索课程')}${ib('add','plus','添加或导入','filled')}</div></header>`
  const expanded=overviewOpen&&!focusMode
  const changesBar=GKLink.weekChanges()
  const startDate=dateOf(t,w,1),endDate=dateOf(t,w,7)
@@ -573,8 +585,11 @@ function bells(){
 function rules(query=''){
  const q=query.trim().toLowerCase()
  const res=t.courses.filter(x=>[x.name,x.short,x.room,x.teacher,x.note,nameOf(x.day)].join(' ').toLowerCase().includes(q))
+ const moved=q?items.filter(x=>!x.event&&x.change&&[x.room,x.teacher,nameOf(x.day)].some(v=>v?.toLowerCase().includes(q))):[]
  const ev=t.events.filter(x=>[x.name,x.room,x.kind,x.note].join(' ').toLowerCase().includes(q))
- return (res.length||ev.length?`<p class="hint">${res.length} 条排课 · ${ev.length} 项日程</p>`+res.map(x=>row('rule:'+x.id,'book-open',x.name,`${nameOf(x.day)} ${fmtParts(x)} · ${shortRoom(x.room)}\n${weekText(x.weeks)}`,x.color)).join('')+ev.map(x=>row('detail:'+x.id,'calendar-clock',x.name,pretty(x.date)+' · '+x.begin,x.color)).join(''):empty('search','没找到相关课程','换个课名、教室或教师姓名试试。'))+(t.notes.some(n=>n.toLowerCase().includes(q))?row('notes','notebook-text','无课表课程',t.notes.length+' 条记录',6):'')
+ const matches=moved.length?section('调课与补课日期')+moved.map(x=>row('detail:'+x.key,'calendar-clock',x.name,
+  [pretty(x.date),fmtParts(x),shortRoom(x.room),x.teacher].filter(Boolean).join(' · '),x.color)).join(''):''
+ return matches+(res.length||ev.length?`<p class="hint">${res.length} 条排课 · ${ev.length} 项日程</p>`+res.map(x=>row('rule:'+x.id,'book-open',x.name,`${nameOf(x.day)} ${fmtParts(x)} · ${shortRoom(x.room)}\n${weekText(x.weeks)}`,x.color)).join('')+ev.map(x=>row('detail:'+x.id,'calendar-clock',x.name,pretty(x.date)+' · '+x.begin,x.color)).join(''):matches?'':empty('search','没找到相关课程','换个课名、教室或教师姓名试试。'))+(t.notes.some(n=>n.toLowerCase().includes(q))?row('notes','notebook-text','无课表课程',t.notes.length+' 条记录',6):'')
 }
 const searchBox=(id,ph)=>`<div class="searchBox">${I('search',19)}<input id="${id}" type="search" aria-label="${E(ph)}" placeholder="${E(ph)}" autocomplete="off"></div>`
 function searchSheet(){
@@ -785,18 +800,22 @@ document.addEventListener('paste',e=>{
  if(!html||!html.includes('星期一'))return
  try{const data=readClipboardTable(html);if(data){e.preventDefault();preview([data.term],data.warnings)}}catch(err){fail(err.message)}
 })
+// 5 million UTF-16 code units in the native cache can occupy up to
+// 15 million UTF-8 bytes. Keep the spreadsheet parser's smaller limit.
+const backupLimit=16*1024*1024,excelLimit=4*1024*1024
+const importLimits='JSON 备份最大 16 MB，XLS、XLSX 最大 4 MB'
 function importSheet(){
- if(GKLink.available)return show('恢复与其他课表',`<p class="muted">可以恢复备份，也可以另加一份课表。</p>`+group(row('syncNow','calendar-check','登录教务并同步','本学期课程和调停课',0)+row('pick','file-spreadsheet','选择本机文件','支持 JSON 备份、XLS 和 XLSX',1)+row('paste','clipboard-list','粘贴其他课表','按文字或表格恢复',3)))
- show('导入课表',`<p class="muted">选择教务系统导出的《学生个人课表》或莞课 JSON 备份。</p><div class="box">${nativeSchool?row('live:schedule','school','从学校读取准确节次','登录后选择全部周次，再点「读取课表」',0):''}${row('pick','file-spreadsheet','从文件导入','支持 .xls、.xlsx、.json，最大 4 MB',1)}${row('paste','clipboard-list','粘贴教务课表文字','学期理论课表表格或个人中心文字',3)}</div>${section('从学校下载课表')}<p>登录后打开「培养服务 → 我的课表 → 学期理论课表」，选择学期并导出 Excel。</p><p class="hint">选课有变动时，请重新导出再导入。</p>${btn('official:timetable',I('external-link',18)+'打开学期理论课表','secondary block')}${btn('newCourse','手动添加课程','text block top')}`)
+ if(GKLink.available)return show('恢复与其他课表',`<p class="muted">可以恢复备份，也可以另加一份课表。</p>`+group(row('syncNow','calendar-check','登录教务并同步','本学期课程和调停课',0)+row('pick','file-spreadsheet','选择本机文件',importLimits,1)+row('paste','clipboard-list','粘贴其他课表','按文字或表格恢复',3)))
+ show('导入课表',`<p class="muted">选择教务系统导出的《学生个人课表》或 i莞大 JSON 备份（兼容原莞课）。</p><div class="box">${nativeSchool?row('live:schedule','school','从学校读取准确节次','登录后选择全部周次，再点「读取课表」',0):''}${row('pick','file-spreadsheet','从文件导入',importLimits,1)}${row('paste','clipboard-list','粘贴教务课表文字','学期理论课表表格或个人中心文字',3)}</div>${section('从学校下载课表')}<p>登录后打开「培养服务 → 我的课表 → 学期理论课表」，选择学期并导出 Excel。</p><p class="hint">选课有变动时，请重新导出再导入。</p>${btn('official:timetable',I('external-link',18)+'打开学期理论课表','secondary block')}${btn('newCourse','手动添加课程','text block top')}`)
 }
 function preview(ts,warnings=[],backup=false){
  const a=ts[0]
- if(!ts.length||ts.length>16)throw Error('请选择有效的莞课备份。')
- if(db.terms.length+ts.length>16)throw Error('本机会超过 16 个学期，请先整理已有数据。')
+ if(!ts.length||ts.length>16)throw Error('请选择有效的i莞大备份。')
+ const dup=!demo&&t.start===a.start?t:db.terms.find(v=>v.start===a.start)
+ if(db.terms.length+ts.length>16&&!(ts.length===1&&dup))throw Error('本机会超过 16 个学期，请先整理已有数据。')
  pending={ts,warnings,backup}
  const details=ts.map(v=>`<div class="box"><h3>${E(v.title)}</h3><div class="tally">${[[new Set(v.courses.map(c=>c.name)).size,'门课程'],[v.courses.length,'条排课'],[K.slots(v).filter(x=>!x.event).length,'次上课'],[v.events.length,'项日程']].map(([n,l])=>`<span><strong>${n}</strong><small>${l}</small></span>`).join('')}</div>${v.notes.length?`<small>课表备注 ${v.notes.length} 条</small>`:''}<details><summary class="text">查看课程明细</summary>${v.courses.map(c=>`<p class="small">${E(c.name)} · ${nameOf(c.day)} ${fmtParts(c)} · ${E(weekText(c.weeks))} · ${E(shortRoom(c.room))}</p>`).join('')}</details></div>`).join('')
  const tips=warnings.length?`<div class="note warn">${warnings.map(E).join('<br>')}</div>`:''
- const dup=!demo&&t.start===a.start?t:db.terms.find(v=>v.start===a.start)
  pending.replaceId=ts.length===1?dup?.id:null
  const review=warnings.some(s=>s.includes('合并格'))&&ts.length===1?`<details class="top"><summary class="accent">逐门核对起止节次</summary>${a.courses.map((c,i)=>`<div class="box"><b>${nameOf(c.day)} · ${E(c.name)}</b>${periodFields(c).replaceAll('name="first"','name="first'+i+'"').replaceAll('name="last"','name="last'+i+'"')}</div>`).join('')}</details>`:''
  const mode=dup&&ts.length===1?`<label>已有同期开学的课表<select name="how"><option value="keep">另存一份，保留现有课表</option><option value="replace">替换「${E(dup.title)}」及其日程</option></select></label>`:''
@@ -830,6 +849,7 @@ function savePreview(f){
  if(f.how==='replace'&&prior&&!$('#confirmReplace').checked)return toast('请先确认是否替换已有的课表和日程。')
  if(!update(s=>{
   if(f.how==='replace'&&prior)removeLocalTerm(s,prior.id)
+  if(s.terms.length+a.length>16)throw Error('最多保留 16 个学期，无法另存。可取消导入或确认替换同期开学的课表。')
   for(let x of a){
    if(s.terms.some(v=>v.id===x.id))x.id=uid()
    if(s.terms.some(v=>v.title===x.title)){let name=x.title.slice(0,34),n=2;while(s.terms.some(v=>v.title===name+' ('+n+')'))n++;x.title=name+' ('+n+')'}
@@ -864,11 +884,12 @@ async function chosenFile(file){
  if(!file)return
  show('读取课表','<p class="muted">正在读取文件…</p>','reading')
  try{
-  if(file.size>4194304)throw Error('文件超过 4 MB，请选择个人课表。')
-  if(/\.json$/i.test(file.name)){
+  const json=/\.json$/i.test(file.name)
+  if(file.size>(json?backupLimit:excelLimit))throw Error(importLimits+'。')
+  if(json){
    let obj
    try{obj=JSON.parse((await file.text()).replace(/^\ufeff/,''))}catch{throw Error('无法识别这个 JSON 文件。')}
-   if(obj?.format!=='guanke-1'||!Array.isArray(obj.terms)||!obj.terms.length||obj.terms.length>16)throw Error('只支持莞课导出的课表备份。')
+   if(obj?.format!=='guanke-1'||!Array.isArray(obj.terms)||!obj.terms.length||obj.terms.length>16)throw Error('只支持i莞大导出的课表备份。')
    if(modal==='reading')preview(obj.terms.map(K.cleanTerm),[],true)
   }else{
    const result=await readExcel(await file.arrayBuffer())
@@ -901,7 +922,7 @@ function saveImage(share=false){
   const data=$('#weekPrint').toDataURL('image/png').split(',')[1]
   if(!data||data.length>5600000)throw Error()
   if(share&&window.GuankeDevice?.shareWeek)return window.GuankeDevice.shareWeek(data)
-  output($('#weekPrint').dataset.semester==='1'?'莞课-学期报告.png':'莞课-'+dateOf(t,w,1)+'-第'+w+'周.png','image/png',data)
+  output($('#weekPrint').dataset.semester==='1'?'i莞大-学期报告.png':'i莞大-'+dateOf(t,w,1)+'-第'+w+'周.png','image/png',data)
  }catch(e){toast('图片过大或设备内存不足，请重试。')}
 }
 async function output(name,mime,data){
@@ -925,12 +946,15 @@ function saveCalendar(f){
  if(f.range==='exam')a=a.filter(o=>o.kind==='考试')
  if(!a.length)return fail('此范围没有安排，换一个范围试试。')
  update(s=>s.alarm=+f.alarm)
- output('莞课-'+today()+'.ics','text/calendar',K.toICS(a,+f.alarm))
+ output('i莞大-'+today()+'.ics','text/calendar',K.toICS(a,+f.alarm))
 }
 function backup(){
  if(!db.terms.length)return toast('没有可导出的个人课表。')
  const ordered=[t,...db.terms.filter(a=>a.id!==t.id)]
- output('莞课备份-'+today()+'.json','application/json',JSON.stringify({format:'guanke-1',terms:ordered},null,2))
+ const data=JSON.stringify({format:'guanke-1',terms:ordered})
+ if(data.length>6000000||new TextEncoder().encode(data).length>backupLimit)
+  return toast('课表超过单份备份容量，未导出。请保留本机数据。')
+ output('i莞大备份-'+today()+'.json','application/json',data)
 }
 
 function summaryPanel(){
@@ -1039,22 +1063,22 @@ const aboutGroups=[
   ['aboutLog','notebook-text','更新日志',0],['aboutHelp','book-open','使用帮助',1],
   ['aboutFeedback','messages-square','意见反馈',2],['centerPolicy','shield','隐私政策',3]]],
  ['about-project','开源项目',[
-  ['aboutSite','external-link','莞课官网',0],['aboutGitHub','book-open','GitHub 源码',3],
+  ['aboutSite','external-link','i莞大官网',0],['aboutGitHub','book-open','GitHub 源码',3],
   ['aboutGitee','cloud-download','Gitee 下载',1],['aboutCredits','file-text','开源许可',5]]]
 ]
-const localChanges=Object.freeze([[GKUpdate.version,["新增整屏壁纸预览和课程配色，点周次即可选周。","优化安卓底栏实时模糊、平板布局和面板高度，返回时保留上一级页面。","精简个人中心，新增全局设置和学期报告。","成绩支持预加载和分类色标，新增绩点试算、学期趋势及学分缺口分析。","改进桌面小组件和应用更新。"]],
- ["3.2.4",["首页整合日程、课程倒计时、近期考试和校园通知。","新增桌面小组件、课表分享预览和教学大纲 PDF 滑动阅读。","优化成绩分析，支持在应用内查看新版内容。"]],
- ["3.2.3",["课表先显示，调停课在后台核对。","统一课程、考试与日程的添加入口，支持按学期查看校历。","改进成绩分项、学业对比与空闲教室查询。"]]])
+const localChanges=Object.freeze([[GKUpdate.version,["莞课更名为 i莞大，安卓接入 Mochi Compose。","学期和筛选选项随内容展开，较长的列表支持搜索。","修复学业对比中院系、年级和专业的联动。","改进桌面小组件的添加提示和课次刷新。","修正单双周排课、调课搜索和已修学分统计，改善备份恢复。"]],
+ ["3.2.5",["新增整屏壁纸预览和课程配色，点周次即可选周。","优化安卓底栏实时模糊、平板布局和面板高度，返回时保留上一级页面。","精简个人中心，新增全局设置和学期报告。","成绩支持预加载和分类色标，新增绩点试算、学期趋势及学分缺口分析。","改进桌面小组件和应用更新。"]],
+ ["3.2.4",["首页整合日程、课程倒计时、近期考试和校园通知。","新增桌面小组件、课表分享预览和教学大纲 PDF 滑动阅读。","优化成绩分析，支持在应用内查看新版内容。"]]])
 function about(){
- const header='<div class="brandHead"><img alt="" width="54" height="54" src="icon-192.png"><div><h2>莞课 '+E(GKUpdate.version)+'</h2><small>非官方个人课表与教务助手</small></div></div>'
- show('关于莞课',header+aboutGroups.map(([key,title,items])=>section(title)+actionGrid(key,items)).join(''),'about')
+ const header='<div class="brandHead"><img alt="" width="54" height="54" src="icon-192.png"><div><h2>i莞大 '+E(GKUpdate.version)+'</h2><small>非官方个人课表与教务助手</small></div></div>'
+ show('关于i莞大',header+aboutGroups.map(([key,title,items])=>section(title)+actionGrid(key,items)).join(''),'about')
 }
 function readingCard(title,body,glyph='info',symbol='info.circle'){
  return '<div class="box readCard" data-copy-icon="'+E(glyph)+'" data-copy-symbol="'+E(symbol)+'"><h3>'+I(glyph,19)+E(title)+'</h3><p>'+E(body)+'</p></div>'
 }
 function changelog(){
  show('更新日志',localChanges.map(([version,items],i)=>
-  '<details class="changeNotes"'+(i?'':' open')+'><summary>莞课 '+E(version)+'</summary><div class="box changeList">'+
+  '<details class="changeNotes"'+(i?'':' open')+'><summary>i莞大 '+E(version)+'</summary><div class="box changeList">'+
   items.map(t=>'<p>'+E(t)+'</p>').join('')+'</div></details>').join(''),'aboutLog')
 }
 function guide(){
@@ -1065,8 +1089,8 @@ function guide(){
   readingCard('更换设备','在「我的 → 备份恢复」导出课表。新设备可从同一入口恢复课表和日程。','file-down','square.and.arrow.down'),'aboutHelp')
 }
 function credits(){
- show('开源许可',readingCard('莞课','原创代码采用 Apache License 2.0。完整许可证和第三方声明见源码仓库。','file-text','doc.text')+
-  (window.GuankeDevice?readingCard('Kyant Backdrop','安卓玻璃折射与动效参考并移植自 Kyant Backdrop 2.0.x，采用 Apache License 2.0。','palette','paintpalette'):'')+
+ show('开源许可',readingCard('i莞大','原创代码采用 Apache License 2.0。完整许可证和第三方声明见源码仓库。','file-text','doc.text')+
+  (window.GuankeDevice?readingCard('Mochi Compose','安卓导航、选择器及交互控件使用 Mochi Compose，采用 Apache License 2.0。','layers','square.stack.3d.up')+readingCard('Kyant Backdrop','安卓玻璃折射与动效参考并移植自 Kyant Backdrop 2.0.x，采用 Apache License 2.0。','palette','paintpalette'):'')+
   group(row('license:SheetJS','file-text','SheetJS CE','表格解析 · Apache 2.0')+row('license:Lucide','shield-check','Lucide','界面图标 · ISC 与 MIT',1)),'aboutCredits')
 }
 function deletion(kind,id){
@@ -1180,11 +1204,14 @@ function action(code){
  case 'widget':return show('桌面小组件',window.GuankeDevice?.preview?
   '<p>在桌面查看下一项的时间和地点，轻点查看详情。</p>'+
   btn('pinWidget','添加到桌面','primary')+btn('refreshWidget',I('refresh-cw',17)+'刷新组件','text')+
-  '<p class="note">右上角刷新本机课表。学校调课请先教务同步。</p>'+
-  '<p>没弹窗？长按桌面空白处，在「小组件」或「窗口小工具」找到「莞课 · 下一项」，预留 4×2 空位。</p>':
-  '<p>长按桌面空白处，点「小组件」或「窗口小工具」，找到「莞课 · 下一项」并拖到桌面。</p><p class="note">组件会在桌面显示时间、课程或日程名称与地点，点开可查看详情。</p>'+
+  '<p>长按桌面空白处，点「小组件」或「窗口小工具」，找到「i莞大 · 下一项」。请预留 4×2 空位，检查桌面布局是否锁定。</p>'+
+  group(row('widgetHome','layout-grid','回桌面手动添加')+
+        row('widgetLauncher','settings-2','默认桌面','第三方桌面不支持时，可切回系统桌面再试。')+
+        row('widgetApp','settings-2','应用信息','检查权限和后台耗电限制。'))+
+  '<p class="note">组件右上角可按本机课表刷新。学校调课后，请先同步教务。省电模式下自动刷新可能延迟。</p>':
+  '<p>长按桌面空白处，点「小组件」或「窗口小工具」，找到「i莞大 · 下一项」并拖到桌面。</p><p class="note">组件会在桌面显示时间、课程或日程名称与地点，点开可查看详情。</p>'+
   (window.GKNative?btn('pinWidget','添加到桌面','primary'):''),'widgetHelp')
- case 'alerts':return show('通知设置','<p>课程与考试提醒可在安装版莞课设置。你也可以导出课表到系统日历。</p>'+row('export','calendar-clock','导出日历'))
+ case 'alerts':return show('通知设置','<p>课程与考试提醒可在安装版i莞大设置。你也可以导出课表到系统日历。</p>'+row('export','calendar-clock','导出日历'))
  case 'settings':return settings()
  case 'theme':case 'size':case 'days':case 'launch':case 'motion':case 'startAt':case 'bulletin':
   return savePreference(k,v)

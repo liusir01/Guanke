@@ -98,6 +98,7 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
   const actions=(await rows()).flatMap(r=>r.choices||[r])
   a.ok(actions.some(r=>r.action==='pinWidget'))
   a.equal(actions.find(r=>r.action==='refreshWidget')?.glyph,'refresh-cw')
+  for(const id of ['widgetHome','widgetLauncher','widgetApp'])a.ok(actions.some(r=>r.action===id),id)
   await tap('close')
  }
  await write({icon:2,tone:4})
@@ -197,7 +198,7 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
  a.ok(labels.includes('每周计划课次'))
  a.doesNotMatch(JSON.stringify([labels,(await rows()).map(({png,...metadata})=>metadata)]),/模拟同学|自填方向|模拟课程|A101/)
  await tap('saveImage')
- a.equal(await p.evaluate(()=>downloads.at(-1).name),'莞课-学期报告.png')
+ a.equal(await p.evaluate(()=>downloads.at(-1).name),'i莞大-学期报告.png')
  await tap('close');await tap('tab:school')
  a.deepEqual(await p.evaluate(()=>[model.title,model.sub]),['教务','东莞理工学院'])
  await tap('allServices')

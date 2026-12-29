@@ -82,7 +82,7 @@ public final class WeekImageFile extends ContentProvider {
         MatrixCursor cursor=new MatrixCursor(columns);
         MatrixCursor.RowBuilder row=cursor.newRow();
         for(String column:columns){
-            if(OpenableColumns.DISPLAY_NAME.equals(column))row.add("莞课-课表.png");
+            if(OpenableColumns.DISPLAY_NAME.equals(column))row.add("i莞大-课表.png");
             else if(OpenableColumns.SIZE.equals(column))row.add(image.length());
             else row.add(null);
         }

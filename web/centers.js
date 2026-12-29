@@ -8,7 +8,7 @@ window.GKCenters=(()=>{
  const profiles=state=>Array.isArray(state.centerProfiles)?state.centerProfiles:[]
  const fields=[['name','姓名或昵称',20],['college','学院',36],['major','专业',36],['year','年级',12],['group','班级',32]]
  const badges=[
-  ['莞课','user-round','person.crop.circle'],['晴空','sun','sun.max.fill'],['星光','star','star.fill'],
+  ['i莞大','user-round','person.crop.circle'],['晴空','sun','sun.max.fill'],['星光','star','star.fill'],
   ['书页','book-open','book.fill'],['远行','plane','airplane'],['咖啡','coffee','cup.and.saucer.fill'],
   ['学士帽','graduation-cap','graduationcap.fill'],['月亮','moon','moon.fill']
  ]
@@ -35,7 +35,7 @@ window.GKCenters=(()=>{
   const guest=demo
   const action=guest?GKLink.available?'syncNow':'import':'centerAccount'
   const sub=guest?(GKLink.available?'同步课表与调停课':'导入个人课表'):[...new Set(parts)].join(' · ')||'东莞理工学院'
-  return {...item(guest?'欢迎使用莞课':user.name||'莞课',action,sub,tone,guest?(GKLink.available?'登录教务':'导入课表'):'管理账号'),
+  return {...item(guest?'欢迎使用i莞大':user.name||'i莞大',action,sub,tone,guest?(GKLink.available?'登录教务':'导入课表'):'管理账号'),
    rowKey:'profile-account',guest,status:state.status,stamp:state.stamp,editAction:guest||state.editable?'centerEdit':'',
    customAvatar:!!icon||!!tone,glyph,symbol}
  }
@@ -72,8 +72,8 @@ window.GKCenters=(()=>{
    ['隐私安全','centerPrivacy','个人资料与查询记录',2],['本地数据管理','centerData','学期、课程与调停课',0]
   ]),groupOf('commands','profile-links','应用',[
    ...(GKUpdate.available||window.GKNative?[['检查更新','version',GKUpdate.summary().replace('当前版本 '+GKUpdate.version,'').replace(' · '+GKUpdate.version,''),0]]:[]),
-   ['关于莞课','about','',0,'v'+GKUpdate.version]
-  ]),{type:'note',rowKey:'profile-brand',title:'莞课 · 让每一周都有安排'})
+   ['关于i莞大','about','',0,'v'+GKUpdate.version]
+  ]),{type:'note',rowKey:'profile-brand',title:'i莞大 · 让每一周都有安排'})
   return {title:'个人中心',sub:'',action:'',actionLabel:'',rows}
  }
  function accountPanel(){

@@ -1,4 +1,4 @@
-/* 莞课 · 学期、周次、课次展开和日历。所有日期按上海时间计算。 */
+/* i莞大 · 学期、周次、课次展开和日历。所有日期按上海时间计算。 */
 (function(root){
 'use strict';
 const DAYS = '一二三四五六日'
@@ -27,9 +27,11 @@ function parseWeeks(x,max=30){
  const clean=String(x).normalize('NFKC').replace(/[～~至到—–－]/g,'-').replace(/[、，；;]/g,',').replace(/[\s第周次(){}[\]]/g,'')
  const all=new Set()
  if (!clean) return []
- const parity=clean.match(/[单双]/g)||[]
  for (let part of clean.split(',')){
-  const p=(part.match(/[单双]/)||[])[0]||(parity.length===1?parity[0]:'')
+  // A marker belongs to its segment, e.g. 1-5周(单)、第8周.
+  const parity=part.match(/[单双]/g)||[]
+  if(parity.length>1)return []
+  const p=parity[0]
   const val=part.replace(/[单双]/g,'')
   const m=val.match(/^(\d{1,2})(?:-(\d{1,2}))?$/)
   if(!m)return []
@@ -197,7 +199,7 @@ function cleanTerm(src){
 function toICS(items,alarm=15){
  const esc=s=>String(s||'').replace(/\\/g,'\\\\').replace(/\r\n|\r|\n/g,'\\n').replace(/[,;]/g,c=>'\\'+c)
  const stamp=d=>new Date(d).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'')
- const list=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Guanke//My timetable v1//ZH','CALSCALE:GREGORIAN','X-WR-CALNAME:莞课 · 课程日程']
+ const list=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Guanke//My timetable v1//ZH','CALSCALE:GREGORIAN','X-WR-CALNAME:i莞大 · 课程日程']
  const ts=stamp(Date.now())
  for(const a of items){
   const time=s=>stamp(a.date+'T'+s+':00+08:00')

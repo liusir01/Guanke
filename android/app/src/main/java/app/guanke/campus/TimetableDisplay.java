@@ -12,7 +12,6 @@ import java.util.HashMap;
 /** Device-local presentation only. Never change the user's OS navigation mode. */
 final class TimetableDisplay {
     private final NativeUI ui;
-    private final GlassSwitch.Transition toggle=new GlassSwitch.Transition();
     private final SharedPreferences preferences;
     // "hidden" records our last request, not the system's current visibility.
     // Android may re-create the bar controller after a configuration change.
@@ -25,10 +24,10 @@ final class TimetableDisplay {
         requested=preferences.getBoolean("immersive",false);
     }
     boolean previewImmersive(){return requested;}
-    GlassSwitch setting(){
+    View setting(){
         HashMap<String,Object> values=new HashMap<>();
         values.put("title","底栏沉浸");values.put("on",requested);values.put("glyph","monitor-smartphone");
-        return new GlassSwitch(ui,new JSONObject(values),true,toggle,enabled->{
+        return ui.components.toggle(new JSONObject(values),true,2,enabled->{
             if(enabled==requested)return;
             requested=enabled;
             preferences.edit().putBoolean("immersive",requested).apply();

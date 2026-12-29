@@ -281,14 +281,14 @@
   // event at 23:59 without wrapping its end into the morning of the same day.
   return K.toICS([{name,date,begin:time,end:time,key:'academic-'+K.uid(),kind:'教务',week:1,note:''}],lead)
    .replace('DTEND:'+iso(start),'DTEND:'+iso(start+60000))
-   .replace('DESCRIPTION:第1周','DESCRIPTION:莞课 · 教务提醒')
+   .replace('DESCRIPTION:第1周','DESCRIPTION:i莞大 · 教务提醒')
  }
  function submit(id,f){
   if(id==='academicReminder'){
    if(modal!=='academicRemind')return true
    const data=reminder(f)
    if(!data)fail('请填写事项和日期，提前提醒的时刻需要晚于现在。')
-   else output('莞课-教务提醒.ics','text/calendar',data)
+   else output('i莞大-教务提醒.ics','text/calendar',data)
    return true
   }
   if(id!=='academicForm')return false

@@ -400,6 +400,65 @@ for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','w
     assert.deepEqual(await taps(),[0,1,2,'query'].slice(0,i===3?4:i))
    }
   })
+  await t.test('原生下拉框按标签联动，禁用的旧项与延迟挂载期间不误报，不选默认项',async()=>{
+   const form='<select data-forbidden><option>FORBIDDEN</option></select>'+
+    ['学院','入学年级','专业名称'].map((name,i)=>'<label for="field'+i+'">＊'+name+'：</label>'+
+     '<select id="field'+i+'" '+(i?'disabled':'')+'><option>请选择'+name+'</option>'+
+     '<optgroup disabled><option>FORBIDDEN</option></optgroup>'+(i?'<option>旧项</option>':'')+'</select>').join('')+
+    '<input type="button" value="查 询" id="run"><iframe name="tabIframe"></iframe>'+
+    '<script>const labels='+JSON.stringify(choices)+',fields=labels.map((_,i)=>document.getElementById("field"+i)),'+
+    'jobs=[];function load(i){jobs.push({i,at:tick+3000})}load(0);'+
+    'window.advance=()=>{while(jobs.length&&tick>=jobs[0].at){const {i}=jobs.shift(),field=fields[i];'+
+    'field.length=1;field.add(new Option(labels[i],"school-"+i));field.disabled=false}};'+
+    'for(const [i,field] of fields.entries())field.onchange=()=>{top.taps.push(field.value);if(i<2)load(i+1)};'+
+    'run.onclick=()=>{top.taps.push("query");document.querySelector("iframe").src="'+resultPath+'";fields.forEach(n=>n.remove())}</script>'
+   for(let i=0;i<=3;i++){
+    await open('comparison',form)
+    const r=await poll({choices:choices.slice(0,i)},48,480)
+    assert.equal(r.type,'study',JSON.stringify(await taps()))
+    if(i<3)assert.deepEqual(r.data.rows,[{name:choices[i]}])
+    else assert.equal(r.data.rows.find(n=>n.name==='合计').need,'8')
+    assert.deepEqual(await taps(),['school-0','school-1','school-2','query'].slice(0,i===3?4:i))
+   }
+   await open('comparison',form)
+   assert.deepEqual(await poll({choices:[choices[0],'已失效']},42,480),{type:'invalid',reselect:1})
+   assert.deepEqual(await taps(),['school-0'])
+  })
+  await t.test('展开后才加载选项，隐藏 select 有标签时也只点击真实可见的 dd',async()=>{
+   const form=controls().replace('上课院系','院系')+'<script>'+
+    'const field=document.querySelector(".layui-form-select"),list=field.querySelector("dl"),dd=list.lastElementChild;dd.remove();'+
+    'field.querySelector("input").addEventListener("click",()=>{top.taps.push("show");window.due=tick+3700});'+
+    'window.advance=()=>{if(window.due&&tick>=due){list.append(dd);due=0}}</script>'
+   await open('comparison',form)
+   assert.deepEqual((await poll({choices:[]},24,300)).data.rows,[{name:choices[0]}])
+   assert.deepEqual(await taps(),['show'])
+   const paired=form.replace('</label>','</label><select hidden data-forbidden><option>请选择</option><option>'+choices[0]+'</option></select>')
+   await open('comparison',paired)
+   assert.deepEqual((await study({choices:[]})).rows,[{name:choices[0]}]);assert.deepEqual(await taps(),[])
+   await open('comparison',paired)
+   assert.deepEqual((await poll({choices:choices.slice(0,1)},40,300)).data.rows,[{name:choices[1]}])
+   assert.deepEqual(await taps(),['show',0])
+   await open('comparison',form+dropdown('学院',0))
+   assert.equal((await poll({choices:[]})).type,'invalid');assert.deepEqual(await taps(),[])
+  })
+  await t.test('报表仅有表头时继续等候，选项缺失、登录中断和无数据分别返回',async()=>{
+   const partial=resultPath+'?partial',login=resultPath+'?login',empty=resultPath+'?empty'
+   const detail=divRows('课程名称 修读状态 课程代码 学分 备注',[['模拟课程','已修','SIM01','3','FORBIDDEN']],true)
+   const ready=divRows('课程体系 应修学分 已修读学分 在修学分 未修学分',[['模拟体系','3','3','0','0']])+
+    '<div class="mod-curriculum-system"><div class="mod-item-detail"><div class="header-content-title">模拟体系</div><section>'+detail+'</section></div></div>'
+   pages.set(partial,divRows(creditHeader,[])+'<script>const due=top.tick+3400;top.advance=()=>{if(top.tick>=due){document.body.innerHTML='+JSON.stringify(ready)+';top.advance=null}}</script>')
+   pages.set(login,'<input type="password">')
+   pages.set(empty,'<div class="layui-none">未查询到相关记录</div>')
+   await open('comparison',controls(partial))
+   const result=await poll({choices},60,490)
+   assert.equal(result.type,'study')
+   assert.deepEqual(result.data.rows[0].courses,[{name:'模拟课程',code:'SIM01',credit:'3',status:'已修',attr:'',degree:'',term:'',score:'',nature:''}])
+   await open('comparison',controls(login))
+   assert.equal((await poll({choices})).type,'login')
+   await open('comparison',controls(empty))
+   const none=await study({choices});assert.equal(none.empty,true);assert.equal(none.step,3)
+   assert.deepEqual(await taps(),[0,1,2,'query'])
+  })
   await t.test('报表保留同一 iframe 与外层节点时，仅接收查询后替换的新行',async()=>{
    const replace='<script>const query=document.querySelector("button[type=button]:not([data-forbidden])");query.addEventListener("click",()=>{const root=document.querySelector("iframe").contentDocument,box=root.querySelector(".total-list");box.innerHTML='+JSON.stringify(divRows(creditHeader,[['合计','9','1','2','6']]))+'.replace(/^<div class="total-list">|<\\/div>$/g,"")})</script>'
    await open('comparison',controls('')+replace)

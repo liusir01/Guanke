@@ -14,8 +14,8 @@ const num=v=>{
 }
 // The comparison screen can only select labels that the school supplied.
 // Never use a display label as a URL, script, selector or action identifier.
-const safeChoice=v=>isText(v)&&!!v.trim()&&v.length<=90&&!/[\x00-\x1F\x7F<>]/.test(v)
-const validChoices=v=>Array.isArray(v)&&v.length<=3&&v.every(safeChoice)
+const safeChoice=v=>isText(v)&&v.trim()===v&&v.length>0&&v.length<=90&&!/[\x00-\x1F\x7F-\x9F<>]/.test(v)
+const validChoices=v=>Array.isArray(v)&&v.length<=3&&Array.from(v).every(safeChoice)
 const validFields=(r,keys)=>r&&typeof r==='object'&&!Array.isArray(r)&&
  Object.keys(r).every(k=>keys.includes(k))&&keys.every(k=>isText(r[k]))&&!!r.name.trim()
 const academicKeys={
@@ -81,7 +81,7 @@ function partsValid(d){
 }
 // Only explicit publication states. A separate published grade point can
 // be valid even if the school has left the mark column blank.
-const pendingMark=/^(?:暂?未评(?:分|定)?|待评(?:分|定)?|待审核|待确认|暂无成绩|(?:成绩)?(?:待|未)(?:公布|发布|录入)|未出分|待定)$/
+const pendingMark=/^(?:成绩)?(?:暂?未评(?:分|定)?|待评(?:分|定)?|待审核|审核中|未审核|待确认|暂无成绩|(?:待|未)(?:公布|发布|录入)|未出分|待定)$/
 // Keep the raw response intact for identity and total checks. Apply only when displaying it.
 function visibleParts(parts){
  const clean=v=>{
@@ -213,7 +213,7 @@ function gradeState(r){
  const meta=[r.flag,r.examType].map(normalized).join(' ')
   .replace(/不计入(?:平均)?(?:学分)?绩点|不计入(?:加权)?(?:均分|平均分|平均成绩)/g,'')
  const state=mark+' '+meta
- if(/原始成绩|无效|作废|已撤销|取消成绩|不计入/.test(state))return 'invalid'
+ if(/原始成绩|无效|作废|已撤销|成绩撤销|撤销成绩|取消成绩|不计入/.test(state)||state.split(' ').includes('撤销'))return 'invalid'
  if(state.split(' ').some(s=>pendingMark.test(s)))return 'pending'
  if(/(?:^| )(?:计划|拟修|在读|预估)(?: |$)|待定|待公布|未公布|待发布|未发布|未录入|待录入|未出分|在修|修读中|正修读|未修读|未考试/.test(state))return 'pending'
  if(/缺考|旷考|作弊|违纪|挂科|不及格|未及格|不合格|未合格|未通过|不通过|未达标|不达标/.test(state)||/^(?:不及|F|FAIL)$/i.test(mark))return 'failed'

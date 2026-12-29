@@ -17,7 +17,7 @@ from package_ipa import APP, EXEC, INFO, LIMIT, inspect, require, verify
 
 def inspect_download(path, expected=None):
     require(path.is_file(), '找不到这个文件。')
-    require(0 < path.stat().st_size <= LIMIT, '文件为空或超过莞课安装包大小上限。')
+    require(0 < path.stat().st_size <= LIMIT, '文件为空或超过 i莞大安装包大小上限。')
     raw = path.read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
     print(f'{len(raw):,} bytes   SHA-256 {digest}')

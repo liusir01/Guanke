@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This layout can appear in a public picker before an instance exists.
+     Keep it independent of the user's schedule and the interactive tile. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background" android:orientation="vertical"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/sky_tile" android:paddingHorizontal="16dp"
+    android:paddingVertical="6dp" android:gravity="center_vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView android:layout_width="20dp" android:layout_height="20dp"
+            android:src="@drawable/guanke" android:contentDescription="@null"/>
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="7dp" android:maxLines="1"
+            android:text="i莞大 · 下一项" android:textStyle="bold" android:textSize="14sp"
+            android:includeFontPadding="false" android:textColor="@color/widget_accent"/>
+        <ImageView android:layout_width="26dp" android:layout_height="26dp"
+            android:src="@drawable/gk_refresh_cw" android:padding="5dp"
+            android:background="@drawable/widget_refresh" android:tint="@color/widget_accent"
+            android:contentDescription="@null"/>
+    </LinearLayout>
+    <TextView android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1.15" android:gravity="center_vertical" android:maxLines="1"
+        android:text="下一节课与日程" android:textSize="21sp" android:textStyle="bold"
+        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="14sp"
+        android:autoSizeMaxTextSize="23sp" android:autoSizeStepGranularity="1sp"
+        android:includeFontPadding="false" android:textColor="@color/widget_ink"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView android:layout_width="16dp" android:layout_height="16dp"
+            android:src="@drawable/gk_clock_3" android:tint="@color/widget_accent" android:contentDescription="@null"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="5dp" android:layout_marginEnd="17dp" android:text="时间" android:textSize="14sp"
+            android:includeFontPadding="false" android:textColor="@color/widget_muted"/>
+        <ImageView android:layout_width="16dp" android:layout_height="16dp"
+            android:src="@drawable/gk_map_pin" android:tint="@color/widget_accent" android:contentDescription="@null"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="5dp" android:text="地点" android:textSize="14sp"
+            android:includeFontPadding="false" android:textColor="@color/widget_muted"/>
+    </LinearLayout>
+</LinearLayout>

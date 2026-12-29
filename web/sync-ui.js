@@ -73,6 +73,7 @@ const messages={
  login:'学校登录已失效，点此重新登录。',cancel:'已取消本次同步。',offline:'网络不可用，请联网后重试。',
  timeout:'学校响应较慢，请稍后重试。',network:'未连上教务系统，请检查网络或校园网。',
  tls:'无法验证学校的安全连接，已停止同步。',blocked:'学校登录页跳转到了校外网站。请重新登录，已保存的课表不受影响。',
+ denied:'学校提示当前账号没有学业对比查询权限，请联系学院教务老师。',
  keyword:'请输入更完整的课程名称或编号，将结果限定在 120 条以内。',
  parts:'学校尚未提供这门课的成绩明细。',mismatch:'成绩记录发生变化，请刷新成绩列表后再查看。',
  course:'学校的课表格式有变化，本机课程未改动。',weeks:'有些课程的周次不明确，已保留本机课表。',
@@ -132,7 +133,7 @@ function status(){
 function welcome(){
  const c=db.campus||{}
  const label=current?brief():c.error==='login'?'重新登录教务':c.error&&c.error!=='cancel'?'重试同步':'登录教务并同步'
- return `<div class="firstSync"><img width="38" height="38" src="icon-192.png" alt=""><span><b>莞课</b><small>同步课程与调停课</small></span>${btn(current?'syncPanel':'syncNow',E(label),'primary')}</div>`
+ return `<div class="firstSync"><img width="38" height="38" src="icon-192.png" alt=""><span><b>i莞大</b><small>同步课程与调停课</small></span>${btn(current?'syncPanel':'syncNow',E(label),'primary')}</div>`
 }
 function weekChanges(){
  if(demo||!available)return ''
@@ -416,11 +417,12 @@ function report(ticket,reply){
  // Never follow a rejected destination. After a school login, a cancelled
  // provisional page may race the normal HTTPS landing page. Re-open the
  // fixed student home once, using the school's own existing session only.
- if(type==='emptyHome'){
+ if(type==='emptyHome'||type==='emptyComparison'&&job.phase==='comparison'){
   if(job.recovered||job.seen||job.pages?.length)return error(job,'network')
   job.recovered=true;job.since=Date.now();job.authSince=0
   post('recover');return pulse(job,750)
  }
+ if(type==='denied'&&job.phase==='comparison')return error(job,'denied')
  if(type==='blocked'&&!job.recovered&&job.phase!=='changes'){
   job.recovered=true;job.since=Date.now();job.authSince=0
   post('recover');return pulse(job,700)

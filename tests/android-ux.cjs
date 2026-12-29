@@ -13,11 +13,21 @@ test('安卓小组件使用系统固定请求，保留不受支持时的手动�
  assert.match(widget,/isRequestPinAppWidgetSupported\(\)[\s\S]*?requestPinAppWidget\(new ComponentName\(c,ScheduleWidget\.class\)/)
  assert.match(source,/ScheduleWidget\.requestPin\(host\)[\s\S]*?host\.event\("do",action/)
  assert.match(read('web/app.js'),/case 'widget':[\s\S]*?pinWidget/)
- assert.match(widget,/manager\.requestPinAppWidget\(new ComponentName\(c,ScheduleWidget\.class\),null,result\)/)
+ assert.match(widget,/manager\.requestPinAppWidget\(new ComponentName\(c,ScheduleWidget\.class\),extras,result\)/)
+ assert.match(widget,/EXTRA_APPWIDGET_PREVIEW,[\s\S]*?new RemoteViews\(c\.getPackageName\(\),R\.layout\.widget_preview\)/)
+ const preview=app('res/layout/widget_preview.xml'),guide=java('XiaomiWidgetGuide')
+ assert.match(app('res/xml/schedule_widget.xml'),/android:previewLayout="@layout\/widget_preview"/)
+ assert.match(preview,/i莞大 · 下一项/)
+ assert.equal((preview.match(/android:layout_weight=/g)||[]).length,4)
+ assert.doesNotMatch(preview,/\d+:\d+|学号|账号|课程名称|教室号|@\+id\/(?:course_title|lesson_time)/)
+ assert.match(guide,/双指捏合桌面[\s\S]*?「搜索」，选「安卓小部件」[\s\S]*?i莞大 · 下一项/)
+ assert.match(guide,/Glyph\.prefix\([\s\S]*?重新请求[\s\S]*?回到桌面/)
+ assert.match(source,/if\(panelKey\.startsWith\("widgetHelp\|"\)\)stopWidgetPin\(\)/)
+ assert.doesNotMatch(widget+guide+source,/appWidgetDetail|ACTION_APPWIDGET_PICK|com\.miui\.personalassistant/)
  assert.match(widget,/PendingIntent\.getBroadcast\(c,703,[\s\S]*?setAction\(PINNED\),FLAGS/)
- assert.match(widget,/PINNED\.equals\(action\)\|\|TICK\.equals\(action\)[\s\S]*?refresh\(c\)/)
+ assert.match(widget,/PINNED\.equals\(action\)\|\|TICK\.equals\(action\)[\s\S]*?refresh\(c,0,PINNED\.equals\(action\)\|\|TICK\.equals\(action\),true\)/)
  assert.match(source,/ScheduleWidget\.added\(previousWidgets,after\)[\s\S]*?已添加到桌面/)
- assert.match(source,/pinDeadline[\s\S]*?尚未确认新组件/)
+ assert.match(source,/pinDeadline[\s\S]*?after\.length>0\?"桌面已有 "[\s\S]*?尚未确认新增/)
  assert.doesNotMatch(source,/if\(before==null\)\{widgetMessage[^\n]*return;/)
  assert.match(source,/if\(pinDeadline>0\)\{[\s\S]*?checkWidgetPlacement\(\)/)
  assert.match(source,/if\(after==null\)\{\s*widgetMessage\("[^"]*手动添加/)
@@ -30,11 +40,21 @@ test('安卓小组件使用系统固定请求，保留不受支持时的手动�
  assert.match(java('MainActivity'),/window\.gkRefreshWidget&&window\.gkRefreshWidget\(\)/)
  assert.match(java('MainActivity'),/if\(ready\)refreshWidget\(false\)/)
  assert.match(widget,/clock\(c,week\.nextChange\)/)
- assert.match(widget,/onDisabled\(Context c\)\{clock\(c,0\);\}/)
+ assert.match(widget,/onDisabled\(Context c\)\{clock\(c,0\);retry\(c,false\);\}/)
+ assert.match(widget,/alarms\.setWindow\(AlarmManager\.RTC,at,10\*60_000L,next\)/)
+ assert.match(widget,/putExtra\(AppWidgetManager\.EXTRA_APPWIDGET_ID,id\)\.addFlags\(Intent\.FLAG_RECEIVER_FOREGROUND\)/)
+ assert.match(widget,/getBroadcast\(c,id,update,flags\)/)
+ for(const action of ['widgetHome','widgetLauncher','widgetApp']){
+  assert.ok(read('web/app.js').includes("row('"+action+"'"))
+  assert.ok(source.includes('case "'+action+'"'))
+ }
+ for(const entry of ['Intent.CATEGORY_HOME','Settings.ACTION_HOME_SETTINGS','Settings.ACTION_APPLICATION_DETAILS_SETTINGS','Settings.ACTION_SETTINGS'])
+  assert.ok(source.includes(entry),entry)
  assert.match(widget,/alarms\.set\(AlarmManager\.RTC,at,next\)/)
  assert.doesNotMatch(widget,/RTC_WAKEUP|setRepeating|setExactAndAllowWhileIdle|requestPermissions/)
  const receiver=app('AndroidManifest.xml').match(/<receiver android:name="\.ScheduleWidget"[\s\S]*?<\/receiver>/)?.[0]||''
  assert.match(receiver,/android:exported="false"/)
+ assert.ok(receiver.includes('i莞大 · 下一项')&&layout.includes('i莞大 · 下一项'))
  for(const name of ['BOOT_COMPLETED','MY_PACKAGE_REPLACED','TIME_SET','DATE_CHANGED','TIMEZONE_CHANGED'])
   assert.ok(receiver.includes('android.intent.action.'+name),name)
  assert.match(layout,/<LinearLayout[^>]+android:gravity="top"/)
@@ -170,8 +190,11 @@ test('安卓校历周次、教务同步和关于入口保留原动作、图标�
  assert.match(panels,/ui\.pill\(item\.optString\("value","看课表"\),action,false\)/)
  assert.match(source,/"sync-actions".*"about-links".*components\.linkGrid/)
  assert.match(panels,/View linkGrid[\s\S]*start\+=2[\s\S]*i<2[\s\S]*ui\.tap\(button,code\)/)
- assert.match(bridge,/打开官网[^\n]*versions/)
- assert.match(panels,/"versions".*打开官网/)
+ const update=bridge.slice(bridge.indexOf("else if(modal==='version')"),bridge.indexOf("else if(modal==='dataTools')"))
+ assert.match(update,/block\('inline','安装包校验','','versionHash','查看 SHA-256'\)/)
+ assert.doesNotMatch(update,/打开官网|'versions'|'aboutSite'/)
+ assert.match(panels,/static String caption\(JSONObject item\)\{\s*return item\.optString\("title"\);/)
+ assert.match(java('ReleaseUpdate'),/case "aboutSite":link="https:\/\/spark-official701\.github\.io\/Guanke\/"/)
 })
 
 test('安卓双中心 · 访客、头像选择、课表计划和空学业概览均来自共享展示模型',()=>{
@@ -437,7 +460,7 @@ public class WidgetFixture {
         JSONArray getJSONArray(int i){return new JSONArray(fixture[i]);}
         String getString(int i){return record[i];}
     }
-    ${extract('static boolean added(', 'static boolean requestPin(')}
+    ${extract('static boolean added(', 'enum Pin ')}
     ${extract('private static String date(', 'private static int draw(')}
     // 2026-12-31 00:30 in Shanghai, still Wednesday in UTC.
     static final long NOW=java.time.Instant.parse("2026-12-30T16:30:00Z").toEpochMilli();
@@ -479,7 +502,7 @@ public class WidgetFixture {
         week=new Week(end);eq(upcoming("fixture",end,week)[1],"下节");
         eq(week.nextChange,NOW+20*60000);
         long start=week.nextChange;
-        week=new Week(start);eq(upcoming("fixture",start,week)[0],"莞课 · 正在进行  周四");
+        week=new Week(start);eq(upcoming("fixture",start,week)[0],"i莞大 · 正在进行  周四");
         eq(week.nextChange,NOW+40*60000);
     }
     static void eq(Object actual,Object expected){
@@ -529,7 +552,7 @@ public class WidgetFixture {
         String[] later={"2027-01-07","10:00","11:00","第八天","","四"};
         RemoteViews single=render(340,300,ended,live);
         eq(single.text.get(R.id.course_title),"活动一");
-        eq(single.text.get(R.id.tag),"莞课 · 正在进行  周四");
+        eq(single.text.get(R.id.tag),"i莞大 · 正在进行  周四");
         eq(single.visibility.get(R.id.after_group),8);
         eq(single.visibility.get(R.id.featured_info),0);
         eq(single.visibility.get(R.id.lesson_time),8);

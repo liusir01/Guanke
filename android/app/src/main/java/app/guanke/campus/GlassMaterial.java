@@ -200,8 +200,8 @@ final class GlassMaterial {
                 local.setScale(ui.getWidth()/(float)last.getWidth(),ui.getHeight()/(float)last.getHeight());
                 local.postTranslate(-left,-top);scene.setLocalMatrix(local);
                 Shader mask=new LinearGradient(0,0,0,end,
-                    new int[]{0x00ffffff,0x03ffffff,0x20ffffff,0x8affffff,0xffffffff},
-                    new float[]{0,.28f,.55f,.83f,1},Shader.TileMode.CLAMP);
+                    new int[]{0x00ffffff,0x6affffff,0xedffffff,0xffffffff,0xffffffff},
+                    new float[]{0,.10f,.24f,.36f,1},Shader.TileMode.CLAMP);
                 fade.setShader(mask);
                 finish.setShader(new ComposeShader(scene,mask,PorterDuff.Mode.DST_IN));
             }

@@ -203,7 +203,7 @@ window.GKOutline=(()=>{
   const request={cmd,id}
   if(window.GuankeDevice?.outline)GuankeDevice.outline(JSON.stringify(request))
   else if(window.webkit?.messageHandlers?.outline)window.webkit.messageHandlers.outline.postMessage(request)
-  else toast('请在新版莞课中查看学院资料')
+  else toast('请在新版i莞大中查看学院资料')
  }
  function action(code){
   if(code.startsWith('syllabus:')){

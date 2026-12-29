@@ -1,6 +1,6 @@
 'use strict'
 ;(function(root){
- const version='3.2.5'
+ const version='3.2.6'
  const repo='https://github.com/spark-official701/Guanke'
  const supported=v=>typeof v==='string'&&/^(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}$/.test(v)
  function compare(a,b){
@@ -132,8 +132,7 @@
    (v.detail?'<p class="note'+(trouble?' warn':'')+'">'+E(v.detail)+'</p>':'')+
    list+more+'<div class="columns">'+
    (v.ready?btn('versionDownload',I('download',18)+v.download,'primary'):'')+
-   btn('versionCheck',I('refresh-cw',18)+v.check,v.ready?'text':'primary')+
-   btn('versions',I('external-link',16)+'打开官网','text')+'</div>'),'version')
+   btn('versionCheck',I('refresh-cw',18)+v.check,v.ready?'text':'primary')+'</div>'),'version')
   root.GKNative?.schedule()
  }
  function check(manual){
@@ -188,8 +187,8 @@
    trouble=download?'下载未完成':type==='timeout'?'检查超时':type==='limited'?'检查受限':'检查失败'
    message=type==='signature'?'安装包与当前签名或版本不匹配。':
     type==='verify'?'安装包校验失败，请重新下载。':
-    type==='installer'?'请前往莞课官网下载安装。':
-    type==='limited'?'请稍后再试，或打开莞课官网。':
+    type==='installer'?'未能打开安装程序，请检查安装权限后重试。':
+    type==='limited'?'请求较多，请稍后再试。':
     type==='timeout'?'请检查网络后重试。':
     type==='missing'?'暂无正式版本。':
     type==='busy'?'稍后再试。':
@@ -201,7 +200,6 @@
   if(userCheck&&!download&&!modal)toast(title())
  }
  const links=Object.freeze({
-  versions:'https://spark-official701.github.io/Guanke/#install',
   aboutSite:'https://spark-official701.github.io/Guanke/',
   aboutGitHub:'https://github.com/spark-official701/Guanke',
   aboutGitee:'https://gitee.com/Liu1Jiahua2/guanke-updates-test/releases',
@@ -211,7 +209,7 @@
  function action(code){
   if(Object.prototype.hasOwnProperty.call(links,code)){
    try{
-    if(available)post(code==='versions'?'releases':code)
+    if(available)post(code)
     else window.open(links[code],'_blank','noopener,noreferrer')
    }catch(_){toast('未能打开网页，请检查浏览器设置')}
    return true

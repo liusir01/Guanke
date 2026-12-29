@@ -28,7 +28,8 @@ final class NativeUI extends FrameLayout {
     final String[] tabs={"agenda","table","school","me"};
     final Interpolator settle=new PathInterpolator(.18f,.82f,.22f,1);
     final Interpolator smooth=new PathInterpolator(.2f,.8f,.25f,1);
-    final GlassBar bar;
+    final CampusRoot scene;
+    private final GlassMaterial.EdgeFade fade;
     final Panels components;
     final TimetableDisplay displayMode;
     final GlassSegments.Transition segments=new GlassSegments.Transition();
@@ -70,6 +71,7 @@ final class NativeUI extends FrameLayout {
         if(!shape&&ime==keyboard)return;
         bottomSafe=bottom;keyboard=ime;
         setPadding(left,top,right,0);
+        scene.place(bottomSafe);
         if(shape){
             sheetImage=buttonImage=null;dropHome();positionBar();
             if(mask!=null){FrameLayout.LayoutParams dim=(FrameLayout.LayoutParams)mask.getLayoutParams();dim.setMargins(-left,-top,-right,0);mask.setLayoutParams(dim);}
@@ -80,6 +82,7 @@ final class NativeUI extends FrameLayout {
             p.gravity=panelGravity();p.bottomMargin=sheetBottom();sheet.setLayoutParams(p);
         }
     }
+    int pickerBottom(){return Math.max(keyboard,bottomSafe);}
     int sheetBottom(){return Math.max(keyboard,bottomSafe)+(safeWidth()>dp(660)?0:dp(6));}
     private int panelGravity(){
         return Gravity.CENTER_HORIZONTAL|(safeWidth()>dp(660)&&keyboard<=bottomSafe?Gravity.CENTER_VERTICAL:Gravity.BOTTOM);
@@ -93,12 +96,11 @@ final class NativeUI extends FrameLayout {
         LinearLayout loading=column();loading.setGravity(Gravity.CENTER);
         ImageView image=new ImageView(host);image.setImageResource(R.mipmap.ic_launcher);
         loading.addView(image,new LinearLayout.LayoutParams(dp(70),dp(70)));
-        loading.addView(label("莞课",22,ink,true,Gravity.CENTER),lp(-1,dp(64)));
+        loading.addView(label("i莞大",22,ink,true,Gravity.CENTER),lp(-1,dp(64)));
         waiting=loading;addView(loading,new FrameLayout.LayoutParams(-1,-1));
-        bar=new GlassBar(this);bar.setVisibility(GONE);
-        addView(bar.edgeFade,new FrameLayout.LayoutParams(-1,0,Gravity.BOTTOM));
-        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-1,dp(80),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
-        p.setMargins(dp(9),0,dp(9),dp(3));addView(bar,p);
+        scene=new CampusRoot(this);
+        fade=new GlassMaterial.EdgeFade(this);
+        addView(fade,new FrameLayout.LayoutParams(-1,0,Gravity.BOTTOM));
         postDelayed(()->{if(last==null&&!destroyed){
             TextView retry=label("重新载入本机课表",16,blue,true,Gravity.CENTER);
             retry.setOnClickListener(v->host.reloadLocal());loading.addView(retry,lp(-1,dp(50)));
@@ -110,7 +112,7 @@ final class NativeUI extends FrameLayout {
         fieldBg=night?0xaa293c58:0x99edf4ff;blue=night?0xffabd1ff:0xff084ba8;
         canvasBg=night?0xff0c1526:0xfff1f6fe;
         setBackground(new GlassMaterial.Sky(night));
-        if(bar!=null){bar.edgeFade.insets(bottomSafe,landscapeTablet());bar.edgeFade.invalidate();}
+        if(fade!=null){fade.insets(bottomSafe,landscapeTablet());fade.invalidate();}
     }
     private void pageBackground(JSONObject week){
         JSONObject style=week==null?null:week.optJSONObject("style");
@@ -127,8 +129,8 @@ final class NativeUI extends FrameLayout {
         setBackground(sky);sky.setBounds(0,0,getWidth(),getHeight());
         sheetImage=buttonImage=null;
         if(sheet!=null)sheet.invalidate();
-        bar.edgeFade.insets(bottomSafe,landscapeTablet());
-        bar.edgeFade.invalidate();bar.invalidate();bar.requestSample();
+        fade.insets(bottomSafe,landscapeTablet());
+        fade.invalidate();
     }
     // Consistent contrast across cards, narrow schedule cells and both system appearances.
     int statusInk(JSONObject data,int fallback){
@@ -186,15 +188,58 @@ final class NativeUI extends FrameLayout {
         apply(last);
     }
     private static final String WIDGET_STATUS="widgetHelpStatus";
+    private Dialog widgetDialog;
+    private boolean widgetPaused;
+    private static boolean xiaomiWidget(){
+        for(String name:new String[]{Build.MANUFACTURER,Build.BRAND})
+            if("xiaomi".equalsIgnoreCase(name)||"redmi".equalsIgnoreCase(name)||"poco".equalsIgnoreCase(name))return true;
+        return false;
+    }
+    private boolean widgetForeground(){
+        return !destroyed&&!widgetPaused&&!host.isFinishing()&&!host.isDestroyed()
+                &&isAttachedToWindow()&&isShown()&&host.hasWindowFocus()&&hasWindowFocus()
+                &&panelKey.startsWith("widgetHelp|")&&body!=null&&body.findViewWithTag(WIDGET_STATUS)!=null;
+    }
+    private void dismissWidgetGuide(){
+        Dialog dialog=widgetDialog;widgetDialog=null;
+        if(dialog!=null&&dialog.isShowing())dialog.dismiss();
+    }
+    private void showWidgetGuide(){
+        if(!xiaomiWidget()||!widgetForeground()||widgetDialog!=null)return;
+        Dialog dialog=XiaomiWidgetGuide.create(this,()->retryOnFocus=true,()->widgetSettings("widgetHome"));
+        dialog.setOnDismissListener(d->{if(widgetDialog==d)widgetDialog=null;});
+        widgetDialog=dialog;
+        try{dialog.show();}
+        catch(WindowManager.BadTokenException|WindowManager.InvalidDisplayException gone){widgetDialog=null;}
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        // NativeUI is an AndroidView child of the Compose root. Losing focus
+        // to any window (even without onPause) disarms the automatic guide.
+        if(!focused)guidePending=false;
+        else if(retryOnFocus){
+            retryOnFocus=false;
+            post(retryPin);
+        }
+    }
+    @Override protected void onDetachedFromWindow(){
+        stopWidgetPin();
+        super.onDetachedFromWindow();
+    }
+    private void stopWidgetPin(){
+        guidePending=false;retryOnFocus=false;previousWidgets=null;pinDeadline=0;
+        removeCallbacks(checkPin);removeCallbacks(retryPin);dismissWidgetGuide();
+    }
     private int[] previousWidgets;
-    private long pinDeadline;
+    private long pinDeadline,priorPinResponses;
+    private boolean guidePending,retryOnFocus;
     private final Runnable checkPin=()->checkWidgetPlacement();
+    private final Runnable retryPin=()->{if(widgetForeground())pinWidget();};
     private String widgetSummary(){
-        if(pinDeadline>0&&previousWidgets==null)return "已请求桌面确认，请返回桌面检查是否添加。";
+        if(pinDeadline>0)return "已请求添加，请在桌面弹窗中确认。";
         int[] ids=ScheduleWidget.installed(host);
         String count=ids==null?"暂时无法读取组件状态":ids.length==0?"尚未添加组件":"已添加 "+ids.length+" 个组件";
-        if(!ScheduleWidget.supported(host))return count+"。当前桌面不支持直接添加，请按下方说明手动添加。";
-        if(pinDeadline>0)return count+"。请在桌面弹窗中确认添加。";
+        if(!ScheduleWidget.supported(host))return count+"。当前桌面可能不支持直接添加，可手动添加。";
         return count;
     }
     void widgetMessage(String message){
@@ -203,24 +248,52 @@ final class NativeUI extends FrameLayout {
         if(status!=null)status.setText(message);
         else notice(message);
     }
+    private void widgetSettings(String action){
+        if(!panelKey.startsWith("widgetHelp|"))return;
+        guidePending=false;
+        Intent target;
+        switch(action){
+            case "widgetHome":target=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);break;
+            case "widgetLauncher":target=new Intent(android.provider.Settings.ACTION_HOME_SETTINGS);break;
+            case "widgetApp":target=new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package",host.getPackageName(),null));break;
+            default:return;
+        }
+        try{host.startActivity(target);}
+        catch(RuntimeException unavailable){
+            if("widgetHome".equals(action)){widgetMessage("请用系统手势或主屏键回到桌面，长按空白处添加。");return;}
+            widgetMessage("当前系统无法直达该页面，请在设置中搜索「默认桌面」或「应用管理」。");
+            try{host.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));}
+            catch(RuntimeException ignored){/* Keep the manual instructions visible. */}
+        }
+    }
     private void pinWidget(){
+        if(!widgetForeground())return;
         if(pinDeadline>0){
             checkWidgetPlacement();
             if(pinDeadline>0)widgetMessage("正在等待桌面确认。若没有弹窗，可按下方说明手动添加。");
             return;
         }
         int[] before=ScheduleWidget.installed(host);
-        if(!ScheduleWidget.supported(host)){
-            widgetMessage("请长按桌面空白处，在「小组件」里找到「莞课 · 下一项」并拖到桌面。");
-            return;
-        }
-        if(!ScheduleWidget.requestPin(host)){
-            widgetMessage("桌面未接受请求。请检查桌面空位，或按下方说明手动添加。");return;
+        priorPinResponses=ScheduleWidget.pinResponses();
+        guidePending=xiaomiWidget();
+        ScheduleWidget.Pin request=ScheduleWidget.requestPin(host);
+        if(request!=ScheduleWidget.Pin.SENT){
+            switch(request){
+                case UNSUPPORTED:widgetMessage("当前桌面未提供直接添加，或系统限制了请求。可回桌面手动添加。");break;
+                case RESTRICTED:widgetMessage("系统限制了添加请求。请检查应用信息中的权限，或回桌面手动添加。");break;
+                case LOCKED:widgetMessage("请解锁手机并回到本页重试，或回桌面手动添加。");break;
+                case REJECTED:widgetMessage("桌面未接受请求。请检查桌面布局锁定和空位，或手动添加。");break;
+                default:widgetMessage("暂时无法连接桌面。请重试或回桌面手动添加。");
+            }
+            if(guidePending)showWidgetGuide();
+            guidePending=false;return;
         }
         // Some launchers allow pinning but hide widget IDs. Keep the timeout
         // active without treating an unknown set of previous IDs as empty.
         previousWidgets=before;
-        pinDeadline=android.os.SystemClock.elapsedRealtime()+10000;
+        pinDeadline=android.os.SystemClock.elapsedRealtime()+(guidePending?2200:5000);
         widgetMessage(widgetSummary());postDelayed(checkPin,1000);
     }
     private void checkWidgetPlacement(){
@@ -228,19 +301,29 @@ final class NativeUI extends FrameLayout {
         if(pinDeadline==0||destroyed)return;
         int[] after=previousWidgets==null?null:ScheduleWidget.installed(host);
         if(ScheduleWidget.added(previousWidgets,after)){
-            pinDeadline=0;previousWidgets=null;
+            pinDeadline=0;previousWidgets=null;guidePending=false;
+            host.refreshWidget(false);
             widgetMessage("已添加到桌面，共 "+after.length+" 个组件。");return;
         }
         long left=pinDeadline-android.os.SystemClock.elapsedRealtime();
         if(left>0){postDelayed(checkPin,Math.min(3000,left));return;}
         pinDeadline=0;previousWidgets=null;
-        if(after==null){
-            widgetMessage("请先查看桌面。若没有新组件，可重试或按下方说明手动添加。");return;
+        boolean fallback=guidePending;
+        guidePending=false;
+        if(ScheduleWidget.pinResponses()!=priorPinResponses){
+            widgetMessage("桌面已响应添加请求，请返回桌面检查组件。");return;
         }
-        widgetMessage("尚未确认新组件。若已取消，可重新添加。没有弹窗时请按下方说明手动添加。");
+        if(after==null){
+            widgetMessage("请先查看桌面。若没有新组件，可重试或按下方说明手动添加。");
+        }else widgetMessage((after.length>0?"桌面已有 "+after.length+" 个组件。":"")+"尚未确认新增，可重新添加。");
+        if(fallback)showWidgetGuide();
     }
-    void pauseWidget(){removeCallbacks(checkPin);}
+    void pauseWidget(){
+        widgetPaused=true;guidePending=false;retryOnFocus=false;
+        removeCallbacks(checkPin);removeCallbacks(retryPin);dismissWidgetGuide();
+    }
     void resumeWidget(){
+        widgetPaused=false;
         if(pinDeadline>0){
             // There is no cancellation callback. Once the launcher gives
             // focus back, allow a brief interval for delayed binding before
@@ -291,6 +374,9 @@ final class NativeUI extends FrameLayout {
         }
         if("pinWidget".equals(action)){pinWidget();return;}
         if("refreshWidget".equals(action)){host.refreshWidget(true);return;}
+        if("widgetHome".equals(action)||"widgetLauncher".equals(action)||"widgetApp".equals(action)){
+            widgetSettings(action);return;
+        }
         host.event("do",action,"");
     }
     void field(int id,String value){if(!destroyed)host.event("field",Integer.toString(id),value);}
@@ -352,10 +438,6 @@ final class NativeUI extends FrameLayout {
         if(!motion())return;
         v.setTranslationX(dp(dx));v.setTranslationY(dp(dy));v.setAlpha(.24f);
         v.setScaleX(scale);v.setScaleY(scale);
-        // A RenderThread-only entrance cannot be seen by the legacy CPU strip.
-        // Follow the actual animator on old devices, including reductions in scale.
-        if((v==content||v==mainScroll||v==dailyRows)&&!pageHost.canStream())
-            v.animate().setUpdateListener(a->bar.requestSample());
         v.animate().translationX(0).translationY(0).scaleX(1f).scaleY(1f).alpha(1f).setDuration(duration).setInterpolator(v==sheet?SheetHeader.OPEN:settle).start();
     }
     private static int dateIndex(JSONObject board){
@@ -387,7 +469,7 @@ final class NativeUI extends FrameLayout {
         if(inspector instanceof ScrollView)restoreOffset((ScrollView)inspector,offset);
         workspace.addView(inspector,index,size);
         lastDate=dateIndex(center);
-        bar.requestSample();
+
         return true;
     }
     void apply(JSONObject model){
@@ -442,7 +524,7 @@ final class NativeUI extends FrameLayout {
             int previousDate=lastDate;
             lastView=mode;lastOverview=overview;lastDate=date;
             if(turn||!tab.equals("agenda"))agenda=null;
-            content=mainPage(model);bar.choose(Math.max(now,0),dark);
+            content=mainPage(model);
             if(old!=null){
                 old.animate().cancel();
                 if(turn&&motion()){
@@ -461,9 +543,9 @@ final class NativeUI extends FrameLayout {
                 // Taps and picker jumps use chronological order across Sundays.
                 animateIn(dailyRows,paged?0:date>previousDate?15:-15,0,1,paged?160:220);
             }
-            bar.requestSample();
+
         }
-        bar.setImportantForAccessibility(modal==null?IMPORTANT_FOR_ACCESSIBILITY_NO:IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        scene.present(Arrays.asList(tabs).indexOf(tab),modal==null);
         pageHost.setImportantForAccessibility(modal==null?IMPORTANT_FOR_ACCESSIBILITY_AUTO:IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         if(modal==null)hidePanel();else showPanel(modal,changedTheme);
         String notice=model.optString("toast");
@@ -471,11 +553,8 @@ final class NativeUI extends FrameLayout {
     }
     boolean landscapeTablet(){return safeWidth()>=dp(975)&&safeHeight()>=dp(515)&&safeWidth()>safeHeight();}
     private void positionBar(){
-        boolean high=landscapeTablet();
-        bar.edgeFade.insets(bottomSafe,high);
-        int width=safeWidth()>dp(630)?dp(high?368:435):-1;
-        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(width,dp(80),(high?Gravity.TOP:Gravity.BOTTOM)|Gravity.CENTER_HORIZONTAL);
-        p.setMargins(dp(9),0,dp(9),high?0:bottomSafe+dp(2));bar.setLayoutParams(p);
+        fade.insets(bottomSafe,landscapeTablet());
+        scene.place(bottomSafe);
     }
     static float notesOpacity(int clearance,int scrollY,float density){
         // Notes enter at the lower rim and become opaque above the dock.
@@ -561,7 +640,7 @@ final class NativeUI extends FrameLayout {
         }
         outer.addView(top,lp(-1,-2));
         mainScroll=new ScrollView(host);mainScroll.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);mainScroll.setVerticalScrollBarEnabled(false);
-        mainScroll.setClipToPadding(false);mainScroll.setOnScrollChangeListener((v,x,y,px,py)->bar.requestSample());
+        mainScroll.setClipToPadding(false);
         LinearLayout page=column();int gutter=wk!=null?dp(getWidth()>dp(680)?18:8):inset;
         page.setPadding(gutter,dp(2),gutter,bottomSafe+dp(high?20:97));
         if(wk!=null&&wk.optJSONArray("boards")!=null&&wk.optJSONArray("boards").optJSONObject(1)!=null){
@@ -614,7 +693,7 @@ final class NativeUI extends FrameLayout {
             };
             notes.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->reveal.run());
             timeline.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->reveal.run());
-            timeline.setOnScrollChangeListener((v,x,y,px,py)->{reveal.run();bar.requestSample();});
+            timeline.setOnScrollChangeListener((v,x,y,px,py)->reveal.run());
         }else if(tab.equals("me")&&ProfilePane.supports(model.optJSONArray("rows"))){
             new ProfilePane(this,Math.min(safeWidth(),limit)-2*gutter).populate(page,model.optJSONArray("rows"));
         }else if(tab.equals("school")&&SchoolPane.supports(model.optJSONArray("rows"))){
@@ -643,10 +722,18 @@ final class NativeUI extends FrameLayout {
         if(b==null||!"field".equals(a.optString("type"))||!"field".equals(b.optString("type")))return false;
         String pair=a.optString("pair");
         if(pair.isEmpty()||!pair.equals(b.optString("pair")))return false;
-        float scale=Math.max(1f,getResources().getConfiguration().fontScale);
         int available=Math.min(safeWidth()-dp(14),dp(565))-dp(40);
-        int needed="date".equals(a.optString("input"))||"date".equals(b.optString("input"))?128:109;
-        return available>=2*dp(needed*scale);
+        return available>=2*Math.max(fieldWidth(a),fieldWidth(b));
+    }
+    private int fieldWidth(JSONObject field){
+        android.text.TextPaint paint=new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+        paint.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,13,getResources().getDisplayMetrics()));
+        int heading=dp(35)+(int)Math.ceil(paint.measureText(field.optString("title")));
+        String kind=field.optString("input");
+        if(!"select".equals(kind)&&!"date".equals(kind)&&!"time".equals(kind))return Math.max(dp(108),heading);
+        paint.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,15,getResources().getDisplayMetrics()));
+        int needed=dp(46)+(int)Math.ceil(paint.measureText(CampusControls.current(field)));
+        return Math.max(dp(108),Math.max(heading,needed));
     }
     void addRows(LinearLayout layout,JSONArray rows){
         addRows(layout,rows,false);
@@ -667,6 +754,9 @@ final class NativeUI extends FrameLayout {
             }
             if(widget&&"note".equals(r.optString("type"))&&r.optString("action").isEmpty()
                     &&r.optString("sub").isEmpty()){
+                if(xiaomiWidget()&&"refreshWidget".equals(CenterViews.display(rows.optJSONObject(i-1),"action"))){
+                    place(layout,XiaomiWidgetGuide.steps(this),10);continue;
+                }
                 TextView help=label(r.optString("title"),13,muted,false,Gravity.START);
                 help.setLineSpacing(dp(2),1.08f);pad(help,4,0);
                 place(layout,help,"note".equals(CenterViews.display(rows.optJSONObject(i-1),"type"))?6:12);
@@ -856,7 +946,18 @@ final class NativeUI extends FrameLayout {
         int width=sheet!=null?components.available():safeWidth();
         boolean readable=getResources().getConfiguration().fontScale>1.22f;
         int count=choices.length(),columns;
-        if(commands)columns=width>=dp(265)&&!readable?2:1;
+        if(commands){
+            columns=width>=dp(285)&&!readable?2:1;
+            if(columns==2){
+                android.text.TextPaint paint=new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+                paint.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,14,getResources().getDisplayMetrics()));
+                paint.setFakeBoldText(true);
+                for(int i=0;i<count;i++){
+                    JSONObject command=choices.optJSONObject(i);
+                    if(command!=null&&paint.measureText(command.optString("title"))+dp(55)>(width-dp(10))/2f){columns=1;break;}
+                }
+            }
+        }
         else if(large)columns=Math.min(count,width>=dp(720)&&!readable?4:2);
         else if(tiny)columns=Math.min(count,readable?2:count==6?3:width>=dp(800)?8:width<dp(320)&&count%2==0?2:4);
         else if(picks)columns=readable?3:5;
@@ -883,15 +984,14 @@ final class NativeUI extends FrameLayout {
             if(commands){
                 cell.setGravity(Gravity.START);cell.setBackground(new GlassMaterial.Shell(this,19,false));pad(cell,12,11);
                 cell.setMinimumHeight(dp(52));cell.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-                TextView main=bounded(title,14,ink,true,3);
+                TextView main=label(title,14,ink,true,Gravity.START);
                 Glyph.prefix(main,r.optString("glyph"),dp(19),dp(6));cell.addView(main,lp(-1,-2));
-                if(!sub.isEmpty())place(cell,bounded(sub,11,muted,false,2),5);
+                if(!sub.isEmpty())place(cell,label(sub,13,muted,false,Gravity.START),5);
             }else if(large||tiny){
                 cell.setGravity(Gravity.TOP|(large?Gravity.START:Gravity.CENTER_HORIZONTAL));
                 if(large){cell.setBackground(new GlassMaterial.Shell(this,22,false));pad(cell,15,12);}
                 else pad(cell,2,7);
                 int size=large?39:37;ImageView icon=Glyph.tile(this,r,tone,size);
-                if(code.equals("versions"))icon.setImageDrawable(Glyph.from(host,"external-link",front(tone),dp(21)));
                 cell.addView(icon,lp(dp(size),dp(size)));
                 TextView label=bounded(title,large?16:12.5f,ink,large,2);
                 if(!large)label.setGravity(Gravity.CENTER);place(cell,label,large?8:6);
@@ -975,17 +1075,7 @@ final class NativeUI extends FrameLayout {
             Glyph.prefix(t,glyph,dp(16),dp(6));box.addView(t);
         }
         if(kind.equals("select")||kind.equals("date")||kind.equals("time")){
-            JSONArray opts=f.optJSONArray("choices");String current=value;
-            for(int i=0;opts!=null&&i<opts.length();i++){
-                JSONObject opt=opts.optJSONObject(i);
-                if(opt.optBoolean("on")){current=opt.optString("title");break;}
-            }
-            TextView sel=label(current,15,ink,false,Gravity.START|Gravity.CENTER_VERTICAL);
-            boolean paired=!f.optString("pair").isEmpty();
-            sel.setCompoundDrawablesRelative(null,null,Glyph.from(host,"chevron-down",muted,dp(18)),null);
-            sel.setBackground(round(fieldBg,15,edge));pad(sel,paired?9:14,paired?10:13);sel.setMinHeight(dp(48));
-            sel.setContentDescription(name+"，"+current);
-            sel.setOnClickListener(v->{
+            View sel=CampusControls.selected(this,f,v->{
                 if(kind.equals("select")){
                     components.select(v,f);
                 }else{
@@ -1101,6 +1191,7 @@ final class NativeUI extends FrameLayout {
     }
     void showPanel(JSONObject panel,boolean theme){
         String key=panel.optString("key");String data=panel.toString();
+        if(panelKey.startsWith("widgetHelp|")&&!key.equals(panelKey))stopWidgetPin();
         // A new page count alone should not replay the panel entrance, reset
         // the scroll position or replace every grade view during pagination.
         if("课程成绩".equals(panel.optString("title"))){
@@ -1186,7 +1277,6 @@ final class NativeUI extends FrameLayout {
             panelBox.setPadding(0,0,0,dp(11));
             panelBox.setOutlineProvider(ViewOutlineProvider.BACKGROUND);panelBox.setClipToOutline(true);
             addView(panelBox);
-            bar.animate().alpha(0).translationY(dp(landscapeTablet()?-33:33)).setDuration(motion()?155:0).withEndAction(()->{if(sheet!=null)bar.setVisibility(INVISIBLE);}).start();
         }
         if(fresh||theme)mask.setBackgroundColor(dark?0x54040b16:0x44162946);
         if(replace&&focus!=null)hideKeyboard();
@@ -1236,6 +1326,10 @@ final class NativeUI extends FrameLayout {
         else if(SettingsPanel.render(this,body,panel)){ /* grouped preferences */ }
         else if(footer!=null)addRows(body,rows,true);
         else addRows(body,panel.optJSONArray("rows"));
+        if(key.startsWith("widgetHelp|")&&xiaomiWidget()){
+            TextView tip=label("刷新常延迟时，可在设置中查看应用省电策略和后台自启动。",13,muted,false,Gravity.START);
+            tip.setLineSpacing(dp(2),1.08f);pad(tip,4,0);place(body,tip,12);
+        }
         sheetScroll.addView(body,new ScrollView.LayoutParams(-1,-2));
         panelBox.addView(sheetScroll,lp(-1,-2));
         if(footer!=null)panelBox.addView(footer,lp(-1,-2));
@@ -1277,15 +1371,15 @@ final class NativeUI extends FrameLayout {
         paperSelection=paperTarget=-1;paperErrors=0;paperCommit=false;
     }
     void hidePanel(){
+        if(panelKey.startsWith("widgetHelp|"))stopWidgetPin();
         if(panelKey.startsWith("gridPaper|"))finishPaper(false);
         panelOffsets.clear();
-        if(sheet==null){bar.setVisibility(VISIBLE);return;}
+        if(sheet==null)return;
         hideKeyboard();
         if(android.os.Build.VERSION.SDK_INT>=31)SheetBlur.set(pageHost,0);
         final View old=sheet,shade=mask;
         studyRows.clear();
         sheet=null;sheetImage=buttonImage=null;mask=null;panelKey="";panelSignature="";sheetScroll=null;body=null;
-        bar.animate().cancel();bar.setVisibility(VISIBLE);bar.animate().alpha(1f).translationY(0).setDuration(motion()?260:0).setInterpolator(settle).start();
         old.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);shade.setOnClickListener(null);
         if(motion()){
             GlassRoute.move(old,2);
@@ -1318,5 +1412,5 @@ final class NativeUI extends FrameLayout {
         if(w>0&&(w!=ow||h!=oh))positionBar();
         if(last!=null&&w>0&&(w!=ow||h!=oh&&(sheet==null||paperEditor!=null))){signature="";panelSignature="";post(()->{if(!destroyed)apply(last);});}
     }
-    void dispose(){destroyed=true;closePaperEditor();removeCallbacks(paperDeadline);displayMode.covered(true);wallpaper.dispose();pauseWidget();dropHome();studyRows.clear();bar.release();last=null;sheetImage=buttonImage=null;}
+    void dispose(){destroyed=true;closePaperEditor();removeCallbacks(paperDeadline);displayMode.covered(true);wallpaper.dispose();pauseWidget();dropHome();studyRows.clear();scene.dismiss();pageHost.release();last=null;sheetImage=buttonImage=null;}
 }

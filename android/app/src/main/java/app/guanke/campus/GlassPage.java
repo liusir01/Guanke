@@ -31,13 +31,13 @@ final class GlassPage extends FrameLayout {
         try{live.publish(c);return true;}
         catch(RuntimeException|LinkageError unavailable){disable();return false;}
     }
-    boolean canStream() { return !disabled && Build.VERSION.SDK_INT>=31 && isHardwareAccelerated(); }
+    boolean canStream() { return localDock!=null && !disabled && Build.VERSION.SDK_INT>=31 && isHardwareAccelerated(); }
     boolean linked() { return live!=null && !recording; }
 
     @Override protected void dispatchDraw(Canvas canvas) {
         // The software canvas is also used for a stationary sheet underlay.
         // Never draw the dock, that sheet or the system-edge fade into it.
-        if(disabled || !canvas.isHardwareAccelerated() || Build.VERSION.SDK_INT<31 ||
+        if(localDock==null || disabled || !canvas.isHardwareAccelerated() || Build.VERSION.SDK_INT<31 ||
                 getWidth()<=0 || getHeight()<=0) {
             super.dispatchDraw(canvas);
             return;
@@ -76,7 +76,7 @@ final class GlassPage extends FrameLayout {
         // On older devices ViewPropertyAnimator, row changes and scrolls must
         // reach the dock too. Coalesce them until the dock is actually drawn.
         if(live==null&&ui!=null){
-            GlassBar dock=localDock!=null?localDock:ui.bar;
+            GlassBar dock=localDock;
             if(dock!=null)dock.requestSample();
         }
     }
@@ -108,7 +108,7 @@ final class GlassPage extends FrameLayout {
         // list intact until the next traversal replaces it with direct drawing.
         live=null;
         invalidate();
-        GlassBar dock=localDock!=null?localDock:ui.bar;
+        GlassBar dock=localDock;
         if(dock!=null)dock.requestSample();
         android.util.Log.w("GuankeGlass","Live backdrop unavailable, using the local strip");
     }

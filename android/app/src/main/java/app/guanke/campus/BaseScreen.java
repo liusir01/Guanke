@@ -1,5 +1,5 @@
 package app.guanke.campus;
-import android.app.Activity;
+import androidx.activity.ComponentActivity;
 import android.content.*;
 import android.net.Uri;
 import android.os.*;
@@ -10,7 +10,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
-abstract class BaseScreen extends Activity {
+abstract class BaseScreen extends ComponentActivity {
     static final String PORTAL = "https://jwx.dgut.edu.cn/framework/xsMainV.htmlx";
     static final String COURSE = "https://jwx.dgut.edu.cn/xskb/xskb_list.do";
     final android.graphics.Rect safe = new android.graphics.Rect();

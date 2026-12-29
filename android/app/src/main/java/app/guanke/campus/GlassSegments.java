@@ -11,18 +11,27 @@ import android.view.animation.LinearInterpolator;
 import android.widget.TextView;
 import org.json.*;
 
-/** One lens under native labels. The local model may replace the whole
- * settings sheet in response to a tap, even during a horizontal release. */
+/** Route a single choice row to Mochi. Keep the native wrapping grid for
+ * large type, long captions and groups with no current selection. */
 final class GlassSegments extends ViewGroup {
     // A single short-lived handoff per NativeUI, never a View, bitmap or Activity.
     static final class Transition {
         private String key;
-        private int target;
+        private int target,from;
         private long deadline;
         private float x,y,lift,flow,opacity;
         private boolean focus;
         private void begin(GlassSegments view,int index){
             key=view.key;target=index;deadline=SystemClock.uptimeMillis()+650;
+            // The sheet can be rebuilt before the first frame of a tap.
+            // A drag has already moved the thumb, so don't replay its path.
+            from=view.drag?index:view.checked;
+            if(view.mochi!=null){
+                x=(index+.5f)/view.items.length();
+                if(view.getLayoutDirection()==LAYOUT_DIRECTION_RTL)x=1-x;
+                y=.5f;lift=flow=0;opacity=1;focus=false;
+                return;
+            }
             x=view.cx/view.getWidth();y=view.cy/view.getHeight();
             lift=view.lift;flow=view.flow;opacity=view.opacity;
             focus=view.getChildAt(index).hasFocus()&&!view.isInTouchMode();
@@ -41,10 +50,19 @@ final class GlassSegments extends ViewGroup {
         return end<=0||end==action.length()-1?"":action.substring(0,end);
     }
     static boolean eligible(String family,int count,int selected){
-        if(count<2||count>8||family.isEmpty()||selected>1)return false;
-        if(family.equals("color")||family.equals("toggleWeek")||family.equals("preset"))return false;
-        return selected==1||family.equals("grid:section")||family.equals("grid:preset")
-                ||family.equals("grid:wall")||family.equals("grid:spacing");
+        if(count<2||count>8||selected<0||selected>1)return false;
+        // A highlighted command is not necessarily a choice. In particular
+        // grid:paperCancel and grid:paperApply share a prefix and one is bold.
+        switch(family){
+            case "grid:section":case "grid:preset":case "grid:wall":case "grid:spacing":
+                return true;
+            case "theme":case "startAt":case "motion":case "bulletin":case "launch":
+            case "days":case "size":case "view":case "filter":case "noticeFilter":
+            case "calendarYear":case "semester":case "studyStatus":case "graduateGroup":
+            case "remind:lead":case "remind:examLead":
+                return selected==1;
+            default:return false;
+        }
     }
     static int columns(int count,int width,int preferred){
         int fit=Math.max(1,width/Math.max(1,preferred));
@@ -57,6 +75,10 @@ final class GlassSegments extends ViewGroup {
     }
     static int edge(int width,int n,int boundary){
         return Math.round(width*(boundary/(float)n));
+    }
+    static boolean singleRow(int count,int cols,int checked,int usable,int required,float fontScale){
+        return checked>=0&&checked<count&&count==cols&&fontScale<=1.25f
+                &&required>0&&usable/count>=required;
     }
     static int at(int x,int width,int n){
         for(int i=1;i<n;i++)if(x<edge(width,n,i))return i-1;
@@ -87,6 +109,9 @@ final class GlassSegments extends ViewGroup {
     }
 
     private final NativeUI ui;
+    private final JSONArray items;
+    private final int requiredWidth;
+    private View mochi;
     private final Transition state;
     private final String key;
     private final int checked,slop,inset,preferred;
@@ -100,18 +125,20 @@ final class GlassSegments extends ViewGroup {
 
     private GlassSegments(NativeUI ui,JSONArray items,Transition state,String key,int checked){
         super(ui.host);
-        this.ui=ui;this.state=state;this.key=key;this.checked=checked;
+        this.ui=ui;this.items=items;this.state=state;this.key=key;this.checked=checked;
         d=ui.density;inset=ui.dp(5);
         slop=ViewConfiguration.get(getContext()).getScaledTouchSlop();
         setWillNotDraw(false);
         setBackground(new GlassMaterial.Shell(ui,24,false));
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
-        int desired=ui.dp(56);
+        int desired=ui.dp(56),single=desired;
+        boolean multiline=false;
         for(int i=0;i<items.length();i++){
             JSONObject item=items.optJSONObject(i);
             final int index=i;
             String title=Panels.caption(item),action=item.optString("action");
+            multiline|=title.indexOf('\n')>=0||title.indexOf('\r')>=0;
             TextView label=ui.label(title,13,ui.ink,true,Gravity.CENTER);
             int normal=ui.statusInk(item,ui.muted),accent=ui.statusInk(item,ui.night()?0xffd8ebff:0xff003679);
             ColorStateList ink=new ColorStateList(new int[][]{{android.R.attr.state_selected},{}},new int[]{accent,normal});
@@ -125,7 +152,9 @@ final class GlassSegments extends ViewGroup {
                 label.setCompoundDrawables(null,icon,null,null);
                 label.setCompoundDrawablePadding(ui.dp(4));
             }
-            desired=Math.max(desired,ui.dp(10)+(int)Math.ceil(label.getPaint().measureText(title)));
+            int text=(int)Math.ceil(label.getPaint().measureText(title));
+            desired=Math.max(desired,ui.dp(10)+text);
+            single=Math.max(single,ui.dp(18)+text);
             label.setFocusable(true);label.setDefaultFocusHighlightEnabled(false);
             label.setOnFocusChangeListener((v,focus)->invalidate());
             label.setOnClickListener(v->commit(index,action));
@@ -141,16 +170,48 @@ final class GlassSegments extends ViewGroup {
         // Wrapping a long date over two lines costs less space than stacking
         // whole options. Natural text height, including icons, is never capped.
         preferred=Math.min(desired,Math.max(ui.dp(88),Math.round(ui.dp(64)*getResources().getConfiguration().fontScale)));
+        // Mochi 0.8.5 reserves 2dp per track edge and 6dp per label edge.
+        // Use the untruncated bold measurement with a little room for rounding.
+        requiredWidth=multiline?0:single;
         mark(checked);
+    }
+    @Override protected void onAttachedToWindow(){
+        super.onAttachedToWindow();
+        // A detached sheet may have been measured for a transition.
+        requestLayout();
     }
     @Override protected void onMeasure(int ws,int hs){
         int width=MeasureSpec.getSize(ws),usable=Math.max(1,width-2*inset);
-        int count=getChildCount();
+        int count=items.length();
         // The five two-character wallpaper names fit one row on regular
         // phones. A narrower editor uses balanced rows instead of 4 + 1.
         if(count==5&&key.contains("grid:wall:"))
             cols=usable>=5*preferred?5:Math.min(3,columns(count,usable,preferred));
         else cols=columns(count,usable,preferred);
+        if(isAttachedToWindow()&&singleRow(count,cols,checked,usable,requiredWidth,
+                getResources().getConfiguration().fontScale)){
+            if(mochi==null){
+                stop();removeCallbacks(confirm);
+                int from=state.take(key,checked)?state.from:checked;
+                mochi=CampusSegments.create(ui,items,checked,from,index->{
+                    if(mochi!=null&&!cancelled&&isAttachedToWindow()&&index>=0&&index<count)
+                        commit(index,items.optJSONObject(index).optString("action"));
+                });
+                for(int i=0;i<count;i++)getChildAt(i).setVisibility(GONE);
+                setBackground(null);
+                addViewInLayout(mochi,-1,new LayoutParams(-1,-2),true);
+            }
+            mochi.measure(MeasureSpec.makeMeasureSpec(usable,MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
+            setMeasuredDimension(width,resolveSize(2*inset+mochi.getMeasuredHeight(),hs));
+            return;
+        }
+        if(mochi!=null){
+            removeViewInLayout(mochi);mochi=null;initialized=false;drag=false;
+            for(int i=0;i<count;i++)getChildAt(i).setVisibility(VISIBLE);
+            setBackground(new GlassMaterial.Shell(ui,24,false));
+            mark(checked);
+        }
         rowHeight=ui.dp(48);
         int natural=MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED);
         for(int i=0;i<count;i++){
@@ -170,6 +231,10 @@ final class GlassSegments extends ViewGroup {
         setMeasuredDimension(width,resolveSize(2*inset+rows*rowHeight,hs));
     }
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+        if(mochi!=null){
+            mochi.layout(inset,inset,inset+mochi.getMeasuredWidth(),inset+mochi.getMeasuredHeight());
+            return;
+        }
         int width=getWidth()-2*inset;
         boolean rtl=getLayoutDirection()==LAYOUT_DIRECTION_RTL;
         for(int i=0;i<getChildCount();i++){
@@ -215,8 +280,10 @@ final class GlassSegments extends ViewGroup {
     private void commit(int index,String action){
         removeCallbacks(confirm);
         if(index!=checked&&getWidth()>0&&getHeight()>0)state.begin(this,index);
-        mark(index);settle(index,false,true);
-        if(index!=checked)postDelayed(confirm,650);
+        if(mochi==null){
+            mark(index);settle(index,false,true);
+            if(index!=checked)postDelayed(confirm,650);
+        }
         ui.send(action);
     }
     private void stop(){
@@ -260,8 +327,37 @@ final class GlassSegments extends ViewGroup {
     }
     // All labels remain keyboard and accessibility targets. Intercept touch
     // locally but leave vertical movement to the enclosing scroll view.
-    @Override public boolean onInterceptTouchEvent(MotionEvent event){return true;}
+    @Override public boolean dispatchTouchEvent(MotionEvent event){
+        if(mochi==null)return super.dispatchTouchEvent(event);
+        // Some pointer handlers report a synthetic up during cancellation.
+        // Limit the guard to this dispatch so keyboard activation still works.
+        cancelled=event.getActionMasked()==MotionEvent.ACTION_CANCEL;
+        try{return super.dispatchTouchEvent(event);}
+        finally{cancelled=false;}
+    }
+    @Override public boolean onInterceptTouchEvent(MotionEvent event){
+        if(mochi==null)return true;
+        float x=event.getX(),y=event.getY();
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
+            downX=x;downY=y;drag=false;return false;
+        }
+        int mode=GlassBar.gesture(x-downX,y-downY,y,getHeight(),slop,event.getPointerCount(),drag);
+        // Intercepting sends CANCEL to the control on a second finger, a
+        // vertical scroll or a release outside, never a selection.
+        if(mode<0||x<0||x>=getWidth()){cancelled=true;return true;}
+        if(mode==1&&!drag){
+            drag=true;
+            if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
+        }
+        return false;
+    }
+    @Override public void requestDisallowInterceptTouchEvent(boolean disallow){
+        // Mochi consumes a down on the thumb. Let the outer ScrollView
+        // intercept until the horizontal direction has actually been chosen.
+        if(mochi==null||!disallow)super.requestDisallowInterceptTouchEvent(disallow);
+    }
     @Override public boolean onTouchEvent(MotionEvent event){
+        if(mochi!=null)return true;
         int action=event.getActionMasked();
         float x=event.getX(),y=event.getY();
         if(action==MotionEvent.ACTION_DOWN){
@@ -387,7 +483,7 @@ final class GlassSegments extends ViewGroup {
     }
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);
-        if(!initialized||cols==0)return;
+        if(mochi!=null||!initialized||cols==0)return;
         if(opacity<.002f){sample.clear();fallback=null;raster=null;return;}
         float depth=clamp(lift,0,1),speed=Math.abs(flow);
         float rx=(getWidth()-2*inset)*.5f/cols-d+lift*3*d+speed*5*d;
@@ -408,6 +504,7 @@ final class GlassSegments extends ViewGroup {
     }
     @Override protected void dispatchDraw(Canvas c){
         super.dispatchDraw(c);
+        if(mochi!=null)return;
         View focus=getFocusedChild();
         if(focus==null||isInTouchMode())return;
         surface.setStyle(Paint.Style.STROKE);surface.setColor(ui.blue);surface.setStrokeWidth(2*d);

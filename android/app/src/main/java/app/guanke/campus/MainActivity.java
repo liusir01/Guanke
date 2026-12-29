@@ -218,7 +218,7 @@ public final class MainActivity extends BaseScreen {
     void schoolInk(boolean shown){
         systemInk(!shown && ui!=null && ui.night());
         if(ui==null||shown==schoolCover)return;
-        schoolCover=shown;
+        schoolCover=shown;ui.scene.cover(shown);
         ui.displayMode.covered(shown);
         // Only gate the native root. A query sheet may change its own
         // accessibility state behind the school's sign-in screen.
@@ -279,7 +279,7 @@ public final class MainActivity extends BaseScreen {
         frame.addView(web,new FrameLayout.LayoutParams(1,1));
         web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         web.setFocusable(false);web.setClickable(false);
-        ui=new NativeUI(this);frame.addView(ui,new FrameLayout.LayoutParams(-1,-1));
+        ui=new NativeUI(this);frame.addView(ui.scene.create(),new FrameLayout.LayoutParams(-1,-1));
         attach(frame);configure(web,true);
         sync=new CampusSync(this,frame,(ticket,quotedReply)->{
             if(!trusted()||!ready)return;
@@ -336,6 +336,7 @@ public final class MainActivity extends BaseScreen {
         web.evaluateJavascript("window.gkOpenNext && window.gkOpenNext()",null);
     }
     private void back(){
+        if(ui!=null&&ui.scene.dismiss())return;
         if(ui!=null&&ui.applyingPaper())return;
         if(sync!=null&&sync.cancel())return;
         if(!ready||!trusted()){finish();return;}
@@ -366,13 +367,13 @@ public final class MainActivity extends BaseScreen {
                     if(stream==null)throw new IOException();
                     byte[] buffer=new byte[24576];int length;
                     while((length=stream.read(buffer))!=-1){
-                        if(bytes.size()+length>4194304)throw new IOException();
+                        if(bytes.size()+length>16*1024*1024)throw new IOException();
                         bytes.write(buffer,0,length);
                     }
                     String encoded=android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP);
                     runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())event("restore","",encoded);});
                 }catch(IOException|RuntimeException e){
-                    runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())note("请选用不超过 4 MB 的课表备份或 Excel 文件。");});
+                    runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())note("无法读取文件。JSON 备份最大 16 MB，Excel 最大 4 MB。");});
                 }
             });
         }

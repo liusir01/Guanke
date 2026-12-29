@@ -1,0 +1,41 @@
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+
+android {
+    namespace 'app.guanke.campus'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+    defaultConfig {
+        applicationId 'app.guanke.campus'
+        minSdk 26
+        targetSdk 36
+    }
+    buildFeatures { compose true; buildConfig false }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets {
+        main {
+            def generated = rootProject.findProperty('guankeInputs') ?: 'build/inputs'
+            assets.srcDirs = [new File(generated, 'assets')]
+            res.srcDirs = ['src/main/res', new File(generated, 'res')]
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    lint { checkReleaseBuilds false }
+}
+kotlin { jvmToolchain(17) }
+
+dependencies {
+    implementation 'androidx.activity:activity-compose:1.12.4'
+    implementation 'io.github.feice11:mochi-compose:0.8.5'
+    implementation 'io.github.feice11:mochi-ios:0.8.5'
+}

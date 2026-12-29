@@ -80,7 +80,7 @@
   const hero={state:'free',label:'今日无课',name:'查看本周课表',teacher:'',time:'',room:'',campus:'',
               countdown:'',hint:'',action:'homeTable'}
   if(demo){
-   Object.assign(hero,{state:'login',label:'欢迎使用莞课',name:busy?'正在同步课表':loginAction==='import'?'从课表备份开始':'查看今天的课与学业进度',
+   Object.assign(hero,{state:'login',label:'欢迎使用i莞大',name:busy?'正在同步课表':loginAction==='import'?'从课表备份开始':'查看今天的课与学业进度',
     hint:busy?'查看进度':loginAction==='import'?'导入课表':'登录教务',action:busy?syncAction:loginAction})
   }else{
    if(!within)Object.assign(hero,{state:'outside',label:session,name:n<1?md(term.start,true)+' 开学':'切换到其他学期',action:'terms'})

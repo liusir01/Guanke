@@ -138,7 +138,7 @@ typedef void (^GKPlannerReply)(NSDictionary *);
         [UIApplication.sharedApplication openURL:[NSURL URLWithString:UIApplicationOpenNotificationSettingsURLString] options:@{} completionHandler:nil];
     }else if([op isEqualToString:@"preview"]){
         UNMutableNotificationContent *content=[UNMutableNotificationContent new];
-        content.title=@"莞课 · 测试提醒";content.body=@"可以收到本机通知。这条通知不会修改课表。";content.sound=UNNotificationSound.defaultSound;
+        content.title=@"i莞大 · 测试提醒";content.body=@"可以收到本机通知。这条通知不会修改课表。";content.sound=UNNotificationSound.defaultSound;
         UNNotificationRequest *request=[UNNotificationRequest requestWithIdentifier:@"guanke.preview" content:content trigger:nil];
         [center addNotificationRequest:request withCompletionHandler:^(NSError *error){self.reply(@{@"type":@"preview",@"ok":@(error==nil)});}];
     }else if([op isEqualToString:@"cancel"]||[op isEqualToString:@"replace"]){

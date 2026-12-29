@@ -141,7 +141,6 @@ final class WeekPager extends FrameLayout {
         return (float)((1-(1+x)*Math.exp(-x))/(1-8*Math.exp(-7)));
     }
     void move(float distance){
-        if(distance!=offset&&isAttachedToWindow()&&!ui.landscapeTablet())ui.bar.requestSample();
         offset=distance;
         float zoom=animateDrag&&isHardwareAccelerated()&&panes[distance>0?0:2]!=null
                 ?paneScale(distance,getWidth()):1;

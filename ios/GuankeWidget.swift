@@ -244,7 +244,7 @@ struct GuankeWidget:Widget {
         StaticConfiguration(kind:"app.guanke.campus.today",provider:TodayProvider()) { entry in
             TodayView(entry:entry)
         }
-        .configurationDisplayName("莞课 · 今日安排")
+        .configurationDisplayName("i莞大 · 今日安排")
         .description("查看今天的安排和地点。没有可用课表时显示学校常规作息。")
         .supportedFamilies([.systemSmall,.systemMedium,.systemLarge])
     }

@@ -12,7 +12,7 @@ import java.util.HashMap;
  * never a mutable tinted drawable or a reference to an activity. */
 final class Glyph {
     private static final HashMap<String,Integer> ids=new HashMap<>();
-    static Drawable from(Context c,String glyph,int tint,int pixels){
+    static int id(Context c,String glyph){
         String name="gk_"+glyph.replace('-','_');
         Integer id=ids.get(name);
         if(id==null){
@@ -20,7 +20,10 @@ final class Glyph {
             if(id==0)id=R.drawable.gk_grid_2x2;
             ids.put(name,id);
         }
-        Drawable icon=c.getDrawable(id).mutate();
+        return id;
+    }
+    static Drawable from(Context c,String glyph,int tint,int pixels){
+        Drawable icon=c.getDrawable(id(c,glyph)).mutate();
         icon.setTint(tint);icon.setBounds(0,0,pixels,pixels);return icon;
     }
     static void prefix(TextView label,String glyph,int pixels,int gap){

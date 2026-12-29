@@ -42,9 +42,8 @@ struct Entry {
                            blue:CGFloat(rgb & 255)/255,alpha:1)
         })
     }
-    var actionTitle:String { self["action"]=="versions" ? "打开官网":self["title"] }
+    var actionTitle:String { self["title"] }
     var icon: String {
-        if self["action"]=="versions" { return "safari" }
         if self["action"].hasPrefix("studyWeek:") { return "calendar" }
         if self["symbol"].isEmpty || self["symbol"]=="square.grid.2x2" {
             switch self["action"] {
@@ -189,12 +188,13 @@ struct Entry {
             do {
                 let reader = try FileHandle(forReadingFrom:url)
                 defer { try? reader.close() }
-                guard let bytes = try reader.read(upToCount:4_194_305),
-                      !bytes.isEmpty && bytes.count <= 4_194_304 else { throw CocoaError(.fileReadTooLarge) }
+                let limit = 16 * 1024 * 1024
+                guard let bytes = try reader.read(upToCount:limit + 1),
+                      !bytes.isEmpty && bytes.count <= limit else { throw CocoaError(.fileReadTooLarge) }
                 let body = bytes.base64EncodedString()
                 DispatchQueue.main.async { self?.dispatch("restore","",body) }
             } catch {
-                DispatchQueue.main.async { self?.show("请选用不超过 4 MB 的课表备份或 Excel 文件。") }
+                DispatchQueue.main.async { self?.show("无法读取文件。JSON 备份最大 16 MB，Excel 最大 4 MB。") }
             }
         }
     }
@@ -416,7 +416,6 @@ private struct Home: View {
                 .environmentObject(app)
                 .modifier(LocalImport(sheet:true))
                 .presentationDragIndicator(.visible)
-                .interactiveDismissDisabled(app.applyingPaper || app.scene.group("modal").flag("form"))
         }
         .environment(\.campusReducedMotion,app.scene.flag("reduceMotion"))
         .environment(\.locale,Locale(identifier:"zh-Hans"))
@@ -442,14 +441,14 @@ private struct WidgetGuide: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:16) {
                     VStack(alignment:.leading,spacing:12) {
-                        Label("莞课 · 今日安排",systemImage:"calendar")
+                        Label("i莞大 · 今日安排",systemImage:"calendar")
                             .font(.title3.bold()).foregroundStyle(.tint)
                         if !installed {
                             Text("当前安装包没有小组件。请安装包含小组件的版本，再到主屏幕添加。")
                         } else if shared {
-                            Text("添加后就能在主屏幕查看今天的安排。课表有变化时，打开莞课同步，系统会在稍后刷新小组件。")
+                            Text("添加后就能在主屏幕查看今天的安排。课表有变化时，打开 i莞大 同步，系统会在稍后刷新小组件。")
                         } else {
-                            Text("当前安装方式未开启课表共享。小组件可以显示日期和作息，轻点就能打开莞课查看课表。")
+                            Text("当前安装方式未开启课表共享。小组件可以显示日期和作息，轻点就能打开 i莞大 查看课表。")
                         }
                     }
                     .fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading)
@@ -458,8 +457,8 @@ private struct WidgetGuide: View {
                         Text("添加到主屏幕").font(.headline)
                         step(1,"长按主屏幕上的空白处，直到图标开始抖动。")
                         step(2,"轻点左上角的「编辑」，选择「添加小组件」。如果看到的是加号，直接轻点加号。")
-                        step(3,"搜索「莞课」，左右轻扫选择尺寸，轻点「添加小组件」，再轻点「完成」。")
-                        Text("搜不到莞课时，请先打开一次应用。自行签名安装时，请保留小组件扩展并为它签名。")
+                        step(3,"搜索「i莞大」，左右轻扫选择尺寸，轻点「添加小组件」，再轻点「完成」。")
+                        Text("搜不到 i莞大 时，请先打开一次应用。自行签名安装时，请保留小组件扩展并为它签名。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -4231,8 +4230,153 @@ private struct PanelGlassGroup:ViewModifier {
     }
 }
 
+// A bridge delivery can reorder fields while a list is open. Resolve the
+// current field again by its semantic key, never commit a stale array index.
+private struct FieldRoute:Hashable {
+    let key:String
+    let rowKey:String
+    let name:String
+    let title:String
+    let id:String
+    init(_ field:Entry) {
+        key=field["key"]
+        rowKey=field["rowKey"]
+        name=field["name"]
+        title=field["title"]
+        id=field["id"]
+    }
+    func resolve(_ panel:Entry)->Entry? {
+        for row in panel.items("rows") {
+            let entries=row["type"]=="filters" ? row.items("choices"):[row]
+            for entry in entries where entry["input"]=="select" {
+                if !key.isEmpty {
+                    if entry["key"]==key {return entry}
+                } else if !rowKey.isEmpty {
+                    if entry["rowKey"]==rowKey {return entry}
+                } else if entry["title"]==title && entry["name"]==name &&
+                            (!name.isEmpty || entry["id"]==id) {
+                    return entry
+                }
+            }
+        }
+        return nil
+    }
+}
+
+private struct FieldChoices:View {
+    @EnvironmentObject private var app:Campus
+    @Environment(\.dismiss) private var dismiss
+    @State private var query=""
+    let route:FieldRoute
+    @Binding var height:CGFloat
+
+    private func choose(_ option:Entry) {
+        guard let field=route.resolve(app.scene.group("modal")),
+              let current=field.items("choices").first(where:{
+                  $0["value"]==option["value"] && $0["title"]==option["title"]
+              }) else {
+            dismiss()
+            app.show("选项已更新，请重新选择。")
+            return
+        }
+        dismiss()
+        if !current.flag("on") {app.input(field,current["value"])}
+    }
+
+    var body:some View {
+        let field=route.resolve(app.scene.group("modal"))
+        let options=field?.items("choices") ?? []
+        let term=query.trimmingCharacters(in:.whitespacesAndNewlines)
+        let indices=options.indices.filter { term.isEmpty || options[$0]["title"].localizedStandardContains(term) }
+        let searchable=options.count>10 || !query.isEmpty
+        let list=ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing:0) {
+                    if indices.isEmpty {
+                        Text(options.isEmpty ? "暂无可选项":"没有匹配的选项，试试其他关键词。")
+                            .foregroundStyle(.secondary).padding()
+                    }
+                    ForEach(indices,id:\.self) { index in
+                        let option=options[index]
+                        Button {choose(option)} label:{
+                            HStack(spacing:12) {
+                                Text(option["title"]).font(.body).foregroundStyle(.primary)
+                                    .multilineTextAlignment(.leading).lineLimit(nil)
+                                    .fixedSize(horizontal:false,vertical:true)
+                                    .frame(maxWidth:.infinity,alignment:.leading)
+                                if option.flag("on") {
+                                    Image(systemName:"checkmark").font(.body.bold())
+                                        .foregroundStyle(.tint).accessibilityHidden(true)
+                                }
+                            }
+                            .padding(.vertical,12).padding(.horizontal,16)
+                            .frame(maxWidth:.infinity,minHeight:50).cardContour(12)
+                        }.buttonStyle(.plain).accessibilityAddTraits(option.flag("on") ? .isSelected:[])
+                        .id(index)
+                        if index != indices.last { Divider().padding(.leading,16) }
+                    }
+                }
+                .surface(18).padding(16)
+                .modifier(PanelHeight(value:searchable ? .constant(0):$height))
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onAppear {
+                if let selected=options.firstIndex(where:{ $0.flag("on") }) {
+                    proxy.scrollTo(selected,anchor:.center)
+                }
+            }
+        }
+        Group {
+            if searchable {
+                list.searchable(text:$query,placement:.navigationBarDrawer(displayMode:.always),prompt:"搜索选项")
+                    .onAppear {height=0}
+            } else {list}
+        }
+        .background(Color(uiColor:.systemGroupedBackground))
+        .navigationTitle(route.title.isEmpty ? "选择":route.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityAction(.escape) { dismiss() }
+    }
+}
+
+private struct FieldControl<Content:View>:View {
+    @EnvironmentObject private var app:Campus
+    @Environment(\.dynamicTypeSize) private var type
+    let field:Entry
+    let label:()->Content
+    var body:some View {
+        let options=field.items("choices")
+        let value=options.first(where:{ $0.flag("on") })?["title"] ?? field["value"]
+        let expanded=field["rowKey"]=="report-select" || type >= .xxxLarge ||
+            options.count>8 || options.contains { $0["title"].count>8 }
+        Group {
+            if expanded && field["input"]=="select" {
+                NavigationLink(value:FieldRoute(field)) { label() }
+            } else {
+                Menu {
+                    ForEach(options.indices,id:\.self) { index in
+                        let option=options[index]
+                        Button {
+                            if !option.flag("on") {
+                                if option["action"].isEmpty {app.input(field,option["value"])}
+                                else {app.tap(option["action"])}
+                            }
+                        } label:{
+                            Label(option["title"],systemImage:option.flag("on") ? "checkmark":option.icon)
+                        }
+                    }
+                } label:{label()}
+                .menuIndicator(.hidden)
+            }
+        }
+        .buttonStyle(.plain).glassCard(16)
+        .disabled(options.isEmpty)
+        .accessibilityLabel(field["title"].isEmpty ? "选择":field["title"])
+        .accessibilityValue(value)
+    }
+}
+
 private struct QueryMenus:View {
-    @EnvironmentObject var app:Campus
     let fields:[Entry]
     var body:some View {
         QueryMenuLayout {
@@ -4245,16 +4389,7 @@ private struct QueryMenus:View {
     private func menu(_ field:Entry)->some View {
         let options=field.items("choices")
         let value=options.first(where:{ $0.flag("on") })?["title"] ?? field["value"]
-        return Menu {
-            ForEach(options.indices,id:\.self) { index in
-                let option=options[index]
-                Button {
-                    if !option.flag("on") { app.input(field,option["value"]) }
-                } label: {
-                    Label(option["title"],systemImage:option.flag("on") ? "checkmark":option.icon)
-                }
-            }
-        } label: {
+        return FieldControl(field:field) {
             VStack(spacing:3) {
                 HStack(spacing:3) {
                     Image(systemName:field.icon).accessibilityHidden(true)
@@ -4270,19 +4405,14 @@ private struct QueryMenus:View {
             .frame(minWidth:48,maxWidth:.infinity,minHeight:48,maxHeight:.infinity)
             .cardContour(16)
         }
-        .menuIndicator(.hidden).buttonStyle(.plain).glassCard(16)
-        .accessibilityLabel(field["title"]).accessibilityValue(value)
     }
 }
 
 private struct CompactMenus: View {
-    @EnvironmentObject var app: Campus
-    @Environment(\.dynamicTypeSize) private var textSize
     let data: Entry
     var body: some View {
         let fields = data.items("choices")
-        let count = textSize.isAccessibilitySize ? 1:max(1,fields.count)
-        LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:1),spacing:8),count:count),spacing:8) {
+        QueryMenuLayout {
             ForEach(fields.indices,id:\.self) { index in
                 control(fields[index])
             }
@@ -4292,25 +4422,15 @@ private struct CompactMenus: View {
     private func control(_ field:Entry) -> some View {
         let choices = field.items("choices")
         let selected = choices.first(where: { $0.flag("on") })?["title"] ?? field["value"]
-        return Menu {
-            ForEach(choices.indices,id:\.self) { i in
-                let option = choices[i]
-                Button {
-                    if option["action"].isEmpty { app.input(field,option["value"]) }
-                    else { app.tap(option["action"]) }
-                } label: {
-                    Label(option["title"],systemImage:option.flag("on") ? "checkmark":option.icon)
-                }
-            }
-        } label: {
+        return FieldControl(field:field) {
             VStack(spacing:4) {
                 Label(field["title"],systemImage:field.icon).font(.caption).foregroundStyle(.secondary)
                 Text(selected).font(.footnote.weight(.semibold)).foregroundStyle(.primary)
-            }.frame(maxWidth:.infinity,minHeight:42).lineLimit(1).minimumScaleFactor(0.68)
-                .cardContour(17)
+            }.lineLimit(nil).multilineTextAlignment(.center)
+                .fixedSize(horizontal:false,vertical:true).padding(9)
+                .frame(minWidth:48,maxWidth:.infinity,minHeight:48,maxHeight:.infinity)
+                .cardContour(16)
         }
-        .actionMaterial().buttonBorderShape(.roundedRectangle(radius:17))
-        .accessibilityLabel(field["title"]+"，"+selected)
     }
 }
 
@@ -4463,13 +4583,8 @@ private struct GradeCard:View {
                 Image(systemName:preview ? "hourglass":"chevron.right")
                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
             }
-            if type > .large {
-                Text(item["title"]).font(type.isAccessibilitySize ? .headline:.subheadline.weight(.semibold))
-                    .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
-            } else {
-                Text(item["title"]).font(.subheadline.weight(.semibold))
-                    .lineLimit(2,reservesSpace:true)
-            }
+            Text(item["title"]).font(type.isAccessibilitySize ? .headline:.subheadline.weight(.semibold))
+                .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
             if !item["termHint"].isEmpty || !adjacent["termHint"].isEmpty {
                 let visible = !item["termHint"].isEmpty
                 // Measure the actual peer label: a narrow column can wrap it
@@ -5181,9 +5296,35 @@ private struct Options: View {
                 }
             }
         }
-        if kind=="stats" { contents.padding(4).surface(20) }
+        if (kind=="commands" || kind=="tools"), !entries.isEmpty,
+           entries.allSatisfy({$0["action"].hasPrefix("comparePick:")}) {
+            // College, year and programme names share the school's original
+            // action index, even when results were filtered or paginated.
+            QueryMenuLayout {
+                ForEach(entries.indices,id:\.self) { index in
+                    let entry=entries[index]
+                    Button {app.tap(entry["action"])} label:{
+                        HStack(spacing:9) {
+                            Image(systemName:entry.icon).font(.body).foregroundStyle(entry.accent)
+                                .accessibilityHidden(true)
+                            Text(entry.actionTitle).font(.body.weight(.medium))
+                                .lineLimit(nil).multilineTextAlignment(.leading)
+                                .fixedSize(horizontal:false,vertical:true)
+                                .frame(maxWidth:.infinity,alignment:.leading)
+                            Image(systemName:"chevron.right").font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary).accessibilityHidden(true)
+                        }
+                        .padding(12).frame(maxWidth:.infinity,minHeight:50,maxHeight:.infinity)
+                        .cardContour(17)
+                    }
+                    .buttonStyle(.plain).glassCard(17).accessibilityLabel(entry.actionTitle)
+                }
+            }
+            .modifier(PanelGlassGroup())
+        }
+        else if kind=="stats" { contents.padding(4).surface(20) }
         else if entries.count==1 {
-            contents.modifier(PanelGlassGroup()).frame(maxWidth:kind=="commands" ? 260:190)
+            contents.modifier(PanelGlassGroup()).frame(maxWidth:520)
                 .frame(maxWidth:.infinity)
         } else if kind=="strip" || kind=="picks" {
             contents.modifier(PanelGlassGroup())
@@ -5241,11 +5382,11 @@ private struct Options: View {
                 .frame(width:large ? 37:32,height:large ? 37:32)
                 .background(entry.accent.opacity(0.145),in:RoundedRectangle(cornerRadius:13))
             Text(entry.actionTitle).font(large ? .headline:command ? .subheadline.weight(.semibold):.footnote.weight(.medium))
-                .lineLimit(typeSize.isAccessibilitySize ? nil:(command ? 3:2)).minimumScaleFactor(0.82)
+                .lineLimit(nil)
                 .fixedSize(horizontal:false,vertical:true)
             if (large || command) && !entry["sub"].isEmpty {
                 Text(entry["sub"]).font(.caption).foregroundStyle(.secondary)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil:(command ? 2:1)).minimumScaleFactor(0.82)
+                    .lineLimit(nil)
                     .fixedSize(horizontal:false,vertical:true)
             }
         }.frame(maxWidth:.infinity,alignment:large || command ? .leading:.center)
@@ -5270,7 +5411,7 @@ private struct Options: View {
                         Image(systemName:entry.icon).font(.body.weight(.medium))
                     }
                     Text(entry.actionTitle).font(.caption.weight(.medium))
-                        .lineLimit(typeSize.isAccessibilitySize ? nil:2).minimumScaleFactor(0.72)
+                        .lineLimit(nil)
                         .fixedSize(horizontal:false,vertical:true)
                 }
             }
@@ -5328,15 +5469,26 @@ private struct PreferenceLine:View {
         }
     }
     private func line(_ menu:Bool) -> some View {
-        let layout=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)):AnyLayout(HStackLayout(spacing:8))
-        return layout {
-            label.frame(maxWidth:.infinity,alignment:.leading)
-            HStack(spacing:6) {
-                if !value.isEmpty {Text(value).font(.subheadline).multilineTextAlignment(.trailing)}
-                Image(systemName:menu ? "chevron.up.chevron.down":"chevron.right").font(.caption.weight(.semibold))
-            }.foregroundStyle(.secondary).padding(.leading,type.isAccessibilitySize ? 40:0)
+        let detail=HStack(spacing:6) {
+            if !value.isEmpty {Text(value).font(.subheadline).fixedSize(horizontal:false,vertical:true)}
+            Image(systemName:menu ? "chevron.up.chevron.down":"chevron.right").font(.caption.weight(.semibold))
+                .accessibilityHidden(true)
+        }.foregroundStyle(.secondary)
+        return ViewThatFits(in:.horizontal) {
+            if !type.isAccessibilitySize {
+                HStack(spacing:8) {
+                    label.fixedSize(horizontal:true,vertical:true)
+                    Spacer(minLength:0)
+                    detail.fixedSize(horizontal:true,vertical:true)
+                }
+            }
+            VStack(alignment:.leading,spacing:6) {
+                label
+                detail.padding(.leading,40)
+            }.multilineTextAlignment(.leading).frame(maxWidth:.infinity,alignment:.leading)
         }
-        .padding(.vertical,9).frame(maxWidth:.infinity,minHeight:50)
+        .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
+        .padding(.vertical,9).frame(maxWidth:.infinity,minHeight:50,alignment:.leading)
         .interactionContour(RoundedRectangle(cornerRadius:10))
     }
     var body:some View {
@@ -5525,7 +5677,9 @@ private struct PanelHeight:ViewModifier {
 private struct PanelSizing:ViewModifier {
     let window:CGSize
     let measured:CGFloat
+    @State private var expanded=false
     @Environment(\.verticalSizeClass) private var vertical
+    @Environment(\.dynamicTypeSize) private var type
     private var height:CGFloat {
         // Keep space for the inline navigation bar and drag handle. UIKit
         // accounts for the bottom safe area outside a custom detent.
@@ -5538,18 +5692,28 @@ private struct PanelSizing:ViewModifier {
         if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad {
             // Keep the width independent of the text's ideal line length.
             // Fitted sizing follows the measured height in a floating sheet.
-            content.frame(idealWidth:window.width>0 ? min(640,max(1,window.width-32)):640,idealHeight:height)
+            let target:CGFloat=type.isAccessibilitySize ? 820:680
+            let width=window.width>0 ? min(target,max(1,window.width-32)):target
+            content.frame(idealWidth:width,idealHeight:height)
                 .presentationSizing(.fitted)
         } else {
-            content.presentationDetents(measured>0 && height<window.height-24 ? [.height(height)]:[.large])
+            let fits=measured>0 && height<window.height-24 && vertical != .compact
+            let selected=Binding<PresentationDetent>(get:{
+                fits && !expanded ? .height(height):.large
+            },set:{ next in
+                if fits {expanded=next == .large}
+            })
+            content.presentationDetents(fits ? [.height(height),.large]:[.large],selection:selected)
         }
     }
 }
 
 private struct FormPanel: View {
     @Binding var window:CGSize
-    @State private var measured:CGFloat=0
+    @State private var bodyHeight:CGFloat=0
     @State private var footer:CGFloat=0
+    @State private var choices:[FieldRoute]=[]
+    @State private var choiceHeight:CGFloat=0
     @Environment(\.verticalSizeClass) private var vertical
     @Namespace private var navigationGlass
     @Environment(\.campusReducedMotion) var reduced
@@ -5571,9 +5735,11 @@ private struct FormPanel: View {
             data["key"].hasPrefix("about") ||
             panel.rows.contains(where:{ $0["rowKey"]=="report-summary" })
         let destination=PanelDestination(data)
-        let scrollActions=type.isAccessibilitySize || vertical == .compact
+        let scrollActions=type.isAccessibilitySize || vertical == .compact ||
+            (window.height>0 && window.height<480)
         let pinned=scrollActions || panel.actions.isEmpty ? 0:footer
-        NavigationStack {
+        let panelHeight=choices.isEmpty ? bodyHeight+pinned:choiceHeight
+        NavigationStack(path:$choices) {
             ScrollView {
                 VStack(spacing:0) {
                     ListRows(rows:panel.rows,academic:academic,gradePage:gradePage)
@@ -5587,7 +5753,7 @@ private struct FormPanel: View {
                         ActionRow(entries:panel.actions).padding(.horizontal,16).padding(.bottom,16)
                     }
                 }
-                .modifier(PanelHeight(value:$measured))
+                .modifier(PanelHeight(value:$bodyHeight))
             }
             .modifier(Arrival())
             .id(destination.route)
@@ -5609,6 +5775,10 @@ private struct FormPanel: View {
             .clipped()
             .navigationTitle(data["title"])
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for:FieldRoute.self) { route in
+                FieldChoices(route:route,height:$choiceHeight)
+            }
+            .accessibilityAction(.escape) { app.back() }
             .toolbar {
                 if #available(iOS 26.0, *) {
                     if !data["title"].isEmpty && !type.isAccessibilitySize {
@@ -5632,8 +5802,10 @@ private struct FormPanel: View {
         }
         .disabled(app.applyingPaper)
         .overlay(alignment:.top) { Announcement() }
-        .accessibilityAction(.escape) { app.back() }
-        .modifier(PanelSizing(window:window,measured:measured+pinned))
+        .interactiveDismissDisabled(app.applyingPaper || modal.flag("form") || !choices.isEmpty)
+        .onChange(of:data["key"]) { _ in choices.removeAll() }
+        .onChange(of:choices) { path in if path.isEmpty {choiceHeight=0} }
+        .modifier(PanelSizing(window:window,measured:panelHeight))
         .fullScreenCover(item:paper) { route in
             PaperEditor(route:route).environmentObject(app)
         }
@@ -5725,16 +5897,21 @@ private struct FormInput: View {
             switch kind {
             case "select":
                 let opts = data.items("choices")
-                let selected = Binding<String>(get:{ data["value"] },set:{ app.input(data,$0) })
-                Picker(selection:selected) {
-                    ForEach(opts.indices,id:\.self) { i in
-                        Label(opts[i]["title"],systemImage:opts[i].icon).tag(opts[i]["value"])
+                let selected=opts.first(where:{$0.flag("on")})?["title"] ?? data["value"]
+                FieldControl(field:data) {
+                    HStack(spacing:10) {
+                        Text(selected.isEmpty ? (opts.isEmpty ? "暂无可选项":"请选择"):selected)
+                            .font(.body.weight(.medium)).foregroundStyle(.primary)
+                            .multilineTextAlignment(.leading).lineLimit(nil)
+                            .fixedSize(horizontal:false,vertical:true)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                        Image(systemName:"chevron.up.chevron.down").font(.footnote.bold())
+                            .foregroundStyle(.secondary).accessibilityHidden(true)
                     }
-                } label: {
-                    Label(name.isEmpty ? "选择":name,systemImage:data.icon)
-                }.pickerStyle(.menu).controlSize(.large).actionMaterial()
-                .frame(minHeight:44)
-                .accessibilityLabel(name)
+                    .padding(.horizontal,14).padding(.vertical,12)
+                    .frame(maxWidth:.infinity,minHeight:50).cardContour(16)
+                }
+                .accessibilityIdentifier(data["rowKey"]=="report-select" ? "gk-report-term":"")
             case "checkbox":
                 Toggle(isOn:Binding(get:{ data.flag("on") },set:{ app.input(data,$0 ? "1":"0") })) { Label(name,systemImage:data.icon) }
                     .font(.subheadline).padding(.vertical,6)
