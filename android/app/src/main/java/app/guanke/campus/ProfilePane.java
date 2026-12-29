@@ -224,7 +224,7 @@ final class ProfilePane extends CenterViews {
             LinearLayout line=ui.row();line.setBaselineAligned(false);
             for(int j=0;j<cols;j++){
                 JSONObject metric=items.optJSONObject(i+j);
-                if(metric==null){line.addView(new Space(ui.host),ui.flex(1));continue;}
+                if(metric==null){line.addView(new Space(ui.host),ui.flex(-1));continue;}
                 LinearLayout cell=ui.column();cell.setGravity(Gravity.CENTER);
                 String key=display(metric,"title"),value=display(metric,"value");
                 TextView count=number(value,19,ui.ink,Gravity.CENTER);ui.place(cell,count,0);

@@ -19,6 +19,16 @@ test('原生二级页 · 查询和普通面板按内容测量，输入法上方�
  assert.match(panel,/new GlassMaterial.Shell\(this,30,true\)/)
 })
 
+test('安卓选项 · 奇数专业、单一搜索结果和学期统计的空位与可点项高度一致',()=>{
+ const options=ui.slice(ui.indexOf('View choices(JSONObject'),ui.indexOf('private Long fieldDate'))
+ assert.match(options,/group\.addView\(cell,choiceSlot\(large\|\|commands,i%columns\)\)/)
+ assert.match(options,/new Space\(host\),choiceSlot\(large\|\|commands,group\.getChildCount\(\)\)/)
+ assert.match(options,/flex\(equalHeight\?LayoutParams\.MATCH_PARENT:LayoutParams\.WRAP_CONTENT\)/)
+ assert.match(options,/if\(equalHeight&&index>0\)slot\.leftMargin=dp\(10\)/)
+ const profile=read('ProfilePane')
+ assert.match(profile,/if\(metric==null\)\{line\.addView\(new Space\(ui\.host\),ui\.flex\(-1\)\)[\s\S]*line\.addView\(cell,ui\.flex\(-1\)\)/)
+})
+
 test('嵌套面板只有一个返回，点击遮罩、下拉和系统返回均交给路由处理',()=>{
  assert.match(panel,/boolean nested=panel.optBoolean\("back"\)/)
  assert.match(panel,/if\(nested\)head.addView\(roundControl\("chevron-left","nativeBack"/)

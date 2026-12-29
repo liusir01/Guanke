@@ -1132,12 +1132,18 @@ final class NativeUI extends FrameLayout {
                 cell.setSelected(on);cell.setMinimumHeight(dp(48));pad(cell,2,6);
             }
             tap(cell,code);
-            LinearLayout.LayoutParams param=flex(large||commands?-1:-2);
-            if((large||commands)&&i%columns>0)param.leftMargin=dp(10);
-            group.addView(cell,param);
+            group.addView(cell,choiceSlot(large||commands,i%columns));
         }
-        if(group!=null)while(group.getChildCount()<columns)group.addView(new Space(host),flex(1));
+        // A fixed-height spacer mixed with MATCH_PARENT cells can collapse
+        // the last row of a wrapping LinearLayout (e.g. one search result).
+        if(group!=null)while(group.getChildCount()<columns)
+            group.addView(new Space(host),choiceSlot(large||commands,group.getChildCount()));
         return box;
+    }
+    private LinearLayout.LayoutParams choiceSlot(boolean equalHeight,int index){
+        LinearLayout.LayoutParams slot=flex(equalHeight?LayoutParams.MATCH_PARENT:LayoutParams.WRAP_CONTENT);
+        if(equalHeight&&index>0)slot.leftMargin=dp(10);
+        return slot;
     }
     private Long fieldDate(String text){
         if(text.length()!=10)return null;
