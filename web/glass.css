@@ -1,4 +1,4 @@
-/* i莞大 · Android 的悬浮玻璃和两端共用的课表排版 */
+/* i莞大 · 网页与兼容模式的导航、控件和课表 */
 :root{
  --nav:83px;--bg:#eef5ff;--ink:#112b48;--soft:#4c6078;--blue:#085fdc;--primary:#1265de;
  --glass:rgba(255,255,255,.60);--frost:rgba(255,255,255,.80);--edge:rgba(255,255,255,.93);
@@ -7,12 +7,20 @@
  --liquid:inset 0 1px 1.4px var(--rim),inset 0 -1px 1.8px var(--inner),0 1px 2px #3a59880a,0 10px 32px -16px #16447b3b;
  --spring:cubic-bezier(.22,1.42,.32,1);
  --selected:rgba(216,232,255,.81);
+ --bar-optics:blur(23px) saturate(1.83);
+ --bar-shade:inset 0 1px 1.4px var(--rim),inset 0 -1px 1.5px var(--inner),0 8px 31px -7px #193e6b45,0 2px 6px #1b346212;
+ --sheen:linear-gradient(155deg,#ffffff66,transparent 50%);
+ --press:rgba(48,115,202,.12);
+ --lens-edge:inset 0 1px 1px var(--rim),inset 0 -1px 1px var(--inner),0 3px 9px -5px #1e457935;
 }
 :root.dark{
  --bg:#0d1729;--ink:#f0f6ff;--soft:#bbcbe1;--blue:#97c5ff;--primary:#2166d8;
  --glass:rgba(32,49,74,.65);--frost:rgba(22,36,57,.86);--edge:rgba(211,229,255,.18);
  --rim:#e0f3ff42;--inner:#d3e6ff12;--gleam:rgba(199,229,255,.26);--selected:rgba(87,134,201,.37);
  --shadow:0 8px 25px -12px #020b215a;
+ --sheen:linear-gradient(155deg,#c6e4ff20,transparent 50%);
+ --press:rgba(174,210,255,.15);
+ --bar-shade:inset 0 1px 1.4px var(--rim),inset 0 -1px 1.5px var(--inner),0 8px 31px -7px #020c2366;
 }
 body{background:var(--bg)}
 #shell:before{
@@ -84,8 +92,8 @@ body{background:var(--bg)}
 @media(max-width:949px){
  #tabs{left:50%;right:auto;bottom:calc(var(--sb) + 11px);transform:translateX(-50%);min-height:66px;padding:5px 6px;
    width:calc(100% - 34px);max-width:480px;isolation:isolate;align-items:center;background:var(--glass);
-   border-radius:42px;border:1px solid var(--edge);-webkit-backdrop-filter:blur(23px) saturate(1.83);backdrop-filter:blur(23px) saturate(1.83);
-   box-shadow:inset 0 1px 1.4px var(--rim),inset 0 -1px 1.5px var(--inner),0 8px 31px -7px #193e6b45,0 2px 6px #1b346212}
+   border-radius:42px;border:1px solid var(--edge);-webkit-backdrop-filter:var(--bar-optics);backdrop-filter:var(--bar-optics);
+   box-shadow:var(--bar-shade)}
  #tabs button{min-height:54px;padding:3px 0;gap:2px;border-radius:35px;position:relative;z-index:2;font-size:.74rem;font-weight:600;color:var(--ink);touch-action:none;transition:color .18s ease,transform .3s var(--spring)}
  #tabs button[aria-current]{color:var(--blue)}
  #tabs button[aria-current] svg{fill:none}
@@ -133,13 +141,10 @@ body{background:var(--bg)}
 .linkedChanges article{gap:9px}
 /* The only continuously filtered surfaces are the glass controls. Static
    cards use translucent fills so a page scroll doesn't blur every row. */
-#main .box,#main .group,#main .primary,#main .days,#main .pagehead .actions .icon,
-#main .syncMini,#sheet .group,#sheet .box,#sheet .primary,#sheet .segment,
-#main .segment,#shade,#sheet .sheethead{backdrop-filter:none;-webkit-backdrop-filter:none}
+#main .box,#main .group,#sheet .group,#sheet .box,#shade{backdrop-filter:none;-webkit-backdrop-filter:none}
 #shade{background:#14274538}
-#sheet{background:var(--bar);-webkit-backdrop-filter:saturate(1.2) blur(11px);backdrop-filter:saturate(1.2) blur(11px);animation:sheetIn .17s cubic-bezier(.2,.72,.25,1)}
+#sheet{animation:sheetIn .17s cubic-bezier(.2,.72,.25,1)}
 @keyframes sheetIn{from{transform:translate3d(0,16px,0);opacity:.65}to{transform:translate3d(0,0,0);opacity:1}}
-#sheet .sheethead{background:var(--bar)}
 button:not(:disabled):active{filter:none}
 #main.tableScreen{padding-top:calc(4px + var(--sa))}
 .weekHead,.weekSteps,.weekTools,.weekLinks,.firstSync{display:flex;align-items:center}
@@ -193,3 +198,82 @@ button:not(:disabled):active{filter:none}
 #board .tick{gap:1px;font-size:.76rem;font-variant-numeric:tabular-nums}
 #board .tick span,#board.all .tick span{font-size:.61rem;letter-spacing:0;line-height:1.08}
 #board .tick span:last-child{opacity:.8}
+
+/* One live surface behind a row of actions. The inset rim is painted
+   outside the title's content box without changing its hit area or width. */
+:is(.homeHead,.pagehead,.weekHead){position:relative;isolation:isolate}
+:is(.homeHead,.pagehead,.weekHead)::before{
+ content:"";position:absolute;pointer-events:none;z-index:-1;inset:-5px -8px;border-radius:24px;
+ background:var(--sheen),var(--glass);box-shadow:var(--bar-shade)
+}
+.weekHead::before{inset:-2px -3px}
+.weekOverview .pagehead::before{inset:-2px -4px}
+:is(.homeHead,.pagehead,.weekHead)::before,#sheet,#sheet .sheethead,#main .days,.pictureSave{
+ -webkit-backdrop-filter:var(--bar-optics);backdrop-filter:var(--bar-optics)
+}
+#sheet,#sheet .sheethead,#main .days,.pictureSave{background:var(--sheen),var(--frost)}
+#sheet .sheethead,.pictureSave{box-shadow:var(--bar-shade)}
+#sheet .sheethead{border-radius:0 0 17px 17px}
+.pictureSave{border-radius:17px 17px 0 0}
+@media(min-width:950px){
+ #tabs{background:var(--sheen),var(--glass);box-shadow:var(--bar-shade);
+  -webkit-backdrop-filter:var(--bar-optics);backdrop-filter:var(--bar-optics)}
+ #tabs button[aria-current]{background:var(--sheen),var(--selected);box-shadow:var(--lens-edge)}
+}
+
+/* Buttons in a bar, selector or sheet share its backdrop. A long list
+   should never need a separate compositor layer per icon, option or row. */
+:is(#main,#sheet) :is(.secondary,.text,.icon:not(.filled),.overview,.homeSync,.homeAll,.profileTerm,.jumpWeek,
+ .actionTile,.studyTile,.homeNotice,.studyChoice,.gridWeeks button:not(.chosen)){
+ background:var(--sheen),var(--glass);box-shadow:var(--lens-edge)
+}
+:is(#main,#sheet) :is(.text,.secondary,.jumpWeek,.prevWeek,.nextWeek,.weekPick,.title){border-radius:22px}
+#main :is(.homeAll,.homeNew,.syncMini,.homeNotice,.firstSync,.studyTile,.weekChanges){
+ -webkit-backdrop-filter:var(--bar-optics);backdrop-filter:var(--bar-optics)
+}
+#main :is(.pagehead,.weekHead) :is(.segment,.icon),#main .firstSync .primary,#sheet :is(.primary,.segment){
+ -webkit-backdrop-filter:none;backdrop-filter:none
+}
+#main :is(.homeSteps,.homeMetric,.homePlan){background:var(--sheen),var(--frost)}
+:is(#main,#sheet) :is(.segment .on,.studyChoice.applied,.homeAll[aria-expanded=true]){
+ background:var(--sheen),var(--selected);box-shadow:var(--lens-edge)
+}
+:is(#main,#sheet) :is(.primary,.homeNew,.icon.filled,.days .today,.days .pick,.gridWeeks .chosen){
+ background:linear-gradient(153deg,#1463d5f7,#104bbef7);color:white;
+ box-shadow:inset 0 1px 1px #ceeaff99,inset 0 -1px 1.5px #071d5a5c,0 5px 13px -7px #1051b382
+}
+:is(#main,#sheet) .primary.danger{background:linear-gradient(153deg,#b52f3dfc,#9b2336f8)}
+#sheet .gridWeeks button.actual{box-shadow:inset 0 0 0 2px var(--blue),var(--lens-edge)}
+#sheet .gridWeeks button.actual.chosen{box-shadow:inset 0 0 0 2px #ffffffa3,inset 0 0 0 3px #0b429d}
+:is(#main,#sheet) :is(.line>.iconBg,.quick .badge,.palette .dot,.avatarEdit){box-shadow:var(--lens-edge)}
+:is(#main,#sheet) :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=file],[type=range]),select,textarea){
+ background-color:var(--glass);border-color:var(--inner);box-shadow:var(--lens-edge)
+}
+/* Leave the native select hit layer clear; the label paints the control. */
+#sheet .studyChoice select{box-shadow:none}
+@media(hover:hover){
+ :is(#main,#sheet) :is(.weekSteps button,.profileAccount,.line,.homeRow,.agendaItem,.gradeDetail,summary):not(:disabled):hover{
+  background-color:var(--press)
+ }
+}
+:is(#main,#sheet) :is(button:enabled:not(.course),a[data-a],summary,.studyChoice):active{
+ box-shadow:inset 0 0 0 5rem var(--press),inset 0 2px 3px var(--inner)
+}
+:is(#main,#sheet,#tabs) :is(button,summary,a[data-a],select,input,textarea):focus-visible{
+ outline:3px solid var(--blue);outline-offset:2px
+}
+@media (prefers-reduced-motion:reduce){
+ :is(#main,#sheet,#tabs) :is(button,a[data-a]):active{transform:none!important}
+}
+.reduceMotion :is(#main,#sheet,#tabs) :is(button,a[data-a]):active{transform:none!important}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){
+ :root,:root.dark{
+  --bar-optics:none;--glass:var(--surface);--frost:var(--surface);--sheen:none;
+  --selected:var(--tint);--inner:var(--hair);--edge:var(--hair);--rim:var(--hair)
+ }
+ #tabs,#tabs.optical{background:var(--surface)}
+ #main *,#sheet *,#tabs,#tabs *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ :root,:root.dark{--glass:var(--surface);--frost:var(--surface);--sheen:none}
+}

@@ -302,6 +302,16 @@ private extension View {
     func campusBackdrop() -> some View {
         background { Color(uiColor:.systemGroupedBackground).ignoresSafeArea() }
     }
+    // NavigationStack and TabView share the system glass and scroll-edge
+    // behaviour on iOS 26. Don't put a second material behind their controls.
+    @ViewBuilder func campusBars() -> some View {
+        if #available(iOS 26.0, *) { self }
+        else { self.toolbarBackground(.regularMaterial,for:.navigationBar,.tabBar) }
+    }
+    @ViewBuilder func sheetActionBar() -> some View {
+        if #available(iOS 26.0, *) { self }
+        else { self.background(.bar) }
+    }
     @ViewBuilder func actionMaterial(prominent: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
             if prominent { self.buttonStyle(.glassProminent) }
@@ -311,17 +321,36 @@ private extension View {
             else { self.buttonStyle(.bordered) }
         }
     }
-    @ViewBuilder func glassCard(_ radius:CGFloat = 18) -> some View {
+    @ViewBuilder func glassCard(_ radius:CGFloat = 18,tint:Color?=nil) -> some View {
         let shape = RoundedRectangle(cornerRadius:radius,style:.continuous)
         let control=self.buttonBorderShape(.roundedRectangle(radius:radius))
         if #available(iOS 26.0, *) {
-            control.interactionContour(shape).glassEffect(.regular.interactive(),in:shape)
+            if let tint {
+                control.interactionContour(shape).glassEffect(.regular.tint(tint).interactive(),in:shape)
+            } else {
+                control.interactionContour(shape).glassEffect(.regular.interactive(),in:shape)
+            }
+        } else if let tint {
+            control.interactionContour(shape).background(tint,in:shape)
         } else { control.interactionContour(shape).background(.regularMaterial,in:shape) }
     }
     @ViewBuilder func bubble() -> some View {
         let control=self.buttonBorderShape(.capsule).interactionContour(Capsule())
         if #available(iOS 26.0, *) { control.glassEffect(.regular.interactive(),in:.capsule) }
         else { control.background(.regularMaterial,in:Capsule()) }
+    }
+    // A list of related controls shares one surface. The individual rows,
+    // switches and menus keep their own press feedback and accessibility.
+    @ViewBuilder func glassPanel(_ radius:CGFloat) -> some View {
+        let shape=RoundedRectangle(cornerRadius:radius,style:.continuous)
+        if #available(iOS 26.0, *) { self.glassEffect(.regular,in:shape) }
+        else { self.background(.regularMaterial,in:shape) }
+    }
+    // Apply before the colour layer so it stays behind the text. An opaque
+    // material here would override the user's palette or wallpaper opacity.
+    @ViewBuilder func colorControl<S:Shape>(_ shape:S,active:Bool=true) -> some View {
+        if #available(iOS 26.0, *), active { self.glassEffect(.clear.interactive(),in:shape) }
+        else { self }
     }
     func surface(_ radius: CGFloat = 19) -> some View {
         self.background(Color(uiColor:.secondarySystemGroupedBackground),
@@ -356,7 +385,7 @@ private struct Announcement: View {
             Text(app.toast).font(.subheadline.weight(.medium))
                 .multilineTextAlignment(.center)
                 .padding(.vertical,12).padding(.horizontal,18)
-                .background(.regularMaterial,in:RoundedRectangle(cornerRadius:22))
+                .glassPanel(22)
                 .frame(maxWidth:500).padding(.horizontal,18).padding(.top,8)
                 .allowsHitTesting(false)
                 .transition(reduced ? .identity:.opacity.combined(with:.move(edge:.top)))
@@ -467,6 +496,7 @@ private struct WidgetGuide: View {
             }
             .frame(maxWidth:.infinity).background(Color(uiColor:.systemGroupedBackground))
             .navigationTitle("桌面小组件").navigationBarTitleDisplayMode(.inline)
+            .campusBars()
             .toolbar {
                 ToolbarItem(placement:.confirmationAction) { Button("完成") { dismiss() } }
             }
@@ -540,6 +570,7 @@ private struct Dashboard: View {
         }
         .campusBackdrop()
         .navigationTitle("首页").toolbar(.hidden,for:.navigationBar)
+        .campusBars()
     }
 }
 
@@ -700,7 +731,7 @@ private struct TabletTimeline:View {
                 }
             }
             .padding(.horizontal,gap+3).padding(.top,gap-4).padding(.bottom,8)
-            .surface(24)
+            .glassPanel(24)
             TodayActions(home:home,screen:screen,tablet:true)
         }
     }
@@ -742,10 +773,10 @@ private struct TodayNotice: View {
                 }.frame(maxWidth:.infinity,alignment:.leading)
                 Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
             }.multilineTextAlignment(.leading).padding(.horizontal,tablet ? 18:13).padding(.vertical,tablet ? 14:6)
-                .frame(maxWidth:.infinity,minHeight:44).surface(15).cardContour(15)
+                .frame(maxWidth:.infinity,minHeight:44).cardContour(15)
                 .contentTransition(reduced ? .identity:.opacity)
                 .animation(reduced ? nil:.easeOut(duration:0.18),value:title)
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).glassCard(15)
             .accessibilityLabel([source+"通知",title,date].filter{ !$0.isEmpty }.joined(separator:"，"))
             .accessibilityHint("查看学校和教务通知列表")
     }
@@ -773,7 +804,7 @@ private struct TodayControls:View {
                 Image(systemName:"gearshape").font(.headline).frame(width:tablet ? 48:44,height:tablet ? 48:44)
                     .interactionContour(Circle())
             }.buttonStyle(.plain).bubble().accessibilityLabel("设置")
-        }.foregroundStyle(Color.accentColor)
+        }.foregroundStyle(Color.accentColor).modifier(PanelGlassGroup())
     }
 }
 
@@ -836,6 +867,7 @@ private struct TodayFocus: View {
         let place=[hero["room"],hero["campus"]].filter { !$0.isEmpty }.joined(separator:" · ")
         let login=hero["state"]=="login"
         let icon=login ? "building.columns" : hero.flag("event") ? "calendar.badge.clock":"clock"
+        let shape=RoundedRectangle(cornerRadius:24,style:.continuous)
         return VStack(alignment:.leading,spacing:tablet ? gap-2:10) {
             line {
                 if !hero["label"].isEmpty {
@@ -884,11 +916,11 @@ private struct TodayFocus: View {
             .fixedSize(horizontal:false,vertical:true)
             .padding(tablet ? gap+7:18).padding(.vertical,tablet ? 6:0)
             .frame(maxWidth:.infinity,alignment:.leading)
+            .colorControl(shape,active:!hero["action"].isEmpty)
             .background(LinearGradient(colors:[Color(red:0.06,green:0.35,blue:0.76),
                                                Color(red:0.25,green:0.20,blue:0.65)],
-                                       startPoint:.topLeading,endPoint:.bottomTrailing))
-            .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
-            .cardContour(24)
+                                       startPoint:.topLeading,endPoint:.bottomTrailing),in:shape)
+            .interactionContour(shape)
             .accessibilityElement(children:.combine)
     }
     var body:some View {
@@ -939,11 +971,11 @@ private struct TodayMetric: View {
             if progress>=0 { ProgressView(value:min(1,progress)).tint(accent).controlSize(.small) }
         }.lineLimit(nil).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true).padding(gap)
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-            .surface(18).cardContour(18).accessibilityElement(children:.combine)
+            .cardContour(18).accessibilityElement(children:.combine)
     }
     var body:some View {
-        if metric["action"].isEmpty { tile }
-        else { Button { app.tap(metric["action"]) } label: { tile }.buttonStyle(.plain) }
+        if metric["action"].isEmpty { tile.surface(18) }
+        else { Button { app.tap(metric["action"]) } label: { tile }.buttonStyle(.plain).glassCard(18) }
     }
 }
 
@@ -994,7 +1026,7 @@ private struct TodaySchedule: View {
                 Image(systemName:"chevron.right").font(.footnote.bold())
                     .foregroundStyle(Color.accentColor).accessibilityHidden(true)
             }
-        }.multilineTextAlignment(.leading).padding(16).surface()
+        }.multilineTextAlignment(.leading).padding(16)
     }
     var body:some View {
         let timeline=home.items("timeline")
@@ -1009,21 +1041,21 @@ private struct TodaySchedule: View {
                     HStack(spacing:4) {
                         Text("完整课表")
                         Image(systemName:"chevron.right").font(.caption.bold())
-                    }.font(.subheadline.weight(.medium)).frame(minHeight:44)
-                }
+                    }.font(.subheadline.weight(.medium)).padding(.horizontal,12).frame(minHeight:44)
+                }.buttonStyle(.plain).foregroundStyle(Color.accentColor).bubble()
             }
             if timeline.isEmpty {
-                if home["emptyAction"].isEmpty { emptyState }
+                if home["emptyAction"].isEmpty { emptyState.surface() }
                 else {
                     Button { app.tap(home["emptyAction"]) } label: { emptyState }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).glassCard(19)
                 }
             } else {
                 VStack(spacing:0) {
                     ForEach(timeline.indices,id:\.self) { i in
                         TodayLesson(item:timeline[i],first:i==0,last:i==timeline.count-1)
                     }
-                }.padding(.horizontal,15).padding(.vertical,5).surface()
+                }.padding(.horizontal,15).padding(.vertical,5).glassPanel(19)
             }
             TodayActions(home:home,screen:screen)
             if expanded {
@@ -1305,6 +1337,7 @@ private struct CenterColumns<Lead:View,Rest:View>:View {
         }
         .campusBackdrop()
         .navigationTitle(screen["title"]).navigationBarTitleDisplayMode(.large)
+        .campusBars()
         .toolbar { ScreenToolbar(screen:screen) }
     }
 }
@@ -1416,7 +1449,7 @@ private struct AvatarEditor:View {
                     choices(tone,colors:true,columns:3)
                 }
             }
-        }.padding(14).surface(20)
+        }.padding(14).glassPanel(20)
     }
     private func choices(_ field:Entry,colors:Bool,columns:Int) -> some View {
         let values=field.items("choices")
@@ -1481,7 +1514,7 @@ private struct ProfileIdentity:View {
                     .overlay(alignment:.bottomTrailing) {
                         Image(systemName:"pencil.circle.fill")
                             .font(.system(size:23,weight:.semibold)).foregroundStyle(Color.accentColor)
-                            .background(Color(uiColor:.secondarySystemGroupedBackground),in:Circle())
+                            .bubble().accessibilityHidden(true)
                             .offset(x:3,y:3)
                     }
                     .cardContour(21)
@@ -1720,8 +1753,8 @@ private struct SemesterReportLink:View {
                 }.frame(maxWidth:.infinity,alignment:.leading)
                 Image(systemName:"chevron.right").font(.footnote.bold()).foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-            }.multilineTextAlignment(.leading).padding(15).surface(20).cardContour(20)
-        }.buttonStyle(.plain)
+            }.multilineTextAlignment(.leading).padding(15).cardContour(20)
+        }.buttonStyle(.plain).glassCard(20)
     }
 }
 
@@ -1803,7 +1836,7 @@ private struct CenterList:View {
                         CenterListLine(item:rows[index])
                     }
                 }
-            }.surface(21)
+            }.glassPanel(21)
         }
     }
 }
@@ -1883,7 +1916,7 @@ private struct SchoolPage:View {
             VStack(alignment:.leading,spacing:14) {
                 CenterShortcuts(group:school.major)
                 if let services=school.services {
-                    CenterListLine(item:services).surface(19)
+                    CenterListLine(item:services).glassCard(19)
                         .accessibilityIdentifier("gk-school-services")
                 }
                 if let tasks=school.tasks {
@@ -1942,7 +1975,7 @@ private struct SchoolOverview:View {
         .background(LinearGradient(colors:[Color.indigo.opacity(0.10),Color.blue.opacity(0.04),.clear],
                                    startPoint:.topLeading,endPoint:.bottomTrailing),
                     in:RoundedRectangle(cornerRadius:23,style:.continuous))
-        .surface(23)
+        .glassPanel(23)
     }
     @ViewBuilder private func entry(_ item:Entry,credit:Bool) -> some View {
         let empty=item["value"].isEmpty || item["value"]=="—" || item["value"]=="— / —"
@@ -2051,6 +2084,7 @@ private struct Landing: View {
             }
         }
         .toolbarBackground(wallpaper ? Visibility.hidden : Visibility.automatic,for:.navigationBar,.tabBar)
+        .campusBars()
         .navigationTitle(week.empty ? screen["title"] : "")
         .navigationBarTitleDisplayMode(week.empty ? .large:.inline)
     }
@@ -2092,7 +2126,7 @@ private struct ScreenToolbar: ToolbarContent {
                     .lineLimit(1).minimumScaleFactor(0.74)
                     .frame(minWidth:44,minHeight:44,alignment:.leading)
                     .interactionContour(RoundedRectangle(cornerRadius:12,style:.continuous))
-                }.buttonStyle(.plain).accessibilityLabel("选择教学周，当前"+screen["title"])
+                }.accessibilityLabel("选择教学周，当前"+screen["title"])
             }
             ToolbarItemGroup(placement:.navigationBarTrailing) {
                 Menu {
@@ -2215,9 +2249,8 @@ private struct DayInspector: View {
                                         Text(item["teacher"]).font(.caption).foregroundStyle(.secondary)
                                     }
                                 }.frame(maxWidth:.infinity,alignment:.leading)
-                            }.padding(11).background(item.accent.opacity(0.085),in:RoundedRectangle(cornerRadius:19))
-                                .cardContour(19)
-                          }
+                            }.padding(11).cardContour(19)
+                          }.buttonStyle(.plain).glassCard(19)
                           EditEventButton(item:item)
                         }
                     }
@@ -2724,12 +2757,12 @@ private struct CourseSurface: ViewModifier {
         let strength=muted ? 0.085:min(limit,tint+(live ? 0.09:0))
         let neutral:Color=dark ? .black:.white
         let base=style.hasGridWall ? neutral:Color(uiColor:.secondarySystemGroupedBackground)
-        content.background {
+        content.clipShape(shape).colorControl(shape).background {
             base
                 .overlay(color.opacity(strength))
-                .compositingGroup().opacity(style.courseOpacity)
+                .compositingGroup().clipShape(shape).opacity(style.courseOpacity)
         }
-        .clipShape(shape).interactionContour(shape)
+        .interactionContour(shape)
     }
 }
 
@@ -3037,6 +3070,7 @@ private struct Board: View {
         let fill:Color=today ? Color(red:0.07,green:0.34,blue:0.76) : selected ? Color.blue.opacity(0.17) : rest ? Color.secondary.opacity(0.12) : Color.clear
         let ink:Color=style.hasGridWall ? .primary:(today ? .white:selected ? .blue:.primary)
         let labelInk:Color=style.hasGridWall ? .primary:(today ? .white:Color.primary.opacity(0.74))
+        let shape=RoundedRectangle(cornerRadius:14,style:.continuous)
         return Button { app.tap(split ? "sideDay:"+String(index):day["action"]) } label: {
             VStack(spacing:1) {
                 Text(today ? "今天":day["title"])
@@ -3056,11 +3090,12 @@ private struct Board: View {
             }
             .frame(width:slot,height:head-9)
             .gridLabelContrast(style.hasGridWall)
-            .background(style.hasGridWall ? Color.clear:fill,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+            .colorControl(shape)
+            .background(style.hasGridWall ? Color.clear:fill,in:shape)
             .frame(width:cell,height:head)
             .cardContour(14)
         }
-        .accessibilityIdentifier("gk-day-"+String(index))
+        .buttonStyle(.plain).accessibilityIdentifier("gk-day-"+String(index))
         .accessibilityLabel((today ? "今天，":"")+day["title"]+"，"+day["date"]+"日 "+day["caption"])
         .accessibilityAddTraits(selected || (today && !daily && !split) ? .isSelected : [])
         .accessibilityActions {
@@ -3628,8 +3663,9 @@ private struct TermCalendar: View {
                     VStack(alignment:.leading,spacing:3) {
                         Text(data["title"]).font(.subheadline.weight(.semibold))
                         Label(data["sub"]+" · 切换学期",systemImage:"calendar").font(.caption).foregroundStyle(.secondary)
-                    }.fixedSize(horizontal:false,vertical:true)
-                }.accessibilityLabel("切换学期，"+data["title"])
+                    }.fixedSize(horizontal:false,vertical:true).multilineTextAlignment(.leading)
+                        .padding(.horizontal,10).padding(.vertical,5).frame(minHeight:44)
+                }.buttonStyle(.plain).glassCard(16).accessibilityLabel("切换学期，"+data["title"])
                 if textSize <= .xLarge { Spacer(minLength:0) }
                 if data.int("current")>0 {
                     Button { app.tap("today") } label: {
@@ -3651,7 +3687,6 @@ private struct TermCalendar: View {
         let current = week.flag("today")
         let fill = Color(red:0.09,green:0.38,blue:0.82)
         let ink = on ? Color.white : current ? accent : Color.primary
-        let bg = Color(uiColor:.secondarySystemGroupedBackground).opacity(0.85)
         let shape = RoundedRectangle(cornerRadius:17,style:.continuous)
         return Button { app.tap(week["action"]) } label: {
             VStack(alignment:.leading,spacing:6) {
@@ -3679,10 +3714,11 @@ private struct TermCalendar: View {
             .lineLimit(textSize.isAccessibilitySize ? nil:1).minimumScaleFactor(0.73)
             .padding(.horizontal,size == .regular ? 13:9).padding(.vertical,11)
             .frame(maxWidth:.infinity,minHeight:81,alignment:.leading)
-            .background(on ? fill : current ? accent.opacity(0.09):bg,in:shape)
+            .background(!on && current ? accent.opacity(0.09):Color.clear,in:shape)
             .overlay(shape.strokeBorder(!on && current ? accent:Color.clear,lineWidth:1.25))
             .interactionContour(shape)
         }
+        .buttonStyle(.plain).glassCard(17,tint:on ? fill:nil)
         .accessibilityLabel(week["title"]+"，"+week["sub"]+"，"+week["value"]+(current ? "，本周":""))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -4005,10 +4041,10 @@ private struct WallpaperRow:View {
                 if store.busy {ProgressView()}
                 if store.previewImage != nil || style.int("wall")==4 {
                     if store.previewImage != nil && style.int("wall") != 4 {
-                        Button("使用照片") {app.tap("grid:wall:4")}.frame(minHeight:44)
+                        Button("使用照片") {app.tap("grid:wall:4")}.frame(minWidth:44,minHeight:44)
                     }
                     Button("移除",role:.destructive) {confirm=true}
-                        .frame(minHeight:44).accessibilityLabel("移除本机壁纸")
+                        .frame(minWidth:44,minHeight:44).accessibilityLabel("移除本机壁纸")
                         .confirmationDialog("应用后将移除本机壁纸并恢复默认背景，确定移除？",isPresented:$confirm,titleVisibility:.visible) {
                             Button("移除壁纸",role:.destructive) {store.change(nil,app:app)}
                             Button("取消",role:.cancel) {}
@@ -4110,7 +4146,7 @@ private struct CourseColors:View {
                 palette(8).frame(minWidth:366)
                 palette(4)
             }
-        }.padding(12).surface()
+        }.padding(12).glassPanel(19)
     }
 }
 
@@ -4134,6 +4170,7 @@ private struct PaperEditor:View {
     @State private var expanded=true
     @State private var values:[String:Int]=[:]
     @State private var measured:CGFloat=176
+    @State private var actionHeight:CGFloat=44
 
     // Keep the current route alive while the cover dismisses. Changing
     // a setting or presenting Photos must never create a second editor.
@@ -4173,7 +4210,7 @@ private struct PaperEditor:View {
                 let lake=choice["action"]=="grid:wall:5"
                 Button {app.tap(choice["action"])} label:{
                     Text(choice["title"]).font(.subheadline.weight(selected ? .bold:.regular))
-                        .frame(maxWidth:.infinity,minHeight:42)
+                        .frame(maxWidth:.infinity,minHeight:44)
                         .background(Color.primary.opacity(selected ? 0.14:0),in:Capsule())
                         .interactionContour(Capsule())
                 }
@@ -4202,42 +4239,39 @@ private struct PaperEditor:View {
     }
     private var actions:some View {
         HStack {
-            Button("取消",action:cancel).frame(minHeight:44)
+            Button("取消",action:cancel).actionMaterial().frame(minHeight:44)
             Spacer()
             Button(action:toggle) {
                 Image(systemName:"chevron.down").frame(width:48,height:44).interactionContour(Capsule())
-            }.accessibilityLabel("收起调节面板")
+            }.buttonStyle(.plain).bubble().accessibilityLabel("收起调节面板")
             Spacer()
             if app.applyingPaper {
                 ProgressView().accessibilityLabel("正在应用")
             } else {
-                Button("应用",action:apply).fontWeight(.semibold).frame(minHeight:44)
+                Button("应用",action:apply).fontWeight(.semibold).actionMaterial(prominent:true).frame(minHeight:44)
                     .disabled(store.busy)
             }
-        }.font(.body).padding(.horizontal,6)
+        }.font(.body).modifier(PanelGlassGroup()).padding(.horizontal,6)
     }
     private func controls(_ rows:[Entry],style:Entry,height:CGFloat)->some View {
         let choices=rows.first(where:{$0["type"]=="strip" && $0["rowKey"] != "paper-actions"})?.items("choices") ?? []
         let sliders=rows.filter {$0["type"]=="slider"}
-        return VStack(spacing:0) {
-            actions
+        return VStack(spacing:8) {
+            actions.fixedSize(horizontal:false,vertical:true).modifier(PanelHeight(value:$actionHeight))
             ScrollView {
                 VStack(spacing:0) {
                     presets(choices,wall:style.int("wall"))
                     WallpaperRow(style:style)
                     ForEach(sliders.indices,id:\.self) { i in slider(sliders[i],style:style) }
                 }
-                .background {
-                    GeometryReader { bounds in
-                        Color.clear.onAppear {measured=bounds.size.height}
-                            .onChange(of:bounds.size.height) { measured=$0 }
-                    }
-                }
+                .modifier(PanelHeight(value:$measured))
             }
-            .frame(height:min(measured,max(70,height-80)))
+            // Keep the action bar above the scrollable controls. Only the
+            // 8 pt gap and the panel's 10 pt top and bottom insets are fixed.
+            .frame(height:min(measured,max(44,height-actionHeight-28)))
+            .padding(.horizontal,16).padding(.vertical,10)
+            .modifier(PaperGlass())
         }
-        .padding(.horizontal,16).padding(.top,3).padding(.bottom,10)
-        .modifier(PaperGlass())
     }
     var body:some View {
         let entries=rows
@@ -4617,7 +4651,7 @@ private struct FieldChoices:View {
         let searchable=options.count>10 || !query.isEmpty
         let list=ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing:0) {
+                LazyVStack(spacing:8) {
                     if indices.isEmpty {
                         Text(options.isEmpty ? "暂无可选项":"没有匹配的选项，试试其他关键词。")
                             .foregroundStyle(.secondary).padding()
@@ -4636,13 +4670,13 @@ private struct FieldChoices:View {
                                 }
                             }
                             .padding(.vertical,12).padding(.horizontal,16)
-                            .frame(maxWidth:.infinity,minHeight:50).cardContour(12)
-                        }.buttonStyle(.plain).accessibilityAddTraits(option.flag("on") ? .isSelected:[])
+                            .frame(maxWidth:.infinity,minHeight:50).cardContour(16)
+                        }.buttonStyle(.plain).glassCard(16)
+                        .accessibilityAddTraits(option.flag("on") ? .isSelected:[])
                         .id(index)
-                        if index != indices.last { Divider().padding(.leading,16) }
                     }
                 }
-                .surface(18).padding(16)
+                .padding(16)
                 .modifier(PanelHeight(value:searchable ? .constant(0):$height))
             }
             .scrollDismissesKeyboard(.interactively)
@@ -4661,6 +4695,7 @@ private struct FieldChoices:View {
         .background(Color(uiColor:.systemGroupedBackground))
         .navigationTitle(route.title.isEmpty ? "选择":route.title)
         .navigationBarTitleDisplayMode(.inline)
+        .campusBars()
         .accessibilityAction(.escape) { dismiss() }
     }
 }
@@ -4951,7 +4986,7 @@ private struct SettingSwitch: View {
         })) {
             Label(row["title"],systemImage:row.icon).font(.body.weight(.medium))
         }
-        .padding(.horizontal,14).padding(.vertical,9).surface(18)
+        .padding(.horizontal,14).padding(.vertical,9).glassPanel(18)
     }
 }
 
@@ -5038,7 +5073,7 @@ private struct Availability: View {
                 ForEach(days.indices,id:\.self) { i in
                     dayButton(days[i])
                 }
-            }
+            }.glassPanel(13)
             HStack(spacing:6) {
                 RoundedRectangle(cornerRadius:3).fill(.teal).frame(width:12,height:14)
                 Text("空闲")
@@ -5137,7 +5172,7 @@ private struct WeekImagePreview: View {
                         .clipShape(RoundedRectangle(cornerRadius:15,style:.continuous))
                         .overlay(alignment:.bottomTrailing) {
                             Image(systemName:"arrow.up.left.and.arrow.down.right").padding(11)
-                                .background(.regularMaterial,in:Circle()).padding(10)
+                                .bubble().padding(10)
                         }
                         .cardContour(15)
                 }.buttonStyle(.plain).accessibilityLabel("放大"+row["title"])
@@ -5145,6 +5180,7 @@ private struct WeekImagePreview: View {
                     NavigationStack {
                         PreviewScroll(image:image)
                             .navigationTitle(row["title"]).navigationBarTitleDisplayMode(.inline)
+                            .campusBars()
                             .toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成") { open=false } } }
                     }
                 }
@@ -5352,9 +5388,10 @@ private struct ListRows: View {
                 case "figure" where ["academic-gpa","academic-average"].contains(row["rowKey"]):
                     ReportChart(data:row)
                 case "stats" where (academic || gradePage) && !row.flag("emphasis"):
-                    CenterMetrics(entries:row.items("choices")).padding(14).surface(19)
+                    CenterMetrics(entries:row.items("choices")).padding(14).glassPanel(19)
                 case "item" where academic && row["editAction"].isEmpty && !row["action"].hasPrefix("nativeExpand:"):
-                    CenterListLine(item:row).surface(18)
+                    if row["action"].isEmpty { CenterListLine(item:row).surface(18) }
+                    else { CenterListLine(item:row).glassCard(18) }
                 case "item" where row["rowKey"]=="report-summary":
                     SemesterCard(term:row,stats:row.items("stats"))
                 case "facts" where row["rowKey"]=="report-facts":
@@ -5760,7 +5797,7 @@ private struct PreferenceGroup:View {
                     PreferenceLine(row:row)
                 }
             }
-        }.surface(18)
+        }.glassPanel(18)
     }
 }
 
@@ -6093,7 +6130,7 @@ private struct FormPanel: View {
                 if !scrollActions && !panel.actions.isEmpty {
                     ActionRow(entries:panel.actions)
                         .padding(.horizontal,16).padding(.vertical,10)
-                        .background(.bar)
+                        .sheetActionBar()
                         .modifier(PanelHeight(value:$footer))
                 }
             }
@@ -6101,6 +6138,7 @@ private struct FormPanel: View {
             .clipped()
             .navigationTitle(data["title"])
             .navigationBarTitleDisplayMode(.inline)
+            .campusBars()
             .navigationDestination(for:FieldRoute.self) { route in
                 FieldChoices(route:route,height:$choiceHeight)
             }
@@ -6184,7 +6222,7 @@ private struct CatalogueFind:View {
             .textFieldStyle(.plain).font(.subheadline).focused($editing)
             .submitLabel(.search).onSubmit { lookup() }.accessibilityLabel(field["title"])
             .onChange(of:field["value"]) { newText in if !editing { text=newText } }
-            .padding(.horizontal,12).frame(minHeight:46).surface(16)
+            .padding(.horizontal,12).frame(minHeight:46).glassPanel(16)
             if !field["action"].isEmpty {
                 Button { lookup() } label: {
                     Label(field["actionLabel"],systemImage:"magnifyingglass")
@@ -6261,8 +6299,10 @@ private struct FormInput: View {
                     text = String(value.prefix(max(1,data.int("limit"))))
                     app.input(data,text)
                 })
-                HStack(alignment:.firstTextBaseline) {
-                    if kind=="search" { Image(systemName:"magnifyingglass").foregroundStyle(.secondary) }
+                let search=kind=="search"
+                let clearable=search && !text.isEmpty
+                HStack(alignment:search ? .center:.firstTextBaseline) {
+                    if search { Image(systemName:"magnifyingglass").foregroundStyle(.secondary) }
                     TextField(data["sub"].isEmpty ? name:data["sub"],text:binding,
                               axis:kind=="textarea" ? .vertical:.horizontal)
                         .font(data["name"]=="name" ? .headline:.body)
@@ -6278,12 +6318,16 @@ private struct FormInput: View {
                         }
                         .keyboardType(kind=="number" ? .decimalPad:.default)
                         .onChange(of:data["value"]) { v in if !focused && text != v { text = v } }
-                    if kind=="search" && !text.isEmpty {
+                    if clearable {
                         Button { binding.wrappedValue = "" } label: {
                             Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary)
-                        }
+                                .frame(minWidth:44,minHeight:44).interactionContour(Circle())
+                        }.buttonStyle(.plain).accessibilityLabel("清除搜索")
                     }
-                }.padding(14).surface(15)
+                }
+                .frame(minHeight:search ? 44:nil)
+                .padding(.leading,14).padding(.trailing,clearable ? 3:14)
+                .padding(.vertical,search ? 2:14).glassPanel(15)
             }
         }.padding(.vertical,3)
     }

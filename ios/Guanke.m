@@ -81,8 +81,15 @@ static BOOL localPage(NSURL *u){return u.isFileURL&&[[u URLByResolvingSymlinksIn
 
 static UIButton *button(id target,SEL action,NSString *title){
     UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];
-    [b setTitle:title forState:UIControlStateNormal];
-    b.titleLabel.font=[UIFont systemFontOfSize:15];
+    UIButtonConfiguration *configuration=nil;
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+    if (@available(iOS 26.0, *)) {
+        configuration=[UIButtonConfiguration glassButtonConfiguration];
+    }
+#endif
+    if (!configuration) configuration=[UIButtonConfiguration tintedButtonConfiguration];
+    configuration.title=title;
+    b.configuration=configuration;
     [b addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
     return b;
 }
