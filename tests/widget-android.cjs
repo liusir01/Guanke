@@ -25,7 +25,9 @@ test('安卓桌面 · 仅用户点击精简重试时再次发出系统确认请�
 test('安卓桌面 · 同层引导不争抢启动器焦点，支持大字、滚动与取消',()=>{
  const prompt=guide.slice(guide.indexOf('fun CampusPrompt'))
  assert.match(prompt,/MochiGlassSurface[\s\S]*?verticalScroll\(rememberScrollState\(\)\)/)
- assert.match(prompt,/小米桌面添加指引[\s\S]*?Row\(horizontalArrangement[\s\S]*?"回到桌面"[^\n]+weight\(1f\)[^\n]+widgetHome[\s\S]*?"精简重试"[^\n]+weight\(1f\)[^\n]+retryWidget/)
+ assert.match(prompt,/小米桌面添加指引[\s\S]*?Row\(Modifier\.fillMaxWidth\(\), horizontalArrangement = Arrangement\.spacedBy\(9\.dp, Alignment\.CenterHorizontally\)\) \{\s+val homeWidth = if \(offerRetry\) Modifier\.weight\(1f\) else Modifier\.widthIn\(min = 136\.dp\)/)
+ assert.match(prompt,/"回到桌面"[^\n]+homeWidth[^\n]+primary = !offerRetry[^\n]+widgetHome[\s\S]*?if \(offerRetry\) IwAction\(ui, "精简重试"[^\n]+weight\(1f\)[^\n]+retryWidget/)
+ assert.equal((prompt.match(/ui\.retryWidget\(\)/g)||[]).length,1)
  assert.match(prompt,/安卓小部件/)
  assert.match(guide,/liveRegion = LiveRegionMode.Polite/)
  assert.doesNotMatch(ui+guide,/WindowGlass|AlertDialog|XiaomiWidgetGuide.create|dialog.show\(/)

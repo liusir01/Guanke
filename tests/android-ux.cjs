@@ -176,13 +176,14 @@ test('安卓校历周次、教务同步双按钮和关于入口保留原动作�
  const actionGroups=[['aboutSite','aboutGitHub','aboutGitee','aboutFeedback']]
  const sync=read('web/sync-ui.js')
  const panel=sync.slice(sync.indexOf('function panel(){'),sync.indexOf('function redraw(){'))
- for(const [current,linked,action,title] of [
+ for(const [current,linked,action,title,expired=false] of [
   [null,false,'syncNow','登录并同步'],[null,true,'syncNow','立即同步'],
+  [null,true,'syncNow','登录并同步',true],
   [{phase:'schedule'},true,'syncStop','取消同步'],[{phase:'changes'},true,'syncStop','停止核对']
  ]){
   let group
   vm.runInNewContext(panel+'\npanel()',{
-   current,db:{},t:{id:'fixture'},E:String,brief:()=>'',entry:()=>null,active:()=>linked,show:()=>{},
+   current,db:{},t:{id:'fixture'},E:String,brief:()=>'',entry:()=>null,active:()=>linked,loginExpired:()=>expired,show:()=>{},
    actionGrid:(key,entries)=>{assert.equal(key,'sync-actions');group=Array.from(entries,([id,,name])=>[id,name]);return ''}
   })
   assert.deepEqual(group,[[action,title],['syncOfficial','校方调停课']])

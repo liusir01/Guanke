@@ -90,9 +90,9 @@ async function run(engine){
   const wait=async(f,ms=43000)=>p.waitForFunction(f,null,{timeout:ms})
   const press=async key=>p.locator('[data-a="'+key+'"]:visible').first().click()
   await p.goto(open)
-  // Windows WebKit can suspend animation frames when another test page is
-  // foregrounded. The bridge is installed during script loading, independent of RAF.
-  await p.waitForFunction(()=>typeof window.gkSyncReport==='function',null,{polling:50,timeout:5000})
+  // Both scripts are deferred. By the load event the bridge and first render
+  // must already be ready, even when background-page timers are suspended.
+  assert.deepEqual(await p.evaluate(()=>[window.gkReady,typeof window.gkSyncReport]),[true,'function'])
   await F.enterDomTable(p)
   await snap(p,'welcome-'+engine)
   assert.ok(await p.locator('.firstSync').isVisible())

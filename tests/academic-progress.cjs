@@ -65,7 +65,12 @@ async function run(engine){
   }
   const before=await rows(),cards=before.filter(r=>r.credit)
   assert.equal(cards.length,30)
-  assert.ok(before.indexOf(cards[0])<before.findIndex(r=>r.type==='strip'&&!r.rowKey.includes('credit-filter')))
+  // The results have one filter strip, one refresh action, and no duplicate footer.
+  assert.deepEqual(before.filter(r=>r.type==='strip').map(r=>r.rowKey),['credit-filter'])
+  assert.deepEqual(before.filter(r=>r.action==='studyRefresh').map(r=>r.type),['inline'])
+  assert.equal(before.flatMap(r=>[r,...(r.choices||[])]).filter(r=>r.action==='studySource').length,0)
+  assert.equal(before.filter(r=>r.action==='studyMore').length,1)
+  assert.ok(before.indexOf(cards.at(-1))<before.findIndex(r=>r.action==='studyMore'))
   assert.deepEqual(cards[0].choices.map(c=>[c.title,c.signal]),[['已修',1],['修读中',0],['未修',2]])
   const query=before.find(r=>r.input==='search')
   const expand=cards[2].action
