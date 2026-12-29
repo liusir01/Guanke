@@ -16,3 +16,7 @@ build/
 **/xcuserdata/
 DerivedData/
 node_modules/
+.gradle/
+.kotlin/
+local.properties
+!docs/latest.json

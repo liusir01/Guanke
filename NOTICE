@@ -1,7 +1,17 @@
-Guanke / 莞课
+i莞大 / Guanke
 Copyright 2026 Guanke contributors
 
 This distribution includes the following third-party components.
+
+Mochi Compose and Mochi iOS 0.8.5
+Copyright 2026 mochi-compose contributors
+https://github.com/feice11/mochi-compose
+Apache License 2.0. Used for Android controls, navigation and motion.
+
+Jetpack Compose / AndroidX
+Copyright The Android Open Source Project
+https://developer.android.com/jetpack/compose
+Apache License 2.0.
 
 Kyant Backdrop 2.0.x, AGSL refraction, highlights and motion
 Copyright 2025 Kyant

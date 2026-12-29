@@ -1,10 +1,12 @@
-# 莞课 Guanke
+# i莞大
 
-莞课是面向东莞理工学院学生的非官方教务助手，支持 Android、iPhone 和 iPad。首页显示下一节课和今天的安排，课表支持离线查看和单次调整。你可以在教务里查成绩、试算绩点、对照培养方案，在「我的」回顾整个学期。
+**i莞大** 是面向东莞理工学院学生的非官方教务助手，支持 Android、iPhone 和 iPad。首页显示下一节课和今天的安排，课表支持离线查看和单次调整。你可以在教务里查成绩、试算绩点、对照培养方案，在「我的」回顾整个学期。
+
+> 东莞理工何日改大？校名等官宣，课表先改名了。
 
 [**官网与安装指南**](https://spark-official701.github.io/Guanke/) · [**GitHub 下载**](https://github.com/spark-official701/Guanke/releases/latest) · [**Gitee 下载**](https://gitee.com/Liu1Jiahua2/guanke-updates-test/releases) · [安装与登录](#安装与登录) · [使用指南](#使用指南) · [开源许可](#开源许可) · [更新日志](#更新日志) · [反馈问题](https://github.com/spark-official701/Guanke/issues)
 
-![莞课的 iPhone 和 Android 首页，截图采用示例数据](docs/previews/cover.jpg)
+![i莞大的 iPhone 和 Android 首页，截图采用示例数据](docs/previews/cover.jpg)
 
 ## 安装与登录
 
@@ -13,7 +15,7 @@
 | Android | `Guanke-版本号-android.apk` | Android 8.0 及以上。保持系统 WebView 更新，同签名可覆盖安装 |
 | iPhone 和 iPad | `Guanke-版本号-ios-unsigned.ipa` | iOS 或 iPadOS 16 及以上。通用 ARM64 包，需自行签名后安装 |
 
-已安装 3.2.5 安卓试用版的用户可直接下载正式版（构建 29）覆盖安装。
+从「莞课」升级，直接覆盖安装即可。项目地址、应用标识、备份格式和安装包文件名前缀沿用 `Guanke`。
 
 1. 从[官网](https://spark-official701.github.io/Guanke/#install)、[GitHub Releases](https://github.com/spark-official701/Guanke/releases/latest) 或 [Gitee 发行版](https://gitee.com/Liu1Jiahua2/guanke-updates-test/releases) 下载对应的 APK 或 IPA。使用 iPhone 或 iPad 时，请保留 `.ipa` 后缀，用自己的有效证书和匹配的描述文件签名。升级时保持应用标识和签名身份一致。
 2. 首次打开时，点首页「登录教务」，在学校统一认证页完成登录。认证域名为 `auth.dgut.edu.cn`，教务系统域名为 `jwx.dgut.edu.cn`。
@@ -37,7 +39,7 @@
 | 已修学分 | 学业进度和毕业要求 |
 | 当前绩点 | 课程成绩及计算明细 |
 
-首次进入首页会先显示本机课表。当前学期已连接教务系统时，莞课在页面空闲时读取考试、学业进度和成绩。已修学分按已出分且通过的课程统计，毕业要求来自对应的培养方案。查询还没完成或没有可用记录时，缺失项以「—」显示。
+首次进入首页会先显示本机课表。当前学期已连接教务系统时，i莞大在页面空闲时读取考试、学业进度和成绩。已修学分按已出分且通过的课程统计，毕业要求来自对应的培养方案。查询还没完成或没有可用记录时，缺失项以「—」显示。
 
 ### 课表与安排
 
@@ -45,9 +47,9 @@
 
 - **添加与编辑**　点首页「添加安排」，或在课表中长按空白节次预填时间。首页「全部安排」保留课程、考试、作业和活动四类筛选，点记录旁的编辑图标即可修改或删除。
 - **排版与内容**　从「课表样式」预览当前课程。可调行高、横纵间距、内边距和文字位置，分开设置课名和副文字号，选用全名或简称，按需要显示教师、教室、上课或起止时间。
-- **配色与壁纸**　[查看安卓滑动实录](https://spark-official701.github.io/Guanke/previews/scroll.mp4)　可分别调整八个色位，切换圆角、分隔线和已结束课程的显示。点「课表样式 → 壁纸」直接进入全屏编辑，选择内置的「湖畔」、渐变或本机照片。拖动滑杆即可预览遮罩和课程卡片的透明度。收起调节面板可查看整周，点「应用」保存。点「恢复默认」可重置样式，删除照片请在「壁纸」里点「移除」并应用。
+- **配色与壁纸**　[查看旧版安卓滑动实录](https://spark-official701.github.io/Guanke/previews/scroll.mp4)　可分别调整八个色位，切换圆角、分隔线和已结束课程的显示。点「课表样式 → 壁纸」直接进入全屏编辑，选择内置的「湖畔」、渐变或本机照片。拖动滑杆即可预览遮罩和课程卡片的透明度。收起调节面板可查看整周，点「应用」保存。点「恢复默认」可重置样式，删除照片请在「壁纸」里点「移除」并应用。
 
-![iPad 横屏周课表和选中日期的课程、空闲节次及课量分布](docs/previews/tablet.jpg)
+![iPad 横屏首页、学业概览和当天课程时间轴](docs/previews/tablet.jpg)
 
 - **补课**　同步时读取调停课记录与课表备注。查看本学期教学日历时，应用也会识别明确的整日调课安排。补课显示在实际上课日，单独的调休上班标记不会改动课程。仅在班级群通知的临时变动，需要在课程详情中手动调整。
 - **查空闲**　按周查看课程和日程的占用情况。选择连续空闲时段，可直接查询教室或添加日程。
@@ -60,8 +62,9 @@
 
 ![安卓桌面小组件的浅色与深色外观](docs/previews/widgets.jpg)
 
-- **Android**　在「我的 → 桌面小组件」点「添加到桌面」，按系统提示确认。桌面不支持此入口时，长按空白处，在小组件列表查找「莞课 · 下一项」。课表或提醒变化时，组件会随之刷新。打开组件右上角的刷新按钮也可手动更新。系统省电策略可能延迟课次交替时的刷新。
-- **iPhone 与 iPad**　打开一次应用，在「我的 → 桌面小组件」查看共享状态。长按主屏幕空白处，选择「编辑 → 添加小组件」，搜索「莞课」，选好尺寸后添加。
+- **Android**　在「我的 → 桌面小组件」点「添加到桌面」，按系统提示确认。桌面不支持此入口时，长按空白处，在小组件列表查找「i莞大 · 下一项」。课表或提醒变化时，组件会随之刷新。轻点组件右上角的刷新按钮也可手动更新。系统省电策略可能延迟课次交替时的刷新。
+- **小米、Redmi 和 POCO**　如果点添加后没有弹窗，双指捏合桌面，点「小部件 → 搜索 → 安卓小部件」，找到「i莞大 · 下一项」并拖到桌面。请预留 4 × 2 空位。[小米桌面操作说明](https://dev.mi.com/xiaomihyperos/documentation/detail?pId=1664)
+- **iPhone 与 iPad**　打开一次应用，在「我的 → 桌面小组件」查看共享状态。长按主屏幕空白处，选择「编辑 → 添加小组件」，搜索「i莞大」，选好尺寸后添加。
 - **苹果签名**　保留并分别签名主应用和小组件扩展，二者的描述文件需允许同一个 App Group。项目默认使用 `group.app.guanke.campus`。若更换应用标识，请相应调整共享组。没有共享权限时，组件显示学校常规作息，个人课表仍可在应用内查看。
 
 ### 教务与学业规划
@@ -85,7 +88,7 @@
 - **平均学分绩点**　各门课的学分乘以教务公布的绩点，合计后除以计入的总学分。有学分且纳入绩点计算的课程会保留有效零绩点。「优」「良」等等级成绩有对应绩点时参与计算。加权均分与算术均分只使用可用的百分制成绩。已撤销、未发布和仍在修读的占位记录不参与统计。
 - **学期与类别**　按开课学期和教务标明的课程类别分别统计。专业选修、公共选修、限选和任选等沿用学校提供的分类。多次修读的课程请核对有效记录。试算仅供参考，正式结果以学校成绩单为准。
 
-「学业对比」按院系、年级、专业逐级选择培养方案。「找教室」可按周次、星期和节次查询，有对应信息时可再按校区、楼栋或类型筛选。「我的 → 校园网站」汇集一网通办、图书馆、教务办事和校历等入口。
+「学业对比」按院系、年级、专业逐级选择培养方案。上一级变更后，等新列表出现再选择下一项。「找教室」可按周次、星期和节次查询，有对应信息时可再按校区、楼栋或类型筛选。「我的 → 校园网站」汇集一网通办、图书馆、教务办事和校历等入口。
 
 在课程详情或「教务 → 教学大纲」检索学院公开资料，按学期、专业和班级核对适用范围。可在应用内预览 PDF 和 Word 文档，滑动翻阅 PDF。部分附件需前往学院网站查看。[公开资料索引](web/outline-data.js)仅收录检索信息和来源。
 
@@ -97,7 +100,7 @@
 
 从首页的设置图标或「我的 → 全局设置」进入同一页。可以选择跟随系统、浅色或深色，指定启动页，设置首页通知和动效。首次使用时先显示登录引导。Android 的「底栏沉浸」覆盖四个主页面和壁纸预览，按需开启。从屏幕边缘滑入可临时唤出系统栏，进入学校认证时自动恢复。
 
-点「检查更新」查看可用版本。最近三个版本的更新日志、使用帮助、反馈、隐私政策和开源项目都在「关于莞课」。
+点「检查更新」查看可用版本。最近三个版本的更新日志、使用帮助、反馈、隐私政策和开源项目都在「关于i莞大」。
 
 「学期报告」按本机课表和已保存的调课记录生成。切换到有数据的历史学期，可以查看每周课量、早八、时段分布和不同学期的课次对比。已过去的课次只按计划结束时间计算，不能代表实际出勤。分享匿名长图时会隐藏个人资料、课程名称和上课地点。
 
@@ -110,41 +113,42 @@
 - 课表壁纸仅在本机处理。应用保存一份缩小后的图片，分享课表、桌面小组件和课表备份均不含这张照片。
 - 图片、日历和备份均为明文文件。分享或反馈前请移除个人信息，不要提交账号、凭据、成绩、证书或私钥。仓库截图使用演示数据。
 - 小组件使用本机保存的日期、时间、课程或日程名称与地点。添加前请确认这些内容适合在桌面显示。
-- 应用每次冷启动自动检查一次新版本，优先访问 Gitee，连接失败时尝试 GitHub 和官网。发现新版会显示更新日志，也可在「我的 → 检查更新」手动检查。点下载后，莞课会在应用内下载并校验安装包。Android 还会核对包名和签名，校验通过后打开系统安装确认页。iPhone 和 iPad 通过分享菜单保存或打开未签名 IPA，需自行签名后安装。
+- 应用每次冷启动自动检查一次新版本，优先访问 Gitee，连接失败时尝试 GitHub 和官网。发现新版会显示更新日志，也可在「我的 → 检查更新」手动检查。点下载后，i莞大会在应用内下载并校验安装包。Android 还会核对包名和签名，校验通过后打开系统安装确认页。iPhone 和 iPad 通过分享菜单保存或打开未签名 IPA，需自行签名后安装。
 
 ## 构建与测试
 
-[Android](android/app/src/main) 使用原生视图，[iOS](ios) 使用 SwiftUI 和 UIKit。[共享模块](web)负责课表规则、查询模型和导出，[学校页面适配](bridge)负责只读数据提取。学校登录窗口与本地数据处理环境相互隔离。
+[Android](android/app/src/main) 使用 Kotlin、Jetpack Compose、Mochi Compose 和 Android 原生视图，[iOS](ios) 使用 SwiftUI 和 UIKit。[共享模块](web)负责课表规则、查询模型和导出，[学校页面适配](bridge)负责只读数据提取。学校登录窗口与本地数据处理环境相互隔离。
 
-**Android**　使用 PowerShell 7、JDK 17、Android SDK Platform 36 和 Build Tools 36，设置 `JAVA_HOME` 与 `ANDROID_SDK_ROOT`，在项目根目录运行 `./build-android.ps1`。本地构建使用独立签名。
+**Android**　使用 PowerShell 7、JDK 17、Android SDK Platform 36、Build Tools 36.0.0 和 Gradle 8.14.3，设置 `JAVA_HOME` 与 `ANDROID_SDK_ROOT`，将 `gradle.bat` 加入 PATH 或用 `-Gradle` 指定路径。在项目根目录执行 `./build-android.ps1` 构建正式包，添加 `-Development` 构建调试包。首次运行会在本机生成独立签名，请妥善保管 `signing-local`，不要提交到仓库。
 
 **iPhone 和 iPad**　在 Mac 上用 Xcode 26 或更高版本打开 [Guanke.xcodeproj](ios/Guanke.xcodeproj)。`bash ios/smoke.sh` 构建未签名通用 IPA。需要同时在模拟器上验证时，运行 `bash ios/smoke.sh --verify`。可使用 `python3 -B tests/check_ipa.py 文件路径.ipa` 检查未签名包结构。仓库提供[手动构建工作流](.github/workflows/apple.yml)。模拟器随所选 Mac 使用 arm64 或 x86_64，供安装的 IPA 始终使用 ARM64。
 
 **测试**　需要 Node.js 22 或更新版本、JDK 17 和 Playwright Core 对应的 Chromium、WebKit。用例使用模拟页面与虚构记录，不需要学校账号。
 
 ```sh
-node --test --test-concurrency=1 tests/academic-bridge.cjs tests/academic-layout.cjs tests/academic-progress.cjs tests/academic-ui.cjs tests/academics.cjs tests/academics-ui.cjs tests/android-ux.cjs tests/apple-ux.cjs tests/arrangement.cjs tests/bridge-observation.cjs tests/browser.cjs tests/centers.cjs tests/dashboard.cjs tests/dashboard-cache.cjs tests/dashboard-ui.cjs tests/embedded.cjs tests/glass-android.cjs tests/grade-analysis.cjs tests/grade-android.cjs tests/grade-layout.cjs tests/identity.cjs tests/native.cjs tests/native-queries.cjs tests/native-read-channel.cjs tests/notice-parser.cjs tests/notices.cjs tests/outline.cjs tests/planner.cjs tests/profile.cjs tests/profile-layout.cjs tests/queries.cjs tests/query-filters.cjs tests/query-latency.cjs tests/query-pages.cjs tests/reader.cjs tests/semester.cjs tests/site-previews.cjs tests/sports.cjs tests/study.cjs tests/study-speed.cjs tests/sync.cjs tests/sync-live.cjs tests/timetable-android.cjs tests/updates.cjs tests/verify.cjs tests/widget-timeline.cjs
+node --test --test-concurrency=1 "tests/*.cjs"
 ```
 
 ## 数据来源与致谢
 
 - [2025–2026 学年校历](https://yjs.dgut.edu.cn/info/1027/12296.htm) · [2026–2027 学年校历](https://yjs.dgut.edu.cn/info/1027/22486.htm) · [作息时间](https://jwdy.dgut.edu.cn/zxsj/) · [教学大纲通知](https://jwb.dgut.edu.cn/info/1101/30541.htm) · [学籍管理规定](https://jwb.dgut.edu.cn/info/1211/33201.htm) · [节假日数据](https://github.com/NateScarlet/holiday-cn)。节假日标记供参考，具体上课安排请以校方通知为准。
-- Android 的圆角、控件层级与按压动效参考 [Mochi Compose 设计说明](https://github.com/feice11/mochi-compose/blob/main/README.zh-CN.md)，使用原生 View 实现。
+- Android 使用 [Mochi Compose](https://github.com/feice11/mochi-compose/blob/main/README.zh-CN.md) 渲染导航、选择面板、开关、分段控件和操作按钮。课表网格、学业图表和桌面组件继续使用专用原生视图。
 - Android 玻璃交互参考[教务助手](https://github.com/znjhahaha/zhengfang-apk)，在 Android 原生视图中移植了 [Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.0/backdrop) 的折射、高光和弹簧动效（[Apache 2.0](android/Kyant-LICENSE.txt)）。
 - 图标采用 [Lucide](web/Lucide-LICENSE.txt)，表格解析使用 [SheetJS CE](web/SheetJS-LICENSE.txt)。
 - 首页的公开信息来自[学校公告](https://www.dgut.edu.cn/index/tzgg.htm)和[教务部通知](https://jwb.dgut.edu.cn/tzgg/jwtz.htm)。标题与日期保存在本机，正文摘录按需加载。
 
 ## 开源许可
 
-莞课的原创代码采用 [Apache License 2.0](LICENSE)，版权及第三方组件说明见 [NOTICE](NOTICE)。允许按许可使用、修改及商业分发。再分发时请附上许可证，保留适用的版权与署名声明，并在修改过的文件中标明改动。
+i莞大的原创代码采用 [Apache License 2.0](LICENSE)，版权及第三方组件说明见 [NOTICE](NOTICE)。允许按许可使用、修改及商业分发。再分发时请附上许可证，保留适用的版权与署名声明，并在修改过的文件中标明改动。
 
 | 组件 | 用途 | 许可与说明 |
 | --- | --- | --- |
+| [Mochi Compose 与 Mochi iOS](https://github.com/feice11/mochi-compose) | Android 界面组件和交互 | [Apache-2.0](NOTICE) |
 | [Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.2/backdrop) | 安卓玻璃折射与高光，适配原生 View | [Apache-2.0](android/Kyant-LICENSE.txt) |
 | [SheetJS CE](https://sheetjs.com/) | 本地表格解析 | [Apache-2.0](web/SheetJS-LICENSE.txt) |
 | [Lucide](https://lucide.dev/) 和部分源自 Feather 的图标 | 页面图标 | [ISC 与 MIT](web/Lucide-LICENSE.txt) |
 
-学校名称、标志、公告、教学大纲及第三方资料的权利归相应权利人所有。莞课是独立开发的非官方项目。开源许可不授予学校系统访问权限，也不涵盖用户个人数据。
+学校名称、标志、公告、教学大纲及第三方资料的权利归相应权利人所有。i莞大是独立开发的非官方项目。开源许可不授予学校系统访问权限，也不涵盖用户个人数据。
 
 ### 参与开发
 
@@ -152,7 +156,16 @@ node --test --test-concurrency=1 tests/academic-bridge.cjs tests/academic-layout
 
 ## 更新日志
 
-### 3.2.5
+### 3.2.6
+
+- 莞课更名为 i莞大，保留原有课表和设置。
+- 学期和查询选项按内容展开，长列表支持搜索。
+- 修复学业对比里院系、年级和专业有时无法选择的问题。
+- 安卓更新底栏、开关和筛选控件，改进桌面组件添加和刷新，新增小米桌面添加指引。
+- 优化调课记录、成绩统计和备份恢复。
+
+<details>
+<summary>3.2.5</summary>
 
 - 新增整屏壁纸预览和课程配色，点周次即可选周。
 - 优化安卓底栏实时模糊、平板布局和面板高度，返回时保留上一级页面。
@@ -160,20 +173,13 @@ node --test --test-concurrency=1 tests/academic-bridge.cjs tests/academic-layout
 - 成绩支持预加载和分类色标，新增绩点试算、学期趋势及学分缺口分析。
 - 改进桌面小组件和应用更新。
 
+</details>
+
 <details>
 <summary>3.2.4</summary>
 
 - 首页整合日程、课程倒计时、近期考试和校园通知。
 - 新增桌面小组件、课表分享预览和教学大纲 PDF 滑动阅读。
 - 优化成绩分析，支持在应用内查看新版内容。
-
-</details>
-
-<details>
-<summary>3.2.3</summary>
-
-- 课表先显示，调停课在后台核对。
-- 统一课程、考试与日程的添加入口，支持按学期查看校历。
-- 改进成绩分项、学业对比与空闲教室查询。
 
 </details>
