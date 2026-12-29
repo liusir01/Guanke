@@ -29,7 +29,7 @@ final class OutlinePdf extends OutlineSheet {
         action(bar,"external-link","用其他应用打开文件",v->original.run());
         image=new Zoom();fill(image);
         footer=row();footer.setPadding(dp(10),dp(7),dp(10),dp(7));
-        footer.setBackground(new GlassMaterial.Shell(host.windowUI(),20,true));
+        footer.setBackground(WindowGlass.bar(footer,dark));
         progress=line("正在读取",14,secondary,true);progress.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
         progress.setPadding(dp(10),0,0,0);
         progress.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);

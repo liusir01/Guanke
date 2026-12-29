@@ -103,7 +103,8 @@ final class NativeUI extends FrameLayout {
         addView(fade,new FrameLayout.LayoutParams(-1,0,Gravity.BOTTOM));
         postDelayed(()->{if(last==null&&!destroyed){
             TextView retry=label("重新载入本机课表",16,blue,true,Gravity.CENTER);
-            retry.setOnClickListener(v->host.reloadLocal());loading.addView(retry,lp(-1,dp(50)));
+            retry.setOnClickListener(v->host.reloadLocal());retry.setBackground(GlassMaterial.Shell.action(this,24,false));
+            pad(retry,16,6);touchFeedback(retry);loading.addView(retry,lp(-2,dp(50)));
         }},10000);
     }
     void colors(boolean night){
@@ -468,6 +469,7 @@ final class NativeUI extends FrameLayout {
     }
     void touchFeedback(View v){
         v.setFocusable(true);
+        GlassMaterial.Shell.response(this,v);
         v.setOnTouchListener((view,e)->{
             int type=e.getActionMasked();
             if(!motion())return false;
@@ -475,6 +477,8 @@ final class NativeUI extends FrameLayout {
             if(!down&&!tracking&&type!=MotionEvent.ACTION_UP&&type!=MotionEvent.ACTION_CANCEL)return false;
             float w=view.getWidth(),h=view.getHeight();
             boolean lens=view.getBackground() instanceof GlassMaterial.Shell&&h>0&&h<=dp(55)&&w>0&&w<=dp(164);
+            if((down||tracking)&&view.getForeground() instanceof GlassMaterial.Shell)
+                view.getForeground().setHotspot(e.getX(),e.getY());
             if(lens){
                 // Keep the label and the refracting button on the same layer.
                 float tx=0,ty=0,sx=1,sy=1;
@@ -674,8 +678,8 @@ final class NativeUI extends FrameLayout {
             return centered;
         }
         boolean narrow=safeWidth()<dp(365);
-        int titleInset=inset+(center?Math.max(0,(Math.min(safeWidth(),dp(1510))-limit)/2):0);
-        LinearLayout top=row();top.setPadding(titleInset,dp(high?13:5),titleInset,dp(high?13:3));
+        int titleInset=(high?inset:dp(23))+(high&&center?Math.max(0,(Math.min(safeWidth(),dp(1510))-limit)/2):0);
+        LinearLayout top=row();top.setPadding(titleInset,dp(high?13:5),titleInset,dp(high?13:5));
         String title=model.optString("title");
         View lead;
         if(wk!=null){
@@ -726,7 +730,9 @@ final class NativeUI extends FrameLayout {
             String glyph=action.equals("allServices")?"search":model.optString("glyph","settings-2");
             Glyph.prefix(b,glyph,dp(17),dp(6));top.addView(b);
         }
-        outer.addView(top,lp(-1,-2));
+        if(high&&top.getChildCount()>2)CampusActions.trailing(this,top,top.getChildCount()-2);
+        boolean glassBar=!high;
+        if(!glassBar)outer.addView(top,lp(-1,-2));
         mainScroll=new ScrollView(host);mainScroll.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);mainScroll.setVerticalScrollBarEnabled(false);
         mainScroll.setClipToPadding(false);
         LinearLayout page=column();int gutter=wk!=null?dp(getWidth()>dp(680)?18:8):inset;
@@ -739,8 +745,8 @@ final class NativeUI extends FrameLayout {
                 copy.addView(bounded("下方是示例 · 使用学校统一认证",12,muted,false,2),lp(-1,-2));
                 intro.addView(copy,flex(-2));
                 TextView login=label("登录教务",14,blue,true,Gravity.CENTER);
-                pad(login,9,0);Glyph.prefix(login,"lock-keyhole",dp(15),dp(5));tap(login,"syncMain");
-                login.setBackground(round(mix(card,blue,dark?.17f:.09f),22,0));
+                pad(login,9,0);Glyph.prefix(login,"lock-keyhole",dp(15),dp(5));
+                login.setBackground(GlassMaterial.Shell.action(this,22,false));tap(login,"syncMain");
                 intro.addView(login,lp(-2,dp(44)));
                 intro.addView(roundControl("x","dismissWelcome","先看示例",17),lp(dp(44),dp(44)));
                 place(page,intro,3);
@@ -750,6 +756,7 @@ final class NativeUI extends FrameLayout {
                 String summary=wk.optBoolean("busy")?"正在同步":demo?"示例课表":"查看同步状态";
                 intro.addView(bounded(summary,13,muted,false,1),flex(-2));
                 TextView act=label(demo?"登录教务":"查看",13,blue,true,Gravity.CENTER);pad(act,10,0);
+                act.setBackground(GlassMaterial.Shell.action(this,19,false));
                 Glyph.prefix(act,demo?"lock-keyhole":"refresh-cw",dp(15),dp(6));tap(act,demo?"syncMain":"syncPanel");intro.addView(act,lp(-2,dp(38)));
                 place(page,intro,1);
             }
@@ -757,7 +764,7 @@ final class NativeUI extends FrameLayout {
             if(!cur.optString("change").isEmpty()){
                 int signal=statusInk(cur,front(2));
                 TextView b=bounded("  "+cur.optString("change")+"   ›",13,signal,true,1);pad(b,8,8);
-                b.setBackground(round(mix(card,signal,dark?.10f:.075f),17,0));Glyph.prefix(b,"shuffle",dp(16),dp(6));tap(b,"changes");place(page,b,5);
+                b.setBackground(GlassMaterial.Shell.action(this,17,false));Glyph.prefix(b,"shuffle",dp(16),dp(6));tap(b,"changes");place(page,b,5);
             }
             weekPager=new WeekPager(this,wk);place(page,weekPager,4);
         }
@@ -772,7 +779,7 @@ final class NativeUI extends FrameLayout {
             page.addView(notes,lp(-1,-2));
             ScrollView timeline=mainScroll;
             Runnable reveal=()->{
-                int clearance=timeline.getHeight()-bottomSafe-(notes.getTop()-timeline.getScrollY());
+                int clearance=timeline.getHeight()-timeline.getPaddingTop()-bottomSafe-(notes.getTop()-timeline.getScrollY());
                 float opacity=notesOpacity(clearance,timeline.getScrollY(),density);
                 notes.setAlpha(opacity);
                 int visibility=opacity==0?INVISIBLE:VISIBLE;
@@ -796,8 +803,11 @@ final class NativeUI extends FrameLayout {
                 lp(Math.min(dp(380),Math.max(dp(296),Math.round(.26f*safeWidth()))),-1));
             outer.addView(workspace,fill);
         }else if(wk==null&&safeWidth()>limit){
-            FrameLayout centered=new FrameLayout(host);centered.addView(mainScroll,new FrameLayout.LayoutParams(limit,-1,Gravity.TOP|Gravity.CENTER_HORIZONTAL));outer.addView(centered,fill);
-        }else outer.addView(mainScroll,fill);
+            FrameLayout centered=new FrameLayout(host);
+            View centerPage=glassBar?new CampusNavigation(this,top,mainScroll,false,false):mainScroll;
+            centered.addView(centerPage,new FrameLayout.LayoutParams(limit,-1,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+            outer.addView(centered,fill);
+        }else outer.addView(glassBar?new CampusNavigation(this,top,mainScroll,false,wk!=null):mainScroll,fill);
         return outer;
     }
     void addSpace(LinearLayout parent,View child,int space){
@@ -903,8 +913,11 @@ final class NativeUI extends FrameLayout {
         place.setTextIsSelectable(true);LinearLayout.LayoutParams p=flex(-2);p.leftMargin=dp(5);where.addView(place,p);
         return box;
     }
-    View facts(JSONObject entry){
-        LinearLayout box=column();surface(box,21);pad(box,16,3);
+    View facts(JSONObject entry){return facts(entry,null);}
+    View facts(JSONObject entry,JSONArray edits){
+        LinearLayout box=column();
+        if(edits==null){surface(box,21);pad(box,16,3);}
+        else{box.setBackground(new GlassMaterial.Shell(this,21,false));pad(box,5,3);}
         JSONArray entries=entry.optJSONArray("choices");
         if(entries==null)return box;
         for(int i=0;i<entries.length();i++){
@@ -913,9 +926,21 @@ final class NativeUI extends FrameLayout {
             LinearLayout line=row();line.setGravity(Gravity.TOP);pad(line,0,14);
             TextView key=label(r.optString("title"),14,muted,false,Gravity.START);
             TextView value=label(r.optString("value"),15,ink,false,Gravity.START);
-            value.setLineSpacing(dp(3),1f);value.setTextIsSelectable(true);
+            value.setLineSpacing(dp(3),1f);value.setTextIsSelectable(edits==null);
             Glyph.prefix(key,r.optString("glyph","file-text"),dp(16),dp(5));
-            line.addView(new LabelPair(this,key,value,10,92),lp(-1,-2));box.addView(line,lp(-1,-2));
+            LabelPair pair=new LabelPair(this,key,value,10,92);
+            if(edits==null)line.addView(pair,lp(-1,-2));
+            else{
+                JSONObject edit=edits.optJSONObject(i);
+                line.setGravity(Gravity.CENTER_VERTICAL);line.setMinimumHeight(dp(48));pad(line,10,10);
+                line.setBackground(GlassMaterial.Shell.embedded(this,16));
+                line.addView(pair,flex(-2));
+                pair.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                addSpace(line,Glyph.icon(this,"chevron-down",blue,17),5);
+                line.setContentDescription(edit.optString("title")+"，"+value.getText());
+                tap(line,edit.optString("action"));
+            }
+            box.addView(line,lp(-1,-2));
         }
         return box;
     }
@@ -1016,7 +1041,7 @@ final class NativeUI extends FrameLayout {
     }
     ImageView editEvent(JSONObject data){
         ImageView edit=roundControl("square-pen",data.optString("editAction"),"编辑日程，"+data.optString("title"),18);
-        edit.setBackground(round(alpha(blue,dark?24:15),22,0));edit.setTooltipText("编辑日程");
+        edit.setTooltipText("编辑日程");
         return edit;
     }
     View meter(double progress,int tone){
@@ -1066,7 +1091,7 @@ final class NativeUI extends FrameLayout {
             if(stats&&data.optBoolean("emphasis")){
                 box.setBackground(round(dark?0xff263b58:0xffe3eeff,21,edge));
                 pad(box,4,9);
-            }else{surface(box,picks||tiny||stats?20:24);pad(box,tiny?5:4,tiny||stats?6:4);}
+            }else{box.setBackground(new GlassMaterial.Shell(this,picks||tiny||stats?20:24,false));pad(box,tiny?5:4,tiny||stats?6:4);}
         }
         LinearLayout group=null;
         for(int i=0;i<choices.length();i++){
@@ -1076,7 +1101,7 @@ final class NativeUI extends FrameLayout {
             boolean on=r.optBoolean("on");int tone=r.optInt("tone");
             LinearLayout cell=column();cell.setGravity(large?Gravity.START|Gravity.CENTER_VERTICAL:Gravity.CENTER);
             if(commands){
-                cell.setGravity(Gravity.START);cell.setBackground(new GlassMaterial.Shell(this,19,false));pad(cell,12,11);
+                cell.setGravity(Gravity.START);cell.setBackground(GlassMaterial.Shell.action(this,19,false));pad(cell,12,11);
                 cell.setMinimumHeight(dp(52));cell.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
                 TextView main=label(title,14,ink,true,Gravity.START);
                 Glyph.prefix(main,r.optString("glyph"),dp(19),dp(6));cell.addView(main,lp(-1,-2));
@@ -1201,7 +1226,7 @@ final class NativeUI extends FrameLayout {
         EditText editor=new EditText(host);
         editor.setTag(f.has("name")?"field:"+f.optString("name"):Integer.valueOf(id));
         editor.setTextSize(15);editor.setTextColor(ink);editor.setHintTextColor(muted);editor.setText(value);
-        editor.setHint(f.optString("sub"));editor.setBackground(round(fieldBg,16,edge));pad(editor,14,12);editor.setMinHeight(dp(46));
+        editor.setHint(f.optString("sub"));editor.setBackground(new GlassMaterial.Shell(this,16,false));pad(editor,14,12);editor.setMinHeight(dp(46));
         editor.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Math.max(1,Math.min(1000000,f.optInt("limit",6000))))});
         if(kind.equals("number"))editor.setInputType(InputType.TYPE_CLASS_NUMBER|
                 (f.optBoolean("decimal")?InputType.TYPE_NUMBER_FLAG_DECIMAL:0));
@@ -1351,14 +1376,14 @@ final class NativeUI extends FrameLayout {
         int previous=fromPaper?current:panelOffsets.change(panelKey,key,current,direction);
         View focused=findFocus();Object focus=focused instanceof EditText?focused.getTag():null;
         int cursor=focused instanceof EditText?((EditText)focused).getSelectionStart():-1;
-        // One local texture per stable page. Never sample a disappearing
-        // account or re-read the surface for each keystroke or slider tick.
-        if(fresh||(replace&&sheetImage==null&&content!=null&&content.isLaidOut()
-                &&pageHost.getChildCount()==1&&pageHost.getChildAt(0)==content))
+        // Modern devices already blur the underlying native page live. Don't
+        // rasterize the page a second time before the first sheet frame.
+        if(!livePanelBlur()&&(fresh||(replace&&sheetImage==null&&content!=null&&content.isLaidOut()
+                &&pageHost.getChildCount()==1&&pageHost.getChildAt(0)==content)))
             sheetImage=GlassMaterial.capture(this);
         if(fresh){
             View backdrop=new View(host);
-            if(android.os.Build.VERSION.SDK_INT>=31&&pageHost.isHardwareAccelerated())SheetBlur.set(pageHost,dp(5));
+            if(livePanelBlur())SheetBlur.set(pageHost,dp(7));
             mask=backdrop;FrameLayout.LayoutParams dim=new FrameLayout.LayoutParams(-1,-1);
             dim.setMargins(-getPaddingLeft(),-getPaddingTop(),-getPaddingRight(),0);addView(backdrop,dim);
             if(motion()){mask.setAlpha(0);mask.animate().alpha(1).setDuration(230).start();}
@@ -1397,7 +1422,7 @@ final class NativeUI extends FrameLayout {
         if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
         head.addView(title,flex(-2));
         if(!nested)head.addView(roundControl("x","close","关闭",19),lp(dp(44),dp(44)));
-        panelBox.addView(head,lp(-1,-2));
+        // A sibling glass bar overlays the scroll region, outside the content recording.
         JSONArray rows=panel.optJSONArray("rows");
         View footer=(key.startsWith("gridStyle|")||paper)?components.gridActions(rows):null;
         if(footer!=null)footer.measure(MeasureSpec.makeMeasureSpec(measuredWidth,MeasureSpec.EXACTLY),
@@ -1409,12 +1434,13 @@ final class NativeUI extends FrameLayout {
                 // FrameLayout shifts a centred panel up by the full bottom
                 // margin. Keep the same clearance above a tall tablet sheet.
                 if((panelGravity()&Gravity.VERTICAL_GRAVITY_MASK)==Gravity.CENTER_VERTICAL)window-=sheetBottom();
-                int h=panelBodyLimit(window,head.getMeasuredHeight(),footer==null?0:footer.getMeasuredHeight(),
-                        panelBox.getPaddingTop()+panelBox.getPaddingBottom(),parent);
+                int inset=getPaddingTop();
+                int h=inset+panelBodyLimit(window,head.getMeasuredHeight(),footer==null?0:footer.getMeasuredHeight(),
+                        panelBox.getPaddingTop()+panelBox.getPaddingBottom(),Math.max(0,parent-inset));
                 super.onMeasure(ws,MeasureSpec.makeMeasureSpec(h,MeasureSpec.AT_MOST));
             }
         };
-        sheetScroll.setClipToPadding(true);sheetScroll.setVerticalScrollBarEnabled(false);
+        sheetScroll.setClipToPadding(false);sheetScroll.setVerticalScrollBarEnabled(false);
         sheetScroll.setVerticalFadingEdgeEnabled(true);sheetScroll.setFadingEdgeLength(dp(9));
         body=column();body.setPadding(dp(15),0,dp(15),dp(footer==null?13:5));
         if(key.startsWith("widgetHelp|")){
@@ -1431,7 +1457,7 @@ final class NativeUI extends FrameLayout {
             tip.setLineSpacing(dp(2),1.08f);pad(tip,4,0);place(body,tip,12);
         }
         sheetScroll.addView(body,new ScrollView.LayoutParams(-1,-2));
-        panelBox.addView(sheetScroll,lp(-1,-2));
+        panelBox.addView(new CampusNavigation(this,head,sheetScroll,true,false),lp(-1,-2));
         if(footer!=null)panelBox.addView(footer,lp(-1,-2));
         restoreOffset(sheetScroll,previous);
         if(focus!=null&&!replace){
@@ -1453,6 +1479,7 @@ final class NativeUI extends FrameLayout {
         else if(focus==null&&changedSection&&!paper&&!key.startsWith("gridStyle|")&&!key.startsWith("globalSettings|"))revealRows(body,0);
         panelKey=key;
     }
+    boolean livePanelBlur(){return Build.VERSION.SDK_INT>=31&&pageHost.isHardwareAccelerated();}
     @android.annotation.TargetApi(31)
     private static final class SheetBlur{
         static void set(View view,int radius){

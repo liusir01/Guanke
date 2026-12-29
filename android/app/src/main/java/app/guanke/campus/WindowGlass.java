@@ -9,51 +9,82 @@ import android.view.animation.LinearInterpolator;
 
 /** Standalone windows have no local page to sample. The lens sees only its
  * own opaque colour field, never a document, school page or login form. */
-final class WindowGlass extends Drawable {
+class WindowGlass extends Drawable {
     private final float d,radius;
-    private final boolean night;
+    final boolean night;
+    private final boolean action;
     private final RectF box=new RectF();
     private final Paint glass=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix drift=new Matrix();
-    private final KyantHighlight edge=new KyantHighlight(true);
+    private final KyantHighlight edge;
     private Shader field,gleam;
     private KyantLens lens;
     private ValueAnimator phase;
-    private float depth,progress;
+    private float depth,progress=.5f;
+    private float hotX,hotY;
+    float pressure;
+    int focusColor;
     private int alpha=255;
     private boolean tried;
 
     WindowGlass(View target,boolean dark,int corners){
-        d=target.getResources().getDisplayMetrics().density;radius=corners*d;night=dark;
+        this(target,dark,corners,false);
     }
+    WindowGlass(View target,boolean dark,int corners,boolean button){
+        d=target.getResources().getDisplayMetrics().density;radius=corners*d;night=dark;
+        action=button;edge=new KyantHighlight(!action);
+    }
+    static WindowGlass bar(View target,boolean night){
+        return new WindowGlass(target,night,30);
+    }
+    int[] colors(){
+        return night?new int[]{0xff213956,0xff15243b,0xff213350}:new int[]{0xffd8ecff,0xfffafcff,0xffe1e9ff};
+    }
+    int light(){return night?0x18b4dcff:0xceffffff;}
     @Override protected void onBoundsChange(Rect area){
         box.set(area);if(box.isEmpty())return;
-        field=new LinearGradient(box.left,box.top,box.right,box.bottom,
-                night?new int[]{0xff304a6c,0xff1b2b44,0xff263d5d}:new int[]{0xffd8ecff,0xfffafcff,0xffe1e9ff},
-                null,Shader.TileMode.CLAMP);
-        gleam=new RadialGradient(0,0,Math.max(d,Math.min(158*d,box.width()*.46f)),
-                night?0x50b4dcff:0xceffffff,0x00ffffff,Shader.TileMode.CLAMP);
+        // The inset separates adjacent capsules without reducing hit areas.
+        if(action)box.inset(2*d,3*d);
+        if(box.isEmpty())return;
+        hotX=box.centerX();hotY=box.centerY();
+        field=new LinearGradient(box.left,box.top,box.right,box.bottom,colors(),null,Shader.TileMode.CLAMP);
+        gleam=new RadialGradient(0,0,Math.max(d,Math.min(158*d,box.width()*.54f)),
+                light(),0x00ffffff,Shader.TileMode.CLAMP);
+    }
+    @Override public void setHotspot(float x,float y){
+        if(!action||box.isEmpty())return;
+        hotX=Math.max(box.left,Math.min(box.right,x));hotY=Math.max(box.top,Math.min(box.bottom,y));
+        if(pressure>0)invalidateSelf();
     }
     @Override public void draw(Canvas canvas){
         if(box.isEmpty()||field==null)return;
         float curve=Math.min(radius,Math.min(box.width(),box.height())*.5f);
         Shader color=field;
-        if(depth>.005f&&canvas.isHardwareAccelerated()){
+        float lift=Math.max(depth,pressure);
+        if(lift>.005f&&canvas.isHardwareAccelerated()){
             if(!tried){lens=KyantLens.create();tried=true;}
-            if(lens!=null)try{color=lens.refract(field,box,curve,15*d,20*d*depth,.48f*depth);}
+            if(lens!=null)try{color=lens.refract(field,box,curve,Math.min(curve,15*d),20*d*lift,.48f*lift);}
             catch(RuntimeException|LinkageError unsupported){lens=null;}
         }
         glass.setShader(color);glass.setAlpha(alpha);
         canvas.drawRoundRect(box,curve,curve,glass);
-        if(depth>.005f){
-            drift.setTranslate(box.left+box.width()*(.08f+.84f*progress),box.top+10*d);
-            gleam.setLocalMatrix(drift);glass.setShader(gleam);glass.setAlpha(Math.round(alpha*depth));
+        if(lift>.005f){
+            if(pressure>0)drift.setTranslate(hotX,hotY);
+            else drift.setTranslate(box.left+box.width()*(.08f+.84f*progress),box.top+10*d);
+            gleam.setLocalMatrix(drift);glass.setShader(gleam);glass.setAlpha(Math.round(alpha*lift));
             canvas.drawRoundRect(box,curve,curve,glass);
         }
-        glass.setShader(null);edge.draw(canvas,box,curve,d,alpha/255f,progress-.5f);
+        float lean=action?pressure*2*(hotX-box.centerX())/box.width():progress-.5f;
+        glass.setShader(null);edge.draw(canvas,box,curve,d,alpha/255f,lean);
+        if(focusColor!=0){
+            glass.setColor(focusColor);glass.setAlpha(alpha);glass.setStrokeWidth(1.5f*d);
+            glass.setStyle(Paint.Style.STROKE);canvas.drawRoundRect(box,curve,curve,glass);
+            glass.setStyle(Paint.Style.FILL);
+        }
     }
     @Override public void getOutline(Outline out){
-        if(getBounds().isEmpty())out.setEmpty();else out.setRoundRect(getBounds(),radius);
+        if(box.isEmpty())out.setEmpty();else out.setRoundRect(Math.round(box.left),Math.round(box.top),
+                Math.round(box.right),Math.round(box.bottom),Math.min(radius,Math.min(box.width(),box.height())*.5f));
     }
     @Override public void setColorFilter(ColorFilter filter){glass.setColorFilter(filter);invalidateSelf();}
     @Override public void setAlpha(int value){alpha=value;invalidateSelf();}
@@ -84,7 +115,8 @@ final class WindowGlass extends Drawable {
         if(phase!=null)phase.cancel();
         depth=0;progress=.5f;invalidateSelf();
     }
-    private void pulse(View target){
+    void pulse(View target){
+        if(!ValueAnimator.areAnimatorsEnabled()){rest();return;}
         if(phase!=null)phase.cancel();
         phase=ValueAnimator.ofFloat(0,1);phase.setDuration(310);phase.setInterpolator(new LinearInterpolator());
         phase.addUpdateListener(a->{
@@ -99,13 +131,17 @@ final class WindowGlass extends Drawable {
         phase.start();
     }
     static void present(AlertDialog.Builder builder,boolean night,boolean motion){
-        AlertDialog dialog=builder.create();Window window=dialog.getWindow();
+        present(builder.create(),night,motion,false);
+    }
+    static void present(AlertDialog dialog,boolean night,boolean motion,boolean destructive){
+        Window window=dialog.getWindow();
         if(window!=null){
             float d=dialog.getContext().getResources().getDisplayMetrics().density;
             window.setBackgroundDrawable(new InsetDrawable(new ColorDrawable(Color.TRANSPARENT),Math.round(14*d)));
             window.setWindowAnimations(0);window.setDimAmount(.36f);
         }
         dialog.show();
+        WindowActionGlass.dialogButtons(dialog,night,motion,destructive);
         View body=dialog.findViewById(android.R.id.content);
         if(body==null||window==null)return;
         body.setBackground(new WindowGlass(body,night,26));

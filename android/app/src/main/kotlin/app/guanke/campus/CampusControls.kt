@@ -3,7 +3,6 @@ package app.guanke.campus
 import android.view.View
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
@@ -89,7 +88,7 @@ internal object CampusControls {
                                 it.isEmpty() || it == "grid-2x2" || (danger && it == "x")
                             } ?: when { danger -> "calendar-minus-2"; primary -> "check"; else -> "x" }
                         }
-                        val style = if (primary) MochiButtonStyle.Filled else MochiButtonStyle.Tonal
+                        val style = if (primary) MochiButtonStyle.ProminentGlass else MochiButtonStyle.Glass
                         val tint = when {
                             primary -> Color.White
                             danger -> if (ui.night()) Color(0xFFFFB5B2) else Color(0xFFA61D36)
@@ -105,6 +104,7 @@ internal object CampusControls {
                         MochiButton(onClick = { ui.send(code) }, modifier = slot,
                             enabled = code.isNotBlank() && !item.optBoolean("disabled"),
                             style = style, minHeight = 48.dp, cornerRadius = 24.dp,
+                            behavior = MochiButtonDefaults.behavior(yieldToScroll = true),
                             colors = MochiButtonDefaults.colors(style).copy(container = surface, content = tint),
                             contentPadding = PaddingValues(horizontal = if (single) 19.dp else 9.dp, vertical = 10.dp)) {
                             Symbol(glyph, tint, 18.dp)
@@ -120,23 +120,38 @@ internal object CampusControls {
     }
 
 
+    /** Moving lists share a single composition. Mochi's control glass uses
+     * its own base colour, rather than blurring the list into itself. */
+    @Composable private fun Choice(
+        container: Color, modifier: Modifier, height: Dp, onClick: () -> Unit,
+        content: @Composable RowScope.() -> Unit
+    ) {
+        val style = MochiButtonStyle.Glass
+        MochiButton(onClick = onClick, modifier = modifier, style = style,
+            minHeight = height, cornerRadius = 16.dp,
+            colors = MochiButtonDefaults.colors(style).copy(container = container),
+            behavior = MochiButtonDefaults.behavior(yieldToScroll = true),
+            contentPadding = PaddingValues(0.dp), content = content)
+    }
+
     @JvmStatic fun widgetLinks(ui: NativeUI): View = surface(ui) {
         val links = listOf(
             Triple("widgetHome", "layout-grid", "回到桌面"),
             Triple("widgetLauncher", "monitor-smartphone", "默认桌面"),
             Triple("widgetApp", "badge-info", "应用信息")
         )
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(ui.card))
-            .padding(5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             links.forEachIndexed { i, (action, icon, title) ->
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                    .clickable(role = Role.Button) { ui.send(action) }.heightIn(min = 71.dp)
-                    .padding(horizontal = 2.dp, vertical = 7.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
-                    Tile(ui, icon, when (i) { 0 -> 0; 1 -> 1; else -> 3 })
-                    BasicText(title, style = TextStyle(color = Color(ui.ink), fontSize = 13.sp,
-                        lineHeight = 19.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center))
+                Choice(Color(ui.card), Modifier.weight(1f), 71.dp, { ui.send(action) }) {
+                    Column(Modifier.fillMaxWidth().heightIn(min = 71.dp)
+                        .padding(horizontal = 2.dp, vertical = 7.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
+                        Tile(ui, icon, when (i) { 0 -> 0; 1 -> 1; else -> 3 })
+                        BasicText(title, style = TextStyle(color = Color(ui.ink), fontSize = 13.sp,
+                            lineHeight = 19.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center))
+                    }
                 }
             }
         }
@@ -189,18 +204,18 @@ internal object CampusControls {
         surface(ui) { anchor ->
             val label = current(field).ifBlank { field.optString("sub").ifBlank { "请选择" } }
             val caption = field.optString("title")
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                .background(Color(ui.fieldBg))
-                .clickable(role = Role.Button) { listener.onClick(anchor) }
-                .heightIn(min = 48.dp)
-                .padding(horizontal = if (field.optString("pair").isBlank()) 14.dp else 10.dp, vertical = 11.dp)
-                .clearAndSetSemantics {
-                    contentDescription = listOf(caption, label).filter(String::isNotBlank).joinToString("，")
-                },
-                verticalAlignment = Alignment.CenterVertically) {
-                BasicText(label, Modifier.weight(1f).padding(end = 6.dp),
-                    style = TextStyle(color = Color(ui.ink), fontSize = 15.sp, lineHeight = 22.sp))
-                Symbol("chevron-down", Color(ui.muted), 18.dp)
+            Choice(Color(ui.fieldBg), Modifier.fillMaxWidth(), 48.dp, { listener.onClick(anchor) }) {
+                Row(Modifier.fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = if (field.optString("pair").isBlank()) 14.dp else 10.dp, vertical = 11.dp)
+                    .clearAndSetSemantics {
+                        contentDescription = listOf(caption, label).filter(String::isNotBlank).joinToString("，")
+                    },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    BasicText(label, Modifier.weight(1f).padding(end = 6.dp),
+                        style = TextStyle(color = Color(ui.ink), fontSize = 15.sp, lineHeight = 22.sp))
+                    Symbol("chevron-down", Color(ui.muted), 18.dp)
+                }
             }
         }
 
@@ -216,23 +231,24 @@ internal object CampusControls {
                 val display = field.optString("display").ifBlank { value.ifBlank { "请选择" } }
                 val active = field.optBoolean("applied")
                 val tint = Color(if (active) ui.blue else ui.ink)
-                Column(
-                    Modifier.clip(RoundedCornerShape(16.dp))
-                        .background(if (active) tint.copy(alpha = .11f) else Color(ui.card))
-                        .clickable(role = Role.Button) { ui.scene.choose(anchor, field) }
-                        .heightIn(min = 60.dp).padding(horizontal = 9.dp, vertical = 8.dp)
-                        .clearAndSetSemantics { contentDescription = "$label，$value"; selected = active },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Symbol(field.optString("glyph", "list-filter"), Color(ui.muted), 14.dp)
-                        BasicText(caption, style = TextStyle(color = Color(ui.muted), fontSize = 12.sp,
-                            lineHeight = 17.sp, textAlign = TextAlign.Center))
+                Choice(if (active) tint.copy(alpha = .11f) else Color(ui.card), Modifier,
+                    60.dp, { ui.scene.choose(anchor, field) }) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = 60.dp).padding(horizontal = 9.dp, vertical = 8.dp)
+                            .clearAndSetSemantics { contentDescription = "$label，$value"; selected = active },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Symbol(field.optString("glyph", "list-filter"), Color(ui.muted), 14.dp)
+                            BasicText(caption, style = TextStyle(color = Color(ui.muted), fontSize = 12.sp,
+                                lineHeight = 17.sp, textAlign = TextAlign.Center))
+                        }
+                        BasicText(display, style = TextStyle(color = tint, fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center, fontFeatureSettings = "tnum"))
                     }
-                    BasicText(display, style = TextStyle(color = tint, fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center, fontFeatureSettings = "tnum"))
                 }
             }
         }, modifier = Modifier.fillMaxWidth()) { children, constraints ->

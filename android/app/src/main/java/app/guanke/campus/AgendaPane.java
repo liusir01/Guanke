@@ -161,7 +161,7 @@ final class AgendaPane extends LinearLayout {
                 }
             }
         };
-        tray.setBackground(ui.round(ui.night()?0x72344258:0x6ac5dbef,27,0));
+        tray.setBackground(new GlassMaterial.Shell(ui,27,false));
         ui.pad(tray,3,3);
         tray.addView(marker,new FrameLayout.LayoutParams(Math.max(1,inner/amount),itemHeight));
         LinearLayout strip=ui.row();strip.setBaselineAligned(false);

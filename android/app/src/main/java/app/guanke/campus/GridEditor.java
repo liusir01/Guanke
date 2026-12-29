@@ -4,7 +4,6 @@ import android.app.AlertDialog;
 import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
 import android.text.*;
 import android.view.inputmethod.EditorInfo;
 import android.view.*;
@@ -30,16 +29,12 @@ final class GridEditor {
         if(window!=null){
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
-        GlassRoute.present(ui,sheet);
+        if(destructive)WindowGlass.present(sheet,ui.night(),ui.motion(),true);
+        else GlassRoute.present(ui,sheet);
         Button cancel=sheet.getButton(AlertDialog.BUTTON_NEGATIVE);
         Button confirm=sheet.getButton(AlertDialog.BUTTON_POSITIVE);
         for(Button button:new Button[]{cancel,confirm}){
-            boolean active=button==confirm;
-            int accent=destructive?(ui.night()?0xffffadb8:0xffb9183a):ui.blue;
-            int fill=active?accent:ui.fieldBg;
-            int text=active?(ui.night()?0xff112540:Color.WHITE):ui.ink;
-            button.setTextColor(text);button.setAllCaps(false);
-            button.setBackground(new InsetDrawable(ui.round(fill,20,0),0,ui.dp(3),0,ui.dp(3)));
+            button.setAllCaps(false);
             button.setMinWidth(ui.dp(80));button.setMinHeight(ui.dp(44));
             ui.pad(button,15,5);ui.touchFeedback(button);
             if(button.getLayoutParams() instanceof ViewGroup.MarginLayoutParams){
@@ -149,7 +144,7 @@ final class GridEditor {
         button.setMinimumHeight(ui.dp(48));ui.pad(button,11,7);
         String icon=title.equals("移除")?"trash-2":title.equals("使用照片")?"check":"file-up";
         Glyph.prefix(button,icon,ui.dp(16),ui.dp(5));
-        button.setBackground(new GlassMaterial.Shell(ui,17,false));
+        button.setBackground(GlassMaterial.Shell.action(ui,23,false));
         button.setOnClickListener(v->click.run());ui.touchFeedback(button);
         LinearLayout.LayoutParams p=ui.lp(-2,-2);
         if(row.getChildCount()>0)p.leftMargin=ui.dp(6);

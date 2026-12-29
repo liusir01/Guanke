@@ -179,6 +179,7 @@ final class HomePane extends LinearLayout {
             if(!inline)side(line,ui.roundControl(icon,action,sync.isEmpty()?"同步课表":sync,18),6);
         }
         side(line,settings,7);
+        CampusActions.trailing(ui,line,line.getChildCount()-1);
         box.addView(line,ui.lp(-1,-2));
         CalendarLine calendar=new CalendarLine(ui,false);
         calendar.bind(data);ui.place(box,calendar,1);
@@ -250,7 +251,7 @@ final class HomePane extends LinearLayout {
         if(!hint.isEmpty()&&login){
             TextView call=text(hint,14,Color.WHITE,true);
             Glyph.prefix(call,"chevron-right",dp(16),dp(5));ui.pad(call,12,8);
-            call.setBackground(ui.round(0x28ffffff,22,0));
+            call.setBackground(GlassMaterial.Shell.embedded(ui,22));call.setDuplicateParentStateEnabled(true);
             LinearLayout.LayoutParams lp=ui.lp(-2,-2);lp.topMargin=dp(12);copy.addView(call,lp);
         }else if(!hint.isEmpty())ui.place(copy,text(hint,14,0xfff2f7ff,false),9);
         shell.addView(copy,new FrameLayout.LayoutParams(-1,-2));
@@ -341,7 +342,8 @@ final class HomePane extends LinearLayout {
         TextView full=text("完整课表",14,ui.blue,true);
         full.setMinHeight(dp(44));full.setMaxWidth(width/2);
         full.setCompoundDrawablesRelative(null,null,Glyph.from(ui.host,"chevron-right",ui.blue,dp(16)),null);
-        full.setCompoundDrawablePadding(dp(3));ui.tap(full,"homeTable");side(heading,full,8);
+        full.setCompoundDrawablePadding(dp(3));ui.pad(full,10,4);
+        full.setBackground(GlassMaterial.Shell.action(ui,22,false));ui.tap(full,"homeTable");side(heading,full,8);
         box.addView(heading,ui.lp(-1,-2));
         LinearLayout schedule=ui.column();ui.surface(schedule,24);ui.pad(schedule,narrow?12:16,5);
         JSONArray timeline=data.optJSONArray("timeline");

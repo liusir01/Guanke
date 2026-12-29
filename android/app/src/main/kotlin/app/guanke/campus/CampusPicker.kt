@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import java.text.Normalizer
 import java.util.Locale
 import org.json.JSONObject
+import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.effect.glass.MochiGlassSurface
@@ -100,7 +101,7 @@ private fun searchKey(text: String) = Normalizer.normalize(text, Normalizer.Form
                     if (!slim || !searchable) Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         BasicText(request.title, Modifier.weight(1f).semantics { heading() },
                             style = TextStyle(color = ink, fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold))
-                        MochiIconButton(onClick = dismiss, size = 44.dp) {
+                        MochiIconButton(onClick = dismiss, size = 44.dp, style = MochiButtonStyle.Glass) {
                             Image(painterResource(R.drawable.gk_x), "关闭", Modifier.size(18.dp),
                                 colorFilter = ColorFilter.tint(ink))
                         }
@@ -110,7 +111,7 @@ private fun searchKey(text: String) = Normalizer.normalize(text, Normalizer.Form
                         MochiTextField(value = query, onValueChange = { query = it },
                             placeholder = request.hint,
                             modifier = Modifier.weight(1f).padding(vertical = if (slim) 0.dp else 6.dp))
-                        if (slim) MochiIconButton(onClick = dismiss, size = 44.dp) {
+                        if (slim) MochiIconButton(onClick = dismiss, size = 44.dp, style = MochiButtonStyle.Glass) {
                             Image(painterResource(R.drawable.gk_x), "关闭", Modifier.size(18.dp),
                                 colorFilter = ColorFilter.tint(ink))
                         }

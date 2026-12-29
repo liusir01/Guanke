@@ -38,7 +38,7 @@ class OutlineSheet extends Dialog {
             return insets;
         });
         bar=row();bar.setPadding(dp(6),dp(7),dp(6),dp(7));
-        bar.setBackground(new GlassMaterial.Shell(host.windowUI(),20,true));
+        bar.setBackground(WindowGlass.bar(bar,dark));
         root.addView(bar,lp(-1,-2));
         action(bar,"x","关闭阅读",v->dismiss());
         LinearLayout titles=column();titles.setPadding(dp(6),0,dp(2),0);
@@ -95,7 +95,8 @@ class OutlineSheet extends Dialog {
         ImageButton b=new ImageButton(host);
         b.setContentDescription(name);b.setTooltipText(name);b.setImageDrawable(Glyph.from(host,icon,blue,dp(20)));
         b.setPadding(dp(10),dp(10),dp(10),dp(10));b.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        b.setBackground(new GlassMaterial.Shell(host.windowUI(),21,false));
+        b.setBackgroundTintList(null);
+        b.setBackground(new WindowActionGlass(b,dark,false,host.allowMotion()));
         b.setOnClickListener(fn);
         host.windowUI().touchFeedback(b);
         LinearLayout.LayoutParams p=lp(dp(42),dp(42));p.setMargins(dp(2),dp(1),dp(2),dp(1));

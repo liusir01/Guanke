@@ -1,8 +1,6 @@
 package app.guanke.campus;
 
-import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.content.res.ColorStateList;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
@@ -40,6 +38,18 @@ final class StudyRows {
         }
         key.append('\n');
     }
+    // Fold the edit buttons into the choices they change. Only join exact,
+    // ordered pairs so a new service action can never disappear by accident.
+    private static JSONArray comparisonEdits(JSONObject facts,JSONObject strip){
+        if(strip==null||!"strip".equals(strip.optString("type")))return null;
+        JSONArray fields=facts.optJSONArray("choices"),edits=strip.optJSONArray("choices");
+        if(fields==null||edits==null||fields.length()!=edits.length()||edits.length()<1||edits.length()>3)return null;
+        for(int i=0;i<edits.length();i++){
+            JSONObject edit=edits.optJSONObject(i);
+            if(fields.optJSONObject(i)==null||edit==null||!("compareEdit:"+i).equals(edit.optString("action")))return null;
+        }
+        return edits;
+    }
     void update(LinearLayout body,JSONArray rows,boolean initial){
         if(initial)clear();
         HashMap<String,Cell> next=new HashMap<>();
@@ -57,6 +67,11 @@ final class StudyRows {
             // The counts describe two different populations. Keep their
             // bridge text intact, and invalidate the summary if only counts
             // change (two filters can legitimately result in the same GPA).
+            JSONArray edits="facts".equals(type)?comparisonEdits(item,rows.optJSONObject(i+1)):null;
+            if(edits!=null){
+                model+="\n"+edits;
+                i++;
+            }
             String meta=null;
             if(id.equals("analysis-summary")&&i+1<count){
                 JSONObject following=rows.optJSONObject(i+1);
@@ -85,6 +100,7 @@ final class StudyRows {
             }
             if(old==null||!composing&&!old.model.equals(model)){
                 if(grades)v=ui.components.gradePair(rows,start,i+1,columns);
+                else if(edits!=null)v=ui.facts(item,edits);
                 else if(meta!=null)v=summary(item,meta);
                 else if(id.startsWith("analysis-")&&item.optString("action").startsWith("nativeExpand:"))
                     v=disclosure(item);
@@ -319,7 +335,7 @@ final class StudyRows {
         if(!action.isEmpty()){
             hint.append(open?"，收起课程明细":"，展开课程明细");
             card.setFocusable(true);
-            card.setForeground(new RippleDrawable(ColorStateList.valueOf(NativeUI.alpha(ui.blue,34)),null,ui.round(0xffffffff,20,0)));
+            GlassMaterial.Shell.response(ui,card);
             card.setOnClickListener(v->ui.send(action));
         }
         card.setContentDescription(hint);

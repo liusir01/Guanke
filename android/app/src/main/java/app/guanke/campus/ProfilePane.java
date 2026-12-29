@@ -185,7 +185,7 @@ final class ProfilePane extends CenterViews {
         TextView title=text(name,20,Color.WHITE,true),link=null;
         if(!action.isEmpty()&&!caption.isEmpty()){
             link=ui.label(caption,13,guest?0xff124da6:Color.WHITE,true,Gravity.CENTER);
-            link.setBackground(ui.round(guest?0xfff6faff:0x28ffffff,22,0));ui.pad(link,11,8);
+            link.setBackground(guest?GlassMaterial.Shell.action(ui,22,false):GlassMaterial.Shell.embedded(ui,22));ui.pad(link,11,8);
             link.setCompoundDrawablesRelative(null,null,Glyph.from(ui.host,"chevron-right",link.getCurrentTextColor(),dp(14)),null);
             link.setCompoundDrawablePadding(dp(3));link.setMinHeight(dp(44));
             link.setMaxWidth(Math.max(1,available-dp(65)));ui.tap(link,action);
@@ -199,7 +199,7 @@ final class ProfilePane extends CenterViews {
         if(!guest&&link!=null&&(accountStack(side,titleWidth,dp(8),button)
                 ||side-button-dp(8)<dp(106*scale))){
             ImageView compact=ui.roundControl("user-round",action,caption,20);
-            compact.setBackground(ui.round(0x28ffffff,22,0));compact.setColorFilter(Color.WHITE);
+            compact.setBackground(GlassMaterial.Shell.embedded(ui,22));compact.setColorFilter(Color.WHITE);
             manage=compact;button=dp(44);
         }
         int room=side-(button>0?button+dp(8):0);
@@ -234,6 +234,8 @@ final class ProfilePane extends CenterViews {
             TextView choose=text(change,13,ui.blue,true);
             choose.setCompoundDrawablesRelative(null,null,Glyph.from(ui.host,"chevron-down",ui.blue,dp(15)),null);
             choose.setCompoundDrawablePadding(dp(4));
+            choose.setBackground(GlassMaterial.Shell.embedded(ui,18));choose.setDuplicateParentStateEnabled(true);
+            ui.pad(choose,5,7);
             choose.setMaxWidth(Math.max(dp(70),width/3));ui.addSpace(line,choose,8);
             line.setMinimumHeight(dp(48));line.setContentDescription(join(title,sub,change));
             ui.tap(line,item.optString("action"));

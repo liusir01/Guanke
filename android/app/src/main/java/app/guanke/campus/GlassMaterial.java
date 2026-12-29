@@ -136,7 +136,10 @@ final class GlassMaterial {
         // A full-screen editor samples its own live page with PaperTray.
         // Never project a parked settings sheet or a previous photograph.
         if(ui.inPaperWindow(view))return null;
-        if (ui.sheetImage != null && !onMainPage(ui, view)) return ui.sheetImage;
+        if (!onMainPage(ui,view)) {
+            if (ui.livePanelBlur()) return null;
+            if (ui.sheetImage != null) return ui.sheetImage;
+        }
         return ui.getBackground() instanceof Sky ? ((Sky)ui.getBackground()).backdrop : null;
     }
 
@@ -222,7 +225,22 @@ final class GlassMaterial {
         private final boolean dense, night;
         private final RectF box = new RectF();
         private final Path contour = new Path();
-        private boolean smooth,action,prominent;
+        private boolean smooth,action,prominent,embedded,feedback;
+        // A control already inside a refracting bar or a coloured hero must
+        // transmit that surface, not a second projection of the page sky.
+        static Shell embedded(NativeUI ui,float radius){
+            Shell button=action(ui,radius,false);
+            button.embedded=true;
+            return button;
+        }
+        // Rows in a single pane share the carrier. Only the touched row
+        // receives an additional, transparent specular response.
+        static void response(NativeUI ui,View target){
+            if(target.getBackground() instanceof Shell || target.getForeground()!=null)return;
+            Shell light=embedded(ui,18);
+            light.feedback=true;
+            target.setForeground(light);
+        }
         static Shell action(NativeUI ui,float radius,boolean primary){
             Shell button=new Shell(ui,radius,false);
             button.action=true;button.prominent=primary;
@@ -281,7 +299,7 @@ final class GlassMaterial {
 
         @Override protected boolean onStateChange(int[] states) {
             boolean down = false;
-            for (int state : states) if (state == android.R.attr.state_pressed) down = true;
+            for (int state : states) if (state == android.R.attr.state_pressed || state == android.R.attr.state_focused || state == android.R.attr.state_hovered) down = true;
             if (held == down || dense) return false;
             held = down;
             if (press != null) press.cancel();
@@ -326,7 +344,10 @@ final class GlassMaterial {
             smooth = !compact && SmoothSurface.trace(contour, box, radius);
             boolean selected = compact && h <= 40*d;
             int start, end;
-            if (dense) {
+            if (embedded) {
+                start = night ? 0x22d7efff : 0x40ffffff;
+                end = night ? 0x0e9adfff : 0x16d6edff;
+            } else if (dense) {
                 start = night ? 0xce1c293e : 0xbdf9fdff;
                 end = night ? 0xbd162137 : 0xb1f5f9ff;
             } else if (prominent) {
@@ -365,16 +386,21 @@ final class GlassMaterial {
             }
         }
 
+        private float tilt(){
+            return box.width()<=0 || !Float.isFinite(touchX) ? 0 : (touchX-box.centerX())/box.width()*flash;
+        }
+
         private void surface(Canvas c,float curve) {
             if(smooth)c.drawPath(contour,p);
             else c.drawRoundRect(box,curve,curve,p);
         }
 
         private void underlay(Canvas c, float curve) {
-            if (!c.isHardwareAccelerated() || !(getCallback() instanceof View)) return;
+            if (embedded || !c.isHardwareAccelerated() || !(getCallback() instanceof View)) return;
             View v = (View)getCallback();
             if (!v.isAttachedToWindow() || owner.inPaperWindow(v) || (!dense && !compact && flash <= .01f)) return;
             boolean top = !dense && onMainPage(owner, v);
+            if (!top && owner.livePanelBlur()) return;
             Bitmap image;
             if (compact && !top && owner.sheetImage != null)
                 image = owner.buttonImage != null ? owner.buttonImage : owner.sheetImage;
@@ -415,9 +441,18 @@ final class GlassMaterial {
         }
 
         @Override public void draw(Canvas c) {
-            if (box.isEmpty() || coat == null) return;
+            if (box.isEmpty() || coat == null || (feedback && flash <= .001f)) return;
             float curve = Math.max(1, Math.min(radius, Math.min(box.width(), box.height())*.5f));
             p.setStyle(Paint.Style.FILL);
+            if (feedback) {
+                // Do not blur the text, a timed event, or a custom course colour.
+                p.setShader(spot);
+                p.setAlpha(Math.round(alpha * flash * .24f));
+                surface(c,curve);
+                p.setShader(null);
+                if (edge != null) edge.draw(c,box,curve,d,.70f*flash,tilt());
+                return;
+            }
             underlay(c, curve);
             p.setShader(coat);
             p.setAlpha(Math.round(alpha*(prominent ? 1f-.025f*flash : 1f-.37f*flash-.11f*depth)));
@@ -431,12 +466,12 @@ final class GlassMaterial {
             }
             if (flash > .01f && spot != null) {
                 p.setShader(spot);
-                p.setAlpha(Math.round(alpha*flash*(prominent ? .105f : compact ? .78f : .5f)));
+                p.setAlpha(Math.round(alpha*flash*(prominent ? .105f : compact ? (embedded ? .31f : .68f) : .42f)));
                 surface(c,curve);
             }
             if (compact) {
                 p.setShader(null);
-                edge.draw(c, box, curve, d, (alpha / 255f)*(.78f+.22f*flash));
+                edge.draw(c, box, curve, d, (alpha / 255f)*(.78f+.22f*flash),tilt());
                 return;
             }
             if (!dense) {

@@ -7,6 +7,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.ComposeView
@@ -131,13 +133,17 @@ internal class CampusRoot(private val ui: NativeUI) {
         val ms = if (animate) 185 else 0
         AnimatedVisibility(
             visible = visible && !covered,
-            modifier = Modifier.align(if (spot.wide) Alignment.TopCenter else Alignment.BottomCenter)
+            // The Android sheet and this Compose layer draw in the same
+            // frame. Suppress the retiring dock as soon as a sheet owns taps.
+            modifier = Modifier.drawWithContent {
+                if (visible && !covered) drawContent()
+            }.align(if (spot.wide) Alignment.TopCenter else Alignment.BottomCenter)
                 .padding(start = with(density) { spot.left.toDp() } + 9.dp,
                          end = with(density) { spot.right.toDp() } + 9.dp,
                          bottom = if (spot.wide) 0.dp else gap,
                          top = if (spot.wide) gap else 0.dp),
             enter = fadeIn(tween(ms)) + slideInVertically(tween(ms)) { edge * it / 2 },
-            exit = fadeOut(tween(ms)) + slideOutVertically(tween(ms)) { edge * it / 2 }
+            exit = ExitTransition.None
         ) {
             BoxWithConstraints(Modifier.widthIn(max = if (spot.wide) 384.dp else 432.dp)) {
                 val cell = (maxWidth / count).coerceIn(48.dp, 100.dp)

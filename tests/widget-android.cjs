@@ -19,6 +19,19 @@ test('安卓桌面 · 精简重试保留公开的确认回调，不自动重复�
  assert.doesNotMatch(provider+guide+ui,/appWidgetDetail|ACTION_APPWIDGET_PICK|com\.miui\.personalassistant|K70/)
 })
 
+test('安卓桌面 · 指引弹窗使用独立窗口材质，两个操作保持并排且各执行一次',()=>{
+ const guide=fs.readFileSync(path.resolve(__dirname,'../android/app/src/main/java/app/guanke/campus/XiaomiWidgetGuide.java'),'utf8')
+ assert.match(guide,/new WindowActionGlass\(row,ui\.night\(\),primary,ui\.motion\(\)\)/)
+ assert.match(guide,/new WindowGlass\(scroll,ui\.night\(\),26\)/)
+ assert.match(guide,/WindowGlass\.enter\(scroll,ui\.motion\(\)\)/)
+ assert.doesNotMatch(guide,/GlassMaterial\.|buttonImage|sheetImage|setOnDismissListener/)
+ assert.match(guide,/setMinimumHeight\(ui\.dp\(48\)\)/)
+ assert.match(guide,/setContentDescription\(label\)/)
+ assert.match(guide,/actions\.addView\(again,ui\.flex\(-1\)\)[\s\S]*?actions\.addView\(desktop,p\)/)
+ assert.match(guide,/desktop\.setOnClickListener\(v->\{dialog\.dismiss\(\);home\.run\(\);\}\)/)
+ for(const action of ['retry.run()','home.run()'])assert.equal(guide.split(action).length,2)
+})
+
 test('安卓桌面 · 拒绝、无响应、取消、延迟绑定和组件编号暂不可读',t=>{
  const tool=name=>process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin',name+(process.platform==='win32'?'.exe':'')):name
  if(spawnSync(tool('javac'),['-version']).error?.code==='ENOENT')return t.skip('需要 JDK')

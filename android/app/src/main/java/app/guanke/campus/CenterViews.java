@@ -55,7 +55,7 @@ class CenterViews {
         count.setFontFeatureSettings("tnum");return count;
     }
     LinearLayout card(){
-        LinearLayout group=ui.column();group.setBackground(ui.round(ui.card,21,0));return group;
+        LinearLayout group=ui.column();group.setBackground(new GlassMaterial.Shell(ui,21,false));return group;
     }
     void heading(LinearLayout parent,String name){
         if(name.isEmpty())return;

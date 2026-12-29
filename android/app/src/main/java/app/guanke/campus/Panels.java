@@ -68,7 +68,7 @@ final class Panels {
                 boolean above=label.getPaint().measureText(title)+dp(44)>cellWidth;
                 LinearLayout button=above?ui.column():ui.row();button.setGravity(Gravity.CENTER);
                 button.setMinimumHeight(dp(50));ui.pad(button,8,9);
-                button.setBackground(new GlassMaterial.Shell(ui,22,false));
+                button.setBackground(GlassMaterial.Shell.action(ui,22,false));
                 button.addView(Glyph.icon(ui,glyph,ui.front(tone),18),ui.lp(dp(18),dp(18)));
                 if(above)ui.place(button,label,5);else ui.addSpace(button,label,6);
                 button.setContentDescription(title);ui.tap(button,code);
@@ -150,7 +150,7 @@ final class Panels {
             TextView label=ui.label(item.optString("title"),14,ui.blue,true,Gravity.CENTER);
             label.setMinHeight(dp(48));label.setMinWidth(Math.min(dp(122),max));
             ui.pad(label,12,8);
-            label.setBackground(ui.round(ui.card,22,0));
+            label.setBackground(GlassMaterial.Shell.action(ui,22,false));
             Glyph.prefix(label,item.optString("glyph",i==0?"chart-column":"list-filter"),dp(18),dp(6));
             ui.tap(label,item.optString("action"));
             LinearLayout.LayoutParams p=ui.lp(-2,-2);

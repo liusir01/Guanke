@@ -48,6 +48,7 @@ final class TabletOverview extends CenterViews {
         sync=ui.pill("","",false);sync.setMaxWidth(width*2/3);sync.setMinHeight(dp(48));
         ui.addSpace(line,sync,15);
         ui.addSpace(line,ui.roundControl("settings-2","settings","设置",20),12);
+        CampusActions.trailing(ui,line,2);
         ui.place(header,line,0);
 
         notice=ui.row();notice.setBaselineAligned(false);
@@ -100,7 +101,8 @@ final class TabletOverview extends CenterViews {
         TextView full=text("完整课表",14,ui.blue,true);
         full.setMinHeight(dp(48));full.setMaxWidth(width/2);
         full.setCompoundDrawablesRelative(null,null,Glyph.from(ui.host,"chevron-right",ui.blue,dp(16)),null);
-        full.setCompoundDrawablePadding(dp(5));ui.tap(full,"homeTable");ui.addSpace(title,full,10);
+        full.setCompoundDrawablePadding(dp(5));ui.pad(full,11,4);
+        full.setBackground(GlassMaterial.Shell.action(ui,24,false));ui.tap(full,"homeTable");ui.addSpace(title,full,10);
         ui.place(card,title,0);
         View rule=new View(ui.host);rule.setBackgroundColor(NativeUI.alpha(ui.muted,35));
         card.addView(rule,ui.lp(-1,Math.max(1,dp(.7f))));

@@ -153,7 +153,7 @@ final class TermViews {
             int secondary=selected?0xffecf4ff:ui.muted;
             int tone=selected?(ui.night()?0xff225dc0:0xff2069df):today?ui.pale(0):ui.card;
             LinearLayout tile=ui.column();tile.setGravity(Gravity.CENTER_VERTICAL);
-            tile.setBackground(ui.round(tone,17,today&&!selected?ui.blue:ui.edge));
+            tile.setBackground(today&&!selected?ui.round(tone,17,ui.blue):GlassMaterial.Shell.action(ui,17,selected));
             int pad=dp(trim?8:11);tile.setPadding(left,pad,left,pad);
             LinearLayout heading=ui.row();heading.setBaselineAligned(false);
             TextView name=label(week.optString("title"),15,main,true);
@@ -213,12 +213,12 @@ final class TermViews {
         head.addView(ui.titleBlock(board.optString("dayStamp"),model.optBoolean("demo")?"示例课表":model.optString("term"),20),ui.flex(WRAP_CONTENT));
         TextView add=ui.pill("＋","add",false);ui.pad(add,0,0);add.setTextSize(22);
         add.setContentDescription("添加安排");head.addView(add,params(dp(44),dp(44)));pane.addView(head);
-        LinearLayout ribbon=ui.row();ribbon.setBackground(ui.round(ui.fieldBg,23,0));ui.pad(ribbon,4,4);
+        LinearLayout ribbon=ui.row();ribbon.setBackground(new GlassMaterial.Shell(ui,23,false));ui.pad(ribbon,4,4);
         String[] days={"一","二","三","四","五","六","日"};
         for(int i=0;i<7;i++){
             boolean selected=board.optInt("day")==i+1;
             TextView day=ui.label(days[i],14,selected?Color.WHITE:ui.muted,true,Gravity.CENTER);
-            if(selected)day.setBackground(ui.round(0xff175ec8,18,0));
+            if(selected)day.setBackground(GlassMaterial.Shell.action(ui,18,true));
             day.setSelected(selected);day.setContentDescription("星期"+days[i]);ui.tap(day,"sideDay:"+(i+1));
             ribbon.addView(day,ui.flex(dp(36)));
         }

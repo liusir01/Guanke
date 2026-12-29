@@ -196,7 +196,7 @@ final class WeekTools {
         ZoomImage image=new ZoomImage(data);
         root.addView(image,new FrameLayout.LayoutParams(-1,-1));
         TextView done=ui.label("完成",15,Color.WHITE,true,Gravity.CENTER);
-        done.setBackground(new WindowGlass(done,true,23));done.setOnClickListener(v->dialog.dismiss());
+        done.setBackground(new WindowActionGlass(done,true,true,ui.motion()));done.setOnClickListener(v->dialog.dismiss());
         ui.touchFeedback(done);done.setMinWidth(dp(78));done.setMinHeight(dp(46));ui.pad(done,13,7);
         FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);
         p.topMargin=dp(14);p.rightMargin=dp(14);root.addView(done,p);

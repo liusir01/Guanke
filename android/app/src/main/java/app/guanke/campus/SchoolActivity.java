@@ -34,12 +34,15 @@ public final class SchoolActivity extends BaseScreen {
     private Button control(String name,Runnable task){
         Button b=new Button(this,null,android.R.attr.borderlessButtonStyle);
         b.setText(name);b.setTextSize(14);b.setTextColor(night?0xffabd1ff:0xff1559d5);
+        b.setBackgroundTintList(null);
+        b.setBackground(new WindowActionGlass(b,night,false,!reduceMotion));
         b.setAllCaps(false);b.setPadding(dp(5),0,dp(5),0);b.setMinWidth(0);b.setMinimumWidth(dp(44));
+        b.setMinHeight(dp(48));
         b.setOnClickListener(v->task.run());return b;
     }
     private LinearLayout row(){
         LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);
-        l.setGravity(Gravity.CENTER_VERTICAL);l.setBackground(new WindowGlass(l,night,17));
+        l.setGravity(Gravity.CENTER_VERTICAL);l.setBackground(WindowGlass.bar(l,night));
         l.setPadding(dp(6),0,dp(6),0);return l;
     }
     private boolean isCourse(){return "schedule".equals(id);}
@@ -121,6 +124,9 @@ public final class SchoolActivity extends BaseScreen {
     private void present(AlertDialog.Builder dialog){
         if(!isFinishing()&&!isDestroyed())WindowGlass.present(dialog,night,!reduceMotion);
     }
+    private void present(AlertDialog.Builder dialog,boolean destructive){
+        if(!isFinishing()&&!isDestroyed())WindowGlass.present(dialog.create(),night,!reduceMotion,destructive);
+    }
     private void options(){
         String[] opts={"重新加载","学校学生端首页","打开学期理论课表","在系统浏览器打开","清除校内浏览器会话"};
         present(alert().setTitle("教务窗口").setItems(opts,(dlg,i)->{
@@ -131,7 +137,7 @@ public final class SchoolActivity extends BaseScreen {
             if(i==4)present(alert().setTitle("清除教务会话？").setMessage("清除应用内的学校登录 Cookie 和网页缓存。已导入的个人课表会保留。").setNegativeButton("取消",null).setPositiveButton("清除",(a,b)->{
                 web.stopLoading();web.clearCache(true);web.clearHistory();
                 CookieManager.getInstance().removeAllCookies(ok->{CookieManager.getInstance().flush();noteSession("cleared");finish();});
-            }));
+            }),true);
         }));
     }
     private void error(){

@@ -34,7 +34,7 @@ final class XiaomiWidgetGuide {
         LinearLayout row=ui.row();
         row.setGravity(Gravity.CENTER);row.setMinimumHeight(ui.dp(48));
         ui.pad(row,7,9);row.setBaselineAligned(false);
-        row.setBackground(ui.round(primary?0xff195ac6:ui.night()?0xff263d5a:0xffe6f0ff,24,0));
+        row.setBackground(new WindowActionGlass(row,ui.night(),primary,ui.motion()));
         row.addView(Glyph.icon(ui,icon,tint,17),ui.lp(ui.dp(17),ui.dp(17)));
         TextView title=ui.label(label,14,tint,true,Gravity.CENTER);
         LinearLayout.LayoutParams text=ui.lp(-2,-2);text.setMarginStart(ui.dp(6));row.addView(title,text);
@@ -62,11 +62,14 @@ final class XiaomiWidgetGuide {
         LinearLayout.LayoutParams p=ui.flex(-1);p.leftMargin=ui.dp(10);actions.addView(desktop,p);
         ui.place(content,actions,16);
         scroll.addView(content,new ScrollView.LayoutParams(-1,-2));
-        scroll.setBackground(ui.round(ui.night()?0xff1c2b42:0xfff8faff,24,0));
+        scroll.setBackground(new WindowGlass(scroll,ui.night(),26));
+        scroll.setClipToOutline(true);
         dialog.setContentView(scroll);
         Window window=dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        window.setWindowAnimations(0);window.setDimAmount(.36f);
         window.setLayout(Math.min(ui.safeWidth()-ui.dp(28),ui.dp(390)),-2);
+        dialog.setOnShowListener(d->{if(dialog.isShowing())WindowGlass.enter(scroll,ui.motion());});
         return dialog;
     }
 }
