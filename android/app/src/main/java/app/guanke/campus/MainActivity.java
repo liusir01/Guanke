@@ -18,6 +18,7 @@ public final class MainActivity extends BaseScreen {
     private static final String ORIGIN="https://appassets.androidplatform.net";
     private WebView web;
     private NativeUI ui;
+    private View sceneRoot;
     private ValueCallback<Uri[]> chooser;
     private String saving,received,schoolSession;
     private boolean savingImage;
@@ -70,7 +71,12 @@ public final class MainActivity extends BaseScreen {
     void flushSchoolSession(){
         if(!io.isShutdown())io.execute(()->CookieManager.getInstance().flush());
     }
-    void front(){if(ui!=null){ui.bringToFront();ui.requestFocus();}}
+    void front(){
+        // The school layer is a sibling of ComposeView. NativeUI itself is
+        // nested inside AndroidView and cannot reorder that outer container.
+        if(ui==null||sceneRoot==null||sceneRoot.getParent()!=frame)return;
+        sceneRoot.bringToFront();ui.requestFocus();
+    }
     void event(String command,String key,String value){
         if(web==null||!trusted())return;
         if("do".equals(command)&&"pick".equals(key)){
@@ -279,7 +285,8 @@ public final class MainActivity extends BaseScreen {
         frame.addView(web,new FrameLayout.LayoutParams(1,1));
         web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         web.setFocusable(false);web.setClickable(false);
-        ui=new NativeUI(this);frame.addView(ui.scene.create(),new FrameLayout.LayoutParams(-1,-1));
+        ui=new NativeUI(this);sceneRoot=ui.scene.create();
+        frame.addView(sceneRoot,new FrameLayout.LayoutParams(-1,-1));
         attach(frame);configure(web,true);
         sync=new CampusSync(this,frame,(ticket,quotedReply)->{
             if(!trusted()||!ready)return;
@@ -422,6 +429,6 @@ public final class MainActivity extends BaseScreen {
             web.removeJavascriptInterface("GuankeDevice");frame.removeView(web);
             web.stopLoading();web.destroy();web=null;
         }
-        if(ui!=null)ui.dispose();ui=null;io.shutdown();super.onDestroy();
+        if(ui!=null)ui.dispose();ui=null;sceneRoot=null;io.shutdown();super.onDestroy();
     }
 }

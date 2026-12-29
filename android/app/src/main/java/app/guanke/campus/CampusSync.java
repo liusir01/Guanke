@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.view.*;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.*;
@@ -34,6 +35,7 @@ final class CampusSync {
     private String ticket="", phase="", javascript;
     private boolean ready, visible, interactive, leaving;
     private int generation,returnsToHTTPS,reading=-1;
+    private long readStarted;
     private boolean authRetried,recoverPending,loginTouched,clearing;
     boolean clearingSession(){return clearing;}
     CampusSync(MainActivity h,FrameLayout root,Listener listener){
@@ -244,6 +246,12 @@ final class CampusSync {
     }
     private void poll(JSONObject msg)throws JSONException{
         if(!valid()||!ready){emit("wait");return;}
+        // The coordinator polls again after 5s without a callback. Do not
+        // replay a comparison click whose outcome we cannot establish.
+        if("comparison".equals(phase)&&reading==generation&&SystemClock.uptimeMillis()-readStarted>=5000
+                &&current(page,generation,ticket,phase)){
+            generation++;reading=-1;emit("incomplete");return;
+        }
         if(reading==generation)return;
         Uri u=uri(page);
         if(auth(u)){emit("login");return;}
@@ -267,12 +275,13 @@ final class CampusSync {
             cfg.put("choices",choices);
         }
         if(javascript.isEmpty()){emit("invalid");return;}
-        reading=epoch;
+        reading=epoch;readStarted=SystemClock.uptimeMillis();
         // Android's page world is shared. Never call a reader function from
         // the school's JS namespace, even if a previous poll installed one.
         target.evaluateJavascript(javascript+"("+cfg.toString()+")",raw->{
             if(!current(target,epoch,token,stage))return;
-            if(raw==null||raw.length()>550000||!raw.startsWith("{")){
+            if(raw!=null&&raw.length()>550000){reading=-1;emit("incomplete");return;}
+            if(raw==null||!raw.startsWith("{")){
                 reading=-1;emit("wait");return;
             }
             if(raw.length()<8192){deliver(target,epoch,token,stage,encoded(raw,stage));return;}

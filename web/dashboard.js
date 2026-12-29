@@ -114,7 +114,7 @@
     action:'homeToday',glyph:'calendar-days',symbol:'calendar',tone:0,progress:-1},
    {id:'exam',title:'最近考试',value:exam?.name||'—',detail:examDetail,action:exam?.action||'study:exam',
     glyph:'clipboard-check',symbol:'doc.text',tone:2,progress:-1},
-   {id:'credits',title:'已修学分',value:credit||'—',detail:(data.creditPartial?'仅已知通过成绩':credit?'已出分且通过':'待查通过成绩')+(goal?' · 要求 '+goal:''),progress,
+   {id:'credits',title:'已修学分',value:credit||'—',detail:data.creditPartial?'仅计已知通过成绩':goal?'毕业要求 '+goal:credit?'已出分且通过':'查看学业进度',progress,
     action:'study:completion',glyph:'graduation-cap',symbol:'graduationcap',tone:1},
    {id:'gpa',title:'当前绩点',value:points||'—',detail:points&&data.gradeCount?data.gradeCount+' 门 · '+number(data.pointCredits)+' 学分':'查看课程成绩',
     action:'study:grade',glyph:'chart-column',symbol:'chart.bar.fill',tone:3,progress:-1}

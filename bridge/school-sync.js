@@ -783,7 +783,8 @@ const choiceLabel=(n,step)=>choiceLabels[step].includes(titleOf(n).replace(/[*�
 function revealComparisonField(doc,mem,step){
  // On small screens the toggle can keep its caption even while expanded.
  // Open only the school search form, once per mounted form.
- const forms=find(doc,'.layui-form.qz-search').filter(form=>find(form,'label').some(n=>choiceLabel(n,0)))
+ const forms=find(doc,'.layui-form.qz-search').filter(form=>
+  Array.from(form.querySelectorAll('label')).some(n=>choiceLabel(n,0)))
  if(!forms.length)return
  if(forms.length!==1)return invalid
  const form=forms[0],labels=find(form,'label')
@@ -814,25 +815,35 @@ function comparisonControl(doc,mem,step){
  const source=selects[0],input=inputs[0]||(visible(source)?source:null)
  if(!input)return null
  const box=inputs[0]?.closest('.layui-form-select')
- if(box&&visible(source))return invalid
+ if(box&&visible(source)){
+  // The native control can flash while the styled control is mounting.
+  // Never click either until the pair resolves to one visible control.
+  const state=(mem.mounting??={})[step]??={}
+  return settle(state,'double',1750)?invalid:wait
+ }
+ if(mem.mounting)delete mem.mounting[step]
  // Layui can create its input before mounting any dd nodes. The associated
  // select may supply labels, but only click the visible Layui list on replay.
  let items=box?snapshot(mem,'pick'+step,[box],()=>comparisonOptions(box,false)):null
  if(items?.type)return items
  if(!items?.size&&source)items=snapshot(mem,'source'+step,[source],()=>comparisonOptions(source,true))
+ if(!items)return null
  if(items.type)return items
- const disabled=input.matches(':disabled')||!!input.closest('.layui-disabled,.layui-select-disabled,[aria-disabled=true]')
+ const disabled=!!source?.matches(':disabled')||input.matches(':disabled')||!!input.closest('.layui-disabled,.layui-select-disabled,[aria-disabled=true]')
  let selected=box?input.value.trim():source.selectedOptions[0]?.label.trim()
  if(box&&source){
   // The readonly title may lag the actual selection. Confirm the rendered
   // highlight against the paired select; IDs always stay in the school page.
   const option=source.selectedOptions[0],active=box.querySelectorAll('dl dd.layui-this[lay-value]')
-  if(active.length===1&&option&&option.value){
-   const name=option.label.trim(),dd=active[0]
-   selected=dd.getAttribute('lay-value')===option.value&&items.get(name)===dd?name:''
+  if(box.querySelector('dl dd[lay-value]')||source.hasAttribute('lay-filter')){
+   // A readonly label often outlives the choice it describes. Only a
+   // synchronized source may be used for a real school report.
+   const name=option?.label?.trim(),dd=items.get(name)
+   const paired=option?.value&&dd?.tagName==='DD'&&dd.getAttribute('lay-value')===option.value
+   selected=paired&&(active.length===1?active[0]===dd:!active.length&&selected===name)?name:''
   }
  }
- return {items,input,selected,disabled,box}
+ return {items,input,selected,disabled,box,source}
 }
 function comparisonOptions(box,native){
  const items=new Map()
@@ -840,7 +851,8 @@ function comparisonOptions(box,native){
   if(native?node.matches(':disabled,optgroup[hidden] option') : node.closest('.layui-form-select')!==box)continue
   if(node.matches('[hidden],[disabled],[aria-disabled=true],.layui-disabled,.layui-select-tips,.layui-select-none,.disabled'))continue
   const name=(native?node.label:node.textContent).trim()
-  if(!name||/^(?:[-—]*请选择.*|全部|暂无(?:数据|选项)|无可选项|加载中[.。…]*)$/.test(name))continue
+  if(!name||/^(?:[-—]*请选择.*|全部|暂无(?:数据|选项)|没有选项|无可选项|加载中[.。…]*)$/.test(name))continue
+  if(!native&&node.getAttribute('lay-value')==='')continue
   if(!safeOption(name)||items.has(name)||node.querySelector('form,input,select,a[href],button'))return invalid
   items.set(name,node)
  }
@@ -868,7 +880,12 @@ function waitingForChoices(mem,index,field,showing){
   Array.from(old.items.keys()).every(key=>field.items.has(key)))
  // Some cohorts share a static year list. Allow delayed refresh even
  // when the school first repaints old entries into a new list.
- if(same&&elapsed<3500){
+ // On the DGUT form the year picker is a preloaded, independent list.
+ // Avoid re-waiting on every step when both widgets already agree and
+ // the full set of years is present. Other layouts retain the settle gate.
+ const years=index===1&&field.source?.id==='nj'&&old?.source===field.source&&
+  field.items.size>=10&&Array.from(field.items.keys()).every(s=>/^20\d\d$/.test(s))
+ if(same&&!years&&elapsed<3500){
   previous.sig=null
   if(showing)mem.sig=null
   if(elapsed>=600)wait.after=Math.min(600,3505-elapsed)
@@ -882,18 +899,21 @@ function waitingForChoices(mem,index,field,showing){
 const creditFields={name:['课程体系'],need:['要求学分','应修学分'],got:['已修学分','已修读学分'],taking:['正修读学分','正在修读学分','在修学分'],left:['还需学分','未修学分','还需修读学分']}
 const courseFields={name:['课程名称'],code:['课程编号','课程代码'],credit:['学分'],status:['修读情况','修读状态'],attr:['课程属性'],degree:['是否学位课'],term:['修读学期','学年学期'],score:['课程成绩','总成绩'],nature:['课程性质']}
 const compactTitle=s=>s.replace(iconsRE,'').replace(/\s+/g,'').replace(/^课程体系[:：]/,'')
-function comparisonRows(table,mapping){
+function comparisonRows(table,mapping,group=0){
  const header=mapping===creditFields?'.list-header-tr':'.sub-table-header-tr'
  const titles=Array.from(table.querySelectorAll(':scope > '+header+' > .header-th'),n=>compactTitle(n.textContent))
- if(!titles.length)return wait
+ // Identify the unfinished part by position and shape only. A later poll
+ // can see another partially built row, even within the same table node.
+ const pending=(reason,count=0)=>({pending:['report',group,reason,titles.length,count].join(':')})
+ if(!titles.length)return pending('header')
  if(mapping===creditFields&&!titles[0])titles[0]='课程体系'
  const fields=[]
  for(const [key,aliases] of Object.entries(mapping)){
   const indexes=titles.flatMap((s,i)=>aliases.includes(s)?[i]:[])
-  if(indexes.length>1)return invalid
+  if(indexes.length>1)return pending('duplicate-'+key,indexes.length)
   // A plan can omit a course's score or other optional columns. Never
   // substitute positional data from the adjacent remarks column.
-  if(!indexes.length&&(mapping===creditFields||['name','status'].includes(key)))return invalid
+  if(!indexes.length&&(mapping===creditFields||['name','status'].includes(key)))return pending('missing-'+key,titles.filter(Boolean).length)
   fields.push({key,index:indexes[0]})
  }
  const lines=table.querySelectorAll(':scope > .list-tr')
@@ -901,7 +921,7 @@ function comparisonRows(table,mapping){
  const rows=[]
  for(const line of lines){
   const cells=line.querySelectorAll(':scope > .list-td')
-  if(cells.length!==titles.length)return invalid
+  if(cells.length!==titles.length)return pending('cells-'+rows.length,cells.length)
   const row={}
   for(const {key,index} of fields){
    if(index===undefined){row[key]='';continue}
@@ -911,7 +931,7 @@ function comparisonRows(table,mapping){
    if(value.length>200)return invalid
    row[key]=value
   }
-  if(!row.name)return invalid
+  if(!row.name)return pending('name',rows.length)
   rows.push(row)
  }
  return rows
@@ -923,10 +943,15 @@ function comparisonDetails(doc,mem,summary){
  if(tables.length>1)return invalid
  if(!tables.length){
   const empty=find(doc,'.layui-none,.qz-table-empty,.layui-table-none,.no-data,.empty').some(n=>/未查询到|暂无数据|无相关记录|没有数据/.test(label(n)))
-  return empty?observed(mem,[],{...summary,notice:emptyNotices.comparison},1000):wait
+  if(empty)return observed(mem,[],{...summary,notice:emptyNotices.comparison},1000)
+  mem.sig=null
+  return wait
  }
  const parts=Array.from(doc.querySelectorAll('.mod-curriculum-system .mod-item-detail .sub-table'))
  const rows=snapshot(mem,'report',[tables[0],...parts.map(t=>t.parentElement)],()=>comparisonReport(tables[0],parts),parts)
+ // The result iframe may already be complete while the school is still
+ // filling cells. Reject a persistent mismatch without emitting partial data.
+ if(rows.pending)return settle(mem,rows.pending,2600)?invalid:wait
  if(!Array.isArray(rows))return rows
  // A skeleton or the totals can arrive ahead of the detail cards.
  if(!rows.length)return observed(mem,[],{...summary,notice:emptyNotices.comparison},8000)
@@ -942,10 +967,13 @@ function comparisonReport(table,parts){
   const headings=table.closest('.mod-item-detail').querySelectorAll('.header-content-title')
   const title=headings.length===1?compactTitle(headings[0].textContent.trim()):''
   if(title.length>190)return invalid
-  const courses=comparisonRows(table,courseFields)
+  const courses=comparisonRows(table,courseFields,details.length+1)
   if(!Array.isArray(courses))return courses
   details.push({title,courses})
  }
+ // Without a single summary row yet, every course would be misclassified
+ // as an unmatched detail. A genuinely empty report has no courses either.
+ if(!totals.length&&details.some(d=>d.courses.length))return {pending:'report:missingTotals'}
  // Some summary rows have identical labels and the detail count can differ.
  // Never infer membership by position, and never overwrite an existing card.
  for(const {title,courses} of details){
@@ -954,7 +982,8 @@ function comparisonReport(table,parts){
   if(matches.length===1&&details.filter(d=>d.title===title).length===1){
    rows[totals.indexOf(matches[0])].courses=courses
   }else{
-   rows.push({name:title?title+' · 课程明细':'课程明细',need:'',got:'',taking:'',left:'',status:'',courses})
+   const label=title.replace(/[:：]$/,'')
+   rows.push({name:label?label+' · 课程明细':'课程明细',need:'',got:'',taking:'',left:'',status:'',courses})
   }
  }
  if(rows.length>1100)return incomplete
@@ -976,7 +1005,7 @@ function comparison(doc,mem){
  }
  mem.startedForm=true
  if(mem.changed&&Date.now()-mem.changed<170)return wait
- if(step&&!mem.sent){
+ if(!mem.sent){
   const opening=revealComparisonField(doc,mem,Math.min(2,step))
   if(opening)return opening
  }
@@ -985,13 +1014,14 @@ function comparison(doc,mem){
   if(!field||field.type)return field||wait
   const {input,items,box,disabled,selected}=field
   const requested=choices[i],item=items.get(requested)
-  if(i<step&&selected===requested&&mem.selected>=i)continue
+  if(i<step&&!disabled&&selected===requested&&mem.selected>=i)continue
   if(disabled||!items.size){
    // A placeholder is not an empty answer. Lazy lists may remain blank
    // until opened; a disabled picker can still contain the previous branch.
    if(!disabled&&!items.size&&openComparisonList(doc,mem,field)){mem.sig=null;return wait}
-   if(i<step&&disabled&&item&&selected===requested)continue
-   if(i<step&&settle(mem,'unavailable:'+i,8000))return {type:'invalid',reselect:i}
+   if(i<step||disabled){
+    if(settle(mem,'unavailable:'+i,8000))return i<step?{type:'invalid',reselect:i}:i?{type:'invalid',reselect:i-1}:incomplete
+   }
    if(i===step&&!disabled){
     const reply=observed(mem,[],{...summary,notice:'暂无可选的'+choiceNames[i]+'。'},8000)
     if(reply!==wait)return reply
@@ -999,13 +1029,32 @@ function comparison(doc,mem){
    if(wait.after&&Date.now()-mem.since<1800)wait.after=Math.min(wait.after,250)
    return wait
   }
+  // The school may briefly populate all cohorts, even *after* the year
+  // selection has changed. Never present or submit the old mixed list.
+  if(i===2&&/^20\d{2}(?:级)?$/.test(choices[1])){
+   const expected=choices[1].slice(0,4)
+   const stale=Array.from(items.keys()).some(s=>{
+    const tag=/^[\[【](20\d{2})(?:级)?[\]】]/.exec(s)
+    return tag&&tag[1]!==expected
+   })
+   if(stale){
+    if(settle(mem,'cohort:'+expected,8500))return {type:'invalid',reselect:1}
+    wait.after=300
+    return wait
+   }
+  }
   if(waitingForChoices(mem,i,field,i===step))return wait
   if(i===step)return observed(mem,Array.from(items.keys(),name=>({name})),summary,450)
   if(!item){
    if(openComparisonList(doc,mem,field)){mem.sig=null;return wait}
    return settle(mem,'missing:'+i+':'+JSON.stringify(Array.from(items.keys())),4500)?{type:'invalid',reselect:i}:wait
   }
-  if(selected===requested)continue
+  const dependent=i<2?comparisonControl(doc,mem,i+1):null
+  if(selected===requested){
+   // Re-trigger a matching default once only when the next picker still
+   // needs a parent selection. Do not disturb an already populated child.
+   if(i===2||!dependent||dependent.type||!dependent.disabled&&dependent.items.size)continue
+  }
   if(mem.selected>=i)return Date.now()-mem.changed<4500?wait:{type:'invalid',reselect:i}
   if(box&&(item.tagName!=='DD'||!visible(item))){
    if(!openComparisonList(doc,mem,field)||!visible(item)||item.tagName!=='DD')return wait
@@ -1013,7 +1062,6 @@ function comparison(doc,mem){
    if(!opened||opened.type)return opened||wait
    if(opened.input!==input||opened.disabled||opened.items.get(requested)!==item)return wait
   }
-  const dependent=i<2?comparisonControl(doc,mem,i+1):null
   if(box){
    if(!click(item))return invalid
   }else{
@@ -1149,8 +1197,11 @@ function inspect(win,depth){
   const wanted=choice?choice[3]:options.phase==='course'?schedule:'/xskb/xskb_ttkmx.do'
   const detail=options.phase==='completion'&&path.toLowerCase()==='/xxwcqk/xxwcqkonkctx.do'
   const root=path===home
+  const emptyLanding=depth===0&&path==='/'&&win.location.href===origin+'/'&&
+   doc.readyState==='complete'&&!doc.body.childElementCount&&!doc.body.textContent.trim()&&
+   !doc.querySelector('meta[http-equiv="refresh" i]')
   const courseTab=options.phase==='list'&&path.toLowerCase()==='/kbcx/kbxx_kc'
-  if(!root&&!detail&&!courseTab&&path.toLowerCase()!==wanted)return null
+  if(!root&&!emptyLanding&&!detail&&!courseTab&&path.toLowerCase()!==wanted)return null
   const stateKey='__gkReadOnlySync',key=options.ticket+'-'+options.phase
   if(find(doc,'input[type=password]').length){
    release(win[stateKey])
@@ -1164,13 +1215,25 @@ function inspect(win,depth){
   if(choice)watched.push(mem)
   // A successful SSO return can finish with an empty 200 response at the
   // student home. Never refresh form pages, redirects, or a loaded report.
-  if(root&&depth===0&&win.location.href===origin+home&&doc.readyState==='complete'&&
+  if(emptyLanding||root&&depth===0&&win.location.href===origin+home&&doc.readyState==='complete'&&
      !doc.body.childElementCount&&!doc.body.textContent.trim()&&
      !doc.querySelector('meta[http-equiv="refresh" i]')&&!mem.opened){
    if(!mem.blankAt)mem.blankAt=Date.now()
    return Date.now()-mem.blankAt>=3500?{type:'emptyHome'}:wait
   }
   mem.blankAt=0
+  if(options.phase==='comparison'&&depth===1&&path.toLowerCase()===wanted&&!mem.sized){
+   // At a phone width of 390 px the campus navigation leaves a 158 px
+   // iframe and a 4 px field. Resize only the verified read-only frame,
+   // once, without navigating it or changing the login page.
+   const frame=win.frameElement
+   if(frame?.id==='NEW_XSD_XJCJ_XJGL_XXWCQKLB'&&frame.ownerDocument.location.pathname===home&&
+      frame.clientWidth<1024&&!find(frame.ownerDocument,'input[type=password]').length){
+    mem.sized=true
+    frame.style.minWidth='1024px'
+    return {type:'wait',after:120}
+   }
+  }
   if(!root&&academic)return readAcademic(doc,mem)
   for(const el of find(doc,'iframe,frame')){
    const link=el.getAttribute('src')||''

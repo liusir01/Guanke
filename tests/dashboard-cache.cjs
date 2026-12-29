@@ -389,6 +389,22 @@ test('dashboard idle study requests',async t=>{
    assert.equal((await starts()).length,mode==='manual'?2:1,mode)
   }
  })
+ await t.test('a verified empty landing gets one silent recovery before the first page only',async()=>{
+  await open();await advance(700)
+  let [job]=await starts()
+  await reply(job,'emptyHome');await advance(900)
+  await reply(job,'emptyHome');await advance(2000)
+  let sent=await commands()
+  assert.equal(sent.filter(x=>x.cmd==='recover').length,1)
+  assert.equal(sent.at(-1).cmd,'finish')
+  assert.ok(sent.every(x=>x.cmd!=='reveal'&&!x.interactive))
+  await open();await advance(700)
+  ;[job]=await starts()
+  await reply(job,'study',firstPage);await advance(300)
+  await reply(job,'emptyHome');await advance(1200)
+  assert.equal((await commands()).filter(x=>x.cmd==='recover').length,0)
+  assert.equal((await snapshot()).gpa,null)
+ })
  await t.test('pause halts polling, foreground retries once and a manual login starts a fresh ticket',async()=>{
   await open();await advance(800)
   const [job]=await starts()

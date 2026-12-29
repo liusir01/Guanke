@@ -401,7 +401,7 @@ function report(ticket,reply){
  // Never carry an already-read page across a login or identity mismatch.
  if(job.homeSheet&&(type==='mismatch'||type==='authInteraction'||type==='login'&&job.pages.length))
   return error(job,'login')
- if(job.homeSheet&&['blocked','emptyHome','denied'].includes(type))
+ if(job.homeSheet&&['blocked','denied'].includes(type))
   return error(job,'blocked')
  if(job.identity){
   if(['login','session','network','tls','blocked','cancel'].includes(type))error(job,'cancel')

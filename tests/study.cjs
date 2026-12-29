@@ -158,7 +158,11 @@ test('教务回跳限主框架和固定 GET 目标，保留 TLS 限制',()=>{
 test('同步只读桥固定查询范围，屏蔽敏感的考试与考勤列',()=>{
  const fs=require('node:fs'),path=require('node:path')
  const source=fs.readFileSync(path.join(__dirname,'../bridge/school-sync.js'),'utf8')
- a.doesNotMatch(source,/准考证号|考勤人|身份证|手机号|密码|document\.cookie|sessionStorage|localStorage|fetch\(|XMLHttpRequest|\.submit\(/)
+ // The student name validation deliberately rejects labels mistakenly
+ // placed in a name control. Do not allow these terms as query fields.
+ const nameRejection='/姓名|学号|账号|身份证|密码|保密|未填|未知|暂无|请选择|未设置/.test(value))continue'
+ a.ok(source.includes(nameRejection))
+ a.doesNotMatch(source.replace(nameRejection,''),/准考证号|考勤人|身份证|手机号|密码|document\.cookie|sessionStorage|localStorage|fetch\(|XMLHttpRequest|\.submit\(/)
  for(const p of ['/kscj/cjcx_frm','/xsks/xsksap_query','/kqgl/xskq_list.do','/xxwcqk/xxwcqk_idxontx.do','/kbxx/jsjy_query'])a.ok(source.includes(p))
 })
 test('零占比优先于得分，半角全角和空格的写法一致',()=>{

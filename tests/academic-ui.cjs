@@ -78,9 +78,17 @@ async function test(engine){
    const before=(await starts()).length
    if(action.startsWith('study:')){
     assert.ok(!(await model()).modal,'start from school home')
+    assert.equal((await model()).tab,'school')
     assert.ok(!(await nodes()).some(r=>r.action===action),'no duplicate on home')
+    assert.ok(!(await nodes()).some(r=>r.action==='schoolGroup:graduation'),'category belongs in the directory')
+    await tap('allServices')
+    const directory=(await model()).modal
+    assert.equal(directory.title,'全部服务')
+    assert.equal(directory.back,false)
+    assert.ok(directory.rows.some(r=>r.input==='search'))
     await tap('schoolGroup:graduation')
     assert.equal((await model()).modal.title,'学籍与毕业')
+    assert.equal((await model()).modal.back,true)
    }
    await tap(action)
    const history=await starts();assert.equal(history.length,before+1)
@@ -99,9 +107,15 @@ async function test(engine){
    await emit('back')
    const parent=(await model()).modal
    assert.equal(parent.title,'学籍与毕业')
-   assert.equal(parent.back,false)
+   assert.equal(parent.back,true)
+   await emit('back')
+   const directory=(await model()).modal
+   assert.equal(directory.title,'全部服务')
+   assert.equal(directory.back,false)
+   assert.ok((await nodes()).some(r=>r.action==='schoolGroup:graduation'))
    await tap('close')
    assert.equal((await model()).modal,null)
+   assert.equal((await model()).tab,'school')
   }
   await tap('tab:school')
   for(const [phase,text] of Object.entries({record:'数字媒体技术',verify:'审核通过',status:'示例乙班',graduation:'毕业生信息核对时间未到',progress:'不在查询时间'})){

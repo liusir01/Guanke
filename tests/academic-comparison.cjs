@@ -85,12 +85,15 @@ const home=F.doc(`
  function launch(){
   actions.push('open')
   const f=document.createElement('iframe')
+  f.style.width='calc(100vw - 232px)'
   f.id='NEW_XSD_XJCJ_XJGL_XXWCQKLB';f.name='contentWindow';f.src='${formPath}';document.body.append(f)
  }</script>`)
 const form=mode=>F.doc(`
  <style>select,dl{display:none}.layui-form-selected dl{display:block}</style>
- <div class="layui-form qz-search">${['yx','nj','zy'].map((id,i)=>`
- <div class="layui-form-item qz-required"><label class="layui-form-label">${['上课院系','年级','专业'][i]}</label>
+ <div class="layui-form qz-search">
+ ${mode==='collapsed'?'<button type="button" onclick="this.parentNode.querySelectorAll(&quot;.layui-form-item&quot;).forEach(n=>n.hidden=false)">展开</button>':''}
+ ${['yx','nj','zy'].map((id,i)=>`
+ <div class="layui-form-item qz-required" ${mode==='collapsed'?'hidden':''}><label class="layui-form-label">${['上课院系','年级','专业'][i]}</label>
  <div class="layui-input-block"><select id="${id}" name="${id}" lay-filter="${id}"></select>
  <div class="layui-unselect layui-form-select"><div class="layui-select-title">
  <input class="layui-input layui-unselect" readonly placeholder="请选择"></div><dl></dl></div></div></div>`).join('')}
@@ -115,6 +118,19 @@ const form=mode=>F.doc(`
  fields.forEach((sel,i)=>{
   const box=sel.nextElementSibling,title=box.firstElementChild,dl=box.lastElementChild
   populate(i,!i&&mode!=='slow'?data[0]:i===2&&mode==='stale'?['旧专业']:[])
+  if(mode==='mixed'||mode==='stuck'){
+   if(i===1)populate(i,data[1])
+   if(i===2)populate(i,['没有选项'])
+  }
+  if(mode==='mount'&&!i){sel.style.display='block';later(800,()=>{sel.style.display='none'})}
+  if(mode==='preset'&&!i){
+   sel.selectedIndex=sel.length-1
+   dl.firstElementChild.classList.remove('layui-this')
+   dl.lastElementChild.classList.add('layui-this')
+   title.querySelector('input').value=sel.selectedOptions[0].label
+  }
+  if(mode==='disabled'&&i===0){sel.disabled=true;populate(0,['过时院系']);later(2700,()=>{sel.disabled=false;populate(0,data[0])})}
+  if(mode==='unavailable'&&i===0)title.querySelector('input').disabled=true
   title.onclick=()=>box.classList.toggle('layui-form-selected')
   dl.onclick=e=>{
    const dd=e.target
@@ -124,7 +140,11 @@ const form=mode=>F.doc(`
    box.classList.remove('layui-form-selected')
    top.actions.push(dd.textContent)
    if(mode!=='title')title.querySelector('input').value=dd.textContent
-   if(i<2)later(mode==='stale'&&i===1?3250:400,()=>populate(i+1,data[i+1]))
+   if(i===2&&mode==='ghost')sel.selectedIndex=0
+   if(mode==='mixed'||mode==='stuck'){
+    if(i===0)later(650,()=>populate(2,[...data[2],'[2024]旧专业','[2023]旧专业']))
+    if(i===1&&mode==='mixed')later(6450,()=>populate(2,data[2]))
+   }else if(i<2)later(mode==='stale'&&i===1?3250:400,()=>populate(i+1,data[i+1]))
   }
  })
  if(mode==='slow')later(3800,()=>populate(0,data[0]))
@@ -148,13 +168,14 @@ for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','w
   const ctx=await browser.newContext({serviceWorkers:'block',offline:!ios,viewport:{width:390,height:844}})
   await ctx.route('**/*',r=>r.abort())
   const school=await ctx.newPage(),app=await ctx.newPage(),errors=[]
-  let mode,requests,seq=0
+  let mode,requests,seq=0,landing=''
   school.on('pageerror',err=>errors.push(err.message))
   app.on('pageerror',err=>errors.push(err.message))
   await school.route('**/*',r=>{
    const url=r.request().url()
    requests.push(url)
    if(mode==='abort'&&url===F.base+formPath)return r.abort()
+   if(url===F.base+'/'||url===F.base+'/?elsewhere')return r.fulfill({body:'<!doctype html>'+landing,contentType:'text/html;charset=utf-8'})
    const body=url===F.home?home:url===F.base+formPath?(mode==='blank'?F.doc(''):form(mode)):url===F.base+reportPath?total:null
    if(!body||r.request().method()!=='GET'){errors.push(url);return r.abort()}
    return r.fulfill({body,contentType:'text/html;charset=utf-8'})
@@ -186,7 +207,17 @@ for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','w
     assert.deepEqual(requests,[F.home,F.base+formPath])
     return reply
    }
+   if(scenario==='ghost'||scenario==='stuck'||scenario==='unavailable'){
+    assert.equal(reply.type,scenario==='unavailable'?'incomplete':'invalid')
+    if(scenario!=='unavailable')assert.equal(reply.reselect,scenario==='ghost'?2:1)
+    assert.deepEqual(actions,['open',...req.choices])
+    assert.equal(requests.length,2)
+    assert.deepEqual(errors,[])
+    return reply
+   }
    assert.equal(reply.type,'study')
+   const inner=school.frames().find(f=>f.url().endsWith(formPath))
+   assert.ok(inner&&await inner.evaluate(()=>innerWidth)>=1024,'the comparison frame needs a usable width on phones')
    const step=req.choices.length
    assert.deepEqual(actions,['open',...req.choices,...step===3?['query']:[]])
    assert.deepEqual(requests,[F.home,F.base+formPath,...step===3?[F.base+reportPath]:[]])
@@ -201,7 +232,12 @@ for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','w
   const tap=code=>app.evaluate(([ios,code])=>gkNativeEvent(ios?JSON.stringify(['do',code,'']):['do',code,'']),[ios,code])
   const deliver=(req,reply)=>app.evaluate(([ticket,result,ios])=>gkSyncReport(ticket,ios?result:JSON.stringify(result)),[req.ticket,{phase:req.phase,...reply},ios])
   await t.test('按真实数量点选最后一项，跨两层 iframe 查询并显示汇总',async()=>{
-   await tap('tab:school');await tap('schoolGroup:graduation');await tap('study:comparison')
+   await tap('tab:school')
+   for(const action of ['allServices','schoolGroup:graduation','study:comparison']){
+    const shown=await app.evaluate(action=>JSON.stringify(ui.modal?.rows||ui.rows).includes(JSON.stringify(action)),action)
+    assert.equal(shown,true,action+' should be offered')
+    await tap(action)
+   }
    for(let i=0;i<=3;i++){
     const req=await app.evaluate(()=>calls.filter(c=>c.cmd==='start').at(-1))
     assert.equal(req.phase,'comparison')
@@ -228,6 +264,27 @@ for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','w
   for(const [scenario,step,name] of [['slow',0,'院系延迟 3.8 秒挂载'],['stale',2,'专业保留旧值 3.25 秒'],['title',3,'选中标记和原生选择一致，标题暂未回填']]){
    await t.test(name,()=>read({ticket:'demo-'+(++seq),phase:'comparison',choices:picks.slice(0,step)},scenario))
   }
+  for(const [scenario,step,name] of [
+   ['mixed',2,'年级联动超过六秒，忽略没有选项和临时跨年级列表'],
+   ['mixed',3,'即使旧列表包含同名专业也等正确年级到达才查询'],
+   ['stuck',2,'学校持续返回混合年级，回到年级而不提交'],
+   ['ghost',3,'专业标题未清、底层已取消时禁止查询'],
+   ['disabled',0,'学校下拉框已禁用、外层仍可见时不取旧选项'],
+   ['unavailable',0,'首个筛选一直不可用时结束等待'],
+   ['mount',0,'系统下拉框和自定义下拉框短暂共存时等待挂载'],
+   ['preset',1,'院系默认已选而年级尚未加载时触发一次联动'],
+   ['collapsed',0,'首个院系也折叠时只展开学校的查询表单']
+  ])await t.test(name,()=>read({ticket:'case-'+(++seq),phase:'comparison',choices:picks.slice(0,step)},scenario))
+  await t.test('空白同源根页面可恢复，重定向、登录、非空内容与参数地址不能触发恢复',async()=>{
+   for(const [suffix,body,type] of [['/','','emptyHome'],['/','<main>学生服务</main>','wait'],['/','<meta http-equiv="refresh" content="3600">','wait'],['/?elsewhere','','wait'],['/','<input type="password">','wait']]){
+    landing=body;requests=[]
+    await school.goto(F.base+suffix)
+    const command=script+'('+JSON.stringify({phase:'comparison',ticket:'landing'+(++seq),choices:[]})+')'
+    assert.equal((await school.evaluate('window.testClock=1000;Date.now=()=>testClock;'+command)).type,'wait')
+    assert.equal((await school.evaluate('testClock=5000;'+command)).type,type)
+    assert.deepEqual(requests,[F.base+suffix])
+   }
+  })
   await t.test('初次子页面请求中断或空白，只重进一次固定主页',async()=>{
    await tap('studyRefresh')
    const req=await app.evaluate(()=>calls.filter(c=>c.cmd==='start').at(-1))

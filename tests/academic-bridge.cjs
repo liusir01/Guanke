@@ -192,6 +192,10 @@ for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','w
    field('班级','甲班')+field('在校状态','正常')+field('校区','请选择')+field('年级','2027')+
    '<div hidden>'+field('学院','FORBIDDEN')+'</div>'
   await t.test('学籍卡只返回姓名与学号末四位，毕业页和其他字段不带回账号',async()=>{
+   for(const invalidName of ['身份证','密码','请填写姓名','手机号 13800000000']){
+    await open('record',field('姓名',invalidName)+field('班级','合成班'))
+    assert.deepEqual((await study()).rows,[{name:'班级',value:'合成班'}])
+   }
    const profile=field('姓名','模拟同学')+field('学号','209912345678')+field('班级','合成班')+
     field('家长姓名','FORBIDDEN')+field('手机号','13800000000')+
     '<div hidden>'+field('学号','202699999999')+'</div>'
@@ -473,6 +477,81 @@ for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','w
    await open('comparison',controls(empty))
    const none=await study({choices});assert.equal(none.empty,true);assert.equal(none.step,3)
    assert.deepEqual(await taps(),[0,1,2,'query'])
+  })
+  await t.test('汇总和明细分批填充，保留同名汇总、无匹配明细，跳过只有表头的空组',async()=>{
+   const target=resultPath+'?staged'
+   const totals=[['重名课','1','1','0','0'],['重名课','2','1','0','1'],['基础课','3','2','0','1'],
+    ['核心课','4','3','0','1'],['限定课','5','4','0','1'],['合计','15','11','0','4']]
+   const groups=['重名课','选读课','基础课','核心课','限定课','','模拟计划外']
+   const cards=groups.map((name,i)=>{
+    const title=i===6?name+':':'课程体系：'+name
+    const rows=name?[['2026-2027-1','DEMO'+i,'模拟课程'+i,'1','必修','理论','已修','86','FORBIDDEN','否']]:[]
+    return '<div class="mod-item-detail box-shadow"><div class="header-content"><div class="header-content-title">'+
+     title+'</div>'+(i===6?'':'<div class="header-content-area"></div>')+'</div>'+compactCells(divRows(courseHeader,rows,true))+'</div>'
+   }).join('')
+   // Keep the same frame, cards and rows. Each stage lasts less than the
+   // grace period, while the total render takes substantially longer.
+   pages.set(target,'<div class="mod-curriculum-system"><div class="mod-total-area">'+
+    compactCells(divRows(creditHeader,totals))+'</div>'+cards+'</div>'+`<script>
+     const detach=(selector,n)=>{
+       const parent=document.querySelector(selector),cells=Array.from(parent.children).slice(n)
+       cells.forEach(cell=>cell.remove())
+       return ()=>parent.append(...cells)
+     }
+     const blank=selector=>{
+       const node=document.querySelector(selector),text=node.textContent
+       node.textContent=''
+       return ()=>{node.textContent=text}
+     }
+     const fill=[detach('.list-header-tr',2),detach('.total-list .list-tr',2),
+       blank('.total-list .list-tr .list-td-cell'),detach('.sub-table-header-tr',5),
+       detach('.sub-table .list-tr',7),blank('.sub-table .list-tr .list-td:nth-child(3) .list-td-cell')]
+     let due=top.tick+1350
+     top.advance=()=>{
+       if(top.tick<due)return
+       fill.shift()()
+       due+=1350
+       if(!fill.length)top.advance=null
+     }
+   </script>`)
+   await open('comparison',controls(target))
+   const result=await poll({choices},80,450)
+   assert.equal(result.type,'study')
+   const rows=result.data.rows
+   assert.deepEqual(rows.slice(0,6).map(r=>[r.name,r.need,r.got,r.taking,r.left]),totals)
+   assert.deepEqual(rows.slice(6).map(r=>[r.name,r.need,r.got,r.taking,r.left]),
+    ['重名课','选读课','模拟计划外'].map(title=>[title+' · 课程明细','','','','']))
+   assert.deepEqual(rows.map(r=>r.courses.map(c=>c.name)),[[],[],['模拟课程2'],['模拟课程3'],['模拟课程4'],[],
+    ['模拟课程0'],['模拟课程1'],['模拟课程6']])
+   assert.deepEqual(rows[6].courses[0],{name:'模拟课程0',code:'DEMO0',credit:'1',status:'已修',attr:'必修',
+    degree:'否',term:'2026-2027-1',score:'86',nature:'理论'})
+   assert.deepEqual(await taps(),[0,1,2,'query'])
+  })
+  await t.test('明细先于汇总行到达时，等候汇总后再按名称匹配',async()=>{
+   const target=resultPath+'?detailsFirst'
+   pages.set(target,compactReport+`<script>
+     const list=document.querySelector('.total-list'),lines=Array.from(list.querySelectorAll('.list-tr'))
+     lines.forEach(line=>line.remove())
+     const due=top.tick+1800
+     top.advance=()=>{if(top.tick>=due){list.append(...lines);top.advance=null}}
+   </script>`)
+   await open('comparison',controls(target))
+   const result=await poll({choices},50,450)
+   assert.equal(result.type,'study')
+   assert.deepEqual(result.data.rows.map(r=>[r.name,r.need,r.courses.map(c=>c.name)]),[['基础','3',['示例课']],['合计','3',[]]])
+   assert.deepEqual(await taps(),[0,1,2,'query'])
+  })
+  await t.test('报表持续缺列、表头重复或课程名称空白时，短暂等候后拒绝整个结果',async()=>{
+   const target=resultPath+'?malformed'
+   for(const body of [compactReport.replace('正修读学分','已修学分'),compactReport.replace('修读情况','备注'),
+    compactReport.replace('示例课',''),divRows(creditHeader,[['模拟体系','3']])]){
+    pages.set(target,body+'<script>top.reportAt=top.tick</script>')
+    await open('comparison',controls(target))
+    assert.equal((await poll({choices},50,450)).type,'invalid')
+    const elapsed=await site.evaluate(()=>tick-reportAt)
+    assert.ok(elapsed>=2600&&elapsed<5000,'报告稳定判断耗时 '+elapsed)
+    assert.deepEqual(await taps(),[0,1,2,'query'])
+   }
   })
   await t.test('报表保留同一 iframe 与外层节点时，仅接收查询后替换的新行',async()=>{
    const replace='<script>const query=document.querySelector("button[type=button]:not([data-forbidden])");query.addEventListener("click",()=>{const root=document.querySelector("iframe").contentDocument,box=root.querySelector(".total-list");box.innerHTML='+JSON.stringify(divRows(creditHeader,[['合计','9','1','2','6']]))+'.replace(/^<div class="total-list">|<\\/div>$/g,"")})</script>'
