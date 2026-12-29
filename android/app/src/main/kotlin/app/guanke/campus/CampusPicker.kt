@@ -1,6 +1,9 @@
 package app.guanke.campus
 
-import android.view.View
+import ui.feice.mochi.picker.MochiDate
+import ui.feice.mochi.picker.MochiTime
+import ui.feice.mochi.picker.MochiDatePicker
+import ui.feice.mochi.picker.MochiTimePicker
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,7 +36,7 @@ import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.effect.glass.MochiGlassSurface
 
 /** Values stay attached to their original record, including after filtering. */
-internal class PickerRequest(val anchor: View, val field: JSONObject) {
+internal class PickerRequest(val panelKey: String, val field: JSONObject) {
     val title = field.optString("title").ifBlank { field.optString("caption").ifBlank { "请选择" } }
     data class Item(val index: Int, val json: JSONObject) {
         val label = json.optString("title").ifBlank { json.optString("value") }
@@ -53,20 +56,6 @@ private fun searchKey(text: String) = Normalizer.normalize(text, Normalizer.Form
 @Composable internal fun CampusPicker(
     ui: NativeUI, request: PickerRequest, insets: PaddingValues, dismiss: () -> Unit, choose: (JSONObject) -> Unit
 ) {
-    val anchor = request.anchor
-    DisposableEffect(anchor) {
-        val previous = ui.importantForAccessibility
-        ui.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        val observer = object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) = Unit
-            override fun onViewDetachedFromWindow(v: View) = dismiss()
-        }
-        anchor.addOnAttachStateChangeListener(observer)
-        onDispose {
-            anchor.removeOnAttachStateChangeListener(observer)
-            ui.importantForAccessibility = previous
-        }
-    }
     var query by remember { mutableStateOf("") }
     val source = request.items
     val results = remember(query, request) {
@@ -142,4 +131,46 @@ private fun searchKey(text: String) = Normalizer.normalize(text, Normalizer.Form
             }
         }
     }
+}
+
+/** Wheels keep a local draft. Dismissing or pressing back never edits a school form. */
+@Composable internal fun ClockPicker(
+    ui: NativeUI, request: PickerRequest, insets: PaddingValues, result: (String?) -> Unit
+) {
+    val field = request.field
+    val time = field.optString("input") == "time"
+    val now = remember { java.util.Calendar.getInstance() }
+    val raw = field.optString("value")
+    val low = remember(field) { campusDate(field.optString("min")) ?: MochiDate(1900, 1, 1) }
+    val high = remember(field) { maxOf(low, campusDate(field.optString("max")) ?: MochiDate(2100, 12, 31)) }
+    var selected by remember(field) {
+        mutableStateOf((campusDate(raw) ?: MochiDate(now.get(java.util.Calendar.YEAR), now.get(java.util.Calendar.MONTH) + 1, now.get(java.util.Calendar.DAY_OF_MONTH))).coerceIn(low, high))
+    }
+    var clock by remember(field) {
+        val h = raw.substringBefore(':').toIntOrNull()?.takeIf { it in 0..23 } ?: now.get(java.util.Calendar.HOUR_OF_DAY)
+        val m = raw.substringAfter(':', "").take(2).toIntOrNull()?.takeIf { it in 0..59 } ?: now.get(java.util.Calendar.MINUTE)
+        mutableStateOf(MochiTime(h, m))
+    }
+    CampusPrompt(ui, insets, request.title, { result(null) }) {
+        if (time) MochiTimePicker(clock, { clock = it }, Modifier.fillMaxWidth(), is24Hour = true)
+        else MochiDatePicker(selected, { selected = it }, Modifier.fillMaxWidth(), min = low, max = high)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            IwAction(ui, "取消", "x", Modifier.weight(1f)) { result(null) }
+            IwAction(ui, "确定", "check", Modifier.weight(1f), primary = true) {
+                result(if (time) String.format(Locale.ROOT, "%02d:%02d", clock.hour, clock.minute)
+                else String.format(Locale.ROOT, "%04d-%02d-%02d", selected.year, selected.month, selected.day))
+            }
+        }
+    }
+}
+
+private fun campusDate(text: String): MochiDate? {
+    val parts = text.split('-').mapNotNull { it.toIntOrNull() }
+    if (parts.size != 3 || parts[0] !in 1..9999 || parts[1] !in 1..12 || parts[2] !in 1..31) return null
+    return runCatching {
+        val cal = java.util.GregorianCalendar(parts[0], parts[1] - 1, parts[2])
+        cal.isLenient = false
+        cal.timeInMillis
+        MochiDate(parts[0], parts[1], parts[2])
+    }.getOrNull()
 }

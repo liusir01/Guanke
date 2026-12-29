@@ -3,93 +3,92 @@ const test=require('node:test'), assert=require('node:assert/strict')
 const fs=require('node:fs'), path=require('node:path'), os=require('node:os')
 const {spawnSync}=require('node:child_process')
 const root=path.resolve(__dirname,'../android/app/src/main/java/app/guanke/campus')
-const java=name=>fs.readFileSync(path.join(root,name+'.java'),'utf8')
+const kt=name=>fs.readFileSync(path.resolve(root,'../../../../kotlin/app/guanke/campus',name+'.kt'),'utf8')
 
-test('周课表 · 插入日程、日期长按与分隔线共用每周独立的布局',()=>{
- const pager=java('WeekPager')
- assert.match(pager,/if\(daily\)return;\s*JSONArray breaks=b\.optJSONArray\("gaps"\)/)
- assert.match(pager,/bands\.insert\(entry\.optInt\("day"\),entry\.optInt\("after",-1\)\)/)
- assert.match(pager,/int natural=height\+pane\.bands\.extra\(\)/)
- assert.match(pager,/if\(i==1\)center=natural;[\s\S]*?setMeasuredDimension\(width,center\)/)
- assert.match(pager,/int period=bands\.periodAt\(e\.getY\(\)\);\s*if\(!openCell\(day,period\)\)return false/)
- assert.match(pager,/period<1\|\|period>11/)
- assert.match(pager,/card\.optInt\("first"\)<=period&&period<=card\.optInt\("last"\)/)
- assert.match(pager,/bands\.segmentEnd\(day,start,last\)/)
- assert.match(pager,/card\.setTag\(new int\[\]\{day,span==0\?first\+1:first,span,space\}\)/)
- assert.match(pager,/if\(inBreak\)period--;/)
- assert.match(pager,/if\(continuation\)[\s\S]*?card\.setImportantForAccessibility\(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS\)/)
- assert.match(pager,/inBreak\?bands\.gapTop\(period\):bands\.periodTop\(period\)/)
- assert.match(pager,/theme\.divider\(c,true,side,bands\.periodTop\(i\+1\)/)
- const slide=pager.slice(pager.indexOf('void move(float distance)'),pager.indexOf('void releaseVelocity()'))
- assert.doesNotMatch(slide,/requestLayout|\.measure\(|\.insert\(|new /)
- assert.match(java('PaperPreview'),/valid\(board,times\)\?new WeekPager\(ui,week\):null/)
+test('周课表 · 时间栏、日期长按、事件分段与课间分隔线共用每周独立的布局',()=>{
+ const board=kt('ScheduleBoard'),pager=kt('SchedulePager')
+ assert.match(board,/if \(!spec\.daily\) \{[\s\S]*?board\.scheduleItems\("gaps"\)/)
+ assert.match(board,/bands\.insert\(gap\.optInt\("day"\), gap\.optInt\("after", -1\)\)/)
+ assert.match(pager,/centerGrid\.height\.toDp\(\)[\s\S]*?ScheduleGrid\(board, spec, width\)[\s\S]*?grid\.height\.toDp\(\)/)
+ assert.match(board,/grid\.slot\(grid\.dayAt\(point\.x\), grid\.bands\.periodAt\(point\.y\)\)/)
+ assert.match(board,/day !in 1\.\.cols \|\| period !in 1\.\.11/)
+ assert.match(board,/period in it\.optInt\("first"\)\.\.it\.optInt\("last"\)/)
+ assert.match(board,/bands\.segmentEnd\(day, start, last\)/)
+ assert.match(board,/if \(span == 0\) bands\.gapTop\(start\) else bands\.periodTop\(start\)/)
+ assert.match(board,/bands\.periodTop\(i \+ 1\)\.toFloat\(\)/)
+ assert.match(kt('ScheduleTile'),/if \(cell\.continuation\).*clearAndSetSemantics/)
+ assert.match(kt('SchedulePreview'),/ScheduleBoard\(ui, grid, split = false, active = false/)
+ const slide=pager.slice(pager.indexOf('.graphicsLayer {'),pager.indexOf('ScheduleBoard(ui, grid'))
+ assert.doesNotMatch(slide,/requestLayout|\.measure\(|\.insert\(|ScheduleGrid\(/)
 })
 
-test('日程卡 · 真实时间、同格项数、读屏和点击信息不依赖课程时间开关',()=>{
- const card=java('EventTile'),pager=java('WeekPager')
- assert.match(card,/optBoolean\("event"\)\|\|item\.optBoolean\("hasEvent"\)/)
- assert.match(pager,/boolean event=span==0\|\|EventTile\.matches\(c\)/)
- assert.match(card,/item\.optString\("begin",range\[0\]\)/)
- assert.match(card,/String suffix=multiple&&detail==null\?"×"\+count:""/)
- assert.match(card,/while\(lines>1&&text\.getLineBottom\(lines-1\)>roomForText\)lines--/)
- assert.match(card,/card\.addView\(clock,[\s\S]*?card\.addView\(name,/)
- assert.doesNotMatch(card,/style\.optInt\("time"/)
- assert.match(card,/card\.setContentDescription\(description\)/)
- assert.match(card,/if\(!action\.isEmpty\(\)\)\{\s*ui\.tap\(card,action\);\s*card\.setTooltipText\(description\)/)
+test('日程卡 · 名称和实际钟点优先，冲突和同格数量可见，支持触摸和悬停',()=>{
+ const tile=kt('ScheduleTile')
+ const event=tile.slice(tile.indexOf('if (event) {'),tile.indexOf('val statusPaint'))
+ assert.match(kt('ScheduleBoard'),/optBoolean\("event"\) \|\| optBoolean\("hasEvent"\)/)
+ assert.match(tile,/cell\.span == 0 \|\| card\.hasScheduleEvent\(\)/)
+ assert.match(tile,/card\.optString\("begin", time\.substringBefore\(" – "\)\)/)
+ assert.match(event,/many > 1 && \(details\.isEmpty\(\).*\) "×\$many"/)
+ assert.match(event,/reserve \+ info\.height \+ 2 \* gap <= h/)
+ assert.match(event,/status\.contains\("冲突"\)/)
+ assert.match(tile,/flag\?\.let \{ line\(it\) \}\s*line\(title\)/)
+ assert.doesNotMatch(event,/style\.optInt\("time"/)
+ assert.match(tile,/contentDescription = description/)
+ assert.match(tile,/target\.hoverable\(hover\)\.iwTap[\s\S]*?ui\.send\(action\)/)
 })
 
-test('手机和平板首页 · 当天出现日程后更新标题、类型和原详情入口',()=>{
- for(const file of ['HomePane','TabletOverview']){
-  const pane=java(file)
-  assert.match(pane,/data\.optBoolean\("hasEvents"\)\?"今日时间轴":"课程时间轴"/)
-  assert.match(pane,/key=data\.optBoolean\("hasEvents"\)\+"\|"\+data\.optString\("timeline"\)/)
-  assert.match(pane,/optBoolean\("event"\)\)where=.*"kind".*where/)
-  assert.match(pane,/(?:ui\.tap|action)\(row,.*"action"\)/)
+test('手机和平板首页 · 当天出现日程后更新时间轴、类型和原详情入口',()=>{
+ const home=kt('DashboardPages')
+ assert.match(home,/home\.optBoolean\("hasEvents"\)\) "今日时间轴" else "课程时间轴"/)
+ assert.match(home,/home\.dRows\("timeline"\)/)
+ assert.match(home,/hero\.optBoolean\("event"\)\) hero\.ds\("kind"\)/)
+ assert.match(home,/item\.optBoolean\("event"\)\) item\.ds\("kind"\)/)
+ for(const key of ['item','hero']) assert.ok(home.includes('dashTap(ui, '+key+'.ds("action")'))
+ assert.match(home,/timeline\.forEachIndexed[\s\S]*?DashboardSlot\(ui, item, compact, true/)
+})
+
+test('个人中心 · 学籍字段分别展示，姓名与遮掩尾号可换行，窄屏按实测宽度堆叠',()=>{
+ const profile=kt('DashboardCenters')
+ const card=profile.slice(profile.indexOf('private fun DashboardAccount'),profile.indexOf('private fun IdentityField'))
+ for(const [label,key] of [['学院','college'],['专业','major'],['年级','yearLabel'],['班级','classLabel']])
+  assert.ok(card.includes('"'+label+'" to item.ds("'+key+'")'))
+ assert.match(card,/!guest && fields\.any \{ it\.second\.isNotEmpty\(\) \}/)
+ assert.match(card,/!guest && maskedAccount\.matches\(it\)/)
+ assert.match(profile,/Regex\("•••• \[0-9\]\{4\}"\)/)
+ assert.match(card,/nameWidth = measure\.measure\(name/)
+ assert.match(card,/if \(compact\) IwIcon\("user-round"/)
+ assert.match(card,/if \(stack\) \{\s*Spacer[\s\S]*?identity\(\)/)
+ assert.match(card,/DashPair\(status, tail,/)
+ assert.match(card,/fields\.chunked\(2\)[\s\S]*?DashPair\(a\.second, b\.second,/)
+ assert.doesNotMatch(card,/maxLines|TextOverflow|\.substring\(|split\(/)
+ // Evaluate the production width predicates, with density converted to px.
+ const stack=card.match(/val stack = (room - \(if \(canManage\) manageWidth else 0\) < maxOf\(nameWidth, with\(density\) \{ \d+\.dp\.roundToPx\(\) \}\))/)
+ assert.ok(stack)
+ const predicate=stack[1]
+  .replace('(if (canManage) manageWidth else 0)','(canManage ? manageWidth : 0)')
+  .replace(/with\(density\) \{ (\d+)\.dp\.roundToPx\(\) \}/,'Math.round($1 * scale)')
+  .replace('maxOf','Math.max')
+ const useStack=require('node:vm').runInNewContext('(room, canManage, manageWidth, nameWidth, scale) => '+predicate)
+ const pair=profile.match(/if \(width\(a, leftSize\) \+ width\(b, rightSize\) \+ space <= constraints\.maxWidth\) \{\s*Row[\s\S]*?\} else Column/)
+ assert.ok(pair)
+ for(const scale of [1,1.25,1.5,2])for(let room=96;room<=780;room++) {
+  for(const title of [0,92,148,295,450])for(const button of [0,54,99,130,201]){
+   const target=Math.max(title,Math.round(92*scale))
+   assert.equal(useStack(room,true,button,title,scale),room<target+button)
+   assert.equal(useStack(room,false,button,title,scale),room<target)
+  }
  }
 })
-
-test('个人中心 · 学籍字段分别展示，长姓名和大字可换行，状态与尾号独立',()=>{
- const pane=java('ProfilePane'),card=pane.slice(pane.indexOf('private LinearLayout field('),pane.indexOf('private View term('))
- for(const [label,key] of [['学院','college'],['专业','major'],['年级','yearLabel'],['班级','classLabel']])
-  assert.ok(card.includes('field("'+label+'",display(item,"'+key+'"))'))
- assert.match(card,/if\(value\.isEmpty\(\)\)return null/)
- assert.match(card,/if\(box\.getChildCount\(\)==0\)return;/)
- assert.match(card,/accountStack\(side,titleWidth,dp\(8\),button\)/)
- assert.match(card,/ui\.roundControl\("user-round",action,caption,20\)[\s\S]*titleWidth>room/)
- assert.match(card,/if\(below\)ui\.place\(content,copy,8\)/)
- assert.match(card,/if\(!guest\)schoolFields\(content,item,available\)/)
- assert.match(card,/tail=display\(item,"accountTail"\)/)
- assert.doesNotMatch(card,/identityLines|split\(/)
- assert.doesNotMatch(card,/setSingleLine|setMaxLines|setEllipsize|\.substring\(|\.bounded\(/)
-})
-
-test('JVM · 穷举 12 处课间组合，跨节课程、长按和个人中心窄屏边界',t=>{
+test('JVM · 穷举 12 处课间组合，跨节课程和长按边界',t=>{
  const exe=name=>process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin',name+(process.platform==='win32'?'.exe':'')):name
  if(spawnSync(exe('javac'),['-version']).error?.code==='ENOENT')return t.skip('需要 JDK 或 JAVA_HOME')
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'gk-event-display-'))
  try{
   const file=path.join(dir,'BandTest.java')
-  const stack=java('ProfilePane').match(/static boolean accountStack\([\s\S]*?\n    \}/)[0]
-  const identity=java('ProfilePane').match(/static int firstColumn\([\s\S]*?\n    \}/)[0]
   fs.writeFileSync(file,`package app.guanke.campus;
 public class BandTest {
- ${stack}
- ${identity}
  static void ok(boolean value){if(!value)throw new AssertionError();}
  public static void main(String[] args){
-  for(int room=188;room<=780;room++)for(int state:new int[]{92,125,150,205,296,450})
-   for(int button:new int[]{99,130,163,201})
-    ok(accountStack(room,state,8,button)==(state+8+button>room));
-  ok(!accountStack(250,0,8,288)&&!accountStack(250,278,8,0));
-  for(int room=1;room<=924;room++)for(int a:new int[]{0,72,118,142,214,293})
-   for(int b:new int[]{0,84,122,170,249,433}){
-    int width=firstColumn(room,18,a,b);
-    if(a==0||b==0||a+b+18>room)ok(width==0);
-    else{
-     ok(width>=a&&room-width-18>=b);
-     if(Math.max(a,b)<=(room-18)/2)ok(width==(room-18)/2);
-    }
-   }
   for(int days:new int[]{5,7})for(int mask=0;mask<4096;mask++){
    int header=65,line=53,gap=49;
    TimetableBands b=new TimetableBands(days,header,line,gap);

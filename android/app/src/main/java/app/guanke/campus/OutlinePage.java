@@ -3,7 +3,6 @@ package app.guanke.campus;
 import android.net.Uri;
 import android.view.View;
 import android.webkit.*;
-import android.widget.*;
 import java.io.*;
 import java.net.URL;
 import java.util.*;
@@ -11,27 +10,23 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Read-only public site. No portal bridge, scripting, form submission, cookie
  * forwarding or navigation to another host. All requests are handled here. */
-final class OutlinePage extends OutlineSheet {
+final class OutlinePage {
     interface FileLink { void open(Uri url); }
+    interface State {
+        void progress(int percent);
+        void history(boolean canGoBack);
+        void gone();
+    }
     private final String domain;
     private final FileLink attachment;
-    private final WebView browser;
-    private final ImageButton back;
-    private final ProgressBar progress;
-    private final String start;
+    final WebView browser;
+    private final MainActivity host;
     private volatile boolean closed;
     private static final String DOWNLOAD="/system/_content/download.jsp";
-    OutlinePage(MainActivity owner,String source,String title,FileLink link){
-        super(owner,title,Uri.parse(source).getHost());
-        domain=Uri.parse(source).getHost();start=source;attachment=link;
+    OutlinePage(MainActivity owner,String source,FileLink link,State state){
+        host=owner;
+        domain=Uri.parse(source).getHost();attachment=link;
         browser=new WebView(host);
-        back=action(bar,"chevron-left","上一页",v->{if(browser.canGoBack())browser.goBack();});
-        back.setEnabled(false);back.setAlpha(.40f);
-        action(bar,"refresh-cw","重新加载",v->{
-            if(browser.getUrl()==null)browser.loadUrl(start);else browser.reload();
-        });
-        progress=new ProgressBar(host,null,android.R.attr.progressBarStyleHorizontal);
-        root.addView(progress,lp(-1,dp(3)));
         WebSettings cfg=browser.getSettings();
         cfg.setJavaScriptEnabled(false);cfg.setDomStorageEnabled(false);cfg.setDatabaseEnabled(false);
         cfg.setAllowFileAccess(false);cfg.setAllowContentAccess(false);
@@ -46,7 +41,7 @@ final class OutlinePage extends OutlineSheet {
         CookieManager.getInstance().setAcceptThirdPartyCookies(browser,false);
         browser.setDownloadListener((url,ua,cd,mime,len)->host.note("请在课程详情点「查看文件」。"));
         browser.setWebChromeClient(new WebChromeClient(){
-            @Override public void onProgressChanged(WebView v,int p){progress.setProgress(p);progress.setVisibility(p<100?View.VISIBLE:View.GONE);}
+            @Override public void onProgressChanged(WebView v,int p){if(!closed)state.progress(p);}
         });
         browser.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){
@@ -72,24 +67,24 @@ final class OutlinePage extends OutlineSheet {
             }
             @Override public void onPageFinished(WebView v,String url){
                 if(closed)return;
-                back.setEnabled(v.canGoBack());back.setAlpha(v.canGoBack()?1f:.40f);
-                progress.setVisibility(View.GONE);
+                state.history(v.canGoBack());
+                state.progress(100);
             }
             @Override public void onReceivedError(WebView v,WebResourceRequest req,WebResourceError error){
                 if(req.isForMainFrame()&&!closed)host.note("学院页面暂时无法访问，请检查网络后刷新。");
             }
             @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
-                if(!closed){dismiss();host.note("阅读页面已关闭，请重新打开。");}
+                if(!closed){state.gone();host.note("阅读页面已关闭，请重新打开。");}
                 return true;
             }
         });
-        fill(browser);browser.loadUrl(source);
+        browser.loadUrl(source);
     }
-    @Override protected void onStop(){
+    void release(){
+        if(closed)return;
         closed=true;
-        root.removeView(browser);browser.stopLoading();browser.setWebChromeClient(null);
+        browser.stopLoading();browser.setWebChromeClient(null);
         browser.setWebViewClient(new WebViewClient());browser.destroy();
-        super.onStop();
     }
     private boolean allowed(Uri url){
         return BaseScreen.campus(url)&&domain.equalsIgnoreCase(url.getHost())&&url.toString().length()<=1500;

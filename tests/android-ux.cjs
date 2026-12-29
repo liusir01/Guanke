@@ -6,6 +6,7 @@ const root=path.resolve(__dirname,'..')
 const read=name=>fs.readFileSync(path.join(root,name),'utf8')
 const app=name=>read('android/app/src/main/'+name)
 const java=name=>app('java/app/guanke/campus/'+name+'.java')
+const kt=name=>app('kotlin/app/guanke/campus/'+name+'.kt')
 const source=java('NativeUI')
 
 test('安卓小组件使用系统固定请求，保留不受支持时的手动入口和顶端标题',()=>{
@@ -15,14 +16,14 @@ test('安卓小组件使用系统固定请求，保留不受支持时的手动�
  assert.match(read('web/app.js'),/case 'widget':[\s\S]*?pinWidget/)
  assert.match(widget,/manager\.requestPinAppWidget\(new ComponentName\(c,ScheduleWidget\.class\),extras,result\)/)
  assert.match(widget,/EXTRA_APPWIDGET_PREVIEW,[\s\S]*?new RemoteViews\(c\.getPackageName\(\),R\.layout\.widget_preview\)/)
- const preview=app('res/layout/widget_preview.xml'),guide=java('XiaomiWidgetGuide')
+ const preview=app('res/layout/widget_preview.xml'),guide=kt('CampusPanels')
  assert.match(app('res/xml/schedule_widget.xml'),/android:previewLayout="@layout\/widget_preview"/)
  assert.match(preview,/i莞大 · 下一项/)
  assert.equal((preview.match(/android:layout_weight=/g)||[]).length,4)
  assert.doesNotMatch(preview,/\d+:\d+|学号|账号|课程名称|教室号|@\+id\/(?:course_title|lesson_time)/)
  assert.match(guide,/双指捏合桌面[\s\S]*?「搜索」，选「安卓小部件」[\s\S]*?i莞大 · 下一项/)
- assert.match(guide,/Glyph\.prefix\([\s\S]*?重新请求[\s\S]*?回到桌面/)
- assert.match(source,/if\(panelKey\.startsWith\("widgetHelp\|"\)\)stopWidgetPin\(\)/)
+ assert.match(guide,/重新请求[\s\S]*?回到桌面[\s\S]*?ui\.retryWidget\(\)/)
+ assert.match(source,/if\(replace&&panelKey\.startsWith\("widgetHelp\|"\)\)stopWidgetPin\(\)/)
  assert.doesNotMatch(widget+guide+source,/appWidgetDetail|ACTION_APPWIDGET_PICK|com\.miui\.personalassistant/)
  assert.match(widget,/PendingIntent\.getBroadcast\(c,703,[\s\S]*?setAction\(PINNED\),FLAGS/)
  assert.match(widget,/PINNED\.equals\(action\)\|\|TICK\.equals\(action\)[\s\S]*?refresh\(c,0,PINNED\.equals\(action\)\|\|TICK\.equals\(action\),true\)/)
@@ -33,19 +34,20 @@ test('安卓小组件使用系统固定请求，保留不受支持时的手动�
  assert.match(source,/if\(after==null\)\{\s*widgetMessage\("[^"]*手动添加/)
  assert.match(widget,/if\(invalid\)\{\s*store\(c\)\.edit\(\)\.remove\(KEY\)/)
  assert.match(widget,/return !week\.unreadable&&sent==ids\.length\?sent:-1/)
- assert.match(source,/widgetHelp\|[\s\S]*?setAccessibilityLiveRegion/)
- assert.match(source,/widget&&next!=null&&"pinWidget"[\s\S]*?"refreshWidget"[\s\S]*?components\.actions\(new JSONArray\(\)\.put\(r\)\.put\(next\)\)/)
- assert.match(java('Panels'),/CampusControls\.actions\(ui,items\)/)
- const controls=app('kotlin/app/guanke/campus/CampusControls.kt')
- const actions=controls.slice(controls.indexOf('fun actions('),controls.indexOf('fun interface Change'))
+ assert.match(guide,/"widget-live"[\s\S]*?liveRegion = LiveRegionMode.Polite/)
+ const rows=kt('CampusRows')
+ assert.match(rows,/widget && action == "pinWidget" && next\?\.optString\("action"\) == "refreshWidget" -> \{ n = 2; "buttons" \}/)
+ assert.match(rows,/"buttons" -> CampusControls.Actions\(ui, entries\)/)
+ const controls=kt('CampusControls')
+ const actions=controls.slice(controls.indexOf('fun Actions('),controls.indexOf('fun WidgetLinks('))
  assert.match(actions,/chunked\(2\)[\s\S]*?"pinWidget" -> "plus"[\s\S]*?"refreshWidget" -> "refresh-cw"/)
- assert.match(actions,/MochiButton\(onClick = \{ ui\.send\(code\) \}[\s\S]*?BasicText\(label,[\s\S]*?weight\(1f, fill = false\)/)
+ assert.match(actions,/IwAction\(ui, label, glyph,[\s\S]*ui.send\(code\)/)
  assert.doesNotMatch(actions,/maxLines|ellipsize|TextOverflow|clipToBounds/)
  assert.match(source,/"refreshWidget"\.equals\(action\)[\s\S]*?host\.refreshWidget\(true\)/)
  assert.match(java('MainActivity'),/window\.gkRefreshWidget&&window\.gkRefreshWidget\(\)/)
  assert.match(java('MainActivity'),/if\(ready\)refreshWidget\(false\)/)
  assert.match(widget,/clock\(c,week\.nextChange\)/)
- assert.match(widget,/onDisabled\(Context c\)\{clock\(c,0\);retry\(c,false\);\}/)
+ assert.match(widget,/onDisabled\(Context c\)\{pendingBindings=null;clock\(c,0\);retry\(c,false\);\}/)
  assert.match(widget,/alarms\.setWindow\(AlarmManager\.RTC,at,10\*60_000L,next\)/)
  assert.match(widget,/putExtra\(AppWidgetManager\.EXTRA_APPWIDGET_ID,id\)\.addFlags\(Intent\.FLAG_RECEIVER_FOREGROUND\)/)
  assert.match(widget,/getBroadcast\(c,id,update,flags\)/)
@@ -97,8 +99,8 @@ test('安卓课表分享与保存分离，分享授权只覆盖单张限时、�
  assert.doesNotMatch(tools,/FLAG_GRANT_(?:WRITE|PERSISTABLE|PREFIX)_URI_PERMISSION/)
  assert.match(tools,/Intent\.createChooser/)
  assert.match(tools,/Intent\.createChooser\(send,"分享图片"\)/)
- assert.match(tools,/setContentDescription\("分享图片预览/)
- assert.doesNotMatch(tools,/分享课表预览/)
+ assert.match(kt('SchedulePreview'),/Image\(image, "分享图片预览/)
+ assert.doesNotMatch(kt('SchedulePreview'),/分享课表预览/)
  assert.match(file,/MODE_READ_ONLY/)
  assert.match(file,/!name\.matches\(FILE\)/)
  assert.match(file,/age<LIFETIME/)
@@ -125,80 +127,83 @@ test('日程分类、确认与删除、保存与分享使用可区分的安卓�
  verify(['nativeSubmit','delCourse:id'])
  verify(['nativeSubmit','delEvent:id'])
  verify(['saveImage','shareImage'])
- assert.match(source,/case "actions":return components\.actions/)
- assert.match(java('AgendaPane'),/editAction/)
- assert.match(java('Panels'),/creditPoint/)
- assert.match(java('StudyRows'),/analysis-summary/)
+ assert.match(kt('CampusRows'),/"actions" -> CampusControls.Actions/)
+ assert.match(kt('DashboardPages'),/editAction/)
+ assert.match(kt('ServiceRowsGrades'),/creditPoint/)
+ assert.match(kt('CampusRows'),/analysis-summary/)
 })
 
-test('安卓 PDF 手势区分单指翻页和多指缩放，可通过辅助功能翻页',()=>{
- const pdf=java('OutlinePdf')
- assert.doesNotMatch(pdf,/action\(footer,"chevron-(left|right)"/)
- assert.match(pdf,/getPointerCount\(\)>1/)
- assert.match(pdf,/pinch\.isInProgress\(\)\|\|factor>1f/)
- assert.match(pdf,/index\+step>=pageCount/)
- assert.match(pdf,/ACTION_SCROLL_FORWARD/)
- assert.match(pdf,/ACTION_SCROLL_BACKWARD/)
+test('安卓 PDF 手势区分单指翻页和多指缩放，可通过辅助功能与键盘翻页',()=>{
+ const pdf=kt('OutlinePdf')
+ assert.match(pdf,/detectTransformGestures[\s\S]*?detectTapGestures\(onDoubleTap/)
+ assert.match(pdf,/var single = zoom <= 1f[\s\S]*event.changes.size != 1 \|\| zoom > 1f\) single = false[\s\S]*if \(single && !change.pressed/)
+ assert.match(pdf,/!prepared \|\| page \+ step !in 0 until count/)
+ assert.match(pdf,/CustomAccessibilityAction\(back\).*turn\(-1\)/)
+ assert.match(pdf,/CustomAccessibilityAction\(forward\).*turn\(1\)/)
+ assert.match(pdf,/Key.PageDown -> turn\(1\)[\s\S]*Key.PageUp -> turn\(-1\)/)
 })
 
-test('安卓底栏只重放图标与文字，保留键盘焦点、实时折射和低版本网格',()=>{
- const dock=java('GlassBar'),ink=java('GlassInk'),page=java('GlassPage')
- assert.doesNotMatch(dock,/RippleDrawable|setForeground\(new|\.drawRoundRect\(rim[^;]+STROKE/)
- assert.match(dock,/private final KyantHighlight reflection=new KyantHighlight\(false\)/)
- assert.match(dock,/reflection\.draw\(canvas,rim,ui\.density,[^;]+;\s+ink\.glints\(canvas,lens/)
- assert.match(dock,/previewPage==null&&ui\.pageHost\.drawTrack\(/)
- assert.match(dock,/if\(previewPage==null\)ui\.pageHost\.release\(\)/)
- assert.match(dock,/if\(previewPage==null\)ui\.send\(code\)/)
- assert.match(dock,/slot\.setForeground\(null\);slot\.setDefaultFocusHighlightEnabled\(false\)/)
- assert.match(dock,/slot\.setFocusable\(true\);slot\.setContentDescription\(titles\[i\]\)/)
- assert.match(dock,/!isInTouchMode\(\)[\s\S]*slot\.isFocused\(\)[\s\S]*drawRoundRect/)
- assert.doesNotMatch(ink,/slot\.draw\(/)
- assert.match(ink,/View v=group\.getChildAt\(i\)[\s\S]*v\.draw\(canvas\)/)
- assert.match(dock,/labels\[i\]\.setMaxLines\(1\)/)
- assert.match(ink,/v\.getLeft\(\)-v\.getScrollX\(\),y\+v\.getTop\(\)-v\.getScrollY\(\)/)
- assert.match(page,/KyantLens\.Filter\.project\(optics[\s\S]*c\.clipPath\(shape\)[\s\S]*c\.drawRenderNode\(chip\)/)
- assert.match(ink,/clipPath\(cut\)[\s\S]*drawBitmapMesh/)
+test('安卓导航采用带标签的 Mochi TabBar，底图、点击和遮挡互相独立',()=>{
+ const dock=kt('CampusRoot')
+ for(const label of ['首页','课表','教务','我的']) assert.ok(dock.includes('tab("'+label+'"'))
+ assert.match(dock,/MochiTabItem\(label = label\)[\s\S]*?Image\(painterResource\(res\)/)
+ assert.match(dock,/LocalMochiBackdrop provides glass\) \{\s*Dock\(\)/)
+ assert.match(dock,/MochiTabBar\([\s\S]*?if \(index in ui.tabs.indices && visible && !covered\) ui.send\("tab:" \+ ui.tabs\[index\]\)/)
+ assert.doesNotMatch(dock,/drawBitmapMesh|drawToBitmap|PixelCopy|setFocusable\(false\)/)
 })
 
 test('安卓账户只接收展示行，成绩保留分项入口、独立勾选与可收起的分析明细',()=>{
- const profile=java('ProfilePane'),panels=java('Panels'),study=java('StudyRows'),bridge=read('web/native.js')
+ const profile=kt('DashboardCenters'),panels=kt('ServiceRowsGrades'),study=kt('CampusRows'),bridge=read('web/native.js')
  const centers=read('web/centers.js')
  assert.match(bridge,/GKCenters\.profile\(\)/)
  for(const key of ['profile-account','profile-term','profile-stats','analysis-summary','analysis-meta']){
   assert.ok((key.startsWith('profile-')?centers:bridge).includes(key),key)
   assert.ok((key.startsWith('profile-')?profile:study).includes(key),key)
  }
- assert.match(source,/tab\.equals\("me"\)&&ProfilePane\.supports/)
+ assert.match(profile,/val personal = tab == "me"/)
  assert.doesNotMatch(profile,/getSharedPreferences|studentId|studentName|CookieManager|CampusSync/)
- assert.match(profile,/ui\.tap\(line,item\.optString\("action"\)\)/)
- assert.match(panels,/!preview&&r\.optBoolean\("selectable"\)&&r\.has\("id"\)/)
- assert.match(panels,/pick\.setOnCheckedChangeListener\(\(v,on\)->ui\.field/)
- assert.match(panels,/if\(!preview\)ui\.tap\(card,r\.optString\("action"\)\)/)
- assert.match(study,/id\.startsWith\("analysis-"\).*startsWith\("nativeExpand:"\)/)
- assert.match(study,/open\?"chevron-up":"chevron-down"/)
+ assert.match(profile,/dashTap\(ui, action, dashJoin\(title, sub, value\)/)
+ assert.match(panels,/!preview && row.optBoolean\("selectable"\) && id >= 0/)
+ assert.match(panels,/onValueChange = \{ checked -> ui.field\(grade.id, if \(checked\) "1" else "0"\)/)
+ assert.match(panels,/ServiceButton\(ui, grade.row,[\s\S]*if \(grade.selectable\) GradeCheck\(ui, grade\)/)
+ assert.match(kt('ServiceRows'),/action.startsWith\("nativeExpand:"\)[\s\S]*?item.optBoolean\("open"\) -> "chevron-up"/)
 })
-
-test('安卓校历周次、教务同步和关于入口保留原动作、图标与四格布局',()=>{
- const panels=java('Panels'),bridge=read('web/native.js')
+test('安卓校历周次、教务同步双按钮和关于入口保留原动作与独立图标',()=>{
+ const panels=kt('ServiceRows'),bridge=read('web/native.js')
  const context=vm.createContext({})
  context.window=context
  for(const name of ['icons','symbols'])vm.runInContext(read('web/'+name+'.js'),context)
- for(const actions of [['aboutSite','aboutGitHub','aboutGitee','aboutFeedback'],
-     ['syncNow','syncOff','changes','syncOfficial'],['syncStop','terms','changes','syncOfficial']]){
+ const actionGroups=[['aboutSite','aboutGitHub','aboutGitee','aboutFeedback']]
+ const sync=read('web/sync-ui.js')
+ const panel=sync.slice(sync.indexOf('function panel(){'),sync.indexOf('function redraw(){'))
+ for(const [current,linked,action,title] of [
+  [null,false,'syncNow','登录并同步'],[null,true,'syncNow','立即同步'],
+  [{phase:'schedule'},true,'syncStop','取消同步'],[{phase:'changes'},true,'syncStop','停止核对']
+ ]){
+  let group
+  vm.runInNewContext(panel+'\npanel()',{
+   current,db:{},t:{id:'fixture'},E:String,brief:()=>'',entry:()=>null,active:()=>linked,show:()=>{},
+   actionGrid:(key,entries)=>{assert.equal(key,'sync-actions');group=Array.from(entries,([id,,name])=>[id,name]);return ''}
+  })
+  assert.deepEqual(group,[[action,title],['syncOfficial','校方调停课']])
+  actionGroups.push(group.map(([id])=>id))
+ }
+ for(const actions of actionGroups){
   const choices=actions.map(action=>({action}))
   context.GKSymbols.screen({rows:[{type:'tiles',choices}]})
-  assert.equal(new Set(choices.map(c=>c.glyph)).size,4)
+  assert.equal(new Set(choices.map(c=>c.glyph)).size,actions.length)
   assert.deepEqual(actions,choices.map(c=>c.action))
   for(const c of choices){assert.ok(context.GKIcons[c.glyph]);assert.notEqual(c.glyph,'grid-2x2')}
  }
- assert.match(source,/action\.startsWith\("studyWeek:"\).*teachingWeek/)
- assert.match(panels,/ui\.pill\(item\.optString\("value","看课表"\),action,false\)/)
- assert.match(source,/"sync-actions".*"about-links".*components\.linkGrid/)
- assert.match(panels,/View linkGrid[\s\S]*start\+=2[\s\S]*i<2[\s\S]*ui\.tap\(button,code\)/)
+ assert.match(panels,/if \(action.startsWith\("studyWeek:"\)\) "看课表"/)
+ assert.match(java('Glyph'),/static int id\(Context c,String glyph\)[\s\S]*?getIdentifier\(name,"drawable"[\s\S]*?R.drawable.gk_grid_2x2/)
+ assert.doesNotMatch(java('Glyph'),/android.widget|ImageView|TextView|NativeUI|setCompoundDrawables/)
+ for(const name of ['CampusControls','CampusDesign'])assert.match(kt(name),/Glyph.id\(context, name\)/)
+ assert.match(kt('ServiceRowsChoices'),/type == "tiles" -> if \(width \/ scale >= 720f\) 4 else if \(width \/ scale >= 256f\) 2 else 1[\s\S]*ServiceRowRules.columns\(count, capacity, width\)/)
  const update=bridge.slice(bridge.indexOf("else if(modal==='version')"),bridge.indexOf("else if(modal==='dataTools')"))
  assert.match(update,/block\('inline','安装包校验','','versionHash','查看 SHA-256'\)/)
  assert.doesNotMatch(update,/打开官网|'versions'|'aboutSite'/)
- assert.match(panels,/static String caption\(JSONObject item\)\{\s*return item\.optString\("title"\);/)
+ assert.match(kt('CampusControls'),/val label = item.optString\("title"\)/)
  assert.match(java('ReleaseUpdate'),/case "aboutSite":link="https:\/\/spark-official701\.github\.io\/Guanke\/"/)
 })
 
@@ -219,7 +224,8 @@ test('安卓双中心 · 访客、头像选择、课表计划和空学业概览�
  const origin=rows('profile'),school=rows('school')
  assert.equal(c.GKCenters.school().title,'教务')
  assert.equal(c.GKCenters.school().sub,'东莞理工学院')
- assert.equal(c.GKCenters.school().action,'allServices')
+ assert.equal(c.GKCenters.school().action,'')
+ assert.equal(c.GKCenters.school().actionLabel,'')
  assert.ok(origin['profile-account'].guest)
  assert.equal(origin['profile-account'].action,'syncNow')
  assert.equal(origin['profile-account'].editAction,'centerEdit')
@@ -227,7 +233,17 @@ test('安卓双中心 · 访客、头像选择、课表计划和空学业概览�
  assert.equal(origin['profile-stats'],undefined)
  assert.equal(origin['profile-report'],undefined)
  assert.ok(school['school-overview'].progress<0)
- assert.ok(school['school-overview'].choices.every(item=>item.action&&!/\d/.test(item.value)))
+ const checkAnalysis=page=>{
+  const overview=page['school-overview']
+  assert.equal(overview.action,'academic:analysis')
+  assert.equal(overview.actionLabel,'成绩分析')
+  assert.deepEqual(Array.from(overview.choices,x=>x.title),['平均学分绩点','加权均分','学分进度'])
+  assert.ok(overview.choices.every(item=>!item.action))
+  const actions=Object.values(page).flatMap(row=>[row,...(row.choices||[])])
+  assert.deepEqual(actions.filter(item=>item.action==='academic:analysis'),[overview])
+ }
+ checkAnalysis(school)
+ assert.ok(school['school-overview'].choices.every(item=>!item.action&&!/\d/.test(item.value)))
  assert.equal(school['school-tasks'],undefined)
  const shortcuts=[
   ['课程成绩','study:grade'],['等级考试','study:level'],['教学大纲','outline'],['学业进度','study:completion']
@@ -251,8 +267,15 @@ test('安卓双中心 · 访客、头像选择、课表计划和空学业概览�
  assert.ok(icons.choices.every(x=>c.GKIcons[x.glyph]))
  assert.deepEqual(tones.choices.map(x=>x.tone),[0,1,2,3,4,5])
  c.demo=false;c.db.centerProfiles=[{id:term.id,linked:false,name:'同学甲',icon:2,tone:4}]
- c.GKAcademics.build=()=>({items:[{title:'测试考试安排',action:'study:exam',glyph:'calendar-days'}]})
+ c.GKStudyUI.academicContext=()=>({grades:[{}]})
+ c.GKAcademics.build=()=>({gpa:3.3,weighted:85.25,earned:42,required:145.5,items:[
+  {title:'成绩已更新',action:'academic:analysis',glyph:'chart-column'},
+  {title:'测试考试安排',action:'study:exam',glyph:'calendar-days'}
+ ]})
  const active=rows('school')
+ checkAnalysis(active)
+ assert.deepEqual(Array.from(active['school-overview'].choices,x=>x.value),['3.300','85.25','42 / 145.5'])
+ assert.equal(active['school-overview'].progress,42/145.5)
  assert.deepEqual(Array.from(active['school-tasks'].choices,x=>[x.title,x.action]),[['测试考试安排','study:exam']])
  assert.deepEqual(Array.from(active['school-major'].choices,x=>[x.title,x.action]),shortcuts)
  const current=rows('profile')
@@ -267,229 +290,158 @@ test('安卓双中心 · 访客、头像选择、课表计划和空学业概览�
  assert.notEqual(rows('profile')['profile-account'].title,'同学甲')
 })
 
-test('安卓学期报告和学业规划 · 原生图表、选项、数值与操作路径',()=>{
- const charts=java('ReportCharts'),profile=java('ProfilePane'),school=java('SchoolPane')
- assert.match(source,/tab\.equals\("school"\)&&SchoolPane\.supports/)
- assert.match(source,/tab\.equals\("school"\)&&SchoolPane\.replacesSearch\(model\.optJSONArray\("rows"\),model\.optString\("action"\)\)/)
- assert.match(school,/case "school-major":group\(right,row,true\);break;/)
- assert.match(school,/case "school-tasks":group\(left,row,false\);break;/)
- assert.match(school,/ui\.place\(panel,entry\(services\),0\);ui\.place\(right,panel,12\)/)
- assert.doesNotMatch(school,/暂无可显示的事项|school-plans|school-common|school-business/)
- assert.match(profile,/item\.optBoolean\("customAvatar"\)/)
- assert.match(profile,/ui\.field\(field\.optInt\("id"\),display\(option,"value"\)\)/)
- const totals=profile.slice(profile.indexOf('private void totals('),profile.indexOf('static View reportSummary('))
- assert.doesNotMatch(totals,/ui\.tap\(|setOnClickListener|setClickable\(true\)/)
- assert.match(totals,/cell\.setImportantForAccessibility\(View\.IMPORTANT_FOR_ACCESSIBILITY_YES\)/)
- assert.match(totals,/cell\.setContentDescription\(join\(key,value\)\)/)
- assert.match(profile,/case "profile-term":[\s\S]*?ui\.place\(left,term\(row,stats\),12\)[\s\S]*?entry\(report\)[\s\S]*?else if\(!fallback\.isEmpty\(\)\)ui\.place\(left,ui\.pill\("学期报告",fallback,false\)/)
- assert.match(profile,/case "profile-report":break;/)
- assert.match(profile,/ui\.tap\(line,item\.optString\("action"\)\)/)
- assert.match(profile,/不代表实际出勤/)
- assert.match(school,/if\(amount>=0&&!Double\.isInfinite\(amount\)\)/)
- assert.match(school,/stack\?ui\.lp\(-1,-2\):ui\.flex\(-2\)/,'绩点和加权均分随文字测高，不能被中间 44dp 分隔线限高')
- assert.match(school,/ui\.tap\(group,action\)/)
- assert.match(school,/ui\.tap\(block,action\)/)
- assert.match(source,/f\.optBoolean\("decimal"\)\?InputType\.TYPE_NUMBER_FLAG_DECIMAL/)
- assert.match(charts,/setAccessibilityLiveRegion/)
- assert.match(charts,/!"—"\.equals\(number\)\)progress\(block,item/)
- assert.match(charts,/new HeatRow/)
- assert.match(charts,/Color\.luminance\(fill\[i\]\)/)
+
+test('安卓学期报告和学业规划 · 图表、选项、数值与操作路径',()=>{
+ const charts=kt('DashboardCharts'),centers=kt('DashboardCenters'),home=kt('DashboardPages')
+ assert.match(home,/val directory = rows.any \{ it.ds\("rowKey"\) == "school-services" && it.ds\("action"\) == action \}[\s\S]*action.isNotEmpty\(\) && !directory/)
+ assert.match(centers,/"school-major" -> CenterGroup\(ui, row, width, true\)/)
+ assert.match(centers,/"school-tasks" -> CenterGroup\(ui, row, width, false\)/)
+ assert.match(centers,/"school-services" -> if \(row.ds\("action"\).isNotEmpty\(\)\) CenterEntry/)
+ assert.doesNotMatch(centers,/暂无可显示的事项|school-plans|school-common|school-business/)
+ assert.match(centers,/item.optBoolean\("customAvatar"\)/)
+ assert.match(kt('CampusSettings'),/ui.field\(field.optInt\("id"\), option.optString\("value"\)\)/)
+ const totals=centers.slice(centers.indexOf('if (choices.isNotEmpty())',centers.indexOf('fun DashboardSemester')))
+ assert.doesNotMatch(totals,/iwTap|dashTap|ui.send\(/)
+ assert.match(totals,/ServiceStatsBand\(ui, group, columns, false, false\)/)
+ assert.match(kt('ServiceRows'),/val spoken = serviceLabel\(label, value\)[\s\S]*?contentDescription = spoken/)
+ assert.match(centers,/DashboardSemester\(ui, row, find\("profile-stats"\)\)[\s\S]*?CenterEntry\(ui, report,[\s\S]*?else if \(fallback.isNotEmpty\(\)\)/)
+ assert.match(centers,/不代表实际出勤/)
+ assert.match(centers,/alignBy\(LastBaseline\)[\s\S]*?SchoolMeasure\(ui, metric/)
+ assert.match(centers,/semantics\(mergeDescendants = true\) \{\s*contentDescription = dashJoin\(title, dashboardSpoken\(amount\)\)/)
+ assert.match(kt('CampusControls'),/optBoolean\("decimal"\) -> KeyboardType.Decimal/)
+ assert.match(charts,/liveRegion = LiveRegionMode.Polite/)
+ assert.match(charts,/amount != "—"\) DashProgress/)
+ assert.match(charts,/ReportHeat\(ui, rows,[\s\S]*Color.luminance\(fill\)/)
  for(const key of ['report-heat','report-free','report-courses','report-history','report-days','report-weeks','academic-gpa','academic-average'])
   assert.ok(charts.includes('"'+key+'"'),key)
 })
 
-test('安卓平板首页保留通栏、双栏滚动和原生控件，手机沿用原首页',()=>{
- const agenda=java('AgendaPane'),tablet=java('TabletOverview'),report=java('ReportCharts')
- assert.match(source,/if\(agenda!=null&&!changedTheme&&id\.equals\(signature\)\)agenda\.refresh\(home\)/)
- assert.match(agenda,/home=wide\?null:new HomePane/)
- assert.match(agenda,/tablet=wide\?new TabletOverview/)
- assert.match(agenda,/if\(tablet!=null\)tablet\.refresh\(model\);else home\.refresh\(model\)/)
- assert.match(agenda,/masthead\.addView\(tablet\.header[\s\S]*?addView\(columns,area\)/)
- assert.match(agenda,/columns\.addView\(summary[\s\S]*columns\.addView\(list,ui\.flex\(-1\)\)/)
- assert.match(agenda,/list\.setSelectionFromTop/)
- const refresh=tablet.slice(tablet.indexOf('void refresh(JSONObject data)'),tablet.indexOf('private View metricGrid()'))
- assert.match(refresh,/metrics\[i\]\.bind/)
- assert.match(refresh,/write\(countdown,left\)/)
- assert.doesNotMatch(refresh,/removeAllViews|new (?:LinearLayout|TextView|TabletOverview)|setAdapter/)
- assert.match(tablet,/while\(slots\.size\(\)<count\)/)
- assert.match(tablet,/if\(item!=null\)slot\.bind/)
- for(const code of ['homeTable','homePlans','homeAdd','settings','syncAction','emptyAction'])
-  assert.ok(tablet.includes('"'+code+'"'),code)
- assert.match(report,/content\.addView\(canvas,new FrameLayout\.LayoutParams\(naturalWidth,-2\)\)/)
- assert.match(report,/scrollable\(panel,barRow,chartWidth\(viewport,widthNeeded,barRow\.getChildCount\(\)\)\)/)
+test('安卓平板首页保留双栏独立滚动，手机窄屏单列表，首页工具沿用共享动作',()=>{
+ const agenda=kt('DashboardPages')
+ assert.equal(agenda.match(/rememberLazyListState\(\)/g)?.length,2)
+ assert.match(agenda,/DashboardRules.split\(maxWidth.value, scale\)/)
+ assert.match(agenda,/if \(beside\) title\(\) else if \(wide\) Spacer/)
+ assert.match(agenda,/if \(split\) LazyColumn[\s\S]*state = secondary/)
+ assert.match(agenda,/if \(expanded && expanding\)[\s\S]*?timeline.animateScrollToItem[\s\S]*?else timeline.scrollToItem/)
+ assert.match(agenda,/ui.send\("homeTable"\)/)
+ assert.match(agenda,/home.ds\("syncAction"\)|home\?\.ds\("syncAction"\)/)
+ assert.match(agenda,/ui.send\("settings"\)/)
+ assert.match(agenda,/ServiceChoices\(ui, row\)/)
+ assert.doesNotMatch(agenda,/AndroidView|setOnTouchListener|PixelCopy/)
 })
 
-test('安卓游客课表 · 欢迎、示例、同步中和分栏使用一个明显的入口，日课表保留明细',()=>{
- const term=java('TermViews')
- assert.match(source,/if\(!wk\.optBoolean\("demo"\)\|\|cur==null\)\{\s*ImageView sync=roundControl\([\s\S]*?"syncMain"/)
- assert.match(source,/if\(wk\.optBoolean\("welcome"\)\)\{[\s\S]*?tap\(login,"syncMain"\)[\s\S]*?dismissWelcome/)
- assert.match(source,/else if\(wk\.optBoolean\("demo"\)&&!TermViews\.sidebarLogin\(wk,split\)\|\|wk\.optBoolean\("problem"\)\|\|wk\.optBoolean\("busy"\)\)/)
- assert.match(source,/tap\(act,demo\?"syncMain":"syncPanel"\)/)
- assert.match(source,/if\(wk!=null&&wk\.optBoolean\("daily"\)\)\{\s*LinearLayout rows=column\(\);addRows\(rows,model\.optJSONArray\("rows"\)\)/)
- assert.match(term,/if\(sidebarLogin\(model,true\)\)centeredAction\(pane,"登录教务","syncMain"[\s\S]*?board\.optJSONArray\("timeline"\)/)
- assert.equal((term.match(/"syncMain"/g)||[]).length,1)
-})
-
-test('安卓首页 · 日期、教学周和学期独立排版，手机与平板按实际可用宽度换行',()=>{
- const home=java('HomePane'),tablet=java('TabletOverview')
- const calendar=home.slice(home.indexOf('static final class CalendarLine'),home.indexOf('private View heading('))
- assert.match(home,/new CalendarLine\(ui,false\)/)
- assert.match(tablet,/new HomePane\.CalendarLine\(ui,true\)/)
- for(const pane of [home,tablet]){
-  assert.match(pane,/calendar\.bind\(data\)/)
-  assert.doesNotMatch(pane,/(?:combine|join)\(data\.optString\("(?:dateLabel|term|weekLabel)"\)/)
+test('安卓游客课表 · 提示与分栏只显示一个入口，日课表保留明细',()=>{
+ const week=kt('SchedulePage')
+ const heading=week.slice(week.indexOf('private fun ScheduleHeading'),week.indexOf('private fun SyncNotice'))
+ assert.match(heading,/val center = week.optJSONArray\("boards"\)\?\.optJSONObject\(1\)/)
+ assert.match(heading,/val busy = week.optBoolean\("busy"\)/)
+ assert.match(heading,/if \(sync\)[\s\S]*?ui.send\("syncMain"\)/)
+ const sync=heading.match(/val sync = (.*)/)[1]
+ assert.match(week,/if \(welcome \|\| demo\)[\s\S]*ui.send\("syncMain"\)[\s\S]*ui.send\("syncPanel"\)[\s\S]*ui.send\("dismissWelcome"\)/)
+ assert.match(week,/if \(login\) IwAction\(ui, "登录教务"[\s\S]*?ui.send\("syncMain"\)/)
+ assert.match(week,/for \(row in model.scheduleItems\("rows"\)\)[\s\S]*?else -> ServiceCell\(ui, row\)/)
+ // Evaluate the actual Kotlin boolean expressions, whose syntax is also valid JavaScript.
+ const split=week.match(/val split = (.*)/)[1]
+ const sidebar=week.match(/val sidebarLogin = (.*\n +.*)/)[1]
+ const banner=week.match(/val banner = (.*\n +.*)/)[1]
+ for(let mask=0;mask<64;mask++){
+  const flags={demo:!!(mask&1),welcome:!!(mask&8),problem:!!(mask&16),busy:!!(mask&32)}
+  const env={wide:!!(mask&2),daily:!!(mask&4),center:{},busy:flags.busy,week:{optBoolean:key=>flags[key]}}
+  env.split=vm.runInNewContext(split,env)
+  env.sidebarLogin=vm.runInNewContext(sidebar,env)
+  assert.equal(env.sidebarLogin,flags.demo&&env.wide&&!env.daily&&!flags.welcome&&!flags.problem&&!flags.busy)
+  const toolbar=vm.runInNewContext(sync,env)
+  assert.equal(toolbar,!flags.demo&&!flags.busy)
+  if(flags.demo||flags.busy)assert.equal(Number(toolbar)+Number(env.sidebarLogin)+Number(vm.runInNewContext(banner,env)),1)
+  assert.equal(vm.runInNewContext(sync,{...env,center:null}),true)
  }
- for(const [field,key] of [['date','dateLabel'],['week','weekLabel'],['term','term']])
-  assert.ok(calendar.includes('bind('+field+',data.optString("'+key+'")'))
- assert.match(calendar,/week=ui\.label\([^\n]*ui\.blue,true/)
- assert.match(calendar,/week\.setBackground\(/)
- assert.match(calendar,/term=ui\.label\([^\n]*ui\.muted,false/)
- assert.match(calendar,/MeasureSpec\.getSize\(ws\)/)
- assert.match(calendar,/firstWidth\+gap\+lastWidth>room/)
- assert.match(calendar,/arrange\(day,week,d,w,room\)/)
- assert.match(calendar,/arrange\(this,term,[^\n]+natural\(term\),room\)/)
- assert.doesNotMatch(calendar,/setMaxLines|setEllipsize|setSingleLine|removeAllViews|setOnClickListener/)
- assert.match(home,/greeting\.getMeasuredWidth\(\)\+link\.getMeasuredWidth\(\)\+settings\.getMeasuredWidth\(\)/)
 })
 
-test('安卓首屏 · 仅隐藏整组无数据的占位，学分预留箭头，保留异常同步信息',()=>{
- const home=java('HomePane'),tablet=java('TabletOverview'),school=java('SchoolPane')
- assert.match(home,/boolean compact=hintsOnly\(items\)/)
- assert.match(home,/if\(!compact\)\{[\s\S]*?value\.setFontFeatureSettings\("tnum"\)/)
- assert.match(tablet,/boolean hintsOnly=HomePane\.hintsOnly\(values\)/)
- assert.match(tablet,/write\(value,hintsOnly\?"":amount\)/)
- assert.match(school,/compact\?query\(credits\):credits\(credits,item\)/)
- assert.match(school,/count\.getCompoundPaddingLeft\(\)-count\.getCompoundPaddingRight\(\)/)
- assert.match(school,/p\.topMargin=dp\(4\);block\.addView\(count,p\)/)
- assert.match(java('CenterViews'),/!"已同步"\.equals\(sync\)/)
+test('安卓首页 · 日期、教学周和学期按可用宽度独立换行',()=>{
+ const home=kt('DashboardPages'),center=kt('DashboardCenters')
+ assert.match(home,/val day = home.ds\("dateLabel"\)[\s\S]*val week = home.ds\("weekLabel"\)[\s\S]*val term = home.ds\("term"\)/)
+ assert.match(home,/DashPair\(day, week,[\s\S]*DashPair\(term, if \(showState\) sync else ""/)
+ assert.match(center,/measure.measure\([\s\S]*?width\(a, leftSize\) \+ width\(b, rightSize\) \+ space <= constraints.maxWidth[\s\S]*?alignByBaseline\(\)[\s\S]*?else Column/)
 })
 
-test('安卓 JVM · 长按阴影不超出图层，窄屏和大字自动换列，访客登录不重复',t=>{
+test('安卓首屏 · 整组无数据才折叠，概览仅一处成绩分析，保留学分进度和异常同步提示',()=>{
+ const school=kt('DashboardCenters'),home=kt('DashboardPages')
+ assert.match(home,/DashboardRules.hintsOnly\([\s\S]*if \(!hints\) IwText\(value/)
+ assert.match(home,/!value.isFinite\(\) \|\| value < 0\) return/)
+ assert.match(school,/DashboardRules.queriesOnly\([\s\S]*?if \(!queriesOnly\) DashRule/)
+ const overview=school.slice(school.indexOf('private fun SchoolOverview'),school.indexOf('private fun SchoolMeasure'))
+ const metric=school.slice(school.indexOf('private fun SchoolMeasure'),school.indexOf('fun DashboardSemester'))
+ assert.match(overview,/if \(item.ds\("action"\).isNotEmpty\(\)\)[\s\S]*?IwAction\(ui, item.ds\("actionLabel"\)[\s\S]*?ui.send\(item.ds\("action"\)\)/)
+ assert.equal(overview.match(/ui\.send\(/g)?.length,1)
+ assert.match(metric,/DashPair\(title, amount, 13, 22,[\s\S]*?DashProgress\(progress,/)
+ assert.doesNotMatch(metric,/ui\.send|\.dashTap|\.iwTap|chevron-right/)
+ assert.match(school,/it !in listOf\("同步课表和调停课", "已同步"\)/)
+})
+
+test('安卓 JVM · 窄屏和大字自动换列，缺失统计与零值分开，图表整列可见',t=>{
  const {spawnSync}=require('node:child_process'),os=require('node:os')
  const bin=name=>process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin',name+(process.platform==='win32'?'.exe':'')):name
  const probe=spawnSync(bin('javac'),['-version'],{encoding:'utf8'})
  if(probe.error?.code==='ENOENT'){t.skip('需要安装 JDK 或设置 JAVA_HOME');return}
  assert.equal(probe.status,0,probe.stderr)
- function method(file,signature){
-  const src=java(file),start=src.indexOf('    static '+signature),end=src.indexOf('\n    }',start)
-  assert.ok(start>=0&&end>start,signature)
-  return src.slice(start,end+6)
- }
- const program=`public class LayoutFixture {
-    ${method('GlassBar','float shadowUnit(')}
-    ${method('Panels','int gradeColumns(')}
-    ${method('ProfilePane','int columns(')}
-    ${method('CenterViews','boolean split(')}
-    ${method('AgendaPane','boolean wideHeader(')}
-    ${method('TabletOverview','boolean shortPane(')}
-    ${method('ReportCharts','int chartWidth(')}
-    ${method('ReportCharts','int barHeight(')}
-    ${method('ReportCharts','int load(')}
-    ${method('SchoolPane','String spokenValue(')}
-    static class JSONObject {
-        String key,action;
-        java.util.Set<String> flags=new java.util.HashSet<>();
-        boolean optBoolean(String key){return flags.contains(key);}
-        JSONObject(String k,String a){key=k;action=a;}
-        String optString(String k){return "rowKey".equals(k)||"detail".equals(k)?key:action;}
-        boolean isNull(String k){return optString(k)==null;}
-    }
-    static class JSONArray {
-        JSONObject[] rows;
-        JSONArray(JSONObject... rows){this.rows=rows;}
-        int length(){return rows.length;}
-        JSONObject optJSONObject(int i){return rows[i];}
-    }
-    ${method('CenterViews','JSONObject find(')}
-    ${method('CenterViews','String display(')}
-    ${method('SchoolPane','boolean supports(')}
-    ${method('SchoolPane','boolean replacesSearch(')}
-    ${method('SchoolPane','boolean queriesOnly(')}
-    ${method('HomePane','boolean hintsOnly(')}
-    ${method('TermViews','boolean sidebarLogin(')}
+ const program=`package app.guanke.campus;
+import java.util.*;
+import static java.util.Arrays.asList;
+import static app.guanke.campus.DashboardRules.*;
+import static app.guanke.campus.ServiceRowRules.gradeColumns;
+
+public class LayoutFixture {
     static void check(boolean ok){if(!ok)throw new AssertionError();}
     public static void main(String[] args){
-        JSONObject missing=new JSONObject("查看成绩","—"),blank=new JSONObject("待查",""),zero=new JSONObject("已修","0");
-        check(hintsOnly(new JSONArray(missing,blank)));
-        check(!hintsOnly(null)&&!hintsOnly(new JSONArray()));
-        check(!hintsOnly(new JSONArray(missing,zero)));
-        check(!hintsOnly(new JSONArray(missing,new JSONObject("","—"))));
-        check(!hintsOnly(new JSONArray(missing,null)));
-        JSONArray empty=new JSONArray(missing,missing,new JSONObject("学分","— / —"));
-        check(queriesOnly(empty,"请查询",-1));
-        check(!queriesOnly(empty,"",-1)&&!queriesOnly(empty,"请查询",0));
+        check(hintsOnly(asList("—",""),asList("查看成绩","待查")));
+        check(!hintsOnly(asList(),asList()));
+        check(!hintsOnly(asList("—","0"),asList("查看成绩","已修")));
+        check(!hintsOnly(asList("—","—"),asList("查看成绩","")));
+        check(!hintsOnly(asList("—"),asList()));
+        List<String> blank=asList("—","—","— / —");String analysis="academic:analysis";
+        check(queriesOnly(blank,analysis,"请查询",-1));
+        check(queriesOnly(asList("—","—","—"),analysis,"登录教务后查看",-1));
+        check(!queriesOnly(asList("—","—"),analysis,"请查询",-1));
+        check(!queriesOnly(blank,analysis,"",-1)&&!queriesOnly(blank,analysis,"请查询",0));
+        check(!queriesOnly(blank,"","请查询",-1));
+        check("待查询 / 145.5".equals(spokenValue("— / 145.5")));
+        check("0 / 待查询".equals(spokenValue("0 / —")));
         for(String value:new String[]{"0","3.300","0 / 145.5","— / 145.5","45 / —"}){
-            JSONObject actual=new JSONObject("数据",value);
-            check(!queriesOnly(new JSONArray(missing,missing,actual),"上次结果",-1));
-            check(!queriesOnly(new JSONArray(missing,actual,missing),"请查询",-1));
+            check(!queriesOnly(asList("—","—",value),analysis,"上次结果",-1));
+            check(!queriesOnly(asList("—",value,"—"),analysis,"请查询",-1));
+            check(!queriesOnly(asList(value,"—","—"),analysis,"请查询",-1));
         }
-        JSONObject overview=new JSONObject("school-overview",null),services=new JSONObject("school-services","allServices");
-        check(replacesSearch(new JSONArray(overview,services),"allServices"));
-        check(!replacesSearch(new JSONArray(overview,services),"settings"));
-        check(!replacesSearch(new JSONArray(overview),"allServices"));
-        check(!replacesSearch(new JSONArray(services),"allServices"));
-        check(!replacesSearch(new JSONArray(overview,new JSONObject("school-services","")),"allServices"));
-        for(int mask=0;mask<64;mask++){
-            boolean visitor=(mask&1)!=0,wide=(mask&2)!=0,daily=(mask&4)!=0;
-            boolean welcome=(mask&8)!=0,problem=(mask&16)!=0,busy=(mask&32)!=0;
-            JSONObject model=new JSONObject("week",null);
-            if(visitor)model.flags.add("demo");
-            if(welcome)model.flags.add("welcome");
-            if(problem)model.flags.add("problem");
-            if(busy)model.flags.add("busy");
-            boolean split=wide&&!daily,side=sidebarLogin(model,split);
-            check(side==(visitor&&split&&!welcome&&!problem&&!busy));
-            if(visitor){
-                boolean banner=welcome||!split||problem||busy;
-                check((side?1:0)+(banner?1:0)==1);
-            }
-        }
-        for(float d:new float[]{1,1.5f,2,2.625f,3,4}){
-            check(shadowUnit(d,10*d,12*d)==d);
-            for(float h:new float[]{.35f*d,d,2*d,4*d,12*d}){
-                for(float w:new float[]{.35f*d,d,3*d,8*d,20*d}){
-                    float unit=shadowUnit(d,w,h);
-                    check(unit>=0&&unit<=d);
-                    if(unit==0)continue;
-                    for(float pressure:new float[]{.2f,.65f,1f}){
-                        float spread=unit*4*(.5f+.48f*pressure);
-                        check(spread+.68f*unit<w);
-                        check(spread+(.42f+1.5f*pressure)*unit<h);
-                    }
-                }
-            }
-        }
+        check(ServiceRowRules.validEdits(3,asList("compareEdit:0","compareEdit:1","compareEdit:2")));
+        check(!ServiceRowRules.validEdits(2,asList("compareEdit:1","compareEdit:0")));
+        check(!ServiceRowRules.validEdits(3,asList("compareEdit:0","compareEdit:1")));
         for(int phone:new int[]{320,360,390,430})check(gradeColumns(phone-44,1)==2);
-        check(gradeColumns(220,1)==1);
-        check(gradeColumns(276,1.4f)==1);
-        check(gradeColumns(535,2)==2);
-        check(columns(360-30,true)==4);
-        check(columns(360-30,false)==2);
-        check(columns((320-30)/1.6f,true)==2);
-        check(columns((320-30)/1.6f,false)==1);
-        check(columns(800-44,false)==4);
-        check(columns(320-30,true)==4);
-        check(!split(390,1));check(split(768-44,1));
-        check(!split(768-44,1.65f));check(split(1090-44,1.8f));
-        check(!wideHeader(false,800,1100));
-        check(!wideHeader(true,390,355));
-        check(wideHeader(true,600,410));
-        check(wideHeader(true,800,784));
-        check(shortPane(false,682-24-56));
-        check(!shortPane(true,682-24-56));
-        check(!shortPane(false,700));
-        check(!shortPane(true,864-24-56));
-        check(chartWidth(742,36,20)==742);
-        check(chartWidth(509,23,20)==509);
+        check(gradeColumns(220,1)==1&&gradeColumns(276,1.4f)==1&&gradeColumns(535,2)==2);
+        for(boolean shortcuts:new boolean[]{false,true}){
+            check(columns(330,shortcuts)==4&&columns(800-44,shortcuts)==4);
+            check(columns((320-30)/1.6f,shortcuts)==2);
+            check(columns(109,shortcuts)==1);
+        }
+        check(columns(237,false)==4&&columns(237,true)==2);
+        // Use the actual container after subtracting both gaps. A value must
+        // fit at the common font size, or the complete set changes layout.
+        for (int scale:new int[]{1,2,3}) {
+            int[] floor={55*scale,65*scale,105*scale},ideal={97*scale,75*scale,105*scale};
+            for(int available=210*scale;available<=375*scale;available++) {
+                int[] band=ServiceRowRules.statWidths(available,floor,ideal);
+                if(available<225*scale){check(band.length==0);continue;}
+                check(band.length==3 && band[0]+band[1]+band[2]==available);
+                for(int i=0;i<3;i++)check(band[i]>=(available>=277*scale?ideal[i]:floor[i]));
+            }
+        }
+        check(!split(390,1)&&split(768,1)&&!split(768,1.65f)&&split(1090,1.8f));
+        check(!besideDock(false,800,1)&&!besideDock(true,139,1)&&besideDock(true,140,1));
+        check(!besideDock(true,210,1.8f)&&besideDock(true,300,2f));
         for(int count:new int[]{7,16,20,30}){
             for(int viewport:new int[]{260,288,319,330,509,742,1000}){
                 for(int minimum:new int[]{16,20,23,32,43,68}){
-                    int width=chartWidth(viewport,minimum,count);
-                    check(width>=viewport&&width>=minimum*count);
-                    if(width>viewport){
-                        int visible=viewport/minimum;
-                        check(Math.abs(width*(double)visible/count-viewport)<1);
-                    }
+                    float cell=chartColumn(viewport,minimum,count);
+                    check(cell*count>=viewport-.001f&&cell>=minimum);
+                    check(Math.abs(cell*Math.min(viewport/minimum,count)-viewport)<.001f);
                 }
             }
         }
@@ -506,9 +458,9 @@ test('安卓 JVM · 长按阴影不超出图层，窄屏和大字自动换列，
  try{
   const name=path.join(dir,'LayoutFixture.java')
   fs.writeFileSync(name,program)
-  const compile=spawnSync(bin('javac'),['--release','8','-encoding','UTF-8','-d',dir,name],{encoding:'utf8',timeout:30000})
+  const compile=spawnSync(bin('javac'),['--release','8','-encoding','UTF-8','-d',dir,name,...['DashboardRules','ServiceRowRules'].map(n=>path.join(root,'android/app/src/main/java/app/guanke/campus',n+'.java'))],{encoding:'utf8',timeout:30000})
   assert.equal(compile.status,0,compile.error?.message||compile.stderr)
-  const run=spawnSync(bin('java'),['-cp',dir,'LayoutFixture'],{encoding:'utf8',timeout:15000})
+  const run=spawnSync(bin('java'),['-cp',dir,'app.guanke.campus.LayoutFixture'],{encoding:'utf8',timeout:15000})
   assert.equal(run.status,0,run.error?.message||run.stderr)
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 })

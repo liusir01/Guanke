@@ -1,103 +1,125 @@
 'use strict'
-const test=require('node:test'),assert=require('node:assert/strict')
-const fs=require('node:fs'),path=require('node:path')
-const java=name=>fs.readFileSync(path.join(__dirname,'../android/app/src/main/java/app/guanke/campus',name+'.java'),'utf8')
-const segments=java('GlassSegments'),toggle=java('GlassSwitch')
-const kotlin=name=>fs.readFileSync(path.join(__dirname,'../android/app/src/main/kotlin/app/guanke/campus',name+'.kt'),'utf8')
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs'), path = require('node:path')
+const source = (lang, name, ext) => fs.readFileSync(path.join(__dirname, '../android/app/src/main', lang, 'app/guanke/campus', name + ext), 'utf8')
+const java = name => source('java', name, '.java')
+const kt = name => source('kotlin', name, '.kt')
+const colors = (code, re) => code.match(re).slice(1).map(Number)
+const luma = n => [16,8,0].reduce((sum,shift,i) => {
+  const c = (n >>> shift & 255)/255
+  return sum + [.2126,.7152,.0722][i]*(c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4)
+}, .05)
+function readable(ink, fill) {
+  const ratio = luma(ink)/luma(fill)
+  assert.ok(Math.max(ratio,1/ratio) >= 4.5, ink.toString(16)+' vs '+fill.toString(16))
+}
+const controls=kt('CampusControls'), design=kt('CampusDesign'), rows=kt('CampusRows')
+const root=kt('CampusRoot'), choices=kt('ServiceRowsChoices'), native=java('NativeUI')
+const track=colors(choices,/track = if \(dark\) Color\((0xff\w+)\) else Color\((0xff\w+)\)/)
+const thumb=colors(choices,/thumb = if \(dark\) Color\((0xff\w+)\) else Color\((0xff\w+)\)/)
+const active=colors(choices,/val active = if \(dark\) (0xff\w+).toInt\(\) else (0xff\w+).toInt\(\)/)
+const normal=colors(native,/muted=night\?(0xff\w+):(0xff\w+)/)
 
-test('Compose 控件 · 操作按钮保留命令和禁用状态，开关整行点击与拖动共用一次变更',()=>{
- const controls=kotlin('CampusControls'),panels=java('Panels')
- assert.match(controls,/LocalMochiReduceMotion provides !ui\.motion\(\)/)
- assert.match(panels,/CampusControls\.actions\(ui,items\)/)
- assert.match(controls,/records\(rows\)\.chunked\(2\)/)
- assert.match(controls,/val code = item\.optString\("action"\)[\s\S]*?MochiButton\(onClick = \{ ui\.send\(code\) \}/)
- assert.match(controls,/enabled = code\.isNotBlank\(\) && !item\.optBoolean\("disabled"\)/)
- assert.match(controls,/Symbol\(glyph, tint, 18\.dp\)/)
- assert.match(controls,/\.toggleable\(checked, role = Role\.Switch, onValueChange = update/)
- assert.match(controls,/if \(checked != value\) \{\s*checked = value\s*change\.apply\(value\)/)
- assert.match(controls,/Box\(Modifier\.clearAndSetSemantics \{\}\) \{\s*MochiSwitch\(checked, update,/)
- assert.match(panels,/!ui\.isHardwareAccelerated\(\)[\s\S]*?new GlassSwitch\([\s\S]*?return CampusControls\.toggle\(/)
+test('Compose 按钮 · 共享动作保留标题、原命令和禁用状态，双按钮等高且大字不截断',()=>{
+  assert.match(rows,/"actions" -> CampusControls.Actions\(ui, choices\?\.records\(\).orEmpty\(\)\)/)
+  const actions=controls.slice(controls.indexOf('fun Actions('),controls.indexOf('fun Choice('))
+  assert.match(actions,/items.chunked\(2\)[\s\S]*height\(IntrinsicSize.Max\)/)
+  assert.match(actions,/val code = item.optString\("action"\)[\s\S]*?val label = item.optString\("title"\)/)
+  assert.match(actions,/IwAction\(ui, label, glyph,[\s\S]*Modifier.weight\(1f\).fillMaxHeight\(\)[\s\S]*enabled = code.isNotBlank\(\) && !item.optBoolean\("disabled"\)\) \{ ui.send\(code\)/)
+  assert.match(design,/IwIcon\(glyph, ink, if \(iconOnly\) 20 else 18\)[\s\S]*IwText\(label, ink, 14, true, Modifier.weight\(1f, fill = false\)/)
+  assert.doesNotMatch(actions,/maxLines|TextOverflow|\.take\(/)
+  assert.match(design,/if \(enabled\) mod.iwTap\(label,[\s\S]*semantics \{ disabled\(\) \}/)
 })
 
-test('Compose 筛选项 · 宽度取完整文字，换行后按原字段打开，左右布局均使用相对位置',()=>{
- const controls=kotlin('CampusControls')
- assert.match(java('Panels'),/CampusControls\.filters\(ui,fields\)/)
- assert.match(controls,/ui\.scene\.choose\(anchor, field\)/)
- assert.match(controls,/maxIntrinsicWidth\(Constraints\.Infinity\)\.coerceAtLeast\(minCell\)/)
- assert.match(controls,/FilterRow\.end\(widths, first, room, gap\)/)
- assert.match(controls,/item\.placeRelative\(left\[index\], top\[index\]\)/)
+test('Compose 开关 · 整行可点、原生拖动和读屏共用一次变更，系统与业务值分别回传',()=>{
+  const toggle=controls.slice(controls.indexOf('fun Toggle('),controls.indexOf('fun current('))
+  assert.match(toggle,/if \(row.optString\("rowKey"\) == "device-immersive"\)[\s\S]*?ui.displayMode.previewImmersive\(\)[\s\S]*?else null/)
+  assert.match(toggle,/val checked = device\?\.value \?: row.optBoolean\("on"\)/)
+  assert.match(toggle,/if \(checked != value\) \{\s*device\?\.value = value\s*change\(value\)/)
+  assert.equal(toggle.match(/change\(value\)/g)?.length,1)
+  assert.match(toggle,/\.toggleable\(checked, role = Role.Switch, onValueChange = update/)
+  assert.match(toggle,/heightIn\(min = if \(grouped\) 58.dp else 52.dp\)/)
+  assert.match(toggle,/Box\(Modifier.clearAndSetSemantics \{\}\) \{\s*MochiSwitch\(checked, update, colors = MochiSwitchDefaults.colors\(/)
+  assert.match(controls,/Toggle\(ui, row, false\) \{ ui.field\(id, if \(it\) "1" else "0"\)/)
+  assert.match(kt('CampusSettings'),/CampusControls.Toggle\(ui, option, true, tone\).*ui.displayMode.setImmersive\(it\)[\s\S]*CampusControls.Toggle\(ui, option, true, tone\).*ui.send\(option.optString\("action"\)\)/)
+  assert.doesNotMatch(toggle,/AndroidView|pointerInput|detectTapGestures|setOnClickListener/)
 })
 
-test('Compose 分段控件 · 默认字色在亮暗主题各自的轨道和选中块上可读',()=>{
- const row=kotlin('CampusSegments'),native=java('NativeUI')
- const colors=source=>Array.from(source.matchAll(/0x[0-9a-f]{8}/ig),m=>Number(m[0]))
- const pair=field=>colors(row.split(field+' = if (dark)')[1].split('\n')[0])
- const thumb=pair('thumb'),track=pair('track'),selected=pair('selectedInk')
- const normal=colors(native.split('muted=night?')[1].split(';')[0])
- const lum=c=>[c>>16&255,c>>8&255,c&255].reduce((v,n,i)=>
-  v+[.2126,.7152,.0722][i]*(n<10.315?n/3294.6:((n/255+.055)/1.055)**2.4),0)
- for(const pair of [thumb,track,selected,normal])assert.equal(pair.length,2)
- for(const [i,fill] of thumb.entries()){
-  for(const [foreground,background] of [[selected[i],fill],[normal[i],track[i]]]){
-   const a=lum(foreground),b=lum(background)
-   assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5)
+test('Compose 提醒 · 拒绝系统通知权限后回到关闭，允许后才启用',()=>{
+  const source=fs.readFileSync(path.join(__dirname,'../web/planner.js'),'utf8')
+  for (const key of ['enabled','examEnabled']) {
+    const requests=[]
+    const window={GuankeDevice:{planner:raw=>requests.push(JSON.parse(raw).op)},localStorage:{getItem:()=>null,setItem:()=>{}}}
+    require('node:vm').runInNewContext(source,{window})
+    const {control,state,receive}=window.GKPlanner
+    control(key,'1')
+    assert.ok(state.pending)
+    assert.equal(state[key],false)
+    receive({type:'permission',request:true,enabled:false,denied:true})
+    assert.equal(state.pending,false)
+    assert.equal(state[key],false)
+    control(key,'1')
+    receive({type:'permission',request:true,enabled:true})
+    assert.equal(state[key],true)
+    assert.deepEqual(requests,['request','request'])
   }
- }
+  assert.match(rows,/"styleSwitch" -> CampusControls.Toggle\(ui, item, true\) \{ ui.send\(item.optString\("action"\)\)/)
 })
 
-test('玻璃主按钮 · 正常和按住均使用带色折射，白字在最亮底色下保持可读',()=>{
- const shell=java('GlassMaterial'),ui=java('NativeUI'),panels=java('Panels')
- assert.match(ui,/b\.setBackground\(GlassMaterial\.Shell\.action\(this,23,primary\)\)/)
- assert.match(panels,/control\.setBackground\(GlassMaterial\.Shell\.action\(ui,24,primary\)\)/)
- assert.match(shell,/prominent \? \.9f : top/)
- const paints=shell.slice(shell.indexOf('} else if (prominent)'),shell.indexOf('rim = compact ?'))
- const colors=Array.from(paints.matchAll(/0x[\da-f]{8}/gi),x=>Number(x[0]))
- // Two foreground tints per stop, next to each other in the source.
- const pick=colors.slice(0,4).concat(colors.slice(-2))
- assert.equal(pick.length,6)
- const lift=Number(shell.match(/prominent \? 1f-(\.\d+)f\*flash/)[1])
- const glint=Number(shell.match(/prominent \? (\.\d+)f : compact/)[1])
- for(const color of pick){
-  const alpha=(color>>>24)/255*(1-lift)*(1-glint*0.4)
-  const rgb=[color>>16&255,color>>8&255,color&255]
-  const y=rgb.reduce((sum,v,j)=>{
-   const c=1-alpha*(1-v/255)
-   return sum+[.2126,.7152,.0722][j]*(c<.04045?c/12.92:((c+.055)/1.055)**2.4)
-  },0)
-  assert.ok(alpha<1&&1.05/(y+.05)>=4.5,color.toString(16))
- }
+test('Compose 表单 · 选择器收起底层输入焦点，滑条连续拖动保留本次手势',()=>{
+  assert.match(root,/val overlay = request != null \|\| help[\s\S]*?LaunchedEffect\(overlay\)[\s\S]*?if \(overlay\) focus.clearFocus\(\)/)
+  const slider=controls.slice(controls.indexOf('fun Slider('))
+  assert.match(slider,/val live = drag \?: pending \?: original/)
+  assert.match(slider,/if \(pending != original\) delay\(\d+\)[\s\S]*?pending = null/)
+  assert.doesNotMatch(slider.slice(0,slider.indexOf('onValueChangeFinished')),/ui.send\(|remember\(action, original\)/)
+  assert.match(slider,/drag\?\.let \{ value ->\s*pending = value\s*drag = null\s*ui.send\(action \+ value\)/)
 })
 
-test('开关与分段镜片 · 静止也采样，移动时更新坐标，离开时释放背景',()=>{
- for(const code of [segments,toggle]){
-  assert.match(code,/sample\.changed\(ui,this\)/)
-  assert.match(code,/sample\.needsSource\(\).*GlassMaterial\.scene\(ui,this\)/)
-  assert.match(code,/sample\.clear\(\)/)
-  assert.doesNotMatch(code,/GlassMaterial\.capture/)
- }
- assert.match(segments,/transform\.postTranslate\(x,y\);source\.setLocalMatrix/)
- assert.match(segments,/optics\(c,radius,\.43f\+\.57f\*depth\)/)
- assert.match(toggle,/pressure<=\.008f&&sample\.source!=null/)
- assert.match(toggle,/magnify\(c,cx,cy,.*\n.*magnify\(c,cx,cy,/)
- assert.match(toggle,/texture\.update\(.*sample\.source,moved\)/)
+test('Compose 筛选项 · 实测完整文字后分行，保留原字段、读屏内容和相对位置',()=>{
+  assert.match(rows,/CampusControls.Filters\(ui, choices\)/)
+  const filters=controls.slice(controls.indexOf('fun Filters('),controls.indexOf('item.placeRelative(')+64)
+  assert.match(filters,/60.dp, \{ ui.scene.choose\(field\) \}[\s\S]*?contentDescription = "\$label，\$value"; selected = active/)
+  assert.match(filters,/BasicText\(display,[\s\S]*?maxIntrinsicWidth\(Constraints.Infinity\).coerceAtLeast\(minCell\)/)
+  assert.match(filters,/FilterRow.end\(widths, first, room, gap\)[\s\S]*?Constraints.fixedWidth\(width.coerceAtLeast\(0\)\)[\s\S]*?height = maxOf\(height, place.height\)/)
+  assert.match(filters,/item.placeRelative\(left\[index\], top\[index\]\)/)
+  assert.doesNotMatch(filters,/maxLines|TextOverflow|\.take\(/)
+  assert.match(root,/current === picker && current.panelKey == modal\?\.optString\("key"\)[\s\S]*?if \(!item.optBoolean\("on"\)\)[\s\S]*?if \(action.isNotEmpty\(\)\) ui.send\(action\)[\s\S]*?else ui.field\(current.field.optInt\("id"\), item.optString\("value"\)\)/)
 })
 
-test('分段镜片 · 明暗背景下默认选中文字在静止和拖动期间保持对比',()=>{
- const stops=segments.split('coat=new LinearGradient')[1].split('Shader.TileMode')[0].match(/0x[\da-f]{8}/gi).map(Number)
- const inks=segments.split('accent=ui.statusInk')[1].split(';')[0].match(/0x[\da-f]{8}/gi).map(Number)
- const rgb=n=>[n>>16&255,n>>8&255,n&255]
- const lum=a=>a.reduce((s,n,i)=>s+(n<10.315?n/3294.6:((n/255+.055)/1.055)**2.4)*[.2126,.7152,.0722][i],0)
- assert.equal(stops.length,4)
- for(const [i,stop] of stops.entries()){
-  // Source pairs dark and light at each stop of the gradient.
-  const dark=i%2===0
-  for(const bg of dark?[0x243450,0x42556f]:[0xf3f7fb,0xbfd2e7]){
-   for(const lift of [0,1]){
-    const a=(stop>>>24)/255*(1-.22*lift)
-    assert.ok(a>.3&&a<.75)
-    const f=lum(rgb(inks[dark?0:1])),s=lum(rgb(bg).map((n,j)=>n*(1-a)+rgb(stop)[j]*a))
-    assert.ok((Math.max(f,s)+.05)/(Math.min(f,s)+.05)>=4.5)
-   }
+test('Compose 分段 · 仅互斥且恰有一个选中值的短标签使用滑块，长字大字退为换行选项',()=>{
+  assert.match(choices,/entries.any \{ it.optBoolean\("disabled"\)[\s\S]*ServiceRowRules.group\([\s\S]*singleOrNull \{ entries\[it\].optBoolean\("on"\)/)
+  assert.match(choices,/if \(type == "strip"\) segmentIndex\(entries\) else -1/)
+  assert.match(choices,/entries.maxOf \{ measurer.measure\([\s\S]*softWrap = false[\s\S]*?ServiceRowRules.fits\(count, checked, width, longest \+ 18f, scale\)[\s\S]*?ServiceSegments\(ui, entries, checked\)/)
+  assert.match(choices,/ServiceRowRules.paired\(constraints.maxWidth,[\s\S]*?ServiceRowRules.columns\(count, capacity, width\)[\s\S]*?ServiceOption\(ui, option, type, weeks, modifier\)/)
+  assert.match(choices,/MochiSegmentedDefaults.behavior\(height = if \(icons\) 62.dp else 48.dp/)
+  assert.match(choices,/if \(decorated\) Row\([^\n]*clearAndSetSemantics \{\}/)
+})
+
+test('Compose 分段 · 轨道、选中块和中间位置的默认及课程分类文字对比度',()=>{
+  assert.match(choices,/selectedContent = if \(decorated\) Color.Transparent else Color\(active\)/)
+  assert.match(choices,/content = if \(decorated\) Color.Transparent else Color\(ui.muted\)/)
+  assert.match(choices,/ui.statusInk\(entry, if \(index == target\) active else ui.muted\)/)
+  const signals=[...native.matchAll(/case \d+:return dark\?(0xff\w+):(0xff\w+)/g)].map(m=>m.slice(1).map(Number))
+  assert.ok(signals.length>=5)
+  // Interpolate the app's two colour tokens. This tests palette contrast,
+  // not screenshots or the platform's animated blur implementation.
+  for (const i of [0,1]) for (let step=0;step<=32;step++) {
+    const fill=[16,8,0].reduce((rgb,n)=>{
+      const a=(track[i]>>>n)&255, b=(thumb[i]>>>n)&255
+      return rgb | (Math.round(a+(b-a)*step/32)<<n)
+    },0)
+    for (const pair of [active,normal,...signals]) readable(pair[i],fill)
   }
- }
+})
+
+test('玻璃主按钮 · 明暗都把有色底与白字一并交给 Mochi；工具组不叠第二层玻璃',()=>{
+  const white=Number(design.match(/primary -> (0xff\w+).toInt\(\)/)[1])
+  const base=colors(design,/primary -> if \(ui.night\(\)\) Color\((0xff\w+)\) else Color\((0xff\w+)\)/)
+  for (const bg of base) readable(white,bg)
+  assert.match(design,/if \(primary\) MochiButtonStyle.ProminentGlass else MochiButtonStyle.Glass/)
+  assert.match(design,/if \(LocalInBar.current && !primary\)[\s\S]*?mod.iwTap[\s\S]*?MochiButtonDefaults.colors\(style\).copy\(container = base, content = Color\(ink\)\)/)
+  assert.match(design,/MochiButtonDefaults.behavior\(yieldToScroll = true\)[\s\S]*?MochiButton\(onClick = onClick,[\s\S]*behavior = behavior, colors = colors/)
+  assert.match(root,/LocalMochiReduceMotion provides !animate/)
+  assert.doesNotMatch(controls+choices,/PixelCopy|drawToBitmap|Bitmap.createBitmap|postInvalidateOnAnimation/)
 })

@@ -6,8 +6,6 @@ import android.os.Build;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
-import org.json.JSONObject;
-import java.util.HashMap;
 
 /** Device-local presentation only. Never change the user's OS navigation mode. */
 final class TimetableDisplay {
@@ -24,16 +22,12 @@ final class TimetableDisplay {
         requested=preferences.getBoolean("immersive",false);
     }
     boolean previewImmersive(){return requested;}
-    View setting(){
-        HashMap<String,Object> values=new HashMap<>();
-        values.put("title","底栏沉浸");values.put("on",requested);values.put("glyph","monitor-smartphone");
-        return ui.components.toggle(new JSONObject(values),true,2,enabled->{
-            if(enabled==requested)return;
-            requested=enabled;
-            preferences.edit().putBoolean("immersive",requested).apply();
-            if(requested)ui.notice("从屏幕边缘滑入可唤出系统导航栏");
-            refresh();
-        });
+    void setImmersive(boolean enabled){
+        if(enabled==requested)return;
+        requested=enabled;
+        preferences.edit().putBoolean("immersive",requested).apply();
+        if(requested)ui.notice("从屏幕边缘滑入可唤出系统导航栏");
+        refresh();
     }
     void covered(boolean value){
         covered=value;

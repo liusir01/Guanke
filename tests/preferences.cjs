@@ -47,8 +47,14 @@ for(const engine of ['chromium','webkit'])test(engine+' · global settings, acce
   assert.equal((await load()).tab,'agenda')
   const settings=(await tap('settings')).modal
   assert.equal(settings.title,'全局设置')
-  assert.deepEqual(all(settings.rows).filter(r=>r.action==='grid:open').map(r=>r.title),['课表样式'])
+  assert.deepEqual(all(settings.rows).filter(r=>r.action==='bells').map(r=>r.title),['课程时间'])
+  assert.equal(all(settings.rows).some(r=>r.action==='grid:open'),false)
   for(const r of all(settings.rows).filter(r=>r.action))assert.ok(r.glyph&&r.symbol,r.action)
+  const times=(await tap('bells')).modal
+  const periods=times.rows.filter(r=>r.type==='facts').map(r=>r.choices.map(c=>c.value))
+  assert.deepEqual(periods.map(r=>r.length),[4,4,3,2])
+  assert.deepEqual(periods.at(-1),['10:30 – 11:15','11:20 – 12:05'])
+  assert.equal((await tap('close')).modal.title,'全局设置')
   assert.equal((await tap('motion:reduce')).reduceMotion,true)
   assert.equal(await p.evaluate(()=>document.documentElement.classList.contains('reduceMotion')),true)
   assert.equal((await tap('theme:dark')).dark,true)
@@ -56,6 +62,9 @@ for(const engine of ['chromium','webkit'])test(engine+' · global settings, acce
   await tap('days:all')
   await tap('launch:expanded')
   await tap('bulletin:hide')
+  await tap('close')
+  const tools=(await tap('tableMenu')).modal
+  assert.deepEqual(all(tools.rows).filter(r=>r.action==='grid:open').map(r=>r.title),['课表样式'])
   const empty=(await tap('grid:open')).modal
   const preview=empty.rows[0]
   assert.equal(preview.style.stretch,-1)

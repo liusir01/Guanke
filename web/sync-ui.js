@@ -6,6 +6,11 @@ const active=()=>db.campus?.active===true&&!detached()
 // Authentication belongs to the school. Only a one-bit interaction event
 // crosses the bridge, never the account, credentials or web storage.
 let sessionWarning=''
+// A failed silent read is not a failed timetable save. Keep its authentication
+// status in memory, bound to the exact linked sheet and its sync generation.
+let expiredSheet=null
+const loginExpired=()=>db.campus?.error==='login'||!!(expiredSheet&&active()&&!needsIdentity()&&
+ expiredSheet.id===t.id&&expiredSheet===db.campus.sheets?.[db.campus.lastCode])
 const detached=()=>sessionWarning==='cleared'||db.campus?.detached===true
 const needsIdentity=()=>!detached()&&(sessionWarning==='interactive'||db.campus?.identityPending===true)
 const retained=()=>Array.isArray(db.campus?.retained)?db.campus.retained:[]
@@ -18,6 +23,7 @@ function markSession(state){
  window.GKPanelTrail?.reset()
  // Keep an in-memory guard even when a storage write fails.
  sessionWarning=state
+ expiredSheet=null
  if(update(s=>{
   if(state==='cleared')clearProfiles(s)
   if(state==='cleared')s.campus={...s.campus,active:false,detached:true,identityPending:false,error:''}
@@ -96,7 +102,7 @@ function brief(){
  if(current?.study&&!current.homeSheet)return '正在查询'+GKStudyUI.title(current.phase)
  if(current&&!current.homeSheet)return current.waiting?'等待学校登录':current.phase==='changes'?(current.held?'正在核对调停课':'课表已同步 · 正在核对调停课'):'正在同步课表'
  const c=db.campus
- if(c?.error==='login')return '登录已失效 · 重新登录'
+ if(loginExpired())return '登录已失效 · 重新登录'
  if(c?.error==='offline'||c?.error==='network'||!online)return demo?'连接未成功 · 查看原因':'连接未成功 · 已保留课表'
  if(c?.error&&!['cancel','keep-changes'].includes(c.error))return '同步未完成 · 查看原因'
  if(!active())return '同步课表和调停课'
@@ -112,7 +118,7 @@ function profileStatus(){
  if(current?.waiting)return '等待学校登录'
  if(needsIdentity())return '本次登录待确认'
  if(detached())return '已断开教务同步'
- if(db.campus?.error==='login')return '登录已失效'
+ if(loginExpired())return '登录已失效'
  const at=active()&&!archived(t.id)&&entry(t.id)?.courseAt
  if(Number.isFinite(at)&&at>0&&at<=Date.now())return '已同步'
  return '登录状态未知'
@@ -120,10 +126,10 @@ function profileStatus(){
  function accountState(){
   const sheet=!demo&&!archived(t.id)&&entry(t.id)
   const linked=!!(available&&active()&&sheet?.courseAt&&canAttach())
-  const status=needsIdentity()||detached()||current?.waiting||db.campus?.error==='login'||!available?profileStatus():
+  const status=needsIdentity()||detached()||current?.waiting||loginExpired()||!available?profileStatus():
    current&&!current.study?'同步中':linked?'已同步':archived(t.id)?'本机保留':demo?'未连接教务':'本机课表'
   return {linked,status,stamp:'',editable:!demo&&!broken&&canAttach()&&!detached()&&!needsIdentity()&&
-   (linked||!t.courses.some(c=>c.school))&&db.campus?.error!=='login'}
+   (linked||!t.courses.some(c=>c.school))&&!loginExpired()}
  }
 function status(){
  if(!available||demo&&(current||!db.campus?.error))return ''
@@ -166,9 +172,8 @@ function panel(){
  (e?.issue&&current?.phase!=='changes'?`<p class="note warn">调停课未更新，请到教务系统核对。</p>`:'')+
  `<p class="muted">账号和验证码只在学校登录页输入。同步后可离线查看课表。</p>`+
  actionGrid('sync-actions',[
-  current?['syncStop','x',current.phase==='changes'?'停止核对':'取消同步',2]:['syncNow','refresh-cw',active()&&c.error!=='login'?'立即同步':'登录并同步',0],
-  active()&&!current?['syncOff','lock-keyhole','断开同步',4]:['terms','calendar-range','我的学期',3],
-  ['changes','calendar-clock','调停课记录',2],['syncOfficial','school','校方调停课',1]
+  current?['syncStop','x',current.phase==='changes'?'停止核对':'取消同步',2]:['syncNow','refresh-cw',active()&&!loginExpired()?'立即同步':'登录并同步',0],
+  ['syncOfficial','school','校方调停课',1]
  ])+'</div>','syncPanel')
 }
 function redraw(){
@@ -233,7 +238,8 @@ function error(job,code){
    end(job)
    if(code==='offline'||code==='network'||code==='timeout')retryOnConnection=job.phase
    else if(!['invalid','incomplete'].includes(code))skipHome()
-   if(code==='login')GKStudyUI.forget()
+   if(code==='login')expiredSheet=job.homeSheet
+   if(code==='login'||code==='mismatch'||code==='authInteraction')GKStudyUI.forget()
    window.GKNative?.schedule()
    return
   }
@@ -302,7 +308,7 @@ function presentTimetable(job,source,reuse){
    s.campus={active:true,lastCode:code,sheets,error:''}
    if(saved.length)s.campus.retained=saved
   }))return error(job,'storage')
-  sessionWarning=''
+  sessionWarning='';expiredSheet=null
   window.GKStudyUI?.forget()
   if(same){t=result.term;items=K.slots(t)}
   else{
@@ -361,7 +367,7 @@ function commitChanges(job){
   }))return error(job,'storage')
   end(job)
   t=result.term;items=K.slots(t)
-  if(job.held){sessionWarning='';window.GKStudyUI?.forget();window.GKCalendar?.refresh(t)}
+  if(job.held){sessionWarning='';expiredSheet=null;window.GKStudyUI?.forget();window.GKCalendar?.refresh(t)}
   render()
   if(modal==='syncPanel')panel()
   if(changed&&!modal)toast('校方调停课有更新')
@@ -400,7 +406,7 @@ function report(ticket,reply){
  // A brief SSO redirect before the first row can settle without interaction.
  // Never carry an already-read page across a login or identity mismatch.
  if(job.homeSheet&&(type==='mismatch'||type==='authInteraction'||type==='login'&&job.pages.length))
-  return error(job,'login')
+  return error(job,type)
  if(job.homeSheet&&['blocked','denied'].includes(type))
   return error(job,'blocked')
  if(job.identity){
@@ -497,6 +503,7 @@ function report(ticket,reply){
     const snapshot={...job.pages[0],rows:job.pages.flatMap(s=>s.rows),more:false,at:Date.now()}
     if(!GKStudy.valid(job.phase,snapshot))return error(job,'incomplete')
     end(job)
+    if(!job.homeSheet&&loginExpired())expiredSheet=null
     if(job.homeSheet)GKStudyUI.acceptHome(job.phase,snapshot)
     else{
      if(job.phase==='cal')applyCalendar(snapshot)
@@ -641,7 +648,7 @@ function restartLogin(switching){
   if(reset)clearProfiles(s)
   s.campus={...s.campus,active:!reset,detached:reset,identityPending:!reset,error:''}
  }))return
- sessionWarning=''
+ sessionWarning='';expiredSheet=null
  post('logout',{ticket:uid(),phase:'course'})
  begin()
 }
@@ -666,12 +673,12 @@ function handle(k){
   case 'syncNow':if(current?.phase==='changes')end(current);current?panel():begin();break
   case 'syncStop':if(current)error(current,'cancel');close();redraw();break
   case 'syncOfficial':if(current)error(current,'cancel');close();live('reschedule');break
-  case 'syncOff':show('断开教务同步',`<p>退出后会清除学校登录状态、查询记录与本机自填资料，保留课表和日程。</p>${btn('syncDisconnect','断开并退出学校登录','primary block')}${btn('close','取消','text block top')}`);break
+  case 'syncOff':show('退出教务账号',`<p>退出后清除学校登录状态、查询记录与本机自填资料，保留课表和日程。</p><div class="btns">${btn('close','取消','secondary')}${btn('syncDisconnect','确认退出','danger')}</div>`);break
   case 'syncDisconnect':
    window.GKStudyUI?.forget()
    if(current)error(current,'cancel')
    if(update(s=>{clearProfiles(s);s.campus={...s.campus,active:false,detached:true,identityPending:false,error:''}})){
-     sessionWarning=''
+     sessionWarning='';expiredSheet=null
     post('logout',{ticket:uid(),phase:'course'})
     finish('已关闭同步，课表保留在本机')
    }

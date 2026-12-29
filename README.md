@@ -6,7 +6,7 @@
 
 [**官网与安装指南**](https://spark-official701.github.io/Guanke/) · [**GitHub 下载**](https://github.com/spark-official701/Guanke/releases/latest) · [**Gitee 下载**](https://gitee.com/Liu1Jiahua2/guanke-updates-test/releases) · [安装与登录](#安装与登录) · [使用指南](#使用指南) · [开源许可](#开源许可) · [更新日志](#更新日志) · [反馈问题](https://github.com/spark-official701/Guanke/issues)
 
-这里是开发分支。当前正式版为 [3.2.6](https://github.com/spark-official701/Guanke/releases/tag/v3.2.6)，安装和升级请使用发行版附件。
+当前版本 [3.2.7](https://github.com/spark-official701/Guanke/releases/tag/v3.2.7) · [更新日志](#更新日志)
 
 ![i莞大的 iPhone 和 Android 首页，截图采用示例数据](docs/previews/cover.jpg)
 
@@ -23,7 +23,7 @@
 2. 首次打开时，点首页「登录教务」，在学校统一认证页完成登录。认证域名为 `auth.dgut.edu.cn`，教务系统域名为 `jwx.dgut.edu.cn`。
 3. 课表读完即可查看，调停课随后在后台核对。之后点首页上方的同步状态，或在课表右上角点「同步」，手动更新学校课表。
 
-升级或更换设备前，建议从「我的」备份课表。下载不完整时请核对发布页标注的文件大小和 SHA-256。源码压缩包不包含可直接安装的应用。
+升级或更换设备前，建议在「我的 → 数据与备份」备份学期。下载不完整时请核对发布页标注的文件大小和 SHA-256。源码压缩包不包含可直接安装的应用。
 
 ## 使用指南
 
@@ -47,7 +47,7 @@
 
 点课表左上角的「第几周」可查看每周课量、跳转指定周或回到本周。左右滑动可以翻周。点顶部的视图图标即可在周课表和日课表间切换。iPad 横屏可同时查看整周和当天安排。课表菜单提供「添加安排」「查空闲」「调停课」「分享课表」「课表样式」。
 
-- **添加与编辑**　点首页「添加安排」，或在课表中长按空白节次预填时间。首页「全部安排」保留课程、考试、作业和活动四类筛选，点记录旁的编辑图标即可修改或删除。 日程按实际时间出现在课表中，重叠的安排可展开查看。
+- **添加与编辑**　点首页「添加安排」，或在课表中长按空白节次预填时间。首页「全部安排」保留课程、考试、作业和活动四类筛选，点记录旁的编辑图标即可修改或删除。日程按实际时间出现在课表中，重叠的安排可展开查看。
 - **排版与内容**　从「课表样式」预览当前课程。可调行高、横纵间距、内边距和文字位置，分开设置课名和副文字号，选用全名或简称，按需要显示教师、教室、上课或起止时间。
 - **配色与壁纸**　[查看旧版安卓滑动实录](https://spark-official701.github.io/Guanke/previews/scroll.mp4)　可分别调整八个色位，切换圆角、分隔线和已结束课程的显示。点「课表样式 → 壁纸」直接进入全屏编辑，选择内置的「湖畔」、渐变或本机照片。拖动滑杆即可预览遮罩和课程卡片的透明度。收起调节面板可查看整周，点「应用」保存。点「恢复默认」可重置样式，删除照片请在「壁纸」里点「移除」并应用。
 
@@ -56,7 +56,7 @@
 - **补课**　同步时读取调停课记录与课表备注。查看本学期教学日历时，应用也会识别明确的整日调课安排。补课显示在实际上课日，单独的调休上班标记不会改动课程。仅在班级群通知的临时变动，需要在课程详情中手动调整。
 - **查空闲**　按周查看课程和日程的占用情况。选择连续空闲时段，可直接查询教室或添加日程。
 - **课程与考试提醒**　两类提醒可单独设置。首次添加未来的考试时可授权通知。应用按照本机保存的安排排程，手动同步后会更新变动的课次。省电、勿扰、通知权限和系统调度可能影响送达。
-- **分享和备份**　「分享课表」先显示图片预览，默认省略教师和个人备注。日历导出和本机备份放在「我的」中。已经导出的日历事件不会随课表自动修改。
+- **分享和备份**　「分享课表」先显示图片预览，默认省略教师和个人备注。日历导出、文件导入与学期备份都在「我的 → 数据与备份」。已经导出的日历事件不会随课表自动修改。
 
 ![查空闲、分享课表预览与考试提醒](docs/previews/features.jpg)
 
@@ -100,7 +100,7 @@
 
 「我的」显示当前账号的姓名、学院、专业、年级和班级，以及学期进度与计划课次。资料来自学校学籍卡，学号仅显示末四位。点头像可设置图案和配色，也可以填写本机昵称或补全缺少的资料。「管理账号」支持重新认证、切换账号及退出登录。
 
-从首页的设置图标或「我的 → 全局设置」进入同一页。可以选择跟随系统、浅色或深色，指定启动页，设置首页通知和动效。首次使用时先显示登录引导。Android 的「底栏沉浸」覆盖四个主页面和壁纸预览，按需开启。从屏幕边缘滑入可临时唤出系统栏，进入学校认证时自动恢复。
+从首页的设置图标或「我的 → 全局设置」进入同一页。可以选择跟随系统、浅色或深色，指定启动页，设置首页通知和动效。课表配色、文字、间距和壁纸统一在「课表 → 课表选项 → 课表样式」调整。首次使用时先显示登录引导。Android 的「底栏沉浸」覆盖四个主页面和壁纸预览，按需开启。从屏幕边缘滑入可临时唤出系统栏，进入学校认证时自动恢复。
 
 点「检查更新」查看可用版本。最近三个版本的更新日志、使用帮助、反馈、隐私政策和开源项目都在「关于i莞大」。
 
@@ -120,7 +120,7 @@
 
 ## 构建与测试
 
-[Android](android/app/src/main) 使用 Kotlin、Jetpack Compose、Mochi Compose 和 Android 原生视图，[iOS](ios) 使用 SwiftUI 和 UIKit。[共享模块](web)负责课表规则、查询模型和导出，[学校页面适配](bridge)负责只读数据提取。学校登录窗口与本地数据处理环境相互隔离。
+[Android](android/app/src/main) 使用 Kotlin、Jetpack Compose 和 Mochi Compose。桌面小组件使用系统 RemoteViews。[iOS](ios) 使用 SwiftUI、UIKit 和 WidgetKit。[共享模块](web)负责课表规则、查询模型和导出，[学校页面适配](bridge)负责只读数据提取。学校登录窗口与本地数据处理环境相互隔离。
 
 **Android**　使用 PowerShell 7、JDK 17、Android SDK Platform 36、Build Tools 36.0.0 和 Gradle 8.14.3，设置 `JAVA_HOME` 与 `ANDROID_SDK_ROOT`，将 `gradle.bat` 加入 PATH 或用 `-Gradle` 指定路径。在项目根目录执行 `./build-android.ps1` 构建正式包，添加 `-Development` 构建调试包。首次运行会在本机生成独立签名，请妥善保管 `signing-local`，不要提交到仓库。
 
@@ -135,8 +135,8 @@ node --test --test-concurrency=1 "tests/*.cjs"
 ## 数据来源与致谢
 
 - [2025–2026 学年校历](https://yjs.dgut.edu.cn/info/1027/12296.htm) · [2026–2027 学年校历](https://yjs.dgut.edu.cn/info/1027/22486.htm) · [作息时间](https://jwdy.dgut.edu.cn/zxsj/) · [教学大纲通知](https://jwb.dgut.edu.cn/info/1101/30541.htm) · [学籍管理规定](https://jwb.dgut.edu.cn/info/1211/33201.htm) · [节假日数据](https://github.com/NateScarlet/holiday-cn)。节假日标记供参考，具体上课安排请以校方通知为准。
-- Android 使用 [Mochi Compose](https://github.com/feice11/mochi-compose/blob/main/README.zh-CN.md) 渲染导航、选择面板、开关、分段控件和操作按钮。课表网格、学业图表和桌面组件继续使用专用原生视图。
-- Android 玻璃交互参考[教务助手](https://github.com/znjhahaha/zhengfang-apk)，在 Android 原生视图中移植了 [Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.0/backdrop) 的折射、高光和弹簧动效（[Apache 2.0](android/Kyant-LICENSE.txt)）。
+- Android 四个主页面与应用内面板使用 Jetpack Compose，导航、按钮、选择器与开关使用 [Mochi Compose](https://github.com/feice11/mochi-compose/blob/main/README.zh-CN.md)。
+- 玻璃交互参考[教务助手](https://github.com/znjhahaha/zhengfang-apk)，模糊与折射使用 Mochi Compose 引入的 [Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass)。
 - 图标采用 [Lucide](web/Lucide-LICENSE.txt)，表格解析使用 [SheetJS CE](web/SheetJS-LICENSE.txt)。
 - 首页的公开信息来自[学校公告](https://www.dgut.edu.cn/index/tzgg.htm)和[教务部通知](https://jwb.dgut.edu.cn/tzgg/jwtz.htm)。标题与日期保存在本机，正文摘录按需加载。
 
@@ -147,7 +147,7 @@ i莞大的原创代码采用 [Apache License 2.0](LICENSE)，版权及第三方�
 | 组件 | 用途 | 许可与说明 |
 | --- | --- | --- |
 | [Mochi Compose 与 Mochi iOS](https://github.com/feice11/mochi-compose) | Android 界面组件和交互 | [Apache-2.0](NOTICE) |
-| [Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.2/backdrop) | 安卓玻璃折射与高光，适配原生 View | [Apache-2.0](android/Kyant-LICENSE.txt) |
+| [Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass)、[Capsule](https://github.com/Kyant0/Capsule) 和 [Shapes](https://github.com/Kyant0/Shapes) | Android 玻璃效果与控件形状 | [Apache-2.0](android/Kyant-LICENSE.txt) |
 | [SheetJS CE](https://sheetjs.com/) | 本地表格解析 | [Apache-2.0](web/SheetJS-LICENSE.txt) |
 | [Lucide](https://lucide.dev/) 和部分源自 Feather 的图标 | 页面图标 | [ISC 与 MIT](web/Lucide-LICENSE.txt) |
 
@@ -159,13 +159,25 @@ i莞大的原创代码采用 [Apache License 2.0](LICENSE)，版权及第三方�
 
 ## 更新日志
 
-### 3.2.6
+### 3.2.7
+
+- 首页与教务优先显示本机数据，登录后自动刷新学业概览和个人资料。
+- 课表同屏显示课程和日程，修复切周及长表单编辑问题。
+- 合并重复入口，统一成绩、学分和绩点的排版。
+- 改进学业对比的院系、年级与专业联动。
+- 安卓界面迁移至 Mochi Compose，优化玻璃控件、平板和大字号布局。
+- 改进小米桌面组件添加与刷新，忙碌时延后更新提示。
+
+<details>
+<summary>3.2.6</summary>
 
 - 莞课更名为 i莞大，保留原有课表和设置。
 - 学期和查询选项按内容展开，长列表支持搜索。
 - 修复学业对比里院系、年级和专业有时无法选择的问题。
 - 安卓更新底栏、开关和筛选控件，改进桌面组件添加和刷新，新增小米桌面添加指引。
 - 优化调课记录、成绩统计和备份恢复。
+
+</details>
 
 <details>
 <summary>3.2.5</summary>
@@ -178,11 +190,3 @@ i莞大的原创代码采用 [Apache License 2.0](LICENSE)，版权及第三方�
 
 </details>
 
-<details>
-<summary>3.2.4</summary>
-
-- 首页整合日程、课程倒计时、近期考试和校园通知。
-- 新增桌面小组件、课表分享预览和教学大纲 PDF 滑动阅读。
-- 优化成绩分析，支持在应用内查看新版内容。
-
-</details>

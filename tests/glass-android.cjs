@@ -1,23 +1,52 @@
 'use strict'
-const test=require('node:test'),assert=require('node:assert/strict')
-const path=require('node:path'),fs=require('node:fs'),os=require('node:os')
-const {spawnSync}=require('node:child_process')
-const java=name=>fs.readFileSync(path.join(__dirname,'../android/app/src/main/java/app/guanke/campus',name+'.java'),'utf8')
-const bar=java('GlassBar'),control=java('GlassSwitch')
-const ink=java('GlassInk'),highlight=java('KyantHighlight')
-
-test('Android Compose 主导航 · 四个原页面共用背景，弹层和学校登录期间停用导航',()=>{
- const root=fs.readFileSync(path.join(__dirname,'../android/app/src/main/kotlin/app/guanke/campus/CampusRoot.kt'),'utf8')
- const ui=java('NativeUI'),host=java('MainActivity')
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs'), path = require('node:path')
+const source = (lang, name, ext) => fs.readFileSync(path.join(__dirname, '../android/app/src/main', lang, 'app/guanke/campus', name + ext), 'utf8')
+const java = name => source('java', name, '.java')
+const kt = name => source('kotlin', name, '.kt')
+const { spawnSync } = require('node:child_process')
+const os = require('node:os')
+const src = path.join(__dirname,'../android/app/src/main/java/app/guanke/campus')
+function checkJava(t, name, code, classes) {
+  const run = (command,args) => spawnSync(process.env.JAVA_HOME
+    ? path.join(process.env.JAVA_HOME,'bin',command+(process.platform==='win32'?'.exe':''))
+    : command,args,{encoding:'utf8',timeout:30000})
+  if (run('javac',['-version']).error?.code === 'ENOENT') return t.skip('需要 JDK 或 JAVA_HOME')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'gk-'+name+'-'))
+  try {
+    const file = path.join(dir,name+'.java')
+    fs.writeFileSync(file,code)
+    const compile = run('javac',['--release','8','-encoding','UTF-8','-d',dir,file,
+      ...classes.map(c=>path.join(src,c+'.java'))])
+    assert.equal(compile.status,0,compile.error?.message || compile.stderr)
+    const result = run('java',['-cp',dir,'app.guanke.campus.'+name])
+    assert.equal(result.status,0,result.error?.message || result.stderr)
+  } finally { fs.rmSync(dir,{recursive:true,force:true}) }
+}
+const colors = (code, re) => code.match(re).slice(1).map(Number)
+const luma = n => [16,8,0].reduce((sum,shift,i) => {
+  const c = (n >>> shift & 255)/255
+  return sum + [.2126,.7152,.0722][i]*(c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4)
+}, .05)
+function readable(ink, fill) {
+  const ratio = luma(ink)/luma(fill)
+  assert.ok(Math.max(ratio,1/ratio) >= 4.5, ink.toString(16)+' vs '+fill.toString(16))
+}
+const root = kt('CampusRoot'), ui = java('NativeUI'), design = kt('CampusDesign')
+const dock = root.slice(root.indexOf('fun BoxScope.Dock()'),root.indexOf('fun BrandImage('))
+test('Android Compose 导航 · 真实四个页面共享窗口，弹层和学校登录期间不响应导航',()=>{
+ const host=java('MainActivity')
  assert.match(host,/sceneRoot=ui\.scene\.create\(\);\s*frame\.addView\(sceneRoot,/)
  assert.match(host,/sceneRoot\.bringToFront\(\);ui\.requestFocus\(\)/)
- assert.match(ui,/scene\.present\(Arrays\.asList\(tabs\)\.indexOf\(tab\),modal==null\)/)
+ assert.match(ui,/scene\.present\(model,panel,pageId\)/)
  assert.match(host,/ui\.scene\.cover\(shown\)/)
- assert.match(root,/LocalMochiReduceMotion provides !animate/)
- assert.match(root,/AndroidView\(factory = \{ ui \}[\s\S]*?\.mochiBackdropSource\(glass\)[\s\S]*?LocalMochiBackdrop provides glass/)
- assert.match(root,/MochiTabBar\(\s*selectedIndex = selected, items = entries, enabled = visible && !covered/)
- assert.match(root,/if \(index in ui\.tabs\.indices && visible && !covered\) ui\.send\("tab:" \+ ui\.tabs\[index\]\)/)
- assert.match(root,/if \(spot\.wide\) Alignment\.TopCenter else Alignment\.BottomCenter/)
+ assert.match(root,/selected get\(\) = ui.tabs.indexOf\(page\?\.optString\("tab"\)\).coerceAtLeast\(0\)/)
+ assert.match(root,/visible get\(\) = page != null && modal == null/)
+ assert.match(root,/SaveableStateProvider\(tab\)[\s\S]*?if \(tab == "table"\) SchedulePage\([\s\S]*?else DashboardPage\(/)
+ assert.match(dock,/MochiTabBar\(\s*selectedIndex = selected, items = entries, enabled = visible && !covered/)
+ assert.match(dock,/if \(index in ui\.tabs\.indices && visible && !covered\) ui\.send\("tab:" \+ ui\.tabs\[index\]\)/)
+ assert.match(dock,/if \(spot\.wide\) Alignment\.TopCenter else Alignment\.BottomCenter/)
  const pages=JSON.parse('['+ui.match(/String\[\] tabs=\{([^}]+)\}/)[1]+']')
  const tabs=Array.from(root.matchAll(/tab\("([^"]+)", R\.drawable\.(gk_[a-z_]+)\)/g),m=>m.slice(1))
  assert.deepEqual(tabs.map(([name],i)=>[pages[i],name]),[
@@ -30,157 +59,90 @@ test('Android Compose 主导航 · 四个原页面共用背景，弹层和学校
  for(const [,icon] of tabs)assert.ok(window.GKIcons[icon.slice(3).replaceAll('_','-')],icon)
 })
 
-test('Android 选中镜片 · 浅深色典型背景的蓝色覆层和文字对比度',()=>{
- // These four flat backgrounds exercise the palette alone, not the complete
- // screen or a claim about every frame of a moving backdrop.
- const colors=bar.split('water=new LinearGradient')[1].split('Shader.TileMode.CLAMP')[0]
- const stops=Array.from(colors.matchAll(/0x[\da-f]{8}/gi),x=>Number(x[0]))
- const accents=bar.match(/int accent=night\?(0x[\da-f]{8}):(0x[\da-f]{8})/i).slice(1).map(Number)
- const rgb=n=>[n>>16&255,n>>8&255,n&255]
- const light=c=>c.reduce((sum,n,i)=>sum+(n<10.315?n/3294.6:((n/255+.055)/1.055)**2.4)*[.2126,.7152,.0722][i],0)
- assert.equal(stops.length,6)
- for(const [i,color] of stops.entries()){
-  const d=i<3?0:1,[r,g,b]=rgb(color),a=(color>>>24)/255
-  assert.ok(b>g&&g>r&&a>.12&&a<.4,'蓝色透明镜片')
-  for(const bg of d?[0xf3f7fb,0xbfd2e7]:[0x243450,0x42556f]){
-   const f=light(rgb(accents[d])),s=light(rgb(bg).map((x,j)=>x*(1-a)+rgb(color)[j]*a))
-   assert.ok((Math.max(f,s)+.05)/(Math.min(f,s)+.05)>=4.5)
-  }
+test('Android 导航 · 蓝色选中态在亮暗底色和真实页面背景色上可读',()=>{
+ // Palette only. The renderer's moving backdrop is not available to a JVM test.
+ assert.match(dock,/MochiTabBarDefaults.colors\(selectedContent = Color\(ui.blue\)\)/)
+ assert.match(dock,/MochiTabItem\(label = label\) \{ tint ->[\s\S]*ColorFilter.tint\(tint\)/)
+ const accents=colors(ui,/blue=night\?(0xff\w+):(0xff\w+)/)
+ const base=colors(ui,/canvasBg=night\?(0xff\w+):(0xff\w+)/)
+ const paper=colors(root,/drawRect\(if \(night\) Color\((0xff\w+)\) else Color\((0xff\w+)\)\)/)
+ for (const i of [0,1]) {
+   const color=accents[i]
+   assert.ok((color&255)>(color>>8&255)&&(color>>8&255)>(color>>16&255))
+   for (const bg of [base[i],paper[i],i?0xf3f7fb:0x243450]) readable(color,bg)
  }
 })
 
-test('Android 光学特效 · 两段定向反光，不做整周描边或空闲刷新',()=>{
- assert.match(highlight,/corner\(canvas,shader,radius,radius,arc,180/)
- assert.match(highlight,/corner\(canvas,shader,w-radius,h-radius,arc,0/)
- assert.match(highlight,/drawArc\(edge,start,90,false,paint\)/)
- assert.doesNotMatch(highlight,/drawRoundRect|postInvalidate|postDelayed/)
- assert.match(highlight,/if\(shader==null&&fallback==null\)/)
- assert.match(highlight,/placement\.setScale\(r,r\)/)
- assert.match(highlight,/setFloatUniform\("slope",slope\)/)
- assert.match(ink,/live\.drawChip\(canvas,cut,box,marks,lift,wash,tint,lens/)
- assert.match(ink,/clearance\/\(1\+dispersion\*shoulder\)/)
- assert.match(bar,/motion=animate\?Math\.min\(1f,Math\.abs\(flow\)\):0/)
- assert.match(bar,/ink\.glints\(canvas,lens,night,depth,motion,flow,tilt\)/)
- assert.doesNotMatch(bar.slice(bar.indexOf('protected void onDraw(Canvas c)')),/new LinearGradient|postDelayed|createBitmap/)
- assert.match(control,/onDetachedFromWindow\(\)\{\s*clearLens\(\)/)
- assert.match(control,/else if\(!held&&pressure==0\)combined=null;/)
+test('Android 光学效果 · 使用同版本 Mochi 主题和实时底图，不启动手写重绘或手势循环',()=>{
+ const gradle=fs.readFileSync(path.join(__dirname,'../android/app/build.gradle'),'utf8')
+ const modules=Object.fromEntries([...gradle.matchAll(/io.github.feice11:(mochi-(?:compose|ios)):([\d.]+)/g)].map(m=>m.slice(1)))
+ assert.ok(modules['mochi-compose'])
+ assert.equal(modules['mochi-compose'],modules['mochi-ios'])
+ assert.match(root,/MochiIosTheme\(isDark = dark, pureBlackDark = false, glass = true, blur = true\)/)
+ assert.match(root,/mochiBackdropSource\(glass\)[\s\S]*Dashboard\(active\)[\s\S]*LocalMochiBackdrop provides glass\) \{\s*Dock\(\)/)
+ assert.match(dock,/MochiTabBarDefaults.behavior\([\s\S]*itemWidth = cell, gel = /)
+ assert.doesNotMatch(dock,/postDelayed|postInvalidate|createBitmap|drawBitmap|pointerInput|detectDragGestures|AndroidView/)
+ assert.match(root,/fun dispose\(\)[\s\S]*?disposeComposition\(\)/)
 })
 
-test('Android 玻璃控件保留焦点、原生点击语义、关闭动效和实时折射',()=>{
- assert.match(bar,/slot\.setFocusable\(true\);slot\.setContentDescription\(titles\[i\]\);slot\.setOnClickListener/)
- assert.match(bar,/slots\[i\]\.setSelected\(on\)/)
- assert.match(bar,/slot\.isFocused\(\)/)
- assert.match(bar,/slots\[to\]\.performClick\(\)/)
- assert.match(bar,/getScaledTouchSlop\(\)/)
- assert.match(bar,/if\(!ui\.motion\(\)\)/)
- assert.match(bar,/ui\.pageHost\.drawTrack\(/)
- assert.match(control,/getAccessibilityClassName\(\)\{return "android.widget.Switch"/)
- assert.match(control,/width\*=fit;height\*=fit;/)
- assert.match(control,/if\(pressure>\.008f\)refract\(c,railColor\)/)
+test('Android 原生交互 · 用户和系统的减少动效开关、辅助标签、点击与长按语义',()=>{
+ assert.match(ui,/ValueAnimator.areAnimatorsEnabled\(\)&&\(last==null\|\|!last.optBoolean\("reduceMotion"\)\)/)
+ assert.match(root,/animate = ui.motion\(\)[\s\S]*LocalMochiReduceMotion provides !animate/)
+ assert.match(dock,/val ms = if \(animate\) \d+ else 0/)
+ assert.match(design,/LocalMochiReduceMotion.current[\s\S]*?tween\(if \(reduced\) 0[\s\S]*?combinedClickable\([\s\S]*?onLongClick = onLongClick/)
+ assert.match(design,/if \(iconOnly\) modifier.semantics \{ contentDescription = label \}/)
+ assert.match(design,/MochiIconButton\(onClick = onClick,[\s\S]*?enabled = enabled/)
+ assert.doesNotMatch(dock+design,/focusProperties\s*\{[^}]*canFocus = false|clearFocus\(/)
 })
 
-test('Android JVM · 底栏点击与拖动分流，纵向滑出、多点及取消不切页，开关弹性阴影不裁边',t=>{
- const bin=name=>process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin',name+(process.platform==='win32'?'.exe':'')):name
- const run=(name,args)=>spawnSync(bin(name),args,{encoding:'utf8',timeout:30000})
- if(run('javac',['-version']).error?.code==='ENOENT')return t.skip('需要 JDK 或 JAVA_HOME')
- function method(source,signature){
-  const start=source.indexOf('    '+signature),end=source.indexOf('\n    }',start)
-  assert.ok(start>=0&&end>start,signature)
-  return source.slice(start,end+6).replace('@Override ','')
- }
- const fixture=`public class GlassFixture {
-    static class MotionEvent {
-        static final int ACTION_DOWN=0,ACTION_UP=1,ACTION_MOVE=2,ACTION_CANCEL=3,ACTION_POINTER_DOWN=5;
-        int action;float x,y;
-        MotionEvent(int a,float u,float v){action=a;x=u;y=v;}
-        int getActionMasked(){return action;}
-        float getX(){return x;} float getY(){return y;} long getEventTime(){return 0;}
-        int getPointerCount(){return action==5?2:1;}
-    }
-    static class SystemClock {static long uptimeMillis(){return 0;}}
-    class Slot {int clicks;void performClick(){clicks++;}}
-    class Glide {void cancel(){}}
-    Glide glide=new Glide();
-    Slot[] slots={new Slot(),new Slot(),new Slot(),new Slot()};
-    Object confirm,rest;
-    boolean drag,cancelled,claimed,animate=true;
-    int hover,chosen=0,touchSlop=8,lastSlide;
-    float down,downY,tilt,pos;
-    long lastDrag,pressedAt;
-    GlassFixture ui=this;
-    float at(float x){return Math.max(0,Math.min(3,(x-18)/80-.5f));}
-    void follow(MotionEvent e){pos=at(e.x);hover=Math.round(pos);}
-    int getWidth(){return 356;} int getHeight(){return 80;}
-    boolean motion(){return animate;}
-    void slide(int n){lastSlide=n;}
-    void press(float value){} void liftFinger(){}
-    void postDelayed(Object action,long timeout){} void removeCallbacks(Object action){}
-    ${method(bar,'static int gesture(')}
-    ${method(bar,'private boolean track(')}
-    ${method(bar,'@Override public boolean onInterceptTouchEvent(')}
-    ${method(bar,'@Override public boolean onTouchEvent(')}
-    ${method(control,'static float fitThumb(')}
-    ${method(ink,'static float opticalDepth(')}
-    static void check(boolean ok){if(!ok)throw new AssertionError();}
-    void event(int a,int x,int y){
-        MotionEvent e=new MotionEvent(a,x,y);
-        if(a==0)claimed=false;
-        if(claimed)onTouchEvent(e);
-        else if(onInterceptTouchEvent(e))claimed=true;
-        else if(a==0&&x<18){claimed=true;onTouchEvent(e);}
-        else if(a==1)slots[hover].performClick();
-    }
-    int clicks(){int n=0;for(Slot s:slots)n+=s.clicks;return n;}
-    void scenarios(){
-        event(0,137,40);event(2,141,42);event(1,141,43);
-        check(slots[1].clicks==1);
-        event(0,59,40);event(2,134,40);event(2,210,45);event(1,220,46);
-        check(slots[2].clicks==1&&lastSlide==2);
-        event(0,58,40);event(2,72,65);event(1,140,40);
-        event(0,58,40);event(2,150,42);event(2,157,-1);event(1,225,40);
-        event(0,58,40);event(2,150,42);event(1,157,80);
-        event(0,58,40);event(5,140,40);event(1,140,40);
-        event(0,58,40);event(2,130,40);event(5,160,40);event(1,240,40);
-        event(0,58,40);event(2,130,40);event(3,130,40);
-        check(clicks()==2&&lastSlide==chosen);
-        event(0,6,40);event(1,6,40);check(slots[0].clicks==1);
-        event(0,6,40);event(2,80,36);event(1,138,43);check(slots[1].clicks==2);
-        check(clicks()==4);
-    }
-    public static void main(String[] args){
-        check(opticalDepth(0,0)==0&&opticalDepth(1,1)==1);
-        check(opticalDepth(0,1)>0&&opticalDepth(0,1)<.5f);
-        for(int i=0;i<=100;i++)for(int j=0;j<=100;j++){
-            float pressure=i/100f,speed=j/100f,bend=opticalDepth(pressure,speed);
-            check(bend>=pressure&&bend<=1);
-        }
-        for(boolean animate:new boolean[]{true,false}){
-            GlassFixture test=new GlassFixture();test.animate=animate;test.scenarios();
-        }
-        for(float d:new float[]{1,1.5f,2.625f,4}){
-            float w=300*d,drop=1.6f*d,spread=1.45f*d;
-            check(fitThumb(w-36*d,27*d,20*d,12*d,w,54*d,d,drop)==1);
-            check(fitThumb(w-36*d,27*d,37.5f*d,15*d,w,54*d,d,drop)<1);
-            for(float x:new float[]{34.6f*d,w-34.6f*d})
-            for(float h:new float[]{49*d,54*d})
-            for(float y:new float[]{h/2-1.9f*d,h/2+1.9f*d})
-            for(float rx:new float[]{20*d,37.5f*d,39*d})
-            for(float ry:new float[]{12*d,21.6f*d,22.2f*d}){
-                float s=fitThumb(x,y,rx,ry,w,h,d,drop);
-                check(s>0&&s<=1);
-                check(x-rx*s-spread>=0&&x+rx*s+spread<=w);
-                check(y-ry*s-spread>=0&&y+ry*s+spread+drop<=h);
+test('分段控件 · 先观察指针再由 Mochi 处理，拒绝的拖动与外部回写不产生业务命令',()=>{
+ const choices=kt('ServiceRowsChoices')
+ const observer=choices.slice(choices.indexOf('fun Modifier.guardSelection'),choices.indexOf('fun ServiceSegments'))
+ assert.match(observer,/PointerEventPass.Initial[\s\S]*gesture.start\([\s\S]*gesture.observe\([\s\S]*awaitPointerEvent\(PointerEventPass.Final\)[\s\S]*finally \{ gesture.finish\(\)/)
+ assert.doesNotMatch(observer,/consume\(|ui\.send\(/)
+ const segment=choices.slice(choices.indexOf('fun ServiceSegments'),choices.indexOf('fun ServiceChoices'))
+ assert.match(segment,/LaunchedEffect\(actions, checked\) \{ selected = checked \}/)
+ assert.match(segment,/if \(selected != checked\) \{\s*delay\(\d+\)\s*selected = checked/)
+ assert.match(segment,/guardSelection\(gesture\)[\s\S]*?MochiSegmentedControl\([\s\S]*if \(!gesture.allowed\(\)\) reset\+\+[\s\S]*index in actions.indices && selected != index[\s\S]*ui.send\(actions\[index\]\)/)
+ assert.equal(segment.match(/ui\.send\(/g)?.length,1)
+})
+
+test('Android JVM · 实际手势保护允许横移，拒绝越界、多指和纵向滚动；结束后下一次手势独立',t=>{
+ checkJava(t,'GlassFixture',`package app.guanke.campus;
+import static app.guanke.campus.ServiceRowRules.*;
+import static java.util.Arrays.asList;
+public class GlassFixture {
+    static void check(boolean b){if(!b)throw new AssertionError();}
+    public static void main(String[] args) {
+        check(group(asList("view:week","view:day")));
+        check(group(asList("remind:lead:0","remind:lead:15")));
+        check(!group(asList("grid:paperApply","grid:paperCancel")));
+        check(!group(asList("view:day","view:day")));
+        check(!group(asList("theme:light","motion:system")));
+        check(!group(asList("filter:","filter:all")));
+        for (float d:new float[]{1,1.5f,2,2.625f,3,4}) {
+            int w=Math.round(320*d),h=Math.round(62*d);
+            float x=40*d,y=h/2f,slop=8*d;
+            Gesture g = new Gesture();
+            g.start(x,y);
+            for(int px=0;px<w;px++) {
+                g.observe(px,y,1,w,h,slop);
+                check(g.allowed());
+            }
+            g.finish();
+            for (float[] bad:new float[][]{{-1,y,1},{w,y,1},{x,-1,1},{x,h,1},{x,y,2},{x,y,3},
+                    {x+3*d,y+slop+1,1},{x-3*d,y-slop-1,1}}) {
+                g.start(x,y);
+                g.observe(x,y+slop,1,w,h,slop);
+                check(g.allowed());
+                g.observe(bad[0],bad[1],(int)bad[2],w,h,slop);
+                check(!g.allowed());
+                g.observe(2*x,y,1,w,h,slop);
+                check(!g.allowed());
+                g.finish();
+                check(g.allowed());
             }
         }
     }
-}`
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'guanke-glass-'))
- try{
-  const file=path.join(dir,'GlassFixture.java')
-  fs.writeFileSync(file,fixture)
-  const compile=run('javac',['--release','8','-encoding','UTF-8','-d',dir,file])
-  assert.equal(compile.status,0,compile.error?.message||compile.stderr)
-  const result=run('java',['-cp',dir,'GlassFixture'])
-  assert.equal(result.status,0,result.error?.message||result.stderr)
- }finally{fs.rmSync(dir,{recursive:true,force:true})}
+}`,['ServiceRowRules'])
 })

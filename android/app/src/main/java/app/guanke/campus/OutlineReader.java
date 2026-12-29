@@ -3,9 +3,6 @@ package app.guanke.campus;
 import android.app.*;
 import android.content.*;
 import android.net.Uri;
-import android.os.*;
-import android.view.*;
-import android.widget.*;
 import java.io.*;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -36,14 +33,10 @@ final class OutlineReader {
         if(c!=null)new Thread(c::disconnect,"Close outline").start();
     }
     private void dismiss(){if(dialog!=null){dialog.dismiss();dialog=null;}}
-    private AlertDialog.Builder alert(){
-        return new AlertDialog.Builder(host,host.windowUI().night()?
-                android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert);
-    }
-    private void present(AlertDialog.Builder builder){
-        AlertDialog sheet=builder.create();dialog=sheet;
+    private void present(Dialog sheet){
+        dialog=sheet;
         sheet.setOnDismissListener(d->{if(dialog==d)dialog=null;});
-        GlassRoute.present(host.windowUI(),sheet);
+        sheet.show();
     }
     void open(String message){
         if(message==null || message.length()>128 || host.isFinishing() || host.isDestroyed())return;
@@ -60,9 +53,7 @@ final class OutlineReader {
         stop();dismiss();
         int seq=generation;
         if(cmd.equals("read")){
-            ProgressBar wait=new ProgressBar(host);wait.setPadding(40,40,40,40);
-            present(alert().setTitle("正在读取学院资料").setView(wait)
-                .setNegativeButton("取消",(d,i)->stop()).setOnCancelListener(d->stop()));
+            present(OutlineSheet.loading(host,()->{if(alive(seq))stop();}));
         }
         queue.execute(()->{
             try{fetch(seq,cmd,id);}
@@ -93,7 +84,7 @@ final class OutlineReader {
         if(!read){
             host.runOnUiThread(()->{if(alive(seq))try{
                 dismiss();
-                OutlinePage browser=new OutlinePage(host,source,school.optString(1),url->publicLink(seq,url));
+                Dialog browser=OutlineSheet.website(host,source,school.optString(1),url->publicLink(seq,url));
                 browser.setOnDismissListener(d->{
                     if(dialog==d){dialog=null;stop();}
                 });
@@ -148,10 +139,10 @@ final class OutlineReader {
             if(!alive(seq))return;
             dismiss();
             try{
-                if(ext.equals("pdf"))dialog=new OutlinePdf(host,out,title,queue,()->external(out),()->{
+                if(ext.equals("pdf"))dialog=OutlineSheet.pdf(host,out,title,queue,()->external(out),()->{
                     if(alive(seq))unreadable("read",id,out);
                 });
-                else if(word!=null)dialog=new OutlineText(host,word,title,ext,()->external(out),out,queue);
+                else if(word!=null)dialog=OutlineSheet.text(host,word,title,ext,()->external(out),out,queue);
                 else{unreadable("read",id,out);return;}
                 dialog.setOnDismissListener(d->{if(dialog==d)dialog=null;});
                 dialog.show();
@@ -188,18 +179,16 @@ final class OutlineReader {
         dismiss();
         if(host.isDestroyed()||host.isFinishing())return;
         String msg=original==null?"请检查网络，或到学院网站查看附件。":"暂时无法预览这份文档，可以用其他应用打开。";
-        AlertDialog.Builder b=alert().setTitle("暂时无法预览").setMessage(msg)
-            .setNegativeButton("关闭",null);
-        if(original!=null)b.setPositiveButton("其他应用打开",(d,i)->external(original));
-        else b.setPositiveButton("重试",(d,i)->open(cmd,id));
+        Runnable primary=original==null?()->open(cmd,id):()->external(original);
+        Runnable website=null;
         if(cmd.equals("read")&&catalog!=null){
             try{
                 int f=catalog.getJSONArray("items").getJSONArray(id).getInt(1);
                 int page=catalog.getJSONArray("files").getJSONArray(f).getInt(0);
-                b.setNeutralButton("学院网站",(d,i)->open("page",page));
+                website=()->open("page",page);
             }catch(JSONException ignored){}
         }
-        present(b);
+        present(OutlineSheet.problem(host,msg,original==null?"重试":"其他应用打开",primary,website));
     }
     // The system viewer is offered only when the user explicitly requests it.
     private void external(File out){

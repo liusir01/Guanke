@@ -55,6 +55,21 @@ public final class ScheduleWidget extends AppWidgetProvider {
         }
         return false;
     }
+    // Both the panel and the provider can see partial lists during binding.
+    // Keep the original arrays immutable so a later read cannot alter a baseline.
+    static int[] mergeIds(int[] known,int[] ids){
+        if(known==null)return ids;
+        if(ids==null||!added(known,ids))return known;
+        if(!added(ids,known))return ids;
+        int[] merged=Arrays.copyOf(known,known.length+ids.length);
+        int count=known.length;
+        for(int id:ids){
+            boolean found=false;
+            for(int old:known)if(old==id){found=true;break;}
+            if(!found&&id>0)merged[count++]=id;
+        }
+        return Arrays.copyOf(merged,count);
+    }
     enum Pin { SENT, UNSUPPORTED, REJECTED, RESTRICTED, LOCKED, UNAVAILABLE }
     // A capability probe is advisory. Always try the public API once on an
     // explicit foreground tap, even if the previous probe failed on this ROM.
@@ -99,19 +114,33 @@ public final class ScheduleWidget extends AppWidgetProvider {
         return invalid?-1:result;
     }
     static int refresh(Context c){return refresh(c,0,false,true);}
+    // The provider can receive concrete bindings before the launcher lists them.
+    // Only the first list refresh after delivery gets this extra retry.
+    private static int[] pendingBindings;
+    private static void retryRefresh(Context c){
+        refresh(c,0,false,false);
+        // The launcher may finally list an ID after the pin timeout. Notify
+        // the still-open panel, never issue another system pin request.
+        changed();
+    }
     private static int refresh(Context c,int clicked,boolean expectWidget,boolean allowRetry){
         int[] ids=installed(c);
+        boolean missing=added(ids,pendingBindings);
+        pendingBindings=null;
         // The refresh button belongs to a particular copy, even if the
         // launcher's list has not caught up with a new binding yet.
         if(clicked>0&&(ids==null||added(ids,new int[]{clicked}))){
             ids=ids==null?new int[1]:Arrays.copyOf(ids,ids.length+1);
             ids[ids.length-1]=clicked;
         }
-        if(ids==null||ids.length==0&&expectWidget){
+        if(ids==null||ids.length==0&&(expectWidget||missing)){
             if(allowRetry)retry(c,true);
             return -1;
         }
-        if(ids.length==0){clock(c,0);return 0;}
+        // Only onDisabled confirms the last instance was removed. A transient
+        // empty result must not cancel a boundary already scheduled by draw().
+        if(ids.length==0)return 0;
+        if(missing&&allowRetry)retry(c,true);
         return deliver(c,null,ids,allowRetry);
     }
     private static int deliver(Context c,AppWidgetManager m,int[] ids,boolean allowRetry){
@@ -168,7 +197,7 @@ public final class ScheduleWidget extends AppWidgetProvider {
             return;
         }
         if(PINNED.equals(action))pinned(intent);
-        if(RETRY.equals(action)){refresh(c,0,false,false);return;}
+        if(RETRY.equals(action)){retryRefresh(c);return;}
         if(PINNED.equals(action)||TICK.equals(action)||Intent.ACTION_BOOT_COMPLETED.equals(action)
                 ||Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)||Intent.ACTION_TIME_CHANGED.equals(action)
                 ||Intent.ACTION_DATE_CHANGED.equals(action)||Intent.ACTION_TIMEZONE_CHANGED.equals(action)
@@ -177,13 +206,17 @@ public final class ScheduleWidget extends AppWidgetProvider {
         }
         super.onReceive(c,intent);
     }
-    @Override public void onDisabled(Context c){clock(c,0);retry(c,false);}
+    @Override public void onDisabled(Context c){pendingBindings=null;clock(c,0);retry(c,false);}
     @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){
-        if(ids!=null&&ids.length>0)deliver(c,m,ids,true);
+        if(ids!=null&&ids.length>0){
+            pendingBindings=mergeIds(pendingBindings,ids);
+            deliver(c,m,ids,true);
+        }
         else refresh(c,0,true,true);
         changed();
     }
     @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,android.os.Bundle options){
+        pendingBindings=mergeIds(pendingBindings,new int[]{id});
         deliver(c,m,new int[]{id},true);
     }
     private static String date(String f,long millis){

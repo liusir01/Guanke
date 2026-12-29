@@ -318,6 +318,57 @@ test('dashboard idle study requests',async t=>{
    assert.equal((await starts()).length,1)
    assert.ok((await commands()).every(x=>!x.interactive&&['start','poll','finish'].includes(x.cmd)))
    assert.deepEqual(await values(),['—','—','—'])
+   assert.equal((await state()).home.sync,'登录已失效')
+   await tap('tab:me')
+   assert.equal((await state()).rows.find(r=>r.rowKey==='profile-account').status,'登录已失效')
+   await tap('centerAccount')
+   assert.match(JSON.stringify((await state()).modal.rows),/登录已失效/)
+   assert.equal((await starts()).length,1)
+  }
+ })
+
+ await t.test('silent expiry stays on the linked sheet until verified manual data or sign-out',async()=>{
+  await preparePreview();await resume();await advance(700)
+  const [stale]=await starts()
+  const saved=await p.evaluate(()=>JSON.stringify(db.campus))
+  await reply(stale,'session')
+  await reply(stale);await advance(500)
+  assert.equal((await state()).home.sync,'登录已失效')
+  assert.deepEqual(await values(),['—','—','—'])
+  assert.equal(await preview(),null)
+  assert.equal(await p.evaluate(()=>JSON.stringify(db.campus)),saved)
+  await p.evaluate(()=>db.terms.push({...K.blank(),id:'another',title:'独立本地学期'}))
+  await tap('use:another');await advance(700)
+  assert.equal(await p.evaluate(()=>GKLink.accountState().status),'本机课表')
+  await tap('use:sheet');await tap('tab:agenda');await advance(700)
+  assert.equal((await state()).home.sync,'登录已失效')
+  await tap('syncPanel')
+  assert.match(JSON.stringify((await state()).modal.rows),/登录并同步/)
+  await tap('close')
+  assert.equal((await starts()).length,1)
+  await tap('study:grade')
+  const manual=(await starts()).at(-1)
+  assert.equal(manual.interactive,true)
+  await reply(manual,'trusted')
+  assert.equal(await p.evaluate(()=>GKLink.accountState().status),'登录已失效')
+  await reply(manual);await tap('close')
+  assert.equal((await state()).home.sync,'已同步')
+  assert.deepEqual(await values(),['—','3','3.000'])
+  assert.equal(await p.evaluate(()=>GKLink.accountState().status),'已同步')
+  await open();await advance(700);await reply((await starts())[0],'session')
+  await tap('syncOff');await tap('syncDisconnect')
+  assert.equal((await commands()).at(-1).cmd,'logout')
+  assert.equal(await p.evaluate(()=>GKLink.accountState().status),'已断开教务同步')
+  assert.equal(await p.evaluate(()=>t.courses[0].name),'模拟课堂')
+ })
+
+ await t.test('a transport fault or unverifiable data alone does not declare login expiry',async()=>{
+  for(const type of ['network','blocked','mismatch','authInteraction','incomplete']){
+   await open();await advance(700)
+   await reply((await starts())[0],type)
+   assert.equal((await state()).home.sync,'已同步',type)
+   assert.equal(await p.evaluate(()=>GKLink.accountState().status),'已同步',type)
+   assert.equal((await state()).modal,null)
   }
  })
 
@@ -654,7 +705,7 @@ test('dashboard idle study requests',async t=>{
    await accountDetail()
    await tap(action)
    const sheet=(await state()).modal
-   assert.ok(sheet.key.startsWith((action==='syncOff'?'断开教务同步':action)+'|'),sheet.key)
+   assert.ok(sheet.key.startsWith((action==='syncOff'?'退出教务账号':action)+'|'),sheet.key)
    if(action==='centerEdit')await p.evaluate(()=>{
     const field=SHEET.querySelector('input[name=name]')
     field.value='手填昵称'

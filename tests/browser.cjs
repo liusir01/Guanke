@@ -229,6 +229,9 @@ async function run(engine){
   await press('syncPanel')
   await snap(p,engine+'-sync')
   assert.deepEqual(errors,[])
+  // Explicitly release routed pages before closing the browser process.
+  // A late Windows WebKit network callback may otherwise keep node:test alive.
+  await ctx.close()
   console.log('PASS',engine,pass,'flows, events',seen.length,'permission-free local fixtures only')
  }catch(e){
   console.error(engine,'FAILED',e.message.slice(0,290),'events',seen.slice(-15).join(','),'commands',calls.slice(-13).join(','),'errors',errors.slice(0,3))

@@ -1,63 +1,71 @@
 'use strict'
-const {test}=require('node:test'),assert=require('node:assert/strict')
-const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {spawnSync}=require('node:child_process')
-const read=name=>fs.readFileSync(path.join(__dirname,'../android/app/src/main/java/app/guanke/campus',name+'.java'),'utf8')
-const bar=read('GlassBar'),page=read('GlassPage')
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs'), path = require('node:path')
+const source = (lang, name, ext) => fs.readFileSync(path.join(__dirname, '../android/app/src/main', lang, 'app/guanke/campus', name + ext), 'utf8')
+const java = name => source('java', name, '.java')
+const kt = name => source('kotlin', name, '.kt')
+const {spawnSync} = require('node:child_process'), os = require('node:os')
+const root = kt('CampusRoot'), page = java('NativeUI')
 
-test('面板开合时 CPU 与 GPU 使用相同的移动位置，平移复用光学效果',()=>{
- assert.match(bar,/if\(previewPage==null\)animate\(\).setUpdateListener\(a->followDock\(\)\)/)
- assert.match(bar,/origin\[1\]\+=sampleTop\(\)/)
- assert.match(page,/dockTop=bar.sampleTop\(\)[\s\S]*dockTop==top[\s\S]*top=dockTop/)
- assert.match(page,/sample.translate\(pad-left,pad-top\)[\s\S]*field.endRecording\(\)[\s\S]*if\(reusable\)return;[\s\S]*createBlurEffect/)
- assert.match(page,/boolean reusable=width==w && height==h && ui.density==density &&\s*field.hasDisplayList\(\) && carrier.hasDisplayList\(\)/)
+test('导航 · 横屏顶部与手机底部反向进入，按可见性拦截失焦及越界点击，释放后不再绘制', () => {
+  assert.match(root,/Placement\(wide, left, right, if \(wide\) top else bottom, top, ime, bottom\)/)
+  assert.match(root,/val edge = if \(spot.wide\) -1 else 1/)
+  assert.match(root,/align\(if \(spot.wide\) Alignment.TopCenter else Alignment.BottomCenter\)/)
+  assert.match(root,/slideInVertically\(tween\(ms\)\) \{ edge \* it \/ 2 \}/)
+  assert.match(root,/MochiTabBar\([\s\S]*enabled = visible && !covered[\s\S]*if \(index in ui.tabs.indices && visible && !covered\) ui.send\("tab:" \+ ui.tabs\[index\]\)/)
+  assert.match(root,/if \(value\) \{ picker = null; help = false \}/)
+  assert.match(root,/fun dispose\(\)[\s\S]*page = null; modal = null; picker = null[\s\S]*disposeComposition\(\)/)
+  assert.match(page,/if\(!destroyed&&last!=null\)scene.refreshPaper\(\)/)
+  assert.match(java('MainActivity'),/ui.scene.cover\(shown\)/)
+  const scene = root.slice(0,root.indexOf('fun BrandImage('))
+  assert.ok(scene.includes('MochiTabBar('))
+  assert.doesNotMatch(scene,/PixelCopy|drawToBitmap|createBitmap\(|AndroidView\(/)
 })
-
-test('底栏 JVM · 正反方向平移、连续滚动、焦点被对话框打断和释放后不再刷新',t=>{
+test('底栏 JVM · 手机平板旋转与连续键盘变化，扣除四边安全区且不重复抬高底栏',t=>{
  const run=(cmd,args)=>spawnSync(process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin',cmd+(process.platform==='win32'?'.exe':'')):cmd,args,{encoding:'utf8',timeout:30000})
  if(run('javac',['-version']).error?.code==='ENOENT')return t.skip('需要 JDK 或 JAVA_HOME')
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'gk-nav-'))
  try{
   const file=path.join(tmp,'Nav.java')
-  fs.writeFileSync(file,`class Root {public void onWindowFocusChanged(boolean focused){}}
+  fs.writeFileSync(file,`class Root { protected void onSizeChanged(int w,int h,int oldW,int oldH){} }
 public class Nav extends Root {
-    Nav ui=this,pageHost=this;
-    Nav scene(){return pageHost;}
-    boolean liveTrack=true;
-    Object previewPage,rest=new Object(),confirm=new Object(),relax=new Object();
-    boolean linked,pending,capturing,released,drag,cancelled;
-    boolean linked(){return linked;}
-    int dockOffset,draws,chosen=2,removed;
-    float translation,pos,pulse,scaleX,scaleY,tilt,flow;
-    float getTranslationY(){return translation;}
-    int getTop(){return 440;}
-    void invalidate(){draws++;}
-    void removeCallbacks(Object action){removed|=action==rest?1:action==confirm?2:4;}
-    static class Spring{boolean running=true;void cancel(){running=false;}}
-    Spring glide=new Spring(),pressure=new Spring();
-    ${bar.slice(bar.indexOf('private void followDock('),bar.indexOf('private void warmInk('))}
-    ${bar.slice(bar.indexOf('void requestSample('),bar.indexOf('private void resample('))}
-    void check(boolean value){if(!value)throw new AssertionError();}
-    void verify(boolean gpu){
-        linked=gpu;
-        for(int sign:new int[]{1,-1})for(int i=0;i<=198;i++){
-            translation=sign*Math.min(i,198-i);
-            int before=draws;
-            followDock();
-            check(sampleTop()==440+(int)translation && draws==before+(i==0?0:1));
-            for(int j=0;j<20;j++){followDock();requestSample();}
-            check(draws==before+(gpu&&i==0?0:1));
-            pending=false;
-        }
-        int old=draws;capturing=true;requestSample();capturing=false;check(draws==old);
-        drag=true;pos=1.35f;pulse=scaleX=scaleY=tilt=flow=1;
-        onWindowFocusChanged(false);
-        check(!drag&&cancelled&&pos==chosen&&pulse==0&&scaleX==0&&scaleY==0&&tilt==0&&flow==0);
-        check(removed==7&&!glide.running&&!pressure.running);
-        old=draws;onWindowFocusChanged(true);released=true;translation=50;followDock();requestSample();
-        check(draws==old);
+    int width, height, safeLeft, safeTop, safeRight, bottomSafe, keyboard;
+    int left, top, right, bottom, ime;
+    float density;
+    boolean wide;
+    Nav scene=this;
+    int getWidth(){return width;}
+    int getHeight(){return height;}
+    void place(boolean w,int l,int t,int r,int b,int k){
+        wide=w;left=l;top=t;right=r;bottom=b;ime=k;
     }
-    public static void main(String[] args){new Nav().verify(true);new Nav().verify(false);}
+    ${page.match(/int dp\(float v\)\{[^}]*\}/)[0]}
+    ${page.slice(page.indexOf('private int safeHeight()'),page.indexOf('void colors(boolean night)'))}
+    static void check(boolean ok){ if(!ok)throw new AssertionError(); }
+    void screen(int x, int y) {
+        width=dp(x)+24;height=dp(y)+80;
+        onSizeChanged(width,height,0,0);
+    }
+    void verify() {
+        for(float d:new float[]{1,1.5f,2,2.625f,3,4}) {
+            density=d;
+            systemSpace(11,32,13,48,0);
+            screen(390,820);check(!wide);
+            screen(820,390);check(!wide);
+            screen(975,515);check(wide);
+            screen(974,515);check(!wide);
+            screen(1024,514);check(!wide);
+            screen(1024,1024);check(!wide);
+            screen(1194,834);check(wide);
+            for(int i=0;i<=800;i++){
+                int k=Math.min(i,800-i);
+                systemSpace(11,32,13,48,k);
+                check(wide&&left==11&&top==32&&right==13&&bottom==48&&ime==Math.max(48,k));
+            }
+        }
+    }
+    public static void main(String[] args){new Nav().verify();}
 }`)
   const compile=run('javac',['--release','8','-encoding','UTF-8','-d',tmp,file])
   assert.equal(compile.status,0,compile.stderr)

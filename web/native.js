@@ -215,9 +215,6 @@
    if(choices.length)out.push({type:c.contains('compact')?'tools':'commands',choices})
    return
   }
-  if(c.contains('studyFooter')){
-   out.push({type:'strip',choices:Array.from(node.querySelectorAll('button'),control)});return
-  }
   if(c.contains('linkedChanges')){
    for(const row of node.querySelectorAll('article')){
     const tag=txt(row.querySelector('.pill')),action=row.querySelector('[data-a]')?.dataset.a||''
@@ -394,10 +391,11 @@
   rows.push(options(p.allowed.map((v,i)=>[v?'提前 '+v+' 分':'上课时','remind:lead:'+v,s.lead===v,i%4])))
   rows.push({type:'styleSwitch',title:'考试提醒',on:s.examEnabled,action:'remind:examEnabled:'+(s.examEnabled?0:1),glyph:'graduation-cap',symbol:'graduationcap'})
   if(s.examEnabled)rows.push(options(p.examTimes.map((v,i)=>[v===1440?'提前一天':v===120?'提前 2 小时':v===60?'提前 1 小时':v?'提前 '+v+' 分':'开考时','remind:examLead:'+v,s.examLead===v,i%4])))
-  else if(!s.examChosen)rows.push(info('首次添加考试时会询问通知权限','默认提前 30 分钟，关闭后将不再自动开启。'))
+  else if(!s.examChosen&&!s.pending&&s.permission==='unknown')rows.push(info('首次添加考试时询问通知权限','考试默认提前 30 分钟提醒。'))
   if(s.pending)rows.push(info('正在等待系统授权'))
-  if(s.error||s.permission==='denied')rows.push(info(s.error||'通知权限已关闭','可以在系统设置检查「i莞大」的通知权限。'))
-  if(p.active()&&s.permission==='granted'){
+  const denied=s.permission==='denied'
+  if(!s.pending&&s.error&&!denied)rows.push(info(s.error))
+  if(!s.pending&&p.active()&&s.permission==='granted'){
    if(s.count>0){
     const n=K.now(s.next)
     rows.push(info('下次提醒 · '+md(n.date,true)+' '+n.time,'已安排 '+s.count+' 条通知。'))
@@ -405,7 +403,7 @@
    rows.push(block('inline','本机通知','','remind:preview','发送测试'))
    if(p.android&&!s.precise)rows.push(block('inline','系统可能推迟提醒','','remind:exact','允许准时提醒'))
   }
-  if(p.active()||s.error||s.permission==='denied')rows.push(block('inline','系统通知权限','','remind:settings','打开设置'))
+  if(!s.pending&&(p.active()||s.error||denied))rows.push(block('inline',denied?'通知权限未开启':'系统通知权限','','remind:settings','打开设置'))
   rows.push(info('提醒随本学期课表更新',p.android?'停课自动取消，补课按新时间提醒。':'优先提醒考试，每次最多安排 60 条。'))
   return rows
  }
@@ -495,14 +493,13 @@
    const on=prefValue(key)===positive
    return {type:'styleSwitch',rowKey:'prefs-'+key,title,glyph,symbol,on,action:key+':'+(on?negative:positive)}
   }
-  const style=gridValue()
   return [
    heading('外观与动效'),strip('theme'),
    toggle('减少动效','motion','activity','waveform.path','reduce','system'),
    heading('启动与首页'),strip('startAt'),
    toggle('显示首页通知','bulletin','bell','bell','show','hide'),
    heading('课表'),
-   {...block('inline','课表样式','间距、文字、配色和壁纸','grid:open',GKGrid.active(style)?.[1]||'自定义'),rowKey:'prefs-style'},
+   {...block('inline','课程时间','上课与下课时间','bells','查看'),rowKey:'prefs-time'},
    {type:'filters',rowKey:'prefs-table',choices:[
     menu('每周显示','days','calendar-days','calendar'),
     menu('进入课表时','launch','panels-top-left','rectangle.on.rectangle')
@@ -661,7 +658,8 @@
     if(v.ready)nodes.push({...block('inline','安装包校验','','versionHash','查看 SHA-256'),glyph:'shield-check',symbol:'checkmark.shield'})
    }
   }else if(modal==='dataTools'){
-   nodes.push(tiles([['备份学期','backup','保存到文件',1],['恢复课表','import','从备份或表格导入',5]]),info('备份含课表、日程和备注，请妥善保管。'))
+   const choices=Array.from(SHEET.querySelectorAll('[data-a]')).filter(n=>['pick','paste','backup','export'].includes(n.dataset.a)).map(control)
+   nodes.push({type:'commands',choices},info(txt(SHEET.querySelector('.hint'))))
   }else if(modal==='freeTime')nodes.push(...freeData().rows)
   else if(modal==='weekImage'){
    const canvas=$('#weekPrint'),image=imagePreview(canvas),report=canvas?.dataset.semester==='1'
@@ -702,6 +700,7 @@
    if(!a.action||!b.action)continue
    if((a.action==='nativeSubmit'&&b.type==='danger')||
       (a.action==='cancelDelete'&&b.action.startsWith('remove:'))||
+      (a.action==='close'&&b.action==='syncDisconnect')||
       (a.type==='primary'&&b.type==='item'&&/^(copy:|close$)/.test(b.action))){
     nodes.splice(i,2,{type:'actions',choices:[a,b]})
    }
@@ -1044,7 +1043,7 @@
    show('课表选项','','tableMenu')
   }else if(key==='schoolGroup'&&Object.prototype.hasOwnProperty.call(schoolGroups,idx)){
    groupKey=idx;show(schoolGroups[idx][0],'','schoolGroup')
-  }else if(key==='dataTools')show('备份与恢复','','dataTools')
+  }else if(key==='dataTools')GKCenters.action('dataTools')
   else if(key==='groupServices')serviceSheetNative(GKServices[+idx]?.[1])
   else if(key==='allServices')serviceSheetNative('')
   else if(key==='slot'&&!modal&&tab==='table'){

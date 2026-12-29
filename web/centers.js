@@ -38,10 +38,10 @@ window.GKCenters=(()=>{
   const [college,major,year,classLabel]=fields.slice(1).map(([key])=>user[key]||school?.[key]||'')
   const yearLabel=/^20\d{2}$/.test(year)?year+'级':year
   const guest=demo
-  const action=guest?GKLink.available?'syncNow':'import':'centerAccount'
+  const action=guest?GKLink.available?'syncNow':'import':GKLink.available?'centerAccount':''
   const sub=guest?(GKLink.available?'同步课表与调停课':'导入个人课表'):college||major||yearLabel||classLabel?'':'东莞理工学院'
   const fallback=state.linked&&state.editable?(GKLink.homeReading?.()==='record'?'正在读取学籍…':'我的账号'):'i莞大'
-  return {...item(guest?'欢迎使用 i莞大':user.name||schoolName||fallback,action,sub,tone,guest?(GKLink.available?'登录教务':'导入课表'):'管理账号'),
+  return {...item(guest?'欢迎使用 i莞大':user.name||schoolName||fallback,action,sub,tone,guest?(GKLink.available?'登录教务':'导入课表'):GKLink.available?'管理账号':''),
    rowKey:'profile-account',guest,status,stamp:state.stamp,accountTail:tail,
    college,major,yearLabel,classLabel,editAction:guest||state.editable?'centerEdit':'',
    customAvatar:!!icon||!!tone,glyph,symbol}
@@ -74,9 +74,9 @@ window.GKCenters=(()=>{
   rows.push(groupOf('tools','profile-tools','常用',tools))
   if(r)rows.push({...item('学期报告','semesterReport','课次分布、空闲时段与学期对比',3),rowKey:'profile-report'})
   rows.push(groupOf('commands','profile-settings','偏好与数据',[
-   ['全局设置','settings',window.GKNative?'外观、启动页面与课表样式':'外观、启动页面与课表显示',3],['课程时间','bells','上课与下课时间',0],
-   ['备份恢复','dataTools','导出或导入课表',1],['导出日历','export','课程与日程',5],
-   ['隐私安全','centerPrivacy','个人资料与查询记录',2],['本地数据管理','centerData','学期、课程与调停课',0]
+   ['全局设置','settings','外观、启动页面与课表显示',3],
+   ['数据与备份','dataTools','导入课表、备份学期与导出日历',1],
+   ['隐私安全','centerPrivacy','个人资料与查询记录',2]
   ]),groupOf('commands','profile-links','应用',[
    ...(GKUpdate.available||window.GKNative?[['检查更新','version',GKUpdate.summary().replace('当前版本 '+GKUpdate.version,'').replace(' · '+GKUpdate.version,''),0]]:[]),
    ['关于i莞大','about','',0,'v'+GKUpdate.version]
@@ -86,11 +86,8 @@ window.GKCenters=(()=>{
  function accountPanel(){
   const a=account(),state=GKLink.accountState()
   const steps=[]
-  if(a.editAction)steps.push(row('centerEdit','pencil','编辑本机资料','头像、姓名与学籍信息',3))
   if(GKLink.available){
    if(!state.linked)steps.push(row('syncNow','calendar-check','登录教务并同步',GKLink.brief()))
-   steps.push(row('study:record','contact','查看学籍卡片','仅查询学校可显示的资料',1),
-    row('service:profile','user-round','学校个人信息','在教务系统中查看或修改',5))
    if(GKLink.active())steps.push(row('centerReauth','refresh-cw','重新认证','重新打开学校登录页'))
    steps.push(row('centerSwitch','shuffle','切换账号','另存新账号的课表',2),
     row('syncOff','lock-keyhole','退出教务账号','退出学校登录，保留本机课表',4,'','danger'))
@@ -126,7 +123,7 @@ window.GKCenters=(()=>{
   return true
  }
  function privacy(){
-  show('隐私安全',group((!demo?row('centerAccount','user-round','教务账号',GKLink.accountState().status):'')+
+  show('隐私安全',group(
    row('centerClearQueries','rotate-ccw','清除查询记录','清除本次成绩、考试与学籍查询，不移除日程',2)+
    row('centerRemove','trash-2','删除本机个人资料','移除所有学期手动填写的资料及自定义头像',4,'','danger'))+
    '<p class="hint">学号仅显示末四位。清除查询记录也会清除首页和教务的学业摘要。</p>','centerPrivacy')
@@ -139,12 +136,6 @@ window.GKCenters=(()=>{
    readingCard('查询与备份','已关联的当前学期会自动读取成绩、学业进度、考试和学籍卡。可从「隐私安全」清除查询记录。课表备份不含查询结果和首页摘要。','shield-check','checkmark.shield')+
    (window.GKNative?readingCard('课表壁纸','壁纸只保存在本机，分享课表、备份和小组件均不带照片。可在「课表样式 → 壁纸」中移除。','palette','paintpalette'):'')+
    readingCard('网络访问','查询和通知访问学校网站，检查更新访问发布服务。使用外部页面时适用其隐私政策。','external-link','safari'),'centerPolicy')
- }
- function localData(){
-  show('本地数据管理','<p class="hint">本机共有 '+db.terms.length+' 个个人学期。移除课表前请先备份。</p>'+
-   group(row('terms','calendar-range','管理学期','切换、编辑或移除本机课表')+row('import','file-spreadsheet','导入课表','文件、备份或文字',1)+
-   (!demo?row('find','search','课程与日程','',3)+row('notes','notebook-text','无课表课程','',5)+row('changes','rotate-ccw','调停课记录','',2)+
-   row('weekImage','share-2','分享本周课表','第 '+w+' 周',0):'')),'centerData')
  }
  function metricRows(r){
   const facts=[['计划总节数',r.lessons+' 节'],['早课次数',r.early+' 次'],['最忙的一天',r.busyDay],['常去校区',r.campus],['常去教学楼',r.building]]
@@ -195,12 +186,10 @@ window.GKCenters=(()=>{
    ['上课与考试',[['找教室','study:classroom'],['考试安排','study:exam'],['随堂考试','study:inclass'],['我的考勤','study:attendance']]],
    ['教学日历',[...(window.GKNative?[['校历与假期','calendarInfo']]:[]),['教学周次与调课','study:cal']]]
   ]]},
-  get classes(){return ['课表工具',[
-   ['我的课表',[['学期课表','tab:table'],['课程清单','find'],['本周概览','summaryPanel'],['作息时间','bells']]],
-   ['课表管理',[['调停课','changes'],['查空闲','free'],['学期管理','terms'],['记考试','addExam']]],
-   ['教学安排',[['课表列表','study:list'],['授课安排','study:teach'],['教学计划','study:plan'],
-    ...(GKLink.available?[['教务同步','syncPanel']]:[])]]
-  ]]},
+  classes:['课表工具',[
+   ['本机课表',[['课程与日程','find'],['本周概览','summaryPanel']]],
+   ['教务查询',[['课表列表','study:list'],['授课安排','study:teach'],['教学计划','study:plan']]]
+  ]],
   enrollment:['选课与申请',[
    ['选课',[['选课结果','study:result'],['选课中心','service:enroll'],['重修报名','service:repeat'],['免听申请','service:exempt']]],
    ['考试与成绩',[['缓考申请','service:delay'],['成绩认定','service:identify']]],
@@ -221,7 +210,7 @@ window.GKCenters=(()=>{
  const directory=[
   ['常用查询','schoolGroup:common','教室、考试、考勤与校历',0],
   plans,
-  ['课表工具','schoolGroup:classes','课表、调停课与教学计划',1],
+  ['课表工具','schoolGroup:classes','查课、本周概览与教学计划',1],
   ['选课与申请','schoolGroup:enrollment','选课、缓考、辅修与微专业',3],
   ['学籍与毕业','schoolGroup:graduation','学籍卡片、学业对比与毕业审核',2],
   ['校园与实践','schoolGroup:campus','教务系统、教学评价与创新创业',5]
@@ -250,6 +239,14 @@ window.GKCenters=(()=>{
   }
   for(const group of Object.values(schoolGroups))for(const [,rows] of group[1])rows.forEach(register)
   majorServices.forEach(register)
+  // Search also links to the one place that owns each local tool.
+  ;[
+   ['学期课表','tab:table','周课表 日课表'],['课程与日程','find','课程清单 查课 无课表课程'],
+   ['课程时间','bells','作息时间 上课时间'],['调停课','changes','调停课记录'],
+   ['查空闲','free','空闲时间'],['我的学期','terms','学期管理 切换学期'],
+   ['记考试','addExam','添加考试'],['数据与备份','dataTools','导入与备份 备份学期 导出日历 本地数据管理'],
+   ...(GKLink.available?[['教务同步','syncPanel','同步课表']]:[])
+  ].forEach(register)
   ;[
    ['学业规划','academic:plans','学业管理'],
    ['成绩分析','academic:analysis','平均学分绩点 加权均分 GPA'],
@@ -297,17 +294,17 @@ window.GKCenters=(()=>{
   // The overview already reports the last grade read. Keep actual events
   // and notices, without adding a second shortcut for that read status.
   const tasks=model.items.filter(x=>x.action!=='academic:analysis')
-  const rows=[{type:'stats',rowKey:'school-overview',title:'学业概览',
+  const rows=[{type:'stats',rowKey:'school-overview',title:'学业概览',action:'academic:analysis',actionLabel:'成绩分析',
    sub:partial?(previous?'上次结果 · 仅计已知通过成绩':'已修仅计已知通过成绩'):hint,progress:ratio??-1,
    choices:[
-    {title:'平均学分绩点',value:Number.isFinite(gpa)?gpa.toFixed(3):'—',action:'academic:analysis',glyph:'chart-column',symbol:'chart.bar'},
-    {title:'加权均分',value:fmt(weighted),action:'academic:analysis',glyph:'calculator',symbol:'function'},
-    {title:'学分进度',value:credit,action:'study:completion',glyph:'goal',symbol:'target'}
+    {title:'平均学分绩点',value:Number.isFinite(gpa)?gpa.toFixed(3):'—',glyph:'chart-column',symbol:'chart.bar'},
+    {title:'加权均分',value:fmt(weighted),glyph:'calculator',symbol:'function'},
+    {title:'学分进度',value:credit,glyph:'goal',symbol:'target'}
    ]},
    ...(tasks.length?[{type:'commands',rowKey:'school-tasks',title:'近期事项',choices:tasks.map(x=>({type:'item',...x}))}]:[]),
    groupOf('tiles','school-major','常用服务',majorServices),
    {...item('全部服务','allServices','搜索或按分类查找教务功能'),rowKey:'school-services'}]
-  return {title:'教务',sub:'东莞理工学院',action:'allServices',actionLabel:'搜索',rows}
+  return {title:'教务',sub:'东莞理工学院',action:'',actionLabel:'',rows}
  }
  function routeGroup(key){
   if(!Object.hasOwn(schoolGroups,key))return
@@ -329,7 +326,6 @@ window.GKCenters=(()=>{
    case 'centerEdit':edit();break
    case 'centerPrivacy':privacy();break
    case 'centerPolicy':policy();break
-   case 'centerData':localData();break
    case 'centerClearQueries':
     GKLink.skipHome();GKStudyUI.forget();finish('本次查询记录已清除');break
    case 'centerRemove':
@@ -356,8 +352,12 @@ window.GKCenters=(()=>{
     }
     break
    }
-   case 'dataTools':show('备份与恢复',group(row('backup','file-down','备份学期','保存到文件',1)+row('import','file-up','恢复课表','从备份或表格导入',5))+
-    '<p class="hint">备份含课表、日程和备注，请妥善保管。</p>','dataTools');break
+   case 'dataTools':show('数据与备份',group(
+    row('pick','file-up','从文件导入','课表文件或 i莞大备份',5)+
+    row('paste','clipboard-list','粘贴课表','从文字或表格导入',3)+
+    (db.terms.length?row('backup','file-down','备份学期','保存全部学期到文件',1)+
+     row('export','calendar-clock','导出日历','当前学期的课程与日程',5):''))+
+    '<p class="hint">'+E(importLimits)+'。备份包含课表、日程和备注。</p>','dataTools');break
    default:return false
   }
   return true
@@ -419,8 +419,8 @@ window.GKCenters=(()=>{
  }
  function overviewHTML(model){
   const [stats]=model.rows,tasks=model.rows.find(x=>x.rowKey==='school-tasks')
-  const summary=stats.choices.map(c=>btn(c.action,'<strong>'+E(c.value)+'</strong><small>'+E(c.title)+'</small>','academicStat')).join('')
-  return '<div class="box academicCard"><div class="spread"><b>'+E(stats.title)+'</b><small>'+E(stats.sub)+'</small></div>'+
+  const summary=stats.choices.map(c=>'<div class="academicStat"><strong>'+E(c.value)+'</strong><small>'+E(c.title)+'</small></div>').join('')
+  return '<div class="box academicCard"><div class="spread"><b>'+E(stats.title)+'</b>'+btn(stats.action,I('chart-column',16)+E(stats.actionLabel),'secondary')+'</div><small>'+E(stats.sub)+'</small>'+
    '<div class="academicStats">'+summary+'</div>'+(stats.progress<0?'':'<progress aria-label="已修学分进度" max="1" value="'+stats.progress+'"></progress>')+
    '</div>'+(tasks?section(tasks.title)+links(tasks):'')
  }

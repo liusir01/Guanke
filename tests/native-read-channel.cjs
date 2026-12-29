@@ -43,6 +43,42 @@ test('读取只进入私有 WKContentWorld，安卓每次使用自带源代码',
  a.equal(call(config),null)
 })
 
+test('安卓手动学业对比 · 校内重定向不弹登录，认证时只展示一次，返回仍使用原选择',()=>{
+ const calls=[],clears=[],timers=new Map()
+ const choices=['模拟学院','2025','[2025]模拟专业']
+ let now=50000,seq=0
+ const g={GKStudy:require('../web/study.js'),GKStudyUI:{forget:onlyData=>clears.push(onlyData)},
+  document:{hidden:false,addEventListener(){}},addEventListener(){},db:{},uid:()=> 'synthetic-compare',
+  Date:{now:()=>now},GuankeDevice:{sync:value=>calls.push(JSON.parse(value))},
+  setTimeout:(fn,delay)=>{timers.set(++seq,{fn,delay});return seq},clearTimeout:n=>timers.delete(n)}
+ g.window=g
+ vm.runInNewContext(controller+'\nGKLink.init();window.link=GKLink',g)
+ a.equal(g.link.queryStudy('comparison',0,0,'',['<invalid>']),false)
+ a.equal(calls.length,0)
+ a.ok(g.link.queryStudy('comparison',0,0,'',choices))
+ const start=calls[0]
+ a.equal(start.interactive,true)
+ const report=(type,ticket=start.ticket)=>g.gkSyncReport(ticket,JSON.stringify({phase:'comparison',type}))
+ report('login')
+ now+=500;report('login')
+ report('login','another-ticket')
+ a.deepEqual(calls.map(c=>c.cmd),['start'])
+ now+=1000;report('login')
+ now+=1050;report('login')
+ a.deepEqual(calls.map(c=>c.cmd),['start','reveal'])
+ a.deepEqual(clears,[true])
+ report('trusted')
+ a.deepEqual(calls.map(c=>c.cmd),['start','reveal','hide'])
+ for(const packet of calls)a.deepEqual(packet.choices,choices)
+ g.link.cancelStudy()
+ report('login')
+ a.equal(calls.at(-1).cmd,'finish')
+ a.equal(timers.size,0)
+ a.match(android,/if\(!valid\(\)\|\|yes==visible\|\|yes&&!interactive\)return;/)
+ a.match(android,/if\(visible&&current==page\)cancel\(\)/)
+ a.match(android,/cfg\.put\("choices",choices\)/)
+})
+
 test('导航中断只释放原文档的在途读取，后台结果再次核对页面与任务',()=>{
  a.match(android,/boolean interrupted=reading==generation;\s*generation\+\+;reading=-1;ready=false;\s*if\(interrupted\)emit\("wait"\)/)
  a.match(ios,/BOOL interrupted=self\.readPending&&self\.inSync;\s*self\.epoch\+\+;self\.siteReady=NO;self\.readPending=NO;self\.readerInstalled=NO;\s*if\(interrupted\)\[self emit:@"wait"\]/)

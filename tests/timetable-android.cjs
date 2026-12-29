@@ -5,52 +5,68 @@ const {spawnSync}=require('node:child_process')
 const root=path.resolve(__dirname,'..')
 const source=name=>fs.readFileSync(path.join(root,name),'utf8')
 const android='android/app/src/main/java/app/guanke/campus/'
-const pager=source(android+'WeekPager.java')
-const panels=source(android+'Panels.java')
+const kt=name=>source(android.replace('/java/','/kotlin/')+'Schedule'+name+'.kt')
+const pager=kt('Pager'),board=kt('Board'),card=kt('Tile'),chooser=kt('Special')
 
-test('小屏教室 · 只在短地点超宽时调整，换行不减少标题行数并保留读屏全名',()=>{
- const card=panels.slice(panels.indexOf('LinearLayout course('),panels.indexOf('TextView courseText('))
- assert.match(card,/shortRoom=place!=null&&!wide&&room.length\(\)<=6/)
- assert.match(card,/if\(shortRoom\)fitRoom\(place,room,inner\)/)
- assert.match(card,/int left=cellHeight-reserved-text\.getLineBottom\(lines-1\)-added/)
- assert.match(card,/if\(left>=0&&place\.getLayout\(\)\.getLineCount\(\)==2/)
- assert.match(card,/budget=cellHeight-2\*py-reserved-added/)
- assert.match(card,/String location=c\.optString\("place"\)[\s\S]*card\.setContentDescription\(.*location/)
+test('小屏教室 · 缩放有界，短教室编号保留最后三位，换行不挤掉标题和读屏全名',()=>{
+ assert.match(card,/room\.length <= 6 && place\.measureText\(room\) > width/)
+ assert.match(card,/place\.textSize \*= [^\n]+\.coerceIn\(\.92f, 1f\)/)
+ assert.match(card,/place\.fit\(room, \.85f\)/)
+ assert.match(card,/room\.length in 2\.\.6/)
+ assert.match(card,/room\.takeLast\(3\)\.all \{ it\.isDigit\(\) \}\) room\.length - 3/)
+ assert.match(card,/!room\[at\]\.isLowSurrogate\(\)/)
+ assert.match(card,/both\.lineCount == 2 && both\.getEllipsisCount\(1\) == 0 &&\s*both\.height - last\.height <= budget - title\.height/)
+ assert.match(card,/card\.optString\("place"\)\.ifBlank \{ card\.optString\("sub"\) \}/)
+ const floor=+card.match(/place\.fit\(room, ([.0-9]+)f\)/)[1]
+ const min=+card.match(/place\.textSize \*= [^\n]+\.coerceIn\(([.0-9]+)f/)[1]
+ for(const width of [68,76,98])for(const natural of [54,73,75.6,85,98,130]){
+  const factor=Math.max(min,Math.min(1,(width-1)/(floor*natural)))
+  const x=Math.max(floor,Math.min(1,(width-1)/(factor*natural)))
+  assert.ok(factor>=.92 && x>=.85)
+  if(natural*.92*.85<=width-1)assert.ok(factor*x*natural<=width)
+ }
 })
 
 test('周课表 · 课程、日期、长按与格线共用实测边界，节次栏不扣除课程间距',()=>{
- assert.match(pager,/TimetableMetrics\.dayAt\(e\.getX\(\),boardWidth,side,cols\)/)
- assert.match(pager,/edge\(day\)-edge\(day-1\)-2\*gap/)
- assert.match(pager,/int space=col==0\?0:gapY/)
- assert.match(pager,/theme\.divider\(c,false,edge\(i\),header,header\+11\*line,false\)/)
- assert.match(pager,/theme\.divider\(c,true,side,header\+i\*line,edge\(cols\)/)
- assert.match(pager,/drawText\(date,center,dateY,number\)/)
- assert.match(pager,/drawText\(mark,badgeX,dateY,badge\)/)
- assert.match(pager,/slotActions\(strip,i\+1\)/)
- assert.match(pager,/if\(index==1\|\|cancelled\|\|!isAttachedToWindow\(\)\)\{move\(0\)/)
- const course=source(android+'Panels.java')
- assert.match(course,/heading\.measure\(exact,natural\)/)
- assert.match(course,/detail\.measure\(exact,natural\)/)
- assert.match(course,/getLineBottom\(lines-1\)>budget/)
- assert.match(course,/String location=c\.optString\("place"\);\s*if\(location\.isEmpty\(\)\)location=room/)
- const chooser=source(android+'TermViews.java')
- assert.match(chooser,/if\(selected\)tile\.post\(/)
- assert.match(chooser,/scroll\.offsetDescendantRectToMyCoords\(tile,bounds\)/)
+ assert.match(board,/TimetableMetrics\.dayAt\(x, boardWidth, spec\.axis, cols\)/)
+ assert.match(board,/edge\(day\) - edge\(day - 1\) - margin \* 2/)
+ assert.match(board,/rect\(0, grid\.bands\.periodTop\(n\), s\.axis, s\.line\)/)
+ assert.match(board,/theme\.divider\(c, false, grid\.edge\(i\)\.toFloat\(\)/)
+ assert.match(board,/theme\.divider\(c, true, s\.axis\.toFloat\(\)/)
+ assert.match(board,/drawText\(date, size\.width \/ 2, baseline, value\)/)
+ assert.match(board,/drawText\(mark, \(size\.width \+ value\.measureText\(date\)\) \/ 2 \+ 1\.dp\.toPx\(\), baseline, badge\)/)
+ assert.match(board,/customActions = \(1\.\.11\)\.mapNotNull[\s\S]*?grid\.slot\(index, period\)/)
+ assert.match(card,/StaticLayout\.Builder\.obtain\(value, 0, value\.length, paint, width\)/)
+ assert.match(card,/while \(lines > 1 && titleLayout\.height > budget - 2 \* padding\)/)
+ assert.match(chooser,/if \(active\) LaunchedEffect\(action\)[\s\S]*?request\.bringIntoView\(\)/)
+ assert.match(chooser,/repeat\(columns - line\.size\)/)
 })
 
 test('切周轻动效 · 整页同步，禁用动画直接落位，选周反馈不拦截点击',()=>{
- const move=pager.slice(pager.indexOf('void move(float distance)'),pager.indexOf('void releaseVelocity()'))
- assert.match(move,/animateDrag&&isHardwareAccelerated\(\)/)
- assert.match(move,/panes\[i\]\.setScaleX\(zoom\);panes\[i\]\.setScaleY\(zoom\)/)
- assert.doesNotMatch(move,/requestLayout|new |\.measure\(|\.setAlpha\(|\.setLayerType\(/)
- assert.match(pager,/if\(!ui\.motion\(\)\|\|offset==target\)\{\s*finishSettle\(index,target,false\);return;/)
- assert.match(pager,/ACTION_POINTER_DOWN\|\|kind==MotionEvent\.ACTION_POINTER_UP[\s\S]*?if\(offset!=0\)settle\(1,0\)/)
- const term=source(android+'TermViews.java')
- const touch=term.slice(term.indexOf('private void weekTouch('),term.indexOf('View chooser('))
- assert.match(touch,/MotionEvent\.ACTION_CANCEL/)
- assert.match(touch,/if\(!ui\.motion\(\)\)/)
- assert.match(touch,/motion\.start\(\);return false;/)
- assert.doesNotMatch(touch,/return true|ui\.send\(/)
+ const move=pager.slice(pager.indexOf('.graphicsLayer {'),pager.indexOf('ScheduleBoard(ui, grid'))
+ assert.match(move,/translationX = \(index - 1\) \* boardWidth \+ offset/)
+ assert.match(move,/scaleX = zoom\s*scaleY = zoom/)
+ assert.doesNotMatch(move,/requestLayout|\.measure\(|\.setAlpha\(|ScheduleGrid\(/)
+ assert.match(pager,/if \(motion && target != offset\)[\s\S]*?animate\(offset, target/)
+ assert.match(pager,/e\.changes\.singleOrNull\(\) \?: break[\s\S]*?slop\.roundToInt\(\), !released/)
+ assert.match(chooser,/\.iwTap\("选择\$label"\) \{ ui\.send\(action\) \}/)
+ assert.match(chooser,/TimetableMetrics\.columns\(/)
+ // Exercise the exact drag expressions with the numeric suffixes removed.
+ const pull=pager.match(/motion -> (dx \* cap \/ \(2\.4f \* cap \+ abs\(dx\)\))/)[1]
+ const zoom=move.match(/(1f - \.064f \* progress \* \(1 - progress\))/)[1]
+ const evaluate=(expr,names)=>vm.runInNewContext('('+names+') => '+expr.replace(/(\d)f/g,'$1').replace('abs(','Math.abs('))
+ const drag=evaluate(pull,'dx,cap'),scale=evaluate(zoom,'progress')
+ for(const width of [263,303,348,387,641,879,1163,1369,2048]){
+  const cap=Math.min(48,width*.14)
+  let last=0
+  for(let x=0;x<=width;x++){
+   const delta=drag(x,cap),k=scale(x/width)
+   assert.ok(delta>=last && delta<=cap && delta===-drag(-x,cap))
+   assert.ok(k>=.984 && k<=1)
+   last=delta
+  }
+  assert.equal(scale(0),1);assert.equal(scale(1),1)
+ }
 })
 
 test('教学周抽屉 · 每周可到达，跨年、单双周、首尾及不完整的最后一行',()=>{
@@ -98,38 +114,9 @@ test('安卓 JVM · 五列七列逐像素命中，快速甩动、反向、取消
   fs.writeFileSync(file,`package app.guanke.campus;
 import static app.guanke.campus.TimetableMetrics.*;
 public class CheckTable {
-    ${pager.slice(pager.indexOf('static float edgePull('),pager.indexOf('void move(float distance)'))}
-    ${panels.slice(panels.indexOf('static float roomScale('),panels.indexOf('private void fitRoom('))}
     static void ok(boolean pass){if(!pass)throw new AssertionError();}
     public static void main(String[] args){
-        // 320dp, seven days, 360dpi, 1.12x. Exercise the fitting bounds with
-        // synthetic advances for 6B203, 体育馆, and a six-character identifier.
-        for(float width:new float[]{73f,75.6f,85f}){
-            float size=roomSize(25.2f,2.25f,width,68);
-            float adjusted=width*size/25.2f,scale=roomScale(adjusted,68);
-            ok(size>=25.2f*.92f&&size<=25.2f&&scale>=.85f&&scale<=1);
-            ok(adjusted*scale<=68);
-        }
-        ok(roomSize(25.2f,2.25f,75,98)==25.2f&&roomScale(75,98)==1);
-        ok(roomSize(22.5f,2.25f,140,30)>=9.5f*2.25f);
-        ok(roomBreak("6B203")==2&&roomBreak("10B203")==3&&roomBreak("体育馆")==2);
-        ok(roomBreak("A")==-1&&roomBreak("超过六个字的场地")==-1);
-        ok(returnProgress(0)==0&&returnProgress(1)==1);
-        ok(paneScale(0,0)==1&&edgePull(0,0)==0);
-        float previous=0;
-        for(int step=1;step<=1000;step++){
-            float t=step/1000f,next=returnProgress(t);
-            ok(next>=previous&&next<=1);previous=next;
-        }
         for(int width:new int[]{263,303,348,387,641,879,1163,1369,2048}){
-            ok(paneScale(0,width)==1&&paneScale(width,width)==1);
-            float cap=Math.min(48,width*.14f),last=0;
-            for(int x=0;x<=width;x++){
-                float pull=edgePull(x,cap),scale=paneScale(x,width);
-                ok(pull>=last&&pull<=cap&&pull==-edgePull(-x,cap));
-                ok(scale>=.984f&&scale<=1&&scale==paneScale(-x,width));
-                last=pull;
-            }
             for(int side:new int[]{38,46,74,97}){
                 for(int cols:new int[]{5,7}){
                     ok(edge(width,side,cols,0)==side&&edge(width,side,cols,cols)==width);

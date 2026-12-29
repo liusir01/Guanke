@@ -64,6 +64,8 @@ async function test(engine){
   const wait=selector=>panel.locator(selector).first().waitFor({state:'visible'})
   const visibleText=()=>panel.locator('#studyResults').innerText()
   const sheetAction=key=>panel.locator('#sheet [data-a="'+key+'"]:visible').click()
+  const actions=key=>panel.locator('#sheet [data-a="'+key+'"]').count()
+  const switchTab=tab=>engine==='webkit'?panel.evaluate(tab=>window.gkNativeTab(tab),tab):tap('tab:'+tab)
   async function openCommon(action){
    await panel.locator('#studyHome [data-a="allServices"]:visible').click()
    await sheetAction('schoolGroup:common')
@@ -85,11 +87,13 @@ async function test(engine){
    const term=K.blank();term.id='fixture1';term.start='2026-08-31';term.count=20
    term.title='测试学期';db.terms=[term];db.current=term.id;save();selectData();render()
   })
-  if(engine==='webkit')await panel.evaluate(()=>window.gkNativeTab('school'))
-  else await tap('tab:school')
+  await switchTab('school')
   await snap('home')
   prompt=true
   await tap('study:grade');await wait('[data-a="parts:0"]')
+  assert.equal(await actions('studyClear'),0)
+  assert.equal(await actions('studySource'),0)
+  assert.equal(await actions('studyRefresh'),1)
   assert.equal(await panel.locator('.gradeRow').count(),3)
   assert.match(await visibleText(),/3\.35/)
   assert.equal(await panel.locator('[data-include]').count(),0)
@@ -102,6 +106,8 @@ async function test(engine){
   assert.match(await visibleText(),/2\.6/)
   await tap('studyReset');mode='partial';await tap('studyRefresh')
   await wait('.study .note.warn');assert.equal(await panel.locator('.gradeRow').count(),2)
+  assert.equal(await actions('studySource'),1)
+  assert.equal(await actions('studyRefresh'),1)
   await tap('close');mode='normal'
   await openCommon('study:exam');await wait('[data-a="studyExam:0"]')
   assert.match(await visibleText(),/模拟考场/)
@@ -133,12 +139,20 @@ async function test(engine){
   await panel.evaluate(()=>GKStudyUI.forget());mode='empty'
   await openCommon('study:exam');await wait('#studyResults .empty')
   assert.match(await visibleText(),/暂未查到记录/)
+  assert.equal(await actions('studySource'),1)
   await leaveCommon();mode='normal'
   mode='long';await tap('study:grade');await wait('[data-a="parts:28"]')
   assert.equal(await panel.locator('.gradeRow').count(),29)
   await panel.locator('#studySearch').fill('模拟课程29')
   await panel.waitForFunction(()=>document.querySelectorAll('.gradeRow').length===1)
-  await tap('parts:0');await wait('.component')
+  mode='pending';await tap('parts:0');await wait('.studyLoading')
+  assert.equal(await actions('partsBack'),1)
+  assert.equal(await actions('partRefresh'),0)
+  assert.equal(await actions('studySource'),0)
+  await tap('partsBack');await wait('.gradeRow')
+  assert.equal(await panel.evaluate(()=>GKLink.isBusy()),false)
+  mode='long';await tap('parts:0');await wait('.component')
+  assert.equal(await actions('studySource'),0)
   assert.equal(await panel.locator('.component').count(),3);assert.match(await visibleText(),/模拟课程29/)
   assert.match(await visibleText(),/93/);assert.match(await visibleText(),/50%/)
   assert.equal(await panel.locator('.component strong').nth(0).textContent(),'未公布')
@@ -148,14 +162,18 @@ async function test(engine){
   await snap('parts')
   mode='noParts';await tap('partRefresh')
   await panel.getByText('学校暂未公布分项得分或占比。',{exact:true}).waitFor({state:'visible'})
+  assert.equal(await actions('studySource'),1)
   assert.equal(await panel.locator('.component').count(),0)
   assert.match(await visibleText(),/模拟课程29/)
   mode='mismatch';await tap('partRefresh');await wait('.note.warn')
+  assert.equal(await actions('studySource'),1)
   assert.match(await visibleText(),/记录发生变化/)
   await tap('partsBack');await wait('.gradeRow')
   // Hold the simulated school reply until cancellation. A fast local page
   // can otherwise finish during the system sheet's entrance animation.
-  await tap('studyClear');mode='pending'
+  await tap('close');await switchTab('me')
+  await tap('centerPrivacy');await tap('centerClearQueries')
+  await switchTab('school');mode='pending'
   await tap('study:grade')
   assert.equal(await panel.evaluate(()=>GKLink.isBusy()),true)
   await tap('studyCancel');mode='normal'

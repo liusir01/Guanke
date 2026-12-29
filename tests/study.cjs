@@ -142,6 +142,27 @@ test('学业体系可按课程名跨模块搜索，忽略占用掩码',()=>{
  a.equal(S.search([module],'通识 a').length,1);a.equal(S.search(rooms.rows,'000').length,0)
  a.equal(K.week({start:'2026-08-31'},'2026-12-30'),18)
 })
+test('学业对比只接收同级候选，保留重名汇总和无法唯一对应的小组明细',()=>{
+ const term='模拟专业人才培养方案'
+ const choices=['模拟学院','2025','[2025]模拟专业']
+ const valid=data=>S.valid('comparison',{term,...data})
+ for(let step=0;step<3;step++){
+  const candidate={step,choices:choices.slice(0,step),rows:[{name:choices[step]}]}
+  a.ok(valid(candidate))
+  a.equal(valid({...candidate,step:step+1}),false)
+  a.equal(valid({...candidate,rows:[...candidate.rows,...candidate.rows]}),false)
+  a.equal(valid({...candidate,rows:[{name:'伪造',action:'compareEdit:0'}]}),false)
+ }
+ const summary={name:'同名体系',need:'6',got:'3',taking:'1',left:'2',status:'未修满',courses:[]}
+ const course={name:'模拟课程',code:'EX',credit:'3',status:'已修',attr:'模拟',degree:'否',term:'模拟学期',score:'0',nature:'模拟'}
+ const unmatched={name:'同名体系',need:'',got:'',taking:'',left:'',status:'',courses:[course]}
+ const result={step:3,choices,rows:[summary,{...summary,need:'8',left:'4'},unmatched]}
+ a.ok(valid(result))
+ a.equal(valid({...result,choices:[...choices,'额外字段']}),false)
+ a.equal(valid({...result,choices:['模拟学院','2025','<script>']}),false)
+ a.equal(valid({...result,rows:[{...unmatched,courses:[{...course,extra:'越界字段'}]}]}),false)
+ a.equal(result.rows.at(-1).courses[0].score,'0')
+})
 test('教务回跳限主框架和固定 GET 目标，保留 TLS 限制',()=>{
  const fs=require('node:fs'),path=require('node:path')
  const src=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8')

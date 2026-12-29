@@ -610,6 +610,7 @@ private struct TodayDate:View {
 // One scroll surface keeps the two columns aligned as a window is resized.
 // Only spacing depends on the viewport; content owns its natural height.
 private struct TabletDashboard:View {
+    @Environment(\.dynamicTypeSize) private var type
     @Environment(\.campusReducedMotion) private var reduced
     let screen:Entry
     let home:Entry
@@ -636,18 +637,14 @@ private struct TabletDashboard:View {
     private var overview:some View {
         let hero=home.group("hero")
         let metrics=home.items("metrics")
+        let hintsOnly=TodayMetric.allHints(metrics)
         let inset=gap*0.8
         return VStack(alignment:.leading,spacing:gap) {
             if !hero.empty { TodayFocus(hero:hero,tabletGap:gap) }
             if !metrics.isEmpty {
-                Grid(alignment:.topLeading,horizontalSpacing:inset,verticalSpacing:inset) {
-                    ForEach(0..<((metrics.count+1)/2),id:\.self) { row in
-                        GridRow {
-                            TodayMetric(metric:metrics[row*2],tabletGap:gap)
-                            if row*2+1<metrics.count {
-                                TodayMetric(metric:metrics[row*2+1],tabletGap:gap)
-                            }
-                        }
+                MetricGrid(columns:type >= .xxLarge ? 1:2,gap:inset) {
+                    ForEach(metrics.indices,id:\.self) { index in
+                        TodayMetric(metric:metrics[index],hintsOnly:hintsOnly,tabletGap:gap)
                     }
                 }
             }
@@ -688,12 +685,14 @@ private struct TabletTimeline:View {
         HStack(spacing:12) {
             Text(home.flag("hasEvents") ? "今日时间轴":"课程时间轴").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 .frame(maxWidth:.infinity,alignment:.leading)
-            Button { app.tap("homeTable") } label: {
-                HStack(spacing:5) {
-                    Text("完整课表")
-                    Image(systemName:"chevron.right").font(.caption.bold())
-                }.font(.body.weight(.medium)).padding(.horizontal,12).frame(minHeight:44)
-            }.buttonStyle(.plain).foregroundStyle(Color.accentColor).bubble().accessibilityLabel("完整课表")
+            if !home.flag("demo") && home.group("hero")["action"] != "homeTable" {
+                Button { app.tap("homeTable") } label: {
+                    HStack(spacing:5) {
+                        Text("完整课表")
+                        Image(systemName:"chevron.right").font(.caption.bold())
+                    }.font(.body.weight(.medium)).padding(.horizontal,12).frame(minHeight:44)
+                }.buttonStyle(.plain).foregroundStyle(Color.accentColor).bubble().accessibilityLabel("完整课表")
+            }
         }
     }
     private var emptyState:some View {
@@ -740,7 +739,6 @@ private struct TabletTimeline:View {
 
 private struct TodayNotice: View {
     @EnvironmentObject private var app:Campus
-    @Environment(\.dynamicTypeSize) private var type
     @Environment(\.campusReducedMotion) private var reduced
     let notice:Entry
     var tablet=false
@@ -748,37 +746,29 @@ private struct TodayNotice: View {
         let title=notice["title"]
         let source=notice["source"]
         let date=notice["date"]
-        let large=type.isAccessibilitySize
-        let layout=large ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) :
-            AnyLayout(HStackLayout(alignment:.center,spacing:10))
+        let category=Label(source,systemImage:"megaphone.fill")
+            .font(.footnote.weight(.semibold)).foregroundStyle(Color.accentColor)
+        let stamp=Text(date).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
         Button { app.tap(notice["action"]) } label: {
             HStack(spacing:8) {
-                layout {
-                    HStack(spacing:5) {
-                        Image(systemName:"megaphone.fill")
-                        Text(source)
-                    }.font(.footnote.weight(.semibold)).foregroundStyle(Color.accentColor)
-                        .fixedSize(horizontal:!(tablet && large),vertical:true)
-                    ViewThatFits(in:.horizontal) {
-                        if !large && !date.isEmpty {
-                            HStack(spacing:8) {
-                                Text(title).fixedSize()
-                                Spacer(minLength:0)
-                                Text(date).font(.caption).monospacedDigit().foregroundStyle(.secondary).fixedSize()
-                            }
+                VStack(alignment:.leading,spacing:4) {
+                    if date.isEmpty { category }
+                    else {
+                        ViewThatFits(in:.horizontal) {
+                            HStack(alignment:.firstTextBaseline,spacing:10) { category; stamp }.fixedSize()
+                            VStack(alignment:.leading,spacing:3) { category; stamp }
                         }
-                        Text(title).lineLimit(tablet || large ? nil:2).truncationMode(.tail)
-                            .fixedSize(horizontal:false,vertical:true)
-                            .frame(maxWidth:.infinity,alignment:.leading)
-                    }.font(tablet ? .body:.subheadline).foregroundStyle(.primary)
-                }.frame(maxWidth:.infinity,alignment:.leading)
+                    }
+                    Text(title).font(tablet ? .body:.subheadline).foregroundStyle(.primary)
+                }.lineLimit(nil).fixedSize(horizontal:false,vertical:true)
+                    .frame(maxWidth:.infinity,alignment:.leading)
                 Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
             }.multilineTextAlignment(.leading).padding(.horizontal,tablet ? 18:13).padding(.vertical,tablet ? 14:6)
                 .frame(maxWidth:.infinity,minHeight:44).cardContour(15)
                 .contentTransition(reduced ? .identity:.opacity)
                 .animation(reduced ? nil:.easeOut(duration:0.18),value:title)
         }.buttonStyle(.plain).glassCard(15)
-            .accessibilityLabel([source+"通知",title,date].filter{ !$0.isEmpty }.joined(separator:"，"))
+            .accessibilityLabel([source,date,title].filter{ !$0.isEmpty }.joined(separator:"，"))
             .accessibilityHint("查看学校和教务通知列表")
     }
 }
@@ -817,6 +807,7 @@ private struct TodaySummary: View {
         let actions=type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)) :
             AnyLayout(HStackLayout(alignment:.center,spacing:8))
         let metrics=home.items("metrics")
+        let hintsOnly=TodayMetric.allHints(metrics)
         VStack(alignment:.leading,spacing:14) {
             VStack(alignment:.leading,spacing:3) {
                 actions {
@@ -834,17 +825,9 @@ private struct TodaySummary: View {
             let hero=home.group("hero")
             if !hero.empty { TodayFocus(hero:hero) }
             if !metrics.isEmpty {
-                // Grid sizes both cells to the taller sibling, even when an
-                // exam name or a progress annotation takes an extra line.
-                let count=type >= .xxLarge ? 1:2
-                Grid(alignment:.topLeading,horizontalSpacing:10,verticalSpacing:10) {
-                    ForEach(0..<((metrics.count+count-1)/count),id:\.self) { row in
-                        GridRow {
-                            TodayMetric(metric:metrics[row*count])
-                            if count==2 && row*count+1<metrics.count {
-                                TodayMetric(metric:metrics[row*count+1])
-                            }
-                        }
+                MetricGrid(columns:type >= .xxLarge ? 1:2) {
+                    ForEach(metrics.indices,id:\.self) { index in
+                        TodayMetric(metric:metrics[index],hintsOnly:hintsOnly)
                     }
                 }
             }
@@ -929,11 +912,87 @@ private struct TodayFocus: View {
     }
 }
 
+// Choose one column count from the widest intrinsic label or value in the
+// whole group. The final single column can wrap, including at accessibility
+// sizes. Never compress the font of an individual number to fit its cell.
+private struct MetricGrid:Layout {
+    let columns:Int
+    var gap:CGFloat=10
+    private func measure(_ children:Subviews,width proposed:CGFloat?) -> (CGSize,[CGRect]) {
+        guard !children.isEmpty else { return (.zero,[]) }
+        let maximum=min(children.count,max(1,columns))
+        let intrinsic=children.map { max(CGFloat(44),ceil($0.sizeThatFits(.unspecified).width)) }
+        let widest=intrinsic.max() ?? 1
+        let ideal=widest*CGFloat(maximum)+gap*CGFloat(maximum-1)
+        let width=max(1,proposed?.isFinite == true ? (proposed ?? ideal):ideal)
+        var count=maximum
+        // Three related scores stay together. A longer label may borrow
+        // spare room before the whole group switches to one column.
+        let triple=children.count==3 && maximum==3
+        let spare=width-intrinsic.reduce(0,+)-2*gap
+        while count>1 && widest*CGFloat(count)+gap*CGFloat(count-1)>width {
+            if triple {
+                if spare<0 { count=1 }
+                break
+            }
+            count = count==4 ? 2:count-1
+        }
+        let cell=(width-gap*CGFloat(count-1))/CGFloat(count)
+        let widths:[CGFloat]
+        if triple && count==3 && widest>cell {
+            widths=intrinsic.map { $0+spare/3 }
+        } else {
+            widths=Array(repeating:cell,count:count)
+        }
+        var frames:[CGRect]=[]
+        var y:CGFloat=0
+        for start in stride(from:0,to:children.count,by:count) {
+            let end=min(start+count,children.count)
+            let metrics=(start..<end).map { index in
+                children[index].dimensions(in:ProposedViewSize(width:widths[index-start],height:nil))
+            }
+            let baselines=metrics.map { $0[VerticalAlignment.firstTextBaseline] }
+            let baseline=baselines.max() ?? 0
+            let descent=metrics.indices.map { metrics[$0].height-baselines[$0] }.max() ?? 0
+            var x:CGFloat=0
+            for index in metrics.indices {
+                let inset=baseline-baselines[index]
+                frames.append(CGRect(x:x,y:y+inset,width:widths[index],height:baseline+descent-inset))
+                x+=widths[index]+gap
+            }
+            y+=baseline+descent+(end==children.count ? 0:gap)
+        }
+        return (CGSize(width:width,height:y),frames)
+    }
+    func sizeThatFits(proposal:ProposedViewSize,subviews:Subviews,cache:inout ())->CGSize {
+        measure(subviews,width:proposal.width).0
+    }
+    func placeSubviews(in bounds:CGRect,proposal:ProposedViewSize,subviews:Subviews,cache:inout ()) {
+        let frames=measure(subviews,width:bounds.width).1
+        for i in frames.indices {
+            let frame=frames[i]
+            subviews[i].place(at:CGPoint(x:bounds.minX+frame.minX,y:bounds.minY+frame.minY),
+                              anchor:.topLeading,proposal:ProposedViewSize(frame.size))
+        }
+    }
+}
+
+private extension Font {
+    static var campusMetric:Font { .system(.title3,design:.rounded,weight:.bold) }
+    static var campusMetricLabel:Font { .caption.weight(.medium) }
+}
+
 private struct TodayMetric: View {
     @EnvironmentObject private var app:Campus
     @Environment(\.campusReducedMotion) private var reduced
     let metric:Entry
+    let hintsOnly:Bool
     var tabletGap:CGFloat?=nil
+    static func allHints(_ metrics:[Entry])->Bool {
+        !metrics.isEmpty && metrics.allSatisfy {
+            ($0["value"].isEmpty || $0["value"]=="—") && !$0["detail"].isEmpty
+        }
+    }
     private var symbol:String {
         if !metric["symbol"].isEmpty { return metric.icon }
         switch metric["id"] {
@@ -949,22 +1008,22 @@ private struct TodayMetric: View {
         let tablet=tabletGap != nil
         let gap=tabletGap ?? 13
         let bodyFont:Font=tablet ? .body:.subheadline
-        let valueFont:Font=tablet ? (metric["id"]=="exam" ? .title2:.title):.title3
-        let value=metric["value"]
-        let empty=(value.isEmpty || value=="—") && !metric["detail"].isEmpty
+        let valueFont:Font=tablet ? .title2:.title3
+        let value=metric["value"].isEmpty ? "—":metric["value"]
         return VStack(alignment:.leading,spacing:tablet ? gap*0.45:6) {
             HStack(alignment:.firstTextBaseline,spacing:6) {
                 Image(systemName:symbol).foregroundStyle(accent).accessibilityHidden(true)
                 Text(metric["title"]).foregroundStyle(.secondary)
             }.font(bodyFont.weight(.semibold))
-            if !empty {
+            if !hintsOnly {
                 Text(value).font(valueFont.bold()).monospacedDigit()
+                    .accessibilityLabel(value=="—" ? "暂无数据":value)
                     .contentTransition(reduced ? .identity:.opacity)
                     .animation(reduced ? nil:.easeOut(duration:0.17),value:value)
             }
             if !metric["detail"].isEmpty {
-                Text(metric["detail"]).font(empty ? bodyFont.weight(.medium):(tablet ? .subheadline:.caption))
-                    .foregroundStyle(empty ? Color.primary:Color.secondary)
+                Text(metric["detail"]).font(hintsOnly ? bodyFont.weight(.medium):(tablet ? .subheadline:.caption))
+                    .foregroundStyle(hintsOnly ? Color.primary:Color.secondary)
             }
             if progress>=0 { ProgressView(value:min(1,progress)).tint(accent).controlSize(.small) }
         }.lineLimit(nil).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true).padding(gap)
@@ -1035,12 +1094,14 @@ private struct TodaySchedule: View {
             line {
                 Text(home.flag("hasEvents") ? "今日时间轴":"课程时间轴").font(.headline).accessibilityAddTraits(.isHeader)
                     .frame(maxWidth:.infinity,alignment:.leading)
-                Button { app.tap("homeTable") } label: {
-                    HStack(spacing:4) {
-                        Text("完整课表")
-                        Image(systemName:"chevron.right").font(.caption.bold())
-                    }.font(.subheadline.weight(.medium)).padding(.horizontal,12).frame(minHeight:44)
-                }.buttonStyle(.plain).foregroundStyle(Color.accentColor).bubble()
+                if !home.flag("demo") && home.group("hero")["action"] != "homeTable" {
+                    Button { app.tap("homeTable") } label: {
+                        HStack(spacing:4) {
+                            Text("完整课表")
+                            Image(systemName:"chevron.right").font(.caption.bold())
+                        }.font(.subheadline.weight(.medium)).padding(.horizontal,12).frame(minHeight:44)
+                    }.buttonStyle(.plain).foregroundStyle(Color.accentColor).bubble()
+                }
             }
             if timeline.isEmpty {
                 if home["emptyAction"].isEmpty { emptyState.surface() }
@@ -1643,7 +1704,7 @@ private struct SemesterCard:View {
             layout {
                 Text(term["week"]).font(.subheadline.weight(.semibold))
                     .frame(maxWidth:.infinity,alignment:.leading)
-                Text(term["remaining"]).font(.footnote).foregroundStyle(.secondary)
+                Text(term["remaining"]).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             }.monospacedDigit()
             if amount>=0 && amount<=1 {
                 ProgressView(value:amount).progressViewStyle(.linear)
@@ -1674,36 +1735,35 @@ private struct CenterMetrics:View {
     @Environment(\.dynamicTypeSize) private var type
     let entries:[Entry]
     var interactive=true
+    var emphasizeFirst=false
     private var count:Int {
         if type.isAccessibilitySize { return 1 }
+        if entries.count==3 { return 3 }
         if type > .large || entries.count>4 { return min(2,max(1,entries.count)) }
         return max(1,entries.count)
     }
     var body:some View {
-        let columns=Array(repeating:GridItem(.flexible(minimum:1),spacing:5),count:count)
-        LazyVGrid(columns:columns,spacing:10) {
+        MetricGrid(columns:count,gap:8) {
             ForEach(entries.indices,id:\.self) { index in
                 let metric=entries[index]
                 let key=metric["action"]
-                if !interactive || key.isEmpty { label(metric) }
+                if !interactive || key.isEmpty { label(metric,accent:emphasizeFirst && index==0) }
                 else {
-                    Button { app.tap(key) } label: { label(metric).padding(.vertical,4) }
+                    Button { app.tap(key) } label: { label(metric,accent:emphasizeFirst && index==0) }
                         .buttonStyle(.plain).glassCard(12).accessibilityHint("查看详情")
                 }
             }
         }
     }
-    private func label(_ metric:Entry) -> some View {
-        let layout=type.isAccessibilitySize ? AnyLayout(HStackLayout(spacing:10)):
-            AnyLayout(VStackLayout(spacing:4))
-        return layout {
-            Text(metric["value"]).font(.system(.title3,design:.rounded,weight:.bold))
-                .monospacedDigit().foregroundStyle(metric.signal ?? Color.primary)
-                .minimumScaleFactor(0.78).lineLimit(type.isAccessibilitySize ? nil:2)
-            Text(metric["title"]).font(.caption).foregroundStyle(.secondary)
-                .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+    private func label(_ metric:Entry,accent:Bool) -> some View {
+        let ink:Color=accent ? .accentColor:(metric.signal ?? .primary)
+        return VStack(spacing:4) {
+            Text(metric["value"]).font(.campusMetric)
+                .monospacedDigit().foregroundStyle(ink)
+            Text(metric["title"]).font(.campusMetricLabel).foregroundStyle(.secondary)
         }
-        .frame(maxWidth:.infinity,minHeight:44).cardContour(12)
+        .lineLimit(nil).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+        .frame(maxWidth:.infinity,minHeight:44,alignment:.top).cardContour(12)
         .accessibilityElement(children:.ignore).accessibilityLabel(metric["title"]+"，"+metric["value"])
     }
 }
@@ -1946,11 +2006,23 @@ private struct SchoolOverview:View {
     }
     var body:some View {
         let values=data.items("choices")
-        let layout=type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)):
-            AnyLayout(HStackLayout(alignment:.top,spacing:10))
+        let titleLayout=type > .xLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)):
+            AnyLayout(HStackLayout(alignment:.center,spacing:10))
         VStack(alignment:.leading,spacing:12) {
-            heading
-            layout {
+            titleLayout {
+                heading
+                if !data["action"].isEmpty {
+                    Button { app.tap(data["action"]) } label: {
+                        Label(data["actionLabel"],systemImage:"chart.bar")
+                            .font(.subheadline.weight(.semibold))
+                            .fixedSize(horizontal:false,vertical:true)
+                            .padding(.horizontal,12).frame(minHeight:44)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Color.accentColor).bubble()
+                    .layoutPriority(1)
+                }
+            }
+            MetricGrid(columns:type >= .xxLarge ? 1:2) {
                 ForEach(values.indices.prefix(2),id:\.self) { index in
                     entry(values[index],credit:false)
                 }
@@ -1975,44 +2047,42 @@ private struct SchoolOverview:View {
     @ViewBuilder private func entry(_ item:Entry,credit:Bool) -> some View {
         let empty=item["value"].isEmpty || item["value"]=="—" || item["value"]=="— / —"
         let value=empty ? "—":item["value"]
-        let hint=credit ? "查看学业进度":"查看成绩分析"
         let name=credit ? "已修学分 / 毕业要求":item["title"]
         let spoken=name+"，"+(empty ? "暂无数据":value)
-        let content=metric(item,value:value,credit:credit)
-        if item["action"].isEmpty { content.accessibilityElement(children:.combine) }
-        else {
-            Button { app.tap(item["action"]) } label: { content }
-                .buttonStyle(.plain).accessibilityLabel(spoken).accessibilityHint(hint)
-        }
+        metric(item,value:value,credit:credit)
+            .accessibilityElement(children:.ignore).accessibilityLabel(spoken)
     }
     private func metric(_ item:Entry,value:String,credit:Bool) -> some View {
         let amount=data.number("progress")
-        let line=credit && type <= .large
-        let layout=line ? AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:8)):
-            AnyLayout(VStackLayout(alignment:.leading,spacing:4))
+        let title=HStack(alignment:.firstTextBaseline,spacing:5) {
+            Text(credit ? "已修学分 / 毕业要求":item["title"])
+                .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+        }.fixedSize(horizontal:false,vertical:true)
+        let number=Text(value).font(.system(.title2,design:.rounded,weight:.bold))
+            .monospacedDigit().lineLimit(nil).fixedSize(horizontal:false,vertical:true)
+            .foregroundStyle(credit ? Color.primary:Color.indigo)
+        let stack=VStack(alignment:.leading,spacing:4) {
+            title
+            number
+        }
         return VStack(alignment:.leading,spacing:9) {
-            layout {
-                HStack(spacing:5) {
-                    Text(credit ? "已修学分 / 毕业要求":item["title"])
-                        .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
-                    if !item["action"].isEmpty {
-                        Image(systemName:"chevron.right").font(.caption2.bold())
-                            .foregroundStyle(.secondary).accessibilityHidden(true)
+            if credit && type <= .large {
+                ViewThatFits(in:.horizontal) {
+                    HStack(alignment:.firstTextBaseline,spacing:8) {
+                        title.fixedSize()
+                        Spacer(minLength:0)
+                        number.fixedSize()
                     }
+                    stack
                 }
-                .fixedSize(horizontal:false,vertical:true)
-                .frame(maxWidth:.infinity,alignment:.leading)
-                Text(value).font(.system(credit ? .headline:.title,design:.rounded,weight:.bold))
-                    .monospacedDigit().lineLimit(nil).fixedSize(horizontal:false,vertical:true)
-                    .foregroundStyle(credit ? Color.primary:Color.indigo)
-            }
+            } else { stack }
             if credit && amount>=0 && amount<=1 {
                 ProgressView(value:amount).progressViewStyle(.linear).tint(.teal)
                     .animation(reduced ? nil:.easeOut(duration:0.18),value:amount)
             }
         }
         .multilineTextAlignment(.leading)
-        .frame(maxWidth:.infinity,minHeight:44,alignment:.leading).cardContour(14)
+        .frame(maxWidth:.infinity,minHeight:44,alignment:.topLeading).cardContour(14)
     }
 }
 
@@ -2086,6 +2156,10 @@ private struct Landing: View {
 }
 
 private extension Entry {
+    var hasChangeBanner:Bool {
+        let boards=items("boards")
+        return boards.count==3 && !boards[1]["change"].isEmpty
+    }
     func showsWeekStatus(split:Bool)->Bool {
         (flag("demo") && !split) || flag("busy") || flag("problem")
     }
@@ -2134,17 +2208,16 @@ private struct ScreenToolbar: ToolbarContent {
                 }
                 .accessibilityLabel("切换课表视图")
                 .accessibilityValue(daily ? "日课表":"周课表")
-                if !week.showsWeekLogin(split:split) {
+                if !week.showsWeekLogin(split:split) && !week.flag("busy") {
                     Button { app.tap("syncMain") } label: {
-                        if week.flag("busy") { ProgressView() }
-                        else if week.flag("demo") { Label("登录教务",systemImage:"person.crop.circle") }
+                        if week.flag("demo") { Label("登录教务",systemImage:"person.crop.circle") }
                         else { Label("同步",systemImage:"arrow.triangle.2.circlepath") }
-                    }.accessibilityLabel(week.flag("busy") ? "查看同步进度":week.flag("demo") ? "登录教务":"手动同步课表和调停课")
+                    }.accessibilityLabel(week.flag("demo") ? "登录教务":"手动同步课表和调停课")
                 }
                 Menu {
                     if !split { item("添加安排","calendar.badge.plus","add") }
                     item("查空闲","cup.and.saucer","free")
-                    item("调停课","arrow.left.arrow.right","changes")
+                    if !week.hasChangeBanner { item("调停课","arrow.left.arrow.right","changes") }
                     item("分享课表","square.and.arrow.up","weekImage")
                     item("课表样式","paintpalette","grid:open")
                 } label: { Label("更多课表操作",systemImage:"slider.horizontal.3").font(.body.weight(.semibold)) }
@@ -2322,11 +2395,19 @@ private struct WeekBanner: View {
                     }
                 }.fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading)
                 Button { app.tap(demo ? "syncMain" : "syncPanel") } label: {
-                    Label(demo && !busy ? "登录教务" : "查看",systemImage:demo && !busy ? "person.crop.circle" : "info.circle")
-                        .font(.subheadline.bold()).foregroundStyle(.blue)
-                        .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
-                        .frame(minHeight:26)
+                    HStack(spacing:6) {
+                        if busy {
+                            ProgressView().controlSize(.small)
+                            Text("查看")
+                        } else {
+                            Label(demo ? "登录教务" : "查看",systemImage:demo ? "person.crop.circle" : "info.circle")
+                        }
+                    }
+                    .font(.subheadline.bold()).foregroundStyle(.blue)
+                    .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
+                    .frame(minHeight:32)
                 }.actionMaterial().fixedSize(horizontal:!stacked,vertical:true)
+                    .accessibilityLabel(busy ? "查看同步进度":demo ? "登录教务":"查看同步状态")
             }.padding(.leading,14).padding(.trailing,7).padding(.vertical,stacked ? 8:1).timetablePanel(wallpaper)
         }
         if !next.empty && week.flag("overview") {
@@ -2338,7 +2419,7 @@ private struct WeekBanner: View {
                 LineItem(item:next)
             }
         }
-        if boards.count == 3 && !boards[1]["change"].isEmpty {
+        if week.hasChangeBanner {
             Button { app.tap("changes") } label: {
                 HStack {
                     Image(systemName:"calendar.badge.clock")
@@ -3283,33 +3364,12 @@ private struct CourseLoad: View {
 // The engine owns grading rules and precision. This view only formats its
 // published strings, including missing marks and a genuine zero GPA.
 private struct GradeOverview: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
     let data:Entry
-    private var stacked:Bool { typeSize > .xLarge }
     var body:some View {
         let values=data.items("choices")
-        let layout=stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:12)):
-            AnyLayout(HStackLayout(alignment:.center,spacing:10))
-        if let main=values.first {
+        if !values.isEmpty {
             VStack(alignment:.leading,spacing:12) {
-                layout {
-                    VStack(alignment:.leading,spacing:5) {
-                        Label(main["title"],systemImage:"graduationcap.fill")
-                            .font(.footnote.weight(.semibold)).fixedSize(horizontal:false,vertical:true)
-                        Text(main["value"]).font(.system(.largeTitle,design:.rounded,weight:.bold))
-                            .monospacedDigit().foregroundStyle(Color.accentColor)
-                            .lineLimit(typeSize.isAccessibilitySize ? nil:1).minimumScaleFactor(0.72)
-                    }
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                    .accessibilityElement(children:.ignore)
-                    .accessibilityLabel(main["title"]+"，"+main["value"])
-                    VStack(alignment:.leading,spacing:8) {
-                        ForEach(values.indices.dropFirst(),id:\.self) { index in
-                            metric(values[index])
-                        }
-                    }
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                }
+                CenterMetrics(entries:values,interactive:false,emphasizeFirst:true)
                 if !data["meta"].isEmpty {
                     Divider()
                     ViewThatFits(in:.horizontal) {
@@ -3326,18 +3386,6 @@ private struct GradeOverview: View {
                         in:RoundedRectangle(cornerRadius:21,style:.continuous))
             .surface(21).privacySensitive()
         }
-    }
-    private func metric(_ value:Entry) -> some View {
-        let layout=typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:2)):
-            AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:5))
-        return layout {
-            Text(value["title"]).font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal:false,vertical:true)
-                .frame(maxWidth:.infinity,alignment:.leading)
-            Text(value["value"]).font(.system(.subheadline,design:.rounded,weight:.semibold))
-                .monospacedDigit().lineLimit(typeSize.isAccessibilitySize ? nil:1)
-                .minimumScaleFactor(0.75).layoutPriority(1)
-        }.accessibilityElement(children:.combine)
     }
 }
 
@@ -3388,7 +3436,7 @@ private struct GradeDetailHeading:View {
             }
             .frame(maxWidth:.infinity,alignment:.leading)
             if !item["value"].isEmpty {
-                Text(item["value"]).font(.system(.title3,design:.rounded,weight:.semibold))
+                Text(item["value"]).font(.campusMetric)
                     .monospacedDigit().foregroundStyle(item.signal ?? .blue)
                     .layoutPriority(1)
             }
@@ -3410,7 +3458,7 @@ private struct GradePart: View {
         VStack(alignment:.leading,spacing:10) {
             score {
                 Text(item["title"]).font(.body.weight(.semibold)).frame(maxWidth:.infinity,alignment:.leading)
-                Text(item["value"]).font(.system(.title3,design:.rounded,weight:.bold))
+                Text(item["value"]).font(.campusMetric)
                     .monospacedDigit().foregroundStyle(item.signal ?? Color.primary).layoutPriority(1)
             }
             weight {
@@ -3439,26 +3487,46 @@ private struct ReportHeading:View {
     }
 }
 
-private struct ReportFacts:View {
+// One width decision for all rows keeps labels and values in the same
+// reading order even when only one of the items has a long title.
+private struct MetricRows<Rows:View>:View {
     @Environment(\.dynamicTypeSize) private var type
+    let rows:(Bool)->Rows
+    var body:some View {
+        if type.isAccessibilitySize { rows(true) }
+        else {
+            ViewThatFits(in:.horizontal) {
+                rows(false)
+                rows(true)
+            }
+        }
+    }
+}
+
+private struct ReportFacts:View {
     let data:Entry
     var body:some View {
         let values=data.items("choices")
-        let layout=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)):
-            AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:10))
         VStack(alignment:.leading,spacing:11) {
             if !data["title"].isEmpty { ReportHeading(data:data) }
-            ForEach(values.indices,id:\.self) { index in
-                let item=values[index]
-                if index>0 { Divider() }
-                layout {
-                    Text(item["title"]).font(.subheadline).foregroundStyle(.secondary)
-                    if !type.isAccessibilitySize { Spacer(minLength:0) }
-                    Text(item["value"]).font(.subheadline.weight(.medium))
-                        .multilineTextAlignment(type.isAccessibilitySize ? .leading:.trailing)
-                        .monospacedDigit()
+            MetricRows { stacked in
+                VStack(alignment:.leading,spacing:11) {
+                    ForEach(values.indices,id:\.self) { index in
+                        let item=values[index]
+                        let layout=stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)):
+                            AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:10))
+                        if index>0 { Divider() }
+                        layout {
+                            Text(item["title"]).font(.subheadline).foregroundStyle(.secondary)
+                                .fixedSize(horizontal:!stacked,vertical:true)
+                            if !stacked { Spacer(minLength:0) }
+                            Text(item["value"]).font(.subheadline.weight(.medium)).monospacedDigit()
+                                .multilineTextAlignment(stacked ? .leading:.trailing)
+                                .fixedSize(horizontal:!stacked,vertical:true)
+                        }
+                        .accessibilityElement(children:.combine)
+                    }
                 }
-                .fixedSize(horizontal:false,vertical:true).accessibilityElement(children:.combine)
             }
         }
         .padding(16).frame(maxWidth:.infinity,alignment:.leading).surface(20)
@@ -3482,20 +3550,25 @@ private struct ReportChart:View {
                     ScrollView(.horizontal) { plot(values).fixedSize(horizontal:true,vertical:false) }
                 }
             } else {
-                ForEach(values.indices,id:\.self) { index in
-                    bar(values[index])
+                MetricRows { stacked in
+                    VStack(alignment:.leading,spacing:14) {
+                        ForEach(values.indices,id:\.self) { index in
+                            bar(values[index],stacked:stacked)
+                        }
+                    }
                 }
             }
         }.padding(15).surface(20).privacySensitive()
     }
     private func plot(_ values:[Entry]) -> some View {
-        HStack(alignment:.bottom,spacing:6) {
+        let subtitle=values.contains { !$0["sub"].isEmpty }
+        return HStack(alignment:.bottom,spacing:6) {
             ForEach(values.indices,id:\.self) { index in
-                column(values[index])
+                column(values[index],reserveSubtitle:subtitle)
             }
         }
     }
-    private func column(_ metric:Entry) -> some View {
+    private func column(_ metric:Entry,reserveSubtitle:Bool) -> some View {
         let factor=CGFloat(max(0,min(1,metric.number("progress"))))
         return VStack(spacing:6) {
             Text(metric["value"]).font(.caption.weight(.semibold)).monospacedDigit()
@@ -3504,9 +3577,9 @@ private struct ReportChart:View {
                 .frame(width:22,height:92*factor)
                 .frame(height:92,alignment:.bottom)
                 .animation(reduced ? nil:.easeOut(duration:0.20),value:factor)
-            Text(metric["title"]).font(.caption).foregroundStyle(.secondary)
-            if !metric["sub"].isEmpty {
-                Text(metric["sub"]).font(.caption2).foregroundStyle(.secondary)
+            Text(metric["title"]).font(.campusMetricLabel).foregroundStyle(.secondary)
+            if reserveSubtitle {
+                Text(metric["sub"].isEmpty ? " ":metric["sub"]).font(.caption2).foregroundStyle(.secondary)
             }
         }
         .fixedSize(horizontal:true,vertical:true)
@@ -3514,15 +3587,17 @@ private struct ReportChart:View {
         .accessibilityElement(children:.ignore)
         .accessibilityLabel([metric["title"],metric["value"],metric["sub"]].filter { !$0.isEmpty }.joined(separator:"，"))
     }
-    private func bar(_ metric:Entry) -> some View {
-        let layout=type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)):
+    private func bar(_ metric:Entry,stacked:Bool) -> some View {
+        let layout=stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)):
             AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:10))
         let level=metric.number("progress")
         return VStack(alignment:.leading,spacing:6) {
             layout {
                 Text(metric["title"]).font(.subheadline.weight(.medium))
-                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .fixedSize(horizontal:!stacked,vertical:true)
+                if !stacked { Spacer(minLength:0) }
                 Text(metric["value"]).font(.subheadline.bold()).monospacedDigit()
+                    .fixedSize(horizontal:!stacked,vertical:true)
             }
             if level>=0 && level<=1 {
                 ProgressView(value:level).progressViewStyle(.linear)
@@ -3611,23 +3686,29 @@ private struct StudyFigure: View {
                 Image(systemName:data.icon).foregroundStyle(Color.accentColor).accessibilityHidden(true)
                 Caption(title:data["title"],sub:data["sub"],size:16)
             }
-            ForEach(values.indices,id:\.self) { i in
-                let metric=values[i]
-                VStack(alignment:.leading,spacing:5) {
-                    HStack(alignment:.firstTextBaseline) {
-                        Text(metric["title"]).font(.subheadline.weight(.medium))
-                            .fixedSize(horizontal:false,vertical:true)
-                        Spacer(minLength:6)
-                        Text(metric["value"]).font(.system(size:15,weight:.semibold,design:.rounded))
-                            .monospacedDigit()
+            MetricRows { stacked in
+                VStack(alignment:.leading,spacing:15) {
+                    ForEach(values.indices,id:\.self) { i in
+                        let metric=values[i]
+                        let layout=stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)):
+                            AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:6))
+                        VStack(alignment:.leading,spacing:5) {
+                            layout {
+                                Text(metric["title"]).font(.subheadline.weight(.medium))
+                                    .fixedSize(horizontal:!stacked,vertical:true)
+                                if !stacked { Spacer(minLength:0) }
+                                Text(metric["value"]).font(.system(.subheadline,design:.rounded,weight:.semibold))
+                                    .monospacedDigit().fixedSize(horizontal:!stacked,vertical:true)
+                            }
+                            ProgressView(value:max(0,min(1,metric.number("progress"))))
+                                .progressViewStyle(.linear).tint(metric.accent)
+                                .accessibilityHidden(true)
+                            if !metric["sub"].isEmpty {
+                                Text(metric["sub"]).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.accessibilityElement(children:.combine)
                     }
-                    ProgressView(value:max(0,min(1,metric.number("progress"))))
-                        .progressViewStyle(.linear).tint(metric.accent)
-                        .accessibilityHidden(true)
-                    if !metric["sub"].isEmpty {
-                        Text(metric["sub"]).font(.caption).foregroundStyle(.secondary)
-                    }
-                }.accessibilityElement(children:.combine)
+                }
             }
         }.padding(17).surface()
     }
@@ -3644,7 +3725,6 @@ private struct TermCalendar: View {
         let weeks = data.items("choices")
         let regular=size == .regular
         let count=textSize.isAccessibilitySize ? 1:(textSize > .large ? (regular ? 3:2):(regular ? 4:3))
-        let columns=Array(repeating:GridItem(.flexible(minimum:68),spacing:9),count:count)
         let heading=textSize > .xLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:9)):
             AnyLayout(HStackLayout(alignment:.center,spacing:7))
         let longest=weeks.map { $0["value"] }.max { $0.count < $1.count } ?? ""
@@ -3666,7 +3746,7 @@ private struct TermCalendar: View {
                     }.buttonStyle(.plain).bubble()
                 }
             }.padding(.horizontal,3)
-            LazyVGrid(columns:columns,alignment:.leading,spacing:10) {
+            MetricGrid(columns:count,gap:9) {
                 ForEach(weeks.indices,id:\.self) { i in
                     cell(weeks[i],longest:longest)
                 }
@@ -3700,7 +3780,7 @@ private struct TermCalendar: View {
                         .accessibilityHidden(true)
                 }
             }
-            .lineLimit(textSize.isAccessibilitySize ? nil:1).minimumScaleFactor(0.73)
+            .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
             .padding(.horizontal,size == .regular ? 13:9).padding(.vertical,11)
             .frame(maxWidth:.infinity,minHeight:81,alignment:.leading)
             .background(!on && current ? accent.opacity(0.09):Color.clear,in:shape)
@@ -3753,28 +3833,65 @@ private struct ClassHero: View {
     }
 }
 private struct FactList: View {
+    @EnvironmentObject private var app:Campus
     @Environment(\.dynamicTypeSize) private var type
     @ScaledMetric(relativeTo:.subheadline) private var labelWidth:CGFloat=100
     let entry: Entry
+    // A comparison step emits facts followed by their indexed edit commands.
+    // Require a complete, ordered match. Other facts stay selectable text.
+    static func matches(_ facts:Entry,_ strip:Entry)->Bool {
+        guard facts["type"]=="facts", strip["type"]=="strip" else { return false }
+        let fields=facts.items("choices")
+        let edits=strip.items("choices")
+        guard (1...3).contains(fields.count), fields.count==edits.count else { return false }
+        return fields.indices.allSatisfy { index in
+            !fields[index]["title"].isEmpty && !fields[index]["value"].isEmpty &&
+            !edits[index]["title"].isEmpty && !edits[index].flag("disabled") &&
+            edits[index]["action"]=="compareEdit:"+String(index)
+        }
+    }
     var body: some View {
         let details = entry.items("choices")
+        let edits = entry.items("comparisonEdits")
         let stacked=type > .xLarge
         let line=stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:5)):
             AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:13))
-        VStack(spacing:0) {
+        VStack(spacing:edits.isEmpty ? 0:8) {
             ForEach(details.indices,id:\.self) { index in
                 let field = details[index]
-                line {
-                    Label(field["title"],systemImage:field.icon).font(.subheadline).foregroundStyle(.secondary)
-                        .frame(width:stacked ? nil:labelWidth,alignment:.leading)
-                        .fixedSize(horizontal:false,vertical:true)
-                    Text(field["value"]).font(.body).monospacedDigit().lineSpacing(4).textSelection(.enabled)
-                        .fixedSize(horizontal:false,vertical:true)
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                }.padding(.vertical,14)
-                if index<details.count-1 { Divider() }
+                if edits.indices.contains(index) {
+                    let edit=edits[index]
+                    Button { app.tap(edit["action"]) } label: {
+                        HStack(spacing:10) {
+                            line {
+                                Label(field["title"],systemImage:edit.icon).font(.subheadline).foregroundStyle(.secondary)
+                                Text(field["value"]).font(.body.weight(.medium)).monospacedDigit()
+                                    .frame(maxWidth:.infinity,alignment:.leading)
+                            }
+                            Image(systemName:"chevron.down").font(.footnote.bold())
+                                .foregroundStyle(Color.accentColor).accessibilityHidden(true)
+                        }.lineLimit(nil).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal:false,vertical:true).padding(12)
+                            .frame(maxWidth:.infinity,minHeight:48).cardContour(16)
+                    }
+                    .buttonStyle(.plain).glassCard(16)
+                    .accessibilityLabel(edit["title"]).accessibilityValue(field["value"])
+                } else {
+                    line {
+                        Label(field["title"],systemImage:field.icon).font(.subheadline).foregroundStyle(.secondary)
+                            .frame(width:stacked ? nil:labelWidth,alignment:.leading)
+                            .fixedSize(horizontal:false,vertical:true)
+                        Text(field["value"]).font(.body).monospacedDigit().lineSpacing(4).textSelection(.enabled)
+                            .fixedSize(horizontal:false,vertical:true)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                    }.padding(.vertical,14)
+                    if index<details.count-1 { Divider() }
+                }
             }
-        }.padding(.horizontal,17).surface()
+        }.padding(.horizontal,edits.isEmpty ? 17:0)
+            .background {
+                if edits.isEmpty { Color(uiColor:.secondarySystemGroupedBackground).clipShape(RoundedRectangle(cornerRadius:19,style:.continuous)) }
+            }
     }
 }
 
@@ -4817,24 +4934,41 @@ private struct SmallAction: View {
 
 private struct Marks: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo:.title) private var scoreUnit:CGFloat=28
     @Environment(\.campusReducedMotion) private var reduced
     let grades:[Entry]
     var body:some View {
-        // Keep the first skeleton, partial results and final list in the same
-        // two tracks, even at iPhone SE width or in a wide iPad sheet.
-        let count=typeSize.isAccessibilitySize ? 1:2
+        // Keep the lazy grid, but make a single decision for all grade cards.
+        // Account for a rounded tabular digit, a full-width grade and the chevron.
+        let units=grades.map { item in
+            item["value"].reduce(CGFloat.zero) { width, character in
+                width+(character.isASCII && character.isNumber ? 0.7:1)
+            }
+        }.max() ?? 0
+        let width=max(128,ceil((units+0.85)*scoreUnit)+30)
+        Group {
+            if typeSize >= .xxLarge { cards(count:1) }
+            else {
+                ViewThatFits(in:.horizontal) {
+                    cards(count:2).frame(minWidth:2*width+10)
+                    cards(count:1)
+                }
+            }
+        }
+        .animation(reduced ? nil:.easeOut(duration:0.18),value:grades.first?.flag("placeholder"))
+    }
+    private func cards(count:Int) -> some View {
         let columns=Array(repeating:GridItem(.flexible(minimum:1),spacing:10,alignment:.top),count:count)
-        LazyVGrid(columns:columns,spacing:10) {
+        return LazyVGrid(columns:columns,spacing:10) {
             ForEach(grades.indices,id:\.self) { index in
                 if grades[index].flag("placeholder") { placeholder }
                 else {
-                    let peer=typeSize.isAccessibilitySize ? index:(index ^ 1)
+                    let peer=count==1 ? index:(index ^ 1)
                     let adjacent=grades.indices.contains(peer) ? grades[peer]:Entry()
                     GradeCard(item:grades[index],adjacent:adjacent)
                 }
             }
         }
-        .animation(reduced ? nil:.easeOut(duration:0.18),value:grades.first?.flag("placeholder"))
     }
     private var placeholder:some View {
         VStack(alignment:.leading,spacing:10) {
@@ -4882,16 +5016,10 @@ private struct GradeCard:View {
         return [item["title"],item["value"],flag,item["attribute"],details,product,context]
             .filter { !$0.isEmpty }.joined(separator:"，")
     }
-    @ViewBuilder private var score:some View {
-        let label=Text(item["value"]).font(.system(.title,design:.rounded,weight:.bold))
+    private var score:some View {
+        Text(item["value"]).font(.system(.title,design:.rounded,weight:.bold))
             .foregroundStyle(item.signal ?? Color.primary).monospacedDigit()
-        if type.isAccessibilitySize {
-            label.fixedSize(horizontal:false,vertical:true)
-        } else {
-            let reserve=max(item["value"].count,adjacent["value"].count) > (type > .large ? 3:4)
-            if reserve { label.lineLimit(2,reservesSpace:reserve).minimumScaleFactor(0.76) }
-            else { label.lineLimit(1).minimumScaleFactor(0.76) }
-        }
+            .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
     }
     var body:some View {
         VStack(alignment:.leading,spacing:0) {
@@ -4932,8 +5060,15 @@ private struct GradeCard:View {
                 Image(systemName:preview ? "hourglass":"chevron.right")
                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
             }
-            Text(item["title"]).font(type.isAccessibilitySize ? .headline:.subheadline.weight(.semibold))
-                .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
+            ZStack(alignment:.topLeading) {
+                Text(item["title"]).font(type.isAccessibilitySize ? .headline:.subheadline.weight(.semibold))
+                    .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
+                if !adjacent["title"].isEmpty && adjacent["title"] != item["title"] {
+                    Text(adjacent["title"]).font(type.isAccessibilitySize ? .headline:.subheadline.weight(.semibold))
+                        .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
+                        .hidden().accessibilityHidden(true)
+                }
+            }
             if !item["termHint"].isEmpty || !adjacent["termHint"].isEmpty {
                 let visible = !item["termHint"].isEmpty
                 // Measure the actual peer label: a narrow column can wrap it
@@ -4981,6 +5116,9 @@ private struct SettingSwitch: View {
 private struct Availability: View {
     @EnvironmentObject var app: Campus
     @Environment(\.campusReducedMotion) private var reduced
+    @ScaledMetric(relativeTo:.subheadline) private var dayWidth:CGFloat=44
+    @ScaledMetric(relativeTo:.subheadline) private var countWidth:CGFloat=24
+    @ScaledMetric(relativeTo:.caption2) private var periodWidth:CGFloat=15
     let data: Entry
     private func move(_ next: Bool) -> some View {
         let action = data[next ? "next":"prev"]
@@ -5012,10 +5150,10 @@ private struct Availability: View {
             VStack(spacing:1) {
                 Text(day["title"]).font(.subheadline.weight(.semibold)).foregroundStyle(titleColor)
                 Text(day["sub"]).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-            }.lineLimit(1).minimumScaleFactor(0.72).frame(width:43)
+            }.fixedSize(horizontal:false,vertical:true).frame(width:dayWidth)
             periods(cells,active:active)
             Text(day["count"]).font(.subheadline.monospacedDigit().bold())
-                .foregroundStyle(Color.primary).lineLimit(1).minimumScaleFactor(0.65).frame(width:23)
+                .foregroundStyle(Color.primary).fixedSize().frame(width:countWidth)
         }
         .frame(minHeight:44).padding(.horizontal,6).cardContour(13)
         .background(shade,in:RoundedRectangle(cornerRadius:13))
@@ -5047,21 +5185,27 @@ private struct Availability: View {
                 Spacer()
                 move(true)
             }.padding(.bottom,6)
-            HStack(spacing:8) {
-                Text("节次").frame(width:43)
-                HStack(spacing:3) {
-                    ForEach(1...11,id:\.self) { index in
-                        Text(String(index)).minimumScaleFactor(0.6).lineLimit(1)
-                            .frame(maxWidth:.infinity).padding(.leading,index==5 || index==9 ? 4:0)
+            let grid=VStack(spacing:8) {
+                HStack(spacing:8) {
+                    Text("节次").frame(width:dayWidth)
+                    HStack(spacing:3) {
+                        ForEach(1...11,id:\.self) { index in
+                            Text(String(index)).fixedSize()
+                                .frame(maxWidth:.infinity).padding(.leading,index==5 || index==9 ? 4:0)
+                        }
                     }
-                }
-                Text("空").frame(width:23)
-            }.font(.caption2.monospacedDigit()).foregroundStyle(.secondary).padding(.horizontal,6)
-            VStack(spacing:2) {
-                ForEach(days.indices,id:\.self) { i in
-                    dayButton(days[i])
-                }
-            }.glassPanel(13)
+                    Text("空").frame(width:countWidth)
+                }.font(.caption2.monospacedDigit()).foregroundStyle(.secondary).padding(.horizontal,6)
+                VStack(spacing:2) {
+                    ForEach(days.indices,id:\.self) { i in
+                        dayButton(days[i])
+                    }
+                }.glassPanel(13)
+            }.frame(minWidth:dayWidth+countWidth+11*periodWidth+66)
+            ViewThatFits(in:.horizontal) {
+                grid
+                ScrollView(.horizontal) { grid }
+            }
             HStack(spacing:6) {
                 RoundedRectangle(cornerRadius:3).fill(.teal).frame(width:12,height:14)
                 Text("空闲")
@@ -5263,18 +5407,17 @@ private struct CreditRow: View {
     }
     private var credits:some View {
         let values=item.items("choices")
-        let layout:AnyLayout=textSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)):AnyLayout(HStackLayout(spacing:6))
-        return layout {
+        let columns=textSize.isAccessibilitySize ? 1:min(values.count,4)
+        return MetricGrid(columns:columns,gap:6) {
             ForEach(values.indices,id:\.self) { i in
                 let value=values[i]
                 VStack(spacing:4) {
-                    Label(value["title"],systemImage:value.icon).font(.caption)
-                    Text(value["value"]).font(.system(.headline,design:.rounded))
-                        .monospacedDigit().minimumScaleFactor(0.8)
+                    Label(value["title"],systemImage:value.icon).font(.campusMetricLabel)
+                    Text(value["value"]).font(.campusMetric).monospacedDigit()
                 }
                 .foregroundStyle(value.signal ?? Color.primary)
-                .frame(maxWidth:.infinity)
+                .lineLimit(nil).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+                .frame(maxWidth:.infinity,alignment:.top)
                 .accessibilityElement(children:.ignore)
                 .accessibilityLabel(value["title"]+value["value"]+" 学分")
             }
@@ -5335,6 +5478,10 @@ private struct ListRows: View {
             }
             if row["type"]=="grade" { marks.append(row.raw);continue }
             if !marks.isEmpty { merged.append(Entry(["type":"grades","choices":marks] as [String:Any]));marks=[] }
+            if let last=merged.indices.last, FactList.matches(merged[last],row) {
+                merged[last].raw["comparisonEdits"]=row.items("choices").map { $0.raw }
+                continue
+            }
             if row["type"]=="field", !row["pair"].isEmpty, let left=merged.last,
                left["type"]=="field", left["pair"]==row["pair"] {
                 merged[merged.count-1]=Entry(["type":"fieldPair","choices":[left.raw,row.raw]] as [String:Any])
@@ -5570,9 +5717,16 @@ private struct LineItem: View {
                 }
                 Caption(title:item.actionTitle,sub:item["sub"],size:kind=="metric" ? 17:15.5)
                 if !item["value"].isEmpty {
-                    Text(item["value"]).font(.system(size:kind=="item" ? 13:19,weight:.semibold,design:.rounded))
-                        .lineLimit(2).minimumScaleFactor(0.80).foregroundStyle(item.signal ?? .blue)
-                        .multilineTextAlignment(.trailing).layoutPriority(0.3)
+                    if kind=="metric" {
+                        Text(item["value"]).font(.campusMetric).monospacedDigit()
+                            .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
+                            .foregroundStyle(item.signal ?? .blue)
+                            .multilineTextAlignment(.trailing).layoutPriority(0.3)
+                    } else {
+                        Text(item["value"]).font(.system(size:kind=="item" ? 13:19,weight:.semibold,design:.rounded))
+                            .lineLimit(2).minimumScaleFactor(0.80).foregroundStyle(item.signal ?? .blue)
+                            .multilineTextAlignment(.trailing).layoutPriority(0.3)
+                    }
                 }
                 if !action.isEmpty {
                     Image(systemName:action.hasPrefix("nativeExpand:") ? (item.flag("open") ? "chevron.up":"chevron.down"):"chevron.right")
@@ -5598,7 +5752,7 @@ private struct Options: View {
     var columns: Int {
         let count=max(1,data.items("choices").count)
         if compactTools { return typeSize.isAccessibilitySize ? 1:min(count,2) }
-        if typeSize.isAccessibilitySize { return kind=="stats" ? min(count,2):1 }
+        if typeSize.isAccessibilitySize { return 1 }
         switch kind {
         case "commands": return min(count,wide && count>=6 ? 3:2)
         case "tiles": return min(count,wide ? 4:2)
@@ -5619,27 +5773,15 @@ private struct Options: View {
         let contents = LazyVGrid(columns:grid,spacing:margin) {
             ForEach(entries.indices,id:\.self) { i in
                 let entry = entries[i]
-                if kind=="stats" {
-                    VStack(spacing:4) {
-                        Text(entry["value"]).font(.system(size:20,weight:.bold,design:.rounded))
-                            .foregroundStyle(entry.signal ?? Color.blue).minimumScaleFactor(0.74).lineLimit(1)
-                        Label(entry["title"],systemImage:entry.icon).font(.caption)
-                            .foregroundStyle(entry.signal ?? Color.secondary).multilineTextAlignment(.center)
-                            .lineLimit(2).minimumScaleFactor(0.76)
-                    }.padding(.vertical,8)
-                        .accessibilityElement(children:.ignore)
-                        .accessibilityLabel(entry["title"]+"，"+entry["value"])
+                if compactTools {
+                    compactTool(entry)
+                } else if kind=="tiles" || kind=="tools" || kind=="commands" {
+                    Button { app.tap(entry["action"]) } label: { tool(entry) }
+                        .buttonStyle(.plain).glassCard(kind=="tools" ? 17:22)
                 } else {
-                    if compactTools {
-                        compactTool(entry)
-                    } else if kind=="tiles" || kind=="tools" || kind=="commands" {
-                        Button { app.tap(entry["action"]) } label: { tool(entry) }
-                            .buttonStyle(.plain).glassCard(kind=="tools" ? 17:22)
-                    } else {
-                        option(entry,index:i,single:selected.count==1)
-                            .accessibilityAddTraits(entry.flag("on") ? .isSelected:[])
-                            .accessibilityIdentifier(entry["action"]=="grid:wall:3" ? "gk-wall-sunset":"")
-                    }
+                    option(entry,index:i,single:selected.count==1)
+                        .accessibilityAddTraits(entry.flag("on") ? .isSelected:[])
+                        .accessibilityIdentifier(entry["action"]=="grid:wall:3" ? "gk-wall-sunset":"")
                 }
             }
         }
@@ -5669,7 +5811,22 @@ private struct Options: View {
             }
             .modifier(PanelGlassGroup())
         }
-        else if kind=="stats" { contents.padding(4).surface(20) }
+        else if kind=="stats" {
+            MetricGrid(columns:columns,gap:8) {
+                ForEach(entries.indices,id:\.self) { index in
+                    let entry=entries[index]
+                    VStack(spacing:4) {
+                        Text(entry["value"]).font(.campusMetric).monospacedDigit()
+                            .foregroundStyle(entry.signal ?? Color.blue)
+                        Label(entry["title"],systemImage:entry.icon).font(.campusMetricLabel)
+                            .foregroundStyle(entry.signal ?? Color.secondary)
+                    }.lineLimit(nil).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+                        .frame(maxWidth:.infinity,alignment:.top).padding(.vertical,8)
+                        .accessibilityElement(children:.ignore)
+                        .accessibilityLabel(entry["title"]+"，"+entry["value"])
+                }
+            }.padding(8).surface(20)
+        }
         else if entries.count==1 {
             contents.modifier(PanelGlassGroup()).frame(maxWidth:520)
                 .frame(maxWidth:.infinity)

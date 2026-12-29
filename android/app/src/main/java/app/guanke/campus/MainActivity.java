@@ -72,8 +72,7 @@ public final class MainActivity extends BaseScreen {
         if(!io.isShutdown())io.execute(()->CookieManager.getInstance().flush());
     }
     void front(){
-        // The school layer is a sibling of ComposeView. NativeUI itself is
-        // nested inside AndroidView and cannot reorder that outer container.
+        // The authenticated school renderer and the Compose scene are siblings.
         if(ui==null||sceneRoot==null||sceneRoot.getParent()!=frame)return;
         sceneRoot.bringToFront();ui.requestFocus();
     }
@@ -121,7 +120,14 @@ public final class MainActivity extends BaseScreen {
             try{
                 JSONObject model=new JSONObject(raw);
                 if(model.optInt("version")!=3)return;
-                runOnUiThread(()->{if(trusted()&&ui!=null&&!isDestroyed()&&!isFinishing())ui.apply(model);});
+                // Compare the immutable page independently of an editor or pagination update.
+                // Serialization stays on the JS interface thread, never inside drawing or layout.
+                JSONObject panel=model.optJSONObject("modal");
+                String toast=model.optString("toast");
+                model.remove("modal");model.remove("toast");
+                String pageId=panel==null?null:model.toString();
+                runOnUiThread(()->{if(trusted()&&ui!=null&&!isDestroyed()&&!isFinishing())
+                    ui.apply(model,panel,pageId,toast);});
             }catch(Exception ignored){}
         }
         @JavascriptInterface public void planner(String payload){
@@ -212,7 +218,7 @@ public final class MainActivity extends BaseScreen {
         @JavascriptInterface public void theme(boolean dark){
             runOnUiThread(()->{
                 if(!trusted())return;
-                systemInk(dark && (sync==null||!sync.onScreen()));
+                systemInk(dark);
             });
         }
     }
@@ -222,7 +228,7 @@ public final class MainActivity extends BaseScreen {
         if(sync!=null)sync.systemSpace();
     }
     void schoolInk(boolean shown){
-        systemInk(!shown && ui!=null && ui.night());
+        systemInk(ui!=null && ui.night());
         if(ui==null||shown==schoolCover)return;
         schoolCover=shown;ui.scene.cover(shown);
         ui.displayMode.covered(shown);
@@ -329,9 +335,11 @@ public final class MainActivity extends BaseScreen {
             }
         });
         web.loadUrl(ORIGIN+"/index.html");
-        registerBack(this::back);
+        // Compose overlays register their own handlers above the page-level fallback.
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed(){ back(); }
+        });
     }
-    @Override public void onBackPressed(){back();}
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
         showNext=intent.getBooleanExtra("showNext",false);
@@ -342,7 +350,7 @@ public final class MainActivity extends BaseScreen {
         showNext=false;
         web.evaluateJavascript("window.gkOpenNext && window.gkOpenNext()",null);
     }
-    private void back(){
+    void back(){
         if(ui!=null&&ui.scene.dismiss())return;
         if(ui!=null&&ui.applyingPaper())return;
         if(sync!=null&&sync.cancel())return;

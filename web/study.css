@@ -11,8 +11,8 @@
 .miniTools.quick button{font-size:.85rem;gap:7px}
 .studyList{padding:0 14px;overflow:hidden}
 .campusGroup+.campusGroup,.studyList article+article,.moduleLine,.roomRow+.roomRow{border-top:1px solid var(--line)}
-.campusGroup summary,.studyTitle,.studyFooter,.studyTop,.studyBar,.studyBadges,.studyTime,.studyLoading,.campusGroup small,.gradeRow,.studyCount{display:flex;align-items:center;gap:9px}
-.campusGroup summary,.studyBar,.studyTitle,.studyFooter,.studyTop{justify-content:space-between}
+.campusGroup summary,.studyTitle,.studyTop,.studyBar,.studyBadges,.studyTime,.studyLoading,.campusGroup small,.gradeRow,.studyCount{display:flex;align-items:center;gap:9px}
+.campusGroup summary,.studyBar,.studyTitle,.studyTop{justify-content:space-between}
 .study summary,.campusGroup summary{list-style:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .study summary::-webkit-details-marker,.campusGroup summary::-webkit-details-marker{display:none}
 .campusGroup summary{padding:15px 0}

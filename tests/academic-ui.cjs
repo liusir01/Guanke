@@ -66,7 +66,7 @@ async function test(engine){
   const visible=async title=>(await nodes()).some(r=>[r.title,r.sub,r.value].some(t=>String(t||'').includes(title)))
   const emit=async(cmd,key='',value='')=>p.evaluate(([ios,a])=>gkNativeEvent(ios?JSON.stringify(a):a),[ios,[cmd,String(key),value]])
   async function tap(action){
-   if(!['tab:school','close'].includes(action)){
+   if(!['tab:school','tab:me','close'].includes(action)){
     const entry=(await nodes()).find(r=>r.action===action)
     assert.ok(entry,action+' should be visible')
     assert.ok(entry.symbol&&entry.glyph,'icon '+action)
@@ -100,7 +100,10 @@ async function test(engine){
     window.gkSyncReport(ticket,ios?reply:JSON.stringify(reply))
    },[req.ticket,phase,data,ios])
    assert.equal((await nodes()).filter(r=>r.type==='loading').length,0)
-   assert.ok((await nodes()).some(r=>r.action==='studyRefresh'))
+   const result=await nodes()
+   assert.equal(result.filter(r=>r.action==='studyRefresh').length,1)
+   assert.ok(!result.some(r=>r.action==='studyClear'||r.title?.includes('退出教务账号后清除查询记录')))
+   assert.equal(result.filter(r=>r.action==='studySource').length,data.rows.length?0:1)
   }
   async function leaveQuery(){
    assert.equal((await model()).modal.back,true)
@@ -116,6 +119,14 @@ async function test(engine){
    await tap('close')
    assert.equal((await model()).modal,null)
    assert.equal((await model()).tab,'school')
+  }
+  async function clearQueries(){
+   await leaveQuery()
+   await tap('tab:me')
+   await tap('centerPrivacy')
+   await tap('centerClearQueries')
+   assert.equal((await model()).modal,null)
+   await tap('tab:school')
   }
   await tap('tab:school')
   for(const [phase,text] of Object.entries({record:'数字媒体技术',verify:'审核通过',status:'示例乙班',graduation:'毕业生信息核对时间未到',progress:'不在查询时间'})){
@@ -135,6 +146,8 @@ async function test(engine){
   await leaveQuery()
   await read('study:comparison','comparison',{choices:[]})
   const search=(await nodes()).find(n=>n.input==='search')
+  assert.equal(search.title,'搜索上课院系')
+  assert.equal(search.title,search.sub)
   await emit('field',search.id,'创意')
   await p.waitForFunction(()=>ui.modal.rows.some(r=>r.type==='commands'&&r.choices.length===1))
   assert.ok(await visible('数字创意学院'));assert.equal(await visible('工程技术学院'),false)
@@ -152,7 +165,7 @@ async function test(engine){
   const count=(await starts()).length
   await emit('back');assert.ok(await visible('实验班'));assert.equal((await starts()).length,count)
   await tap('compareEdit:0');assert.ok(await visible('选择上课院系'))
-  await tap('studyClear');assert.equal((await model()).modal,null)
+  await clearQueries()
   await read('study:comparison','comparison',{choices:[]})
   // A child can vanish while the school is rebuilding the next menu.
   // Re-read just that choice, reject the late result and preserve the parent.
@@ -188,10 +201,11 @@ async function test(engine){
   assert.deepEqual(empty.choices,[])
   await deliver(empty,{type:'study',data:{...sample(empty),rows:[],empty:true,notice:'暂无可选学院'}})
   assert.ok(await visible('暂无可选学院'))
+  assert.equal((await nodes()).filter(r=>r.action==='studySource').length,1)
   await leaveQuery()
   await read('study:comparison','comparison',{choices:[]})
   assert.ok(await visible('测试学院'))
-  await tap('studyClear')
+  await clearQueries()
   assert.deepEqual(await p.evaluate(()=>links),[])
   const stored=await p.evaluate(()=>JSON.stringify(localStorage))
   assert.ok(!/示例乙班|SAMPLE102|测试学院|数字创意学院/.test(stored))
@@ -199,4 +213,4 @@ async function test(engine){
   console.log(engine+' academic queries: seven native routes, four graduation groups, selection, search, details, back, privacy OK')
  }finally{await browser.close()}
 }
-;(async()=>{for(const engine of ['chromium','webkit'])await test(engine)})().catch(e=>{console.error(e);process.exitCode=1})
+;(async()=>{for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','webkit'])await test(engine)})().catch(e=>{console.error(e);process.exitCode=1})

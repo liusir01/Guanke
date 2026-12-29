@@ -1,170 +1,145 @@
 'use strict'
-const {test}=require('node:test'),assert=require('node:assert/strict')
-const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {spawnSync}=require('node:child_process')
-const read=name=>fs.readFileSync(path.join(__dirname,'../android/app/src/main/java/app/guanke/campus',name+'.java'),'utf8')
-const [ui,bar,page,material,tray,preview]=['NativeUI','GlassBar','GlassPage','GlassMaterial','PaperTray','PaperPreview'].map(read)
-const root=fs.readFileSync(path.join(__dirname,'../android/app/src/main/kotlin/app/guanke/campus/CampusRoot.kt'),'utf8')
-function part(text,from,to){
- const start=text.indexOf(from),end=text.indexOf(to,start+from.length)
- assert.ok(start>=0&&end>start,from)
- return text.slice(start,end)
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs'), path = require('node:path')
+const source = (lang, name, ext) => fs.readFileSync(path.join(__dirname, '../android/app/src/main', lang, 'app/guanke/campus', name + ext), 'utf8')
+const java = name => source('java', name, '.java')
+const kt = name => source('kotlin', name, '.kt')
+const { spawnSync } = require('node:child_process')
+const os = require('node:os')
+const src = path.join(__dirname,'../android/app/src/main/java/app/guanke/campus')
+function checkJava(t, name, code, classes) {
+  const run = (command,args) => spawnSync(process.env.JAVA_HOME
+    ? path.join(process.env.JAVA_HOME,'bin',command+(process.platform==='win32'?'.exe':''))
+    : command,args,{encoding:'utf8',timeout:30000})
+  if (run('javac',['-version']).error?.code === 'ENOENT') return t.skip('需要 JDK 或 JAVA_HOME')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'gk-'+name+'-'))
+  try {
+    const file = path.join(dir,name+'.java')
+    fs.writeFileSync(file,code)
+    const compile = run('javac',['--release','8','-encoding','UTF-8','-d',dir,file,
+      ...classes.map(c=>path.join(src,c+'.java'))])
+    assert.equal(compile.status,0,compile.error?.message || compile.stderr)
+    const result = run('java',['-cp',dir,'app.guanke.campus.'+name])
+    assert.equal(result.status,0,result.error?.message || result.stderr)
+  } finally { fs.rmSync(dir,{recursive:true,force:true}) }
+}
+function part(code,start,end) {
+  const i=code.indexOf(start), j=code.indexOf(end,i+start.length)
+  assert.ok(i>=0 && j>i,start)
+  return code.slice(i,j)
 }
 
-test('课表附加日程只在页面源层控制可见性，系统边缘保护限于实际底部安全区',()=>{
- const notes=part(ui,'LinearLayout notes=column()','}else if(tab.equals("me")')
- assert.match(notes,/page\.addView\(notes,[\s\S]*notes\.setAlpha\(opacity\)[\s\S]*opacity==0\?INVISIBLE:VISIBLE/)
- for(const view of ['notes','timeline'])assert.ok(notes.includes(view+'.addOnLayoutChangeListener('))
- assert.match(notes,/timeline\.setOnScrollChangeListener\([^\n]*reveal\.run\(\)/)
- assert.doesNotMatch(notes,/postDelayed|\.animate\(|(?:page|timeline|bar)\.setAlpha/)
- const fade=part(material,'static final class EdgeFade','static final class Shell')
- assert.match(fade,/int height=Math\.max\(0,inset\);[\s\S]*lp\.height=height/)
- assert.match(fade,/if\(end<=0\|\|/)
- assert.doesNotMatch(fade,/pageHost|sheetImage|\.dp\(|postInvalidate/)
- assert.match(ui,/fade\.insets\(bottomSafe,landscapeTablet\(\)\);\s+scene\.place\(bottomSafe\)/)
- assert.match(root,/AndroidView\(factory = \{ ui \}[\s\S]*?\.mochiBackdropSource\(glass\)[\s\S]*?LocalMochiBackdrop provides glass[\s\S]*?Dock\(\)/)
- assert.match(root,/Alignment\.TopCenter else Alignment\.BottomCenter[\s\S]*?bottom = if \(spot\.wide\) 0\.dp else gap/)
- assert.doesNotMatch(root,/postDelayed|Bitmap\.createBitmap|Thread\.sleep/)
+const root=kt('CampusRoot'), editor=kt('ScheduleEditorPaper'), board=kt('SchedulePage')
+const ui=java('NativeUI'), theme=java('GridTheme')
+test('课表 · 主画面剪裁系统安全区，日程和周课表随同一个列表滚动，键盘只缩小前景面板',()=>{
+  assert.match(ui,/scene.place\(landscapeTablet\(\),safeLeft,safeTop,safeRight,bottomSafe,Math.max\(keyboard,bottomSafe\)\)/)
+  assert.match(root,/Placement\(wide, left, right, if \(wide\) top else bottom, top, ime, bottom\)/)
+  assert.match(root,/PaddingValues\(spot.left.toDp\(\), spot.top.toDp\(\), spot.right.toDp\(\), spot.bottom.toDp\(\)\)[\s\S]*CampusPanels\(ui, [^,]+, insets,/)
+  const main=part(root,'fun Dashboard(model:', 'fun BoxScope.Launch(')
+  assert.match(main,/CampusBounds.nav\(spot.navigation.toDp\(\).value\)[\s\S]*bottom = nav\).clipToBounds\(\)/)
+  assert.match(main,/SchedulePage\(ui, frame, mod, bottom, spot.wide\)/)
+  assert.doesNotMatch(main,/spot\.bottom|postDelayed|createBitmap|AndroidView/)
+  assert.match(board,/verticalScroll\(scroll\)[\s\S]*?SchedulePager\([\s\S]*?for \(row in model.scheduleItems\("rows"\)\)[\s\S]*?ServiceCell\(ui, row\)/)
+  assert.doesNotMatch(board,/notesOpacity|postDelayed|setAlpha\(/)
+  assert.match(root,/Alignment.TopCenter else Alignment.BottomCenter[\s\S]*bottom = if \(spot.wide\) 0.dp else gap/)
 })
 
-test('编辑器屏幕、底栏和浮层同源，背景变色与课程滚动同步刷新',()=>{
- assert.match(preview,/page=new GlassPage\(ui\)[\s\S]*page\.addView\(boardLayer,[\s\S]*boardLayer\.addView\(scroll,[\s\S]*screen\.addView\(page,[\s\S]*new GlassBar\(ui,page\)[\s\S]*page\.bindDock\(dock\)[\s\S]*new PaperTray\(ui,page\)/)
- assert.match(preview,/scroll\.setOnScrollChangeListener\([^\n]*dock\.requestSample\(\);tray\.refresh\(\)/)
- assert.match(preview,/setUpdateListener\(a->tray\.refresh\(\)\)/)
- const adjust=part(preview,'static void adjust(','private static JSONObject copy(')
- assert.match(adjust,/setVeil\(amount\)[\s\S]*boardLayer\.invalidate\(\);sample\.dock\.requestSample\(\);sample\.tray\.refresh\(\)/)
- assert.match(adjust,/paint\.setColor\([\s\S]*sample\.dock\.requestSample\(\);sample\.tray\.refresh\(\)/)
- assert.match(page,/host==ui\.pageHost\?ui\.getBackground\(\):null/)
- assert.match(page,/sample\.translate\(pageLeft,pageTop\);\s*sample\.drawRenderNode\(page\)/)
- assert.match(bar,/previewPage!=null&&previewPage\.drawTrack\(/)
- assert.match(bar,/liveTrack\?scene\(\):null/)
- assert.match(tray,/!\(\(GlassPage\)source\)\.replayFrame\(sample\)\)source\.draw\(sample\)/)
- assert.doesNotMatch(tray+preview,/sheetImage|Bitmap\.createBitmap|ui\.pageHost\.draw/)
+test('课表 · 预览和正式页面各用自己的底图，导航与浮层在来源区域外，预览不响应切页',()=>{
+  const scene=part(root,'fun WindowContent()', 'fun Dashboard(model:')
+  assert.match(scene,/mochiBackdropSource\(glass\)[\s\S]*?CampusBackground\(ui, style, paperRevision, false,[\s\S]*?mochiBackdropSource\(paper\)[\s\S]*?LocalMochiBackdrop provides paper[\s\S]*?Dashboard\(active\)/)
+  assert.match(scene,/LocalMochiBackdrop provides glass\) \{\s*Dock\(\)[\s\S]*?CampusPanels\(/)
+  assert.match(editor,/val paper = rememberMochiBarBackdrop\(Color\(ui.canvasBg\)\)/)
+  const source=part(editor,'mochiBackdropSource(paper)','LocalMochiBackdrop provides paper')
+  assert.match(source,/CampusBackground\(ui, live, revision, true,[\s\S]*?LocalScheduleFill provides fill[\s\S]*?SchedulePreview\(ui, snapshot,/)
+  assert.doesNotMatch(source,/MochiTabBar|MochiGlassSurface|IwAction|ui\.send\(/)
+  assert.match(editor,/LocalMochiBackdrop provides paper[\s\S]*?PaperDock\(ui,[\s\S]*?MochiGlassSurface\(modifier = Modifier.fillMaxWidth\(\), material = tray/)
+  assert.match(editor,/MochiTabBar\(selectedIndex = 1, items = items, enabled = false, onSelect = \{\}/)
+  const preview=part(kt('SchedulePreview'),'fun SchedulePreview(', 'val choices = item.scheduleItems(')
+  assert.match(preview,/Modifier.verticalScroll\(rememberScrollState\(\)\)[\s\S]*?ScheduleBoard\(ui, grid, split = false, active = false/)
+  assert.doesNotMatch(scene+editor+preview,/PixelCopy|createBitmap|drawToBitmap|postInvalidate|postDelayed/)
 })
 
-test('底栏与浮层分级降级，原生折射失败仍保留模糊，软件采样仅使用所属页面',()=>{
- assert.match(page,/Build\.VERSION\.SDK_INT>=33[\s\S]*noTrack=true;refract=false;[\s\S]*replay\(c,refract\?carrier:field\)/)
- const failure=part(page,'private void disable()','void release()')
- assert.match(failure,/GlassBar dock=localDock;[\s\S]*if\(dock!=null\)dock\.requestSample\(\)/)
- assert.match(page,/if\(localDock==null \|\| disabled [\s\S]*?super\.dispatchDraw\(canvas\);\s*return;/)
- assert.doesNotMatch(page,/ui\.bar\b/)
- assert.match(tray,/SDK_INT<31\|\|!canvas\.isHardwareAccelerated\(\)/)
- assert.match(tray,/createBlurEffect\([\s\S]*SDK_INT>=33[\s\S]*lens=null;[\s\S]*field\.setRenderEffect\(effect\)/)
- const sample=part(bar,'private void resample()','private void sky(')
- assert.match(sample,/if\(previewPage!=null\)\{[\s\S]*previewPage\.draw\(c\);\s*\}else\{[\s\S]*ui\.pageHost\.draw\(c\)/)
- assert.doesNotMatch(sample,/edgeFade\.draw|ui\.draw\(|sheetImage/)
- assert.match(bar,/if\(pending\|\|sample==null\)[\s\S]*resample\(\)[\s\S]*drawBitmapMesh\(sample/)
+test('壁纸 · 预览实时更新遮罩和透明度，滑动停止才通知桥接，照片读取不跨页面',()=>{
+  assert.match(root,/remember\(wall, style\?\.optInt\("veil"\), night, revision, editor\)[\s\S]*?if \(editor\) ui.wallpaper.preview\(\) else ui.wallpaper.current\(\)/)
+  assert.match(root,/drawWithCache[\s\S]*?drawRect\(if \(night\) Color\([\s\S]*?if \(theme == null\) lights.forEach[\s\S]*?theme.background\(/)
+  assert.match(ui,/void wallpaperChanged\(\)[\s\S]*?if\(!destroyed&&last!=null\)scene.refreshPaper\(\)/)
+  assert.match(root,/fun refreshPaper\(\) \{ paperRevision\+\+ \}/)
+  assert.match(editor,/val opaque by remember \{ derivedStateOf \{ fill.intValue == 100 \} \}[\s\S]*?remember\(sample, opaque\)/)
+  assert.match(editor,/remember\(style, veil.intValue\) \{ style.paperStyle\(veil.intValue,/)
+  assert.match(kt('ScheduleTile'),/LocalScheduleFill.current[\s\S]*drawWithCache[\s\S]*onDrawBehind[\s\S]*draftFill.value[\s\S]*fill.setColor\(NativeUI.alpha\(base, alpha\)\)/)
+  const slider=part(editor,'fun PaperAdjustment(', 'fun PaperDock(')
+  assert.match(slider,/onValueChange = \{ state.intValue = it.roundToInt\(\).coerceIn\(low, high\) \}/)
+  assert.doesNotMatch(slider.slice(0,slider.indexOf('onValueChangeFinished')),/ui.send\(/)
+  assert.match(slider,/onValueChangeFinished = \{[\s\S]*?if \(!ui.applyingPaper\(\)\) ui.send\(action \+ state.intValue\)/)
+  assert.doesNotMatch(slider,/state.intValue != item.optInt\("value"\)/)
+  assert.match(editor,/enabled = !saving && !missing && !confirm[\s\S]*?ui.send\("grid:paperApply"\)/)
+  assert.match(editor,/if \(!saving && !ui.applyingPaper\(\)\) ui.send\("grid:paperCancel"\)/)
+  assert.match(ui,/finishPaper\(key.startsWith\("gridStyle\|"\)&&panel!=null&&panel.optBoolean\("paperApplied"\)\)/)
 })
 
-test('JVM · 日程逐像素往返与停稳，页面每帧仅遍历一次，预览和主页面互不串帧',t=>{
- const run=(cmd,args)=>spawnSync(process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin',cmd+(process.platform==='win32'?'.exe':'')):cmd,args,{encoding:'utf8',timeout:30000})
- if(run('javac',['-version']).error?.code==='ENOENT')return t.skip('需要 JDK 或 JAVA_HOME')
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'gk-scene-'))
- try{
-  const file=path.join(dir,'Scene.java')
-  // Simulate a monotonic frame ID at child traversal. Replaying a recorded
-  // frame must copy that ID without incrementing the traversal count.
-  const code=`public class Scene {
-    ${part(ui,'static float notesOpacity(','private View mainPage(')}
-    static class Build {static class VERSION {static int SDK_INT;}}
-    static class Canvas {int frame; boolean gpu=true; boolean isHardwareAccelerated(){return gpu;}}
-    static class Parent {
-        int draws;
-        int getWidth(){return 360;}
-        int getHeight(){return 800;}
-        boolean isHardwareAccelerated(){return true;}
-        protected void dispatchDraw(Canvas c){c.frame=++draws;}
+test('JVM · 滑动遮罩往返，课表草稿提交、撤销、超时和切换页面均以真实窗口状态为准',t=>{
+  // Only the Android host, storage and timer are doubles. Compile the app's
+  // actual veil calculation, deadline and acknowledgement handlers together.
+  checkJava(t,'Scene',`package app.guanke.campus;
+public class Scene {
+    static void check(boolean b){if(!b)throw new AssertionError();}
+    static class NativeUI {
+        ${part(ui,'static int alpha(', 'int dp(')}
     }
-    static class GlassPage extends Parent {
-        boolean disabled,recording,fail;
-        Object localDock;
-        Live live;
-        void disable(){disabled=true;live=null;}
-        class Live {
-            Canvas frame=new Canvas();
-            Canvas begin(int w,int h){if(fail)throw new LinkageError();return frame;}
-            void end(){}
-            void publish(Canvas c){check(!recording);c.frame=frame.frame;}
-        }
-        ${part(page,'boolean replayFrame(','@Override public void onDescendantInvalidated')}
+    int intensity,wall,paper=0xFF152238,cover;
+    boolean dark;
+    ${part(theme,'void setVeil(', 'boolean matches(')}
+    Scene wallpaper=this, host=this;
+    int confirm,cancel,reject,sent;
+    boolean destroyed,ready,applying,paperCommit;
+    int paperSelection=4,paperTarget=4,paperErrors;
+    String panelKey="gridPaper|test|1";
+    Runnable timer;
+    boolean applying(){return applying;}
+    void rejectDraft(){applying=false;reject++;}
+    void confirmDraft(){applying=false;confirm++;}
+    void cancelDraft(){applying=false;cancel++;}
+    void notice(String text){}
+    boolean wallpaperReady(){return ready;}
+    void postDelayed(Runnable action,int delay){check(delay>0);timer=action;}
+    void removeCallbacks(Runnable action){if(action==timer)timer=null;}
+    void event(String kind,String action,String payload){
+        check("do".equals(kind)&&"grid:paperApply".equals(action)&&payload.isEmpty());
+        sent++;
     }
-    Scene ui=this;
-    GlassPage pageHost=new GlassPage(),previewPage;
-    int updates;
-    boolean liveTrack,pending,capturing,released;
-    void invalidate(){updates++;}
-    ${part(bar,'private GlassPage scene()','private void resample(')}
-    static void check(boolean ok){if(!ok)throw new AssertionError();}
-    static void notes(){
-        for(float d:new float[]{1,1.5f,2,2.625f,3,4}){
-            for(int gap=-100;gap<=Math.floor(94*d);gap++)check(notesOpacity(gap,0,d)==0);
-            check(notesOpacity((int)Math.ceil(150*d),0,d)==1);
-            for(int start=-32;start<=94;start++){
-                float last=0;
-                int gap=(int)(start*d);
-                for(int y=0;y<=Math.ceil(48*d);y++){
-                    float alpha=notesOpacity(gap+y,y,d);
-                    check(alpha>=last&&alpha<=1&&alpha-last<=.043f/d);
-                    if(y>0)check(alpha>0);
-                    if(y>=36*d)check(alpha==1);
-                    last=alpha;
-                }
-                for(int y=(int)(48*d);y>=0;y--){
-                    float alpha=notesOpacity(gap+y,y,d);
-                    check(alpha<=last);
-                    last=alpha;
-                }
-                check(last==0);
+    ${part(ui,'boolean applyingPaper()', 'void send(')}
+    ${part(ui,'private void finishPaper(', 'void dispose(')}
+    void verify() {
+        for(boolean night:new boolean[]{false,true})for(int w=0;w<6;w++){
+            wall=w;dark=night;
+            int[] alpha=new int[101];
+            setVeil(-10);check(intensity==0);
+            for(int n=0;n<=100;n++){
+                setVeil(n);
+                alpha[n]=cover>>>24;
+                check(intensity==n && (cover&0xffffff)==(paper&0xffffff));
+                if(n>0)check(alpha[n]>=alpha[n-1]);
             }
+            check(alpha[0]==(w>=4?(night?61:36):0));
+            setVeil(101);check(intensity==100&&(cover>>>24)==255);
+            for(int n=100;n>=0;n--){setVeil(n);check((cover>>>24)==alpha[n]);}
+        }
+        commitPaper();check(reject==1&&sent==0&&timer==null);
+        ready=true;commitPaper();check(sent==1&&timer!=null&&paperCommit);
+        timer.run();check(!applyingPaper()&&reject==2&&timer==null);
+        finishPaper(true);check(cancel==1&&confirm==0);
+        commitPaper();finishPaper(false);check(cancel==2&&confirm==0&&timer==null);
+        commitPaper();Runnable old=timer;finishPaper(true);old.run();
+        check(confirm==1&&reject==2&&!paperCommit&&paperSelection==-1&&paperTarget==-1);
+        panelKey="gridStyle|test|2";commitPaper();
+        check(sent==3&&reject==3&&timer==null);
+        panelKey="gridPaper|test|3";destroyed=true;commitPaper();
+        check(sent==3&&reject==4&&timer==null);
+        for(float d:new float[]{1,1.5f,2,2.625f,3,4})for(int px=-10;px<=180;px++){
+            check(Math.round(CampusBounds.nav(px/d)*d)==Math.max(0,px));
         }
     }
-    void frames(int sdk,boolean gpu,boolean fail){
-        Build.VERSION.SDK_INT=sdk;
-        previewPage=new GlassPage();
-        previewPage.fail=fail;
-        Canvas screen=new Canvas(),tray=new Canvas();
-        screen.gpu=gpu;
-        pageHost.dispatchDraw(screen);
-        check(pageHost.draws==1 && pageHost.live==null && !pageHost.replayFrame(tray));
-        previewPage.localDock=new Object();
-        boolean streaming=sdk>=31&&gpu&&!fail;
-        for(int i=1;i<=120;i++){
-            previewPage.dispatchDraw(screen);
-            check(screen.frame==i&&previewPage.draws==i);
-            check(previewPage.replayFrame(tray)==streaming);
-            if(streaming)check(tray.frame==screen.frame);
-            check(pageHost.draws==1);
-            liveTrack=streaming;
-            pending=false;
-            for(int k=0;k<30;k++)requestSample();
-            check(updates==(streaming?0:i));
-        }
-        previewPage.recording=true;
-        check(!previewPage.replayFrame(tray));
-        previewPage.recording=false;
-        if(streaming){
-            tray.gpu=false;
-            check(!previewPage.replayFrame(tray));
-            liveTrack=false;
-            requestSample();
-            check(updates==1);
-        }
-        previewPage=null;
-        check(scene()==pageHost);
-    }
-    public static void main(String[] args){
-        notes();
-        for(int sdk:new int[]{26,30,31,32,33,36}){
-            new Scene().frames(sdk,true,false);
-            new Scene().frames(sdk,false,false);
-            new Scene().frames(sdk,true,true);
-        }
-    }
-  }`
-  fs.writeFileSync(file,code)
-  const compile=run('javac',['--release','8','-encoding','UTF-8','-d',dir,file])
-  assert.equal(compile.status,0,compile.stderr)
-  const result=run('java',['-cp',dir,'Scene'])
-  assert.equal(result.status,0,result.stderr)
- }finally{fs.rmSync(dir,{recursive:true,force:true})}
+    public static void main(String[] args){new Scene().verify();}
+}`,['CampusBounds'])
 })

@@ -26,7 +26,7 @@ window.GKSymbols=(()=>{
   weekImage:'share-2 photo',saveImage:'download square.and.arrow.down',theme:'sun-medium circle.lefthalf.filled',settings:'settings gearshape',
   about:'info info.circle',aboutHelp:'book-open questionmark.circle',aboutCredits:'file-text doc.text',license:'shield-check checkmark.shield',nativeSubmit:'check checkmark',nativeExpand:'info info.circle',
   centerAccount:'user-round person.crop.circle',centerEdit:'pencil pencil',centerPolicy:'shield doc.text',
-  centerPrivacy:'shield-check checkmark.shield',centerData:'server externaldrive',centerReauth:'refresh-cw arrow.clockwise',
+  centerPrivacy:'shield-check checkmark.shield',centerReauth:'refresh-cw arrow.clockwise',
   centerSwitch:'shuffle arrow.triangle.2.circlepath',centerClearQueries:'rotate-ccw arrow.counterclockwise',centerRemove:'trash-2 trash',
   semesterReport:'chart-no-axes-column chart.bar.xaxis',shareSemester:'share-2 square.and.arrow.up',aboutLog:'notebook-text clock.arrow.circlepath',
   'academic:plans':'goal target','academic:analysis':'chart-column chart.bar',

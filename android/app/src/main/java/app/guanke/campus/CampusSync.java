@@ -2,13 +2,13 @@ package app.guanke.campus;
 
 import android.annotation.SuppressLint;
 import android.graphics.Bitmap;
-import android.graphics.Color;
 import android.net.Uri;
 import android.os.SystemClock;
 import android.view.*;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.*;
-import android.widget.*;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import org.json.*;
 import java.util.Locale;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -29,9 +29,8 @@ final class CampusSync {
     private final Listener listener;
     private final FrameLayout root;
     private WebView page;
-    private LinearLayout layer,toolbar;
-    private TextView domain;
-    private ProgressBar progress;
+    private LinearLayout layer;
+    private CampusBrowser browser;
     private String ticket="", phase="", javascript;
     private boolean ready, visible, interactive, leaving;
     private int generation,returnsToHTTPS,reading=-1;
@@ -42,7 +41,6 @@ final class CampusSync {
         this.host=h;this.listener=listener;this.root=root;
         javascript=h.asset("school-sync.js");
     }
-    private int dp(int n){return Math.round(host.getResources().getDisplayMetrics().density*n);}
     boolean onScreen(){return visible;}
     void systemSpace(){
         if(layer!=null)layer.setPadding(host.safe.left,host.safe.top,host.safe.right,Math.max(host.safe.bottom,host.keyboardHeight));
@@ -104,32 +102,9 @@ final class CampusSync {
         returnsToHTTPS=0;authRetried=false;recoverPending=false;
         layer=new LinearLayout(host);systemSpace();
         layer.setOrientation(LinearLayout.VERTICAL);
-        layer.setBackgroundColor(0xfff3f6fd);
-        LinearLayout bar=toolbar=new LinearLayout(host);
         boolean dark=host.windowUI()!=null&&host.windowUI().night();
-        int link=dark?0xffabd1ff:0xff084ba8;
-        bar.setBackground(WindowGlass.bar(bar,dark));
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(9),0,dp(9),0);
-        Button close=new Button(host,null,android.R.attr.borderlessButtonStyle);
-        close.setText("取消");close.setTextColor(link);close.setTextSize(15);
-        close.setBackgroundTintList(null);close.setBackground(new WindowActionGlass(close,dark,false,host.allowMotion()));
-        close.setPadding(dp(4),0,dp(4),0);
-        close.setOnClickListener(v->cancel());
-        domain=new TextView(host);domain.setTextColor(dark?0xffeff4ff:0xff172c47);domain.setTextSize(14);
-        domain.setGravity(Gravity.CENTER);
-        domain.setText("东莞理工学院\n正在连接教务系统");domain.setMaxLines(2);
-        bar.addView(close,new LinearLayout.LayoutParams(dp(70),-1));
-        bar.addView(domain,new LinearLayout.LayoutParams(0,-2,1));
-        Button reload=new Button(host,null,android.R.attr.borderlessButtonStyle);
-        reload.setText("重试");reload.setTextSize(15);reload.setTextColor(link);
-        reload.setBackgroundTintList(null);reload.setBackground(new WindowActionGlass(reload,dark,false,host.allowMotion()));
-        reload.setPadding(dp(4),0,dp(4),0);
-        reload.setOnClickListener(v->{if(valid()){returnsToHTTPS=0;open(BaseScreen.PORTAL);}});
-        bar.addView(reload,new LinearLayout.LayoutParams(dp(70),-1));
-        layer.addView(bar,new LinearLayout.LayoutParams(-1,dp(61)));
-        progress=new ProgressBar(host,null,android.R.attr.progressBarStyleHorizontal);
-        layer.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
+        browser=new CampusBrowser(dark,host.allowMotion(),true);
+        layer.setBackgroundColor(browser.getBackground());
         page=new WebView(host);host.configure(page,false);
         // The school WebView is only revealed for authentication. Report one
         // interaction bit, never a field value, a key, or a touch position.
@@ -154,7 +129,7 @@ final class CampusSync {
         page.setWebChromeClient(new WebChromeClient(){
             @Override public void onProgressChanged(WebView v,int n){
                 if(v!=page)return;
-                progress.setProgress(n);progress.setVisibility(n==100?View.INVISIBLE:View.VISIBLE);
+                browser.loading(n);
             }
         });
         page.setWebViewClient(new WebViewClient(){
@@ -175,7 +150,7 @@ final class CampusSync {
                     w.stopLoading();if(!promote(w,u,"GET"))rejected(w);return;
                 }
                 navigating();recoverPending=false;
-                domain.setText("学校统一身份认证\n"+u.getHost());
+                browser.address(auth(u)?"学校统一身份认证":"学校教务系统",u.getHost());
                 if(auth(u)&&interactive)emit("login");
             }
             @Override public void onPageFinished(WebView w,String url){
@@ -185,7 +160,7 @@ final class CampusSync {
                     if("about".equalsIgnoreCase(u.getScheme())||BaseScreen.protectedReturn(u,"GET")!=null)return;
                     rejected(w);return;
                 }
-                domain.setText((auth(u)?"学校统一身份认证":"学校教务系统")+"\n"+u.getHost());
+                browser.address(auth(u)?"学校统一身份认证":"学校教务系统",u.getHost());
                 ready=true;
                 if(auth(u))emit("login");
                 else if(school(u)){
@@ -218,10 +193,20 @@ final class CampusSync {
         if(!valid()||yes==visible||yes&&!interactive)return;
         visible=yes;host.schoolInk(yes);
         if(yes){
+            // Silent preloads need only the original browser. Compose the
+            // controls on first explicit reveal, without replacing the page.
+            if(layer.getChildCount()==1){
+                final WebView current=page;
+                View bar=browser.header(host,()->{
+                    if(visible&&current==page)cancel();
+                },()->{
+                    if(visible&&current==page&&valid()){returnsToHTTPS=0;open(BaseScreen.PORTAL);}
+                });
+                layer.addView(bar,0,new LinearLayout.LayoutParams(-1,-2));
+            }
             layer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
             layer.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
             layer.bringToFront();page.requestFocus();
-            WindowGlass.enter(toolbar,host.allowMotion());
         }else{
             InputMethodManager im=(InputMethodManager)host.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
             if(im!=null)im.hideSoftInputFromWindow(page.getWindowToken(),0);
@@ -346,6 +331,6 @@ final class CampusSync {
         WebView v=page;page=null;
         v.stopLoading();v.setWebViewClient(new WebViewClient());v.setWebChromeClient(null);
         layer.removeView(v);root.removeView(layer);v.destroy();
-        layer=toolbar=null;host.schoolInk(false);domain=null;progress=null;ticket="";visible=false;ready=false;leaving=false;
+        layer=null;host.schoolInk(false);browser=null;ticket="";visible=false;ready=false;leaving=false;
     }
 }

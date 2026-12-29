@@ -3,83 +3,71 @@ const {test}=require('node:test'),assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const {spawnSync}=require('node:child_process')
 const dir=path.join(__dirname,'../android/app/src/main/java/app/guanke/campus')
-const tray=fs.readFileSync(path.join(dir,'PaperTray.java'),'utf8')
-
-test('壁纸调节区 · 保持内容测量、局部采样、原生模糊及分级折射',()=>{
- assert.match(tray,/class PaperTray extends FrameLayout/)
- assert.doesNotMatch(tray,/onMeasure\(|Bitmap|sheetImage|postDelayed|postOnAnimation|postInvalidate|getRootView/)
- assert.match(tray,/setClipToOutline\(true\)/)
- assert.match(tray,/createBlurEffect\([\s\S]*SDK_INT>=33&&lens!=null[\s\S]*KyantLens.Filter.project\([\s\S]*createChainEffect\(rim,effect\)/)
- assert.match(tray,/dirty\|\|!field.hasDisplayList\(\)[\s\S]*beginRecording\(columns,rows\)[\s\S]*source.draw\(sample\)[\s\S]*finally\{field.endRecording\(\);\}/)
- assert.match(tray,/sample.translate\(pad\+source.getX\(\)-tray.getX\(\),pad\+source.getY\(\)-tray.getY\(\)\)/)
- assert.match(tray,/onDetachedFromWindow\(\)[\s\S]*live.clear\(\)/)
+const tray=fs.readFileSync(path.resolve(dir,'../../../../kotlin/app/guanke/campus/ScheduleEditorPaper.kt'),'utf8')
+const theme=fs.readFileSync(path.join(dir,'GridTheme.java'),'utf8')
+test('壁纸调节区 · 采样范围只含预览页，折叠后释放控制面板，手势不穿透',()=>{
+ const source=tray.slice(tray.indexOf('.mochiBackdropSource(paper)'),tray.indexOf('CompositionLocalProvider(LocalMochiBackdrop'))
+ assert.match(source,/CampusBackground\(ui, live, revision, true/)
+ assert.match(source,/SchedulePreview\(ui, snapshot/)
+ assert.match(source,/matchParentSize\(\)\.pointerInput\(Unit\) \{ detectTapGestures/)
+ assert.doesNotMatch(source,/MochiGlassSurface|PaperDock|ui\.scene|ui\.host|ui\.send/)
+ assert.doesNotMatch(tray,/Bitmap|PixelCopy|sheetImage|postDelayed|postOnAnimation|postInvalidate|getRootView|capture\(/)
+ assert.match(tray,/LocalMochiBackdrop provides paper[\s\S]*?AnimatedVisibility\(visible = opened/)
+ assert.match(tray,/MochiGlassSurface\(modifier = Modifier\.fillMaxWidth\(\), material = tray/)
+ assert.match(tray,/if \(ui\.motion\(\)\) 185 else 0/)
+ assert.match(tray,/heightIn\(max = toolsHeight\)/)
+ assert.match(tray,/\.verticalScroll\(rememberScrollState\(\)\)/)
+ assert.match(tray,/item\.optString\("rowKey"\) == "paper-actions"\) continue/)
 })
-
-test('壁纸调节区 · 浅深色玻璃和旧版渐变在最不利的纯色背景上仍可读',()=>{
+test('壁纸调节区 · 实际主题文字与调节区着色和回退颜色按最不利纯色背景验算',()=>{
  const color=n=>[n>>16&255,n>>8&255,n&255]
  const luminance=c=>c.reduce((sum,v,i)=>sum+[.2126,.7152,.0722][i]*(v<=10.314?v/3294.6:((v/255+.055)/1.055)**2.4),0)
  const ui=fs.readFileSync(path.join(dir,'NativeUI.java'),'utf8')
  const foreground=ui.match(/ink=night\?(0x[\da-f]{8}):(0x[\da-f]{8})/i).slice(1).map(Number)
- const palette=Array.from(tray.matchAll(/0x[\da-f]{8}/gi),m=>Number(m[0]))
- assert.equal(palette.length,8)
- for(const [i,n] of palette.entries()){
-  const dark=i%4<2,a=(n>>>24)/255
-  assert.ok(a<1 && (i%2===1 || a<.8))
-  const paper=luminance(color(n).map(v=>v*a+(dark?255:0)*(1-a)))
-  const ink=luminance(color(foreground[dark?0:1]))
+ const background=ui.match(/canvasBg=night\?(0x[\da-f]{8}):(0x[\da-f]{8})/i).slice(1).map(Number)
+ const alpha=tray.match(/tint = coat\.copy\(alpha = if \(ui\.night\(\)\) ([.0-9]+)f else ([.0-9]+)f/).slice(1).map(Number)
+ const fallback=Number(tray.match(/fallback = coat\.copy\(alpha = ([.0-9]+)f/)[1])
+ assert.match(tray,/val coat = Color\(ui\.canvasBg\)/)
+ assert.match(tray,/IwText\(title, ui\.ink/)
+ assert.match(tray,/state\.intValue\.toString\(\) \+ "%", ui\.ink/)
+ for(const i of [0,1])for(const amount of [alpha[i],fallback]){
+  assert.ok(amount>0 && amount<1)
+  const paper=luminance(color(background[i]).map(v=>v*amount+(i===0?255:0)*(1-amount)))
+  const ink=luminance(color(foreground[i]))
   assert.ok((Math.max(ink,paper)+.05)/(Math.min(ink,paper)+.05)>=4.5)
  }
 })
 
-test('壁纸调节区 JVM · 合并刷新、阻止重入和跨窗采样、渲染失败后停止重试',t=>{
+test('壁纸调节区 JVM · 真实遮罩透明度边界、暗色照片与内置壁纸遮罩、重复调节不换图',t=>{
  const run=(cmd,args)=>spawnSync(process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin',cmd+(process.platform==='win32'?'.exe':'')):cmd,args,{encoding:'utf8',timeout:30000})
  if(run('javac',['-version']).error?.code==='ENOENT')return t.skip('需要 JDK 或 JAVA_HOME')
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'guanke-tray-'))
  try{
   const file=path.join(temp,'TrayCheck.java')
-  fs.writeFileSync(file,`class View {
-    Object parent;
-    Object getParent(){return parent;}
-    int getVisibility(){return 0;} int getWidth(){return 320;} int getHeight(){return 180;}
-  }
-  public class TrayCheck extends View {
-    static class Build{static class VERSION{static int SDK_INT=31;}}
-    static class Canvas{boolean accelerated=true;boolean isHardwareAccelerated(){return accelerated;}}
-    static final int VISIBLE=0;
-    boolean pending,recording,disabled,dark,broken,night;
-    int invalidations,samples;
-    TrayCheck ui=this;View source=new View();
-    boolean night(){return night;}
-    void invalidate(){invalidations++;}
-    Live live;
-    class Live{
-      void draw(Canvas canvas,TrayCheck tray,boolean dirty){
-        check(recording);
-        if(dirty)samples++;
-        tray.refresh();
-        if(broken)throw new IllegalStateException();
-      }
-    }
-    ${tray.slice(tray.indexOf('void refresh('),tray.indexOf('@Override protected void onSizeChanged'))}
-    ${tray.slice(tray.indexOf('private boolean backdrop('),tray.indexOf('@Override protected void onDraw')).replace(/android\.util\.Log\.w\([^;]*;/,'')}
-    void check(boolean test){if(!test)throw new AssertionError();}
+  const veil=theme.slice(theme.indexOf('void setVeil('),theme.indexOf('// Use the same fixed crop'))
+  fs.writeFileSync(file,`public class TrayCheck {
+    static class NativeUI {static int alpha(int color,int a){return (color&0xffffff)|(a<<24);}}
+    static class Bitmap {}
+    final Bitmap photo=new Bitmap();
+    boolean dark;
+    int wall,paper=0xff102030,intensity,cover;
+    ${veil}
+    static void check(boolean test){if(!test)throw new AssertionError();}
     void verify(){
-      Canvas canvas=new Canvas();
-      parent=new Object();check(!backdrop(canvas));
-      source=this;check(!backdrop(canvas));
-      source=new View();source.parent=parent;
-      Build.VERSION.SDK_INT=29;refresh();check(!backdrop(canvas)&&invalidations==0);
-      Build.VERSION.SDK_INT=33;canvas.accelerated=false;check(!backdrop(canvas));
-      canvas.accelerated=true;
-      for(int frame=1;frame<=100;frame++){
-        for(int i=0;i<25;i++)refresh();
-        check(invalidations==frame&&backdrop(canvas));
-        pending=false;
-        check(backdrop(canvas)&&samples==frame&&!pending&&!recording);
+      for(int kind=0;kind<=5;kind++)for(int night=0;night<=1;night++){
+        wall=kind;dark=night==1;
+        int last=0;
+        for(int value=-25;value<=125;value++){
+          setVeil(value);
+          int percent=Math.max(0,Math.min(100,value)),alpha=cover>>>24;
+          check(intensity==percent && alpha>=last && (cover&0xffffff)==0x102030);
+          check(matches(kind,percent,photo)&&!matches(kind,percent,new Bitmap()));
+          check(!matches(kind-1,percent,photo)&&!matches(kind,percent+1,photo));
+          if(percent==100)check(alpha==255);
+          if(percent==0)check(alpha==(kind<4?0:night==1?61:36));
+          setVeil(value);check(alpha==(cover>>>24));last=alpha;
+        }
       }
-      broken=true;refresh();check(!backdrop(canvas)&&disabled&&!recording&&live==null);
-      pending=false;refresh();check(!pending&&!backdrop(canvas));
-      night=true;refresh();check(pending);
     }
     public static void main(String[] args){new TrayCheck().verify();}
   }`)

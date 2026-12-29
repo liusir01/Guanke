@@ -4,46 +4,56 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const {spawnSync}=require('node:child_process')
 const root=path.resolve(__dirname,'../android/app/src/main')
 const java=name=>fs.readFileSync(path.join(root,'java/app/guanke/campus',name+'.java'),'utf8')
-const theme=java('GridTheme'),wall=java('GridWallpaper'),editor=java('GridEditor')
-const ui=java('NativeUI'),pager=java('WeekPager'),panels=java('Panels')
-test('安卓 · 预览与周课表共用背景、分隔线、课程卡片及设置入口',()=>{
- for(const source of [panels,pager]){
+const kt=name=>fs.readFileSync(path.join(root,'kotlin/app/guanke/campus',name+'.kt'),'utf8')
+const theme=java('GridTheme'),wall=java('GridWallpaper'),ui=java('NativeUI')
+const board=kt('ScheduleBoard'),tile=kt('ScheduleTile'),preview=kt('SchedulePreview')
+test('安卓 · 预览与周课表共用固定背景、分隔线、课程卡片及设置入口',()=>{
+ for(const source of [preview,board]){
   assert.ok(source.includes('GridTheme'))
-  assert.match(source,/theme\.divider\(c(?:anvas)?,true,/)
-  assert.match(source,/theme\.divider\(c(?:anvas)?,false,/)
+  assert.match(source,/theme\.divider\(c, true,/)
+  assert.match(source,/theme\.divider\(c, false,/)
   assert.match(source,/GridTheme\.stretched\(/)
+  assert.match(source,/ScheduleTile\(ui,/)
+  assert.match(source,/style\.detailHeight\(span, tablet, compact\)/)
  }
- const material=java('GlassMaterial')
- assert.match(panels,/theme\.background\(canvas,getWidth\(\),getHeight\(\),false\)/)
- assert.doesNotMatch(pager,/theme\.background\(|drawBitmap\(|ui\.wallpaper\.current\(/)
- assert.match(ui,/pageBackground\("table"\.equals\(tab\)\?model\.optJSONObject\("week"\):null\)/)
- assert.match(ui,/paper\.matches\(wall,shade,photo\)[\s\S]*setBackground\(sky\);sky\.setBounds\(0,0,getWidth\(\),getHeight\(\)\)/)
- assert.match(material,/paper\.background\(c,r\.width\(\),r\.height\(\),true\)/)
- assert.match(material,/paper\.background\(c,b\.width\(\),b\.height\(\),true\)/)
- assert.match(material,/c\.translate\(-left,-top\);sky\.draw\(c\)/)
- assert.match(editor,/GridTheme\.rgb\(raw\.toUpperCase\(Locale.ROOT\),0\)/)
- assert.match(editor,/apply\.setEnabled\(next!=0\)/)
+ const root=kt('CampusRoot'),editor=kt('ScheduleEditorColors'),paper=kt('ScheduleEditorPaper')
+ assert.match(preview,/theme\.background\(c, size\.width\.roundToInt\(\), size\.height\.roundToInt\(\), false\)/)
+ assert.doesNotMatch(board,/theme\.background\(|drawBitmap\(|ui\.wallpaper\.current\(/)
+ assert.match(root,/optString\("tab"\) == "table"[\s\S]*?optJSONObject\("week"\)\?\.optJSONObject\("style"\)/)
+ assert.match(root,/remember\(wall, style\?\.optInt\("veil"\), night, revision, editor\)/)
+ assert.match(root,/theme\.background\(it\.nativeCanvas, w\.toInt\(\), h\.toInt\(\), true\)/)
+ assert.match(editor,/GridTheme\.rgb\(value\.trim\(\)\.removePrefix\("#"\)\.uppercase\(\), 0\)/)
+ assert.match(editor,/enabled = valid/)
  assert.match(theme,/horizontal=frame&&axis!=2;vertical=frame&&axis!=1/)
  assert.match(theme,/canvas\.drawLine\(x,y,across\?end:x,across\?y:end,brush\)/)
  assert.match(theme,/brush\.setAlpha\(255\);\s*if\(photo!=null\)canvas\.drawBitmap/)
- assert.match(ui,/if\(fresh\|\|theme\)mask\.setBackgroundColor\(dark\?/)
- assert.match(java('OutlinePdf'),/if\(direction!=0&&host\.allowMotion\(\)\)/)
+ assert.match(root,/if \(night\) Color\(0xff101929\) else Color\(0xfff5f7fc\)/)
+ assert.match(kt('OutlinePdf'),/if \(direction != 0 && ui\.motion\(\)\)/)
  assert.match(java('MainActivity'),/boolean allowMotion\(\)\{return ui!=null&&ui\.motion\(\);/)
- assert.match(panels,/\(i\+2\)%count/)
- assert.match(panels,/courseSpan\(lesson\.optInt\("first"\),lesson\.optInt\("last"\)\)/)
- assert.match(panels,/wide,false,compact,width,heights\[i\],spans\[i\]/)
- assert.match(pager,/Panels\.detailHeight\(style,tablet,wk\.optBoolean\("short"\),span\)/)
- assert.match(panels,/place\.setLayoutParams\(ui\.lp\(-1,-2\)\);\s*place\.setMaxLines\(2\);place\.setText/)
- assert.match(panels,/while\(!extra\.isEmpty\(\)&&reserved\+text\.getLineBottom\(0\)>cellHeight\)/)
- assert.match(panels,/style\.optInt\("time"\)==2&&times\.length==2/)
- assert.match(panels,/GridTheme\.paint\(ui,style,tone/)
+ assert.match(preview,/\(index \+ 2\) % choices\.size/)
+ assert.match(preview,/heights\[index\], spans\[index\]/)
+ assert.match(tile,/text\(room\.take\(at\) \+ "\\n" \+ room\.drop\(at\), meta, 2\)/)
+ assert.match(tile,/var space = h - minimumHeading/)
+ assert.match(tile,/style\.optInt\("time"\) == 2 && end\.isNotEmpty\(\)/)
+ assert.match(tile,/GridTheme\.paint\(ui, style,/)
  assert.match(ui,/areAnimatorsEnabled\(\).*reduceMotion/)
- assert.match(ui,/case "courseColors":return new GridEditor/)
- assert.match(ui,/case "wallpaper":return new GridEditor/)
- assert.doesNotMatch(editor,/value\.measure\(/)
- assert.match(editor,/getPaint\(\)\.measureText\("888"\)/)
- assert.match(editor,/setPositiveButton\("使用".*grid:color:/)
- assert.match(editor,/setPositiveButton\("移除".*wallpaper\.remove\(/)
+ assert.match(editor,/for \(indices in \(0\.\.7\)\.chunked\(count\)\)/)
+ assert.match(editor,/if \(valid\) \{\s*ui\.send\("grid:color:/)
+ assert.match(paper,/"wallpaper" -> PaperPhotos/)
+ assert.match(paper,/if \(confirm\) \{[\s\S]*?ui\.wallpaper\.remove\(\)/)
+})
+
+test('课程时长与教师可见性 · 无效样例回退，普通/紧凑与平板的自动规则一致',()=>{
+ assert.match(preview,/if \(a in 1\.\.11 && b in a\.\.11\) b - a \+ 1 else 2/)
+ const rule=board.match(/fun JSONObject\.showInstructor\([^\n]+\n[^\n]+\n\s*return ([^\n]+)/)
+ assert.ok(rule)
+ const visible=require('node:vm').runInNewContext('(mode,span,tablet,compact)=>'+rule[1])
+ for(let i=1;i<=11;i++)for(let j=i;j<=11;j++)for(const wide of [true,false])for(const compact of [true,false]){
+  const span=j-i+1
+  assert.equal(visible(1,span,wide,compact),true)
+  assert.equal(visible(2,span,wide,compact),false)
+  assert.equal(visible(0,span,wide,compact),span>=3||span===2&&wide&&!compact)
+ }
 })
 test('安卓 · 相册只凭一次性授权读取，取消无副作用，照片不跨桥',()=>{
  assert.doesNotMatch(fs.readFileSync(path.join(root,'AndroidManifest.xml'),'utf8'),/READ_MEDIA_IMAGES|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE/)
@@ -81,19 +91,9 @@ test('安卓 JVM · 调色、行高、图片像素上限与降采样边界',t=>{
 public class CheckGrid {
  ${theme.slice(theme.indexOf('static int stretched('),theme.indexOf('static int custom('))}
  ${wall.slice(wall.indexOf('static int sample('),wall.indexOf('private static Bitmap read('))}
- ${panels.slice(panels.indexOf('static int courseSpan('),panels.indexOf('static int detailHeight('))}
  static void ok(boolean value){if(!value)throw new AssertionError();}
  public static void main(String[] args)throws IOException{
   ok(stretched(100,-1)==100&&stretched(100,0)==100&&stretched(100,1)==112&&stretched(100,2)==125);
-  ok(courseSpan(0,0)==2&&courseSpan(9,4)==2&&courseSpan(1,12)==2);
-  for(int i=1;i<=11;i++)for(int j=i;j<=11;j++){
-   int span=courseSpan(i,j);
-   ok(span==j-i+1);
-   for(boolean wide:new boolean[]{true,false})for(boolean compact:new boolean[]{true,false}){
-    ok(teacherVisible(1,span,wide,compact)&&!teacherVisible(2,span,wide,compact));
-    ok(teacherVisible(0,span,wide,compact)==(span>2||span==2&&wide&&!compact));
-   }
-  }
   for(int i=0;i<0x1000000;i+=1699){
    String hex=Integer.toHexString(i|0x1000000).substring(1).toUpperCase(java.util.Locale.ROOT);
    ok(rgb(hex,0)==(i|0xff000000));

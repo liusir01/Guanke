@@ -258,10 +258,18 @@ for(const engine of ['chromium','webkit']){
    const lookup=word=>{document.querySelector('#catalogueTerm').value=word;tap('studyLookup')}
    const found=[{name:'合成课程',code:'ABC',day:'2',week:'5',periods:'1-2',room:'B',teacher:'示例'}]
    lookup('目录课程');send(found)
-   check(requested(()=>lookup('目录课程'))===0,'exact keyword')
+   tap('close')
+   check(requested(()=>tap('study:list'))===0&&has('合成课程'),'reopen exact keyword without a request')
+   const count=action=>document.querySelectorAll('#sheet [data-a="'+action+'"]').length
+   check(count('studyLookup')===1&&!count('studyRefresh')&&!count('studySource'),'one explicit lookup')
+   check(requested(()=>lookup('目录课程'))===1,'manual repeat refreshes the same keyword')
+   check(!count('studyLookup')&&requested(()=>lookup('目录课程'))===0,'no duplicate while loading')
+   reply('network')
+   check(has('合成课程')&&count('studySource')===1&&count('studyLookup')===1&&!count('studyRefresh'),'fallback with same-keyword result')
    check(requested(()=>tap('studyRefresh'))===1,'explicit lookup refresh')
    send(found)
    check(requested(()=>lookup('不同课程'))===1,'new keyword')
+   check(!has('合成课程'),'a new keyword cannot retain the previous rows')
    send(found);tap('close')
    tap('study:grade');send(grades(1),{total:20,more:true})
    const late=current()

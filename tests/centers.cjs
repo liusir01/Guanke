@@ -35,6 +35,16 @@ test('chromium · 网页教务只保留四个常用入口，原目录各项可�
   a.deepEqual(await matching(),roots)
  }
  a.equal(new Set(accessible).size,accessible.length)
+ // The local timetable and its change log live together on the Schedule tab.
+ const timetable=await p.evaluate(()=>{
+  const view=document.createElement('div')
+  overviewOpen=true;focusMode=false
+  view.innerHTML=tablePage()
+  return [...document.querySelectorAll('[data-a="tab:table"]'),...view.querySelectorAll('[data-a="changes"]')].map(x=>x.dataset.a)
+ })
+ a.deepEqual(timetable,['tab:table','changes'])
+ for(const action of timetable)a.ok(!accessible.includes(action))
+ accessible.push(...timetable)
  const originals=await p.evaluate(()=>GKServices.map(([id,,,name])=>{
   const expected=id==='schedule'?'tab:table':id==='reschedule'?'changes':GKStudy.kinds.includes(id)?'study:'+id:'service:'+id
   const result=document.createElement('div')
@@ -62,50 +72,13 @@ test('chromium · 网页教务只保留四个常用入口，原目录各项可�
 })
 for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期报告、搜索、重登与换号隔离',async t=>{
  const ios=engine==='webkit',errors=[]
- const launch=(options={})=>require('playwright-core')[engine].launch({
-  headless:true,executablePath:ios?undefined:process.env.GK_CHROME,...options
+ const b=await require('playwright-core')[engine].launch({
+  headless:true,executablePath:ios?undefined:process.env.GK_CHROME
  })
- let b=await launch()
  t.after(()=>b.close())
- const newPage=()=>b.newPage({viewport:{width:320,height:728},hasTouch:true,serviceWorkers:'block'})
- let p=await newPage()
- if(ios&&process.platform==='win32'){
-  // Some Windows WebKit processes cannot encode even a blank-page canvas.
-  // Check before loading app code. Never rerun a failed app interaction.
-  const probe=()=>p.evaluate(()=>{
-   const c=document.createElement('canvas')
-   c.width=960;c.height=1680
-   try{
-    const ctx=c.getContext('2d',{willReadFrequently:true})
-    ctx.fillStyle='#114da9';ctx.fillRect(0,0,c.width,c.height)
-    const png=c.toDataURL('image/png')
-    if(!png.startsWith('data:image/png;base64,iVBOR'))return 'invalid PNG length '+png.length
-    const pixel=ctx.getImageData(1,1,1,1).data.join(',')
-    return pixel==='17,77,169,255'?'ok':'unexpected pixel '+pixel
-   }catch(e){return e.name+': '+e.message}
-   finally{c.width=c.height=0}
-  })
-  let health=await probe()
-  if(health!=='ok'){
-   // Keep the first page alive during startup so closing the last context
-   // does not tear down the graphics process before the new page can use it.
-   t.diagnostic('WebKit about:blank canvas failed ('+health+'), probing a second context before closing the first')
-   const first=p
-   p=await newPage()
-   health=await probe()
-   await first.close()
-  }
-  if(health!=='ok'){
-   // Contexts share a browser process. Start a fresh one and let WebKit
-   // choose its compositor instead of Playwright's Windows software default.
-   t.diagnostic('WebKit about:blank canvas failed ('+health+'), restarting Windows WebKit with automatic compositing')
-   await b.close()
-   b=await launch({ignoreDefaultArgs:['--disable-accelerated-compositing']})
-   p=await newPage()
-   health=await probe()
-  }
-  a.equal(health,'ok','WebKit cannot draw or encode PNG on about:blank')
- }
+ const p=await require('./webkit-canvas.cjs').blankCanvasPage(b,{
+  viewport:{width:320,height:728},hasTouch:true,serviceWorkers:'block'
+ },message=>t.diagnostic(message))
  p.on('pageerror',e=>errors.push(e.message))
  await p.route('**/*',r=>r.request().url().startsWith(home.slice(0,-10))?r.continue():r.abort())
  await p.addInitScript(ios=>{
@@ -294,7 +267,10 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
  a.equal(await starts(),2)
  const summary=async()=>(await byKey('school-overview')).choices.map(c=>c.value)
  a.deepEqual(await summary(),['—','—','—'])
- await tap((await byKey('school-overview')).choices[0].action)
+ const overviewRow=await byKey('school-overview')
+ a.equal(overviewRow.action,'academic:analysis')
+ a.ok(overviewRow.choices.every(c=>!c.action))
+ await tap(overviewRow.action)
  await query([{term,name:'模拟成绩',score:'良好',credit:'2',points:'3.75'}])
  a.equal(await p.evaluate(()=>model.modal.title),'成绩分析')
  a.equal(await p.evaluate(()=>GKStudyUI.academicContext().grades[0].points),'3.75')

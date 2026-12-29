@@ -18,12 +18,13 @@ test('安卓沉浸显示 · 系统栏临时浮出时仍保护三键、横屏和�
  assert.doesNotMatch(insets,/\.hide\(|requestApplyInsets|postDelayed|windowChanged\(/)
  assert.match(base,/setNavigationBarColor\(android\.graphics\.Color\.TRANSPARENT\)/)
  assert.match(base,/setDecorFitsSystemWindows\(false\)/)
- assert.match(ui,/setPadding\(left,top,right,0\)/)
- assert.match(ui,/sheetBottom\(\)\{return Math\.max\(keyboard,bottomSafe\)/)
+ assert.match(activity,/layoutSystemSpace[\s\S]*?ui\.systemSpace\(left,top,right,bottom,keyboard\)/)
+ assert.match(ui,/scene\.place\(landscapeTablet\(\),safeLeft,safeTop,safeRight,bottomSafe,Math\.max\(keyboard,bottomSafe\)\)/)
  const root=fs.readFileSync(path.resolve(dir,'../../../../kotlin/app/guanke/campus/CampusRoot.kt'),'utf8')
- assert.match(ui,/setPadding\(left,top,right,0\);\s*scene\.place\(bottomSafe\)/)
- assert.match(ui,/pickerBottom\(\)\{return Math\.max\(keyboard,bottomSafe\)/)
- assert.match(root,/Placement\(wide, ui\.paddingLeft, ui\.paddingRight, if \(wide\) ui\.paddingTop else bottom, ui\.paddingTop, ui\.pickerBottom\(\)\)/)
+ assert.match(root,/Placement\(wide, left, right, if \(wide\) top else bottom, top, ime, bottom\)/)
+ assert.match(root,/CampusBackground\(ui, style, paperRevision, false, Modifier\.fillMaxSize\(\)/)
+ assert.match(root,/val shown = remember\(panel, split, changeVisible\) \{ tableActions\(panel, split, changeVisible\) \}[\s\S]*?CampusPanels\(ui, shown, insets, paperRevision,/)
+ assert.match(display,/void setImmersive\(boolean enabled\)[\s\S]*?putBoolean\("immersive",requested\)/)
  assert.match(root,/spot\.edge\.toDp\(\)[\s\S]*?bottom = if \(spot\.wide\) 0\.dp else gap/)
  assert.match(root,/PaddingValues\(spot\.left\.toDp\(\), spot\.top\.toDp\(\), spot\.right\.toDp\(\), spot\.bottom\.toDp\(\)\)/)
  assert.match(activity,/onConfigurationChanged\(Configuration state\)[^}]+displayMode\.windowChanged\(\)/)
@@ -43,7 +44,6 @@ test('安卓 JVM · 实际沉浸状态机合并配置和焦点事件，尊重临
   fs.writeFileSync(source,`public class DisplayCheck {
     static class Build {static class VERSION {static int SDK_INT=36;}}
     static class WindowInsets {static class Type {static int navigationBars(){return 2;}}}
-    static class GlassMaterial {static class Sky {Object paper=new Object();}}
     static class WindowInsetsController {
        static final int BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE=2;
        int behavior=7,hides,shows;
@@ -61,7 +61,6 @@ test('安卓 JVM · 实际沉浸状态机合并配置和焦点事件，尊重临
     }
     static class Screen extends View {
        final Screen host=this;
-       final GlassMaterial.Sky sky=new GlassMaterial.Sky();
        WindowInsetsController bars=new WindowInsetsController();
        boolean attached=true,focus=true;
        Runnable queued;
@@ -69,7 +68,6 @@ test('安卓 JVM · 实际沉浸状态机合并配置和焦点事件，尊重临
        WindowInsetsController getInsetsController(){return bars;}
        View getDecorView(){return this;}
        View getRootView(){return this;}
-       Object getBackground(){return sky;}
        boolean isAttachedToWindow(){return attached;}
        boolean hasWindowFocus(){return focus;}
        boolean isFinishing(){return false;}
@@ -102,7 +100,7 @@ test('安卓 JVM · 实际沉浸状态机合并配置和焦点事件，尊重临
        covered(true);ok(bars.shows==1&&bars.behavior==7);
        windowChanged();ui.frame();ok(bars.hides==2&&bars.shows==1);
        covered(false);ok(bars.hides==3);
-       ui.sky.paper=null;changed();ok(hidden&&bars.shows==1&&bars.behavior==2);
+       changed();ok(hidden&&bars.shows==1&&bars.behavior==2);
        requested=false;changed();ok(bars.shows==2&&bars.behavior==7);
        requested=true;ui.bars=null;changed();ok(!hidden);
        ui.bars=bars;windowChanged();ui.frame();ok(hidden&&bars.hides==4);

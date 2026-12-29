@@ -8,30 +8,9 @@ async function check(engine){
  const browser=await pw[engine].launch({headless:true,executablePath:engine==='chromium'?process.env.GK_CHROME:undefined})
  const issues=[],ios=engine==='webkit'
  try{
-  const ctx=await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true,locale:'zh-CN',timezoneId:'Asia/Shanghai',serviceWorkers:'block'})
-  let page=await ctx.newPage()
-  if(ios&&process.platform==='win32'){
-   // Some Windows WebKit pages start without a working canvas backend.
-   // Retry that exact failure on about:blank only, before any app code runs.
-   const unavailable=()=>page.evaluate(()=>{
-    const canvas=document.createElement('canvas')
-    canvas.width=canvas.height=1
-    const ctx=canvas.getContext('2d',{willReadFrequently:true})
-    ctx.fillStyle='#00ff00';ctx.fillRect(0,0,1,1)
-    try{ctx.getImageData(0,0,1,1)}
-    catch(e){
-     if(e.name==='InvalidStateError'&&canvas.toDataURL('image/png')==='data:,')return true
-     throw e
-    }
-    return false
-   })
-   if(await unavailable()){
-    console.warn('Windows WebKit failed blank-page canvas readback and PNG encoding. Replacing the blank page once.')
-    await page.close()
-    page=await ctx.newPage()
-    assert.equal(await unavailable(),false,'Windows WebKit cannot read a 1×1 canvas on either blank page')
-   }
-  }
+  const page=await require('./webkit-canvas.cjs').blankCanvasPage(browser,{
+   viewport:{width:393,height:852},isMobile:true,hasTouch:true,locale:'zh-CN',timezoneId:'Asia/Shanghai',serviceWorkers:'block'
+  })
   page.on('pageerror',e=>issues.push(e.message))
   await page.route('**/*',r=>r.request().url().startsWith(home.slice(0,-10))?r.continue():r.abort())
   await page.addInitScript(ios=>{
