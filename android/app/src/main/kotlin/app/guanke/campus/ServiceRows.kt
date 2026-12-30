@@ -201,13 +201,16 @@ private fun ServiceClass(ui: NativeUI, item: JSONObject) {
             second = { IwText(kind, ink, 14, true) })
         IwText(item.serviceText("title"), ink, 25, true, numeric = true)
         val period = item.serviceText("period")
-        if (period.isNotBlank()) IwText(period, ink, 14)
         val place = item.serviceText("place")
-        if (place.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            IwIcon("map-pin", ink, 19)
-            SelectionContainer { IwText(place, ink, 16, true) }
-        }
+        DashPair(period, place, 15, 15, extra = 25.dp, spread = false,
+            first = { IwText(period, ink, 15, numeric = true) },
+            second = {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    IwIcon("map-pin", ink, 18)
+                    SelectionContainer { IwText(place, ink, 15, true) }
+                }
+            })
     }
 }
 

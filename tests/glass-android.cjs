@@ -103,7 +103,9 @@ test('分段控件 · 先观察指针再由 Mochi 处理，拒绝的拖动与外
  const segment=choices.slice(choices.indexOf('fun ServiceSegments'),choices.indexOf('fun ServiceChoices'))
  assert.match(segment,/LaunchedEffect\(actions, checked\) \{ selected = checked \}/)
  assert.match(segment,/if \(selected != checked\) \{\s*delay\(\d+\)\s*selected = checked/)
- assert.match(segment,/guardSelection\(gesture\)[\s\S]*?MochiSegmentedControl\([\s\S]*if \(!gesture.allowed\(\)\) reset\+\+[\s\S]*index in actions.indices && selected != index[\s\S]*ui.send\(actions\[index\]\)/)
+ assert.match(segment,/val select: [\s\S]*?if \(!gesture\.allowed\(\)\) reset\+\+[\s\S]*index in actions\.indices && selected != index[\s\S]*ui\.send\(actions\[index\]\)/)
+ assert.match(segment,/guardSelection\(gesture\)[\s\S]*?MochiTabBar\([\s\S]*?onSelect = select,[\s\S]*?guardSelection\(gesture\)[\s\S]*?MochiSegmentedControl\([\s\S]*?onSelect = select,/)
+ assert.equal(segment.match(/guardSelection\(gesture\)/g)?.length,2)
  assert.equal(segment.match(/ui\.send\(/g)?.length,1)
 })
 

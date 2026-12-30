@@ -185,8 +185,10 @@ p{line-height:1.62}
 .courseHero>div{display:flex;gap:6px 14px;flex-wrap:wrap;justify-content:space-between}
 .courseHero span{font-size:.875rem}
 .courseHero>b{font-size:1.6rem;font-variant-numeric:tabular-nums;line-height:1.25}
-.courseHero>strong{display:flex;align-items:center;gap:7px}
-.courseHero>strong svg{flex:none}
+.courseHero>.periodLocation{justify-content:flex-start;align-items:center;gap:5px 12px;font-size:.9375rem}
+.periodLocation>span{font-size:inherit;font-variant-numeric:tabular-nums}
+.periodLocation>strong{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.periodLocation>strong svg{flex:none}
 #sheet .courseHero.depth0{background:color-mix(in srgb,var(--p) 42%,var(--surface))}
 #sheet .courseHero.depth2{background:color-mix(in srgb,var(--p) 80%,var(--solid))}
 #sheet .courseHero.custom{color:color-mix(in srgb,var(--class-ink) 17%,var(--text,#142237));background:color-mix(in srgb,var(--class-ink) 19%,var(--surface))}

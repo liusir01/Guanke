@@ -20,7 +20,9 @@ for(const engine of ['chromium','webkit'])test(engine+' · 面板可中断、成
   const c=items.find(x=>!x.event)
   action('detail:'+c.key)
   const swatch=document.querySelector('.courseHero')
-  const matches=swatch.classList.contains('c'+c.color)&&swatch.offsetWidth>220&&swatch.querySelector('b').textContent.includes(c.begin)&&swatch.querySelector('strong').textContent.includes(c.room||'地点待定')&&getComputedStyle(swatch).backgroundColor!=='rgba(0, 0, 0, 0)'
+  const rect=s=>swatch.querySelector('.periodLocation '+s).getBoundingClientRect()
+  const together=Math.abs(rect('span').top-rect('strong').top)<5
+  const matches=together&&swatch.classList.contains('c'+c.color)&&swatch.offsetWidth>220&&swatch.querySelector('b').textContent.includes(c.begin)&&swatch.querySelector('strong').textContent.includes(c.room||'地点待定')&&getComputedStyle(swatch).backgroundColor!=='rgba(0, 0, 0, 0)'
   const entered=SHEET.getAnimations().some(x=>x.playState==='running')
   gkBack()
   const exiting=SHADE.hidden&&SHADE.inert&&SHADE.classList.contains('retiring')

@@ -769,6 +769,10 @@ const searchBox=(id,ph)=>`<div class="searchBox">${I('search',19)}<input id="${i
 function searchSheet(){
  show('课程与日程',searchBox('find','课程、老师、教室')+`<div id="results">${rules()}</div>`)
 }
+function periodLocation(course){
+ const period=course.event?'':'<span>'+fmtParts(course)+'</span>'
+ return '<div class="periodLocation">'+period+'<strong>'+I('map-pin',18)+E(course.room||'地点待定')+'</strong></div>'
+}
 function courseSurface(course){
  const style=GKGrid.normalize(db.grid),tone=GKGrid.tone(style,course.color)
  // Custom colours are validated as RRGGBB by GKGrid.normalize.
@@ -779,7 +783,7 @@ function courseRule(id){
  const c=t.courses.find(x=>x.id===id)
  if(!c)return close()
  let rows=items.filter(x=>x.id===id)
- show(c.name,`<section ${courseSurface(c)} data-course-rule="${E(c.id)}"><span>${nameOf(c.day)} · ${weekText(c.weeks)}</span><b>${fmtParts(c)}</b><strong>${I('map-pin',18)}${E(c.room||'地点待定')}</strong>${c.teacher?'<span>'+E(c.teacher)+'</span>':''}</section>${c.note?`<p class="note">${E(c.note)}</p>`:''}${demo?'':`<div class="btns">${btn('edit:'+id,'编辑课程','secondary')}${btn('export:'+id,'导出到日历','primary')}</div>`}${section('上课日期',`<small>${rows.length} 次</small>`)}${rows.map(o=>row('detail:'+o.key,'calendar',pretty(o.date)+' · 第 '+o.week+' 周',label(o)+' · '+shortRoom(o.room)+(o.change?' · 已调课':''),c.color)).join('')}${t.overrides.some(a=>a.id===id)?row('changes','rotate-ccw','查看调停课记录'):''}`,'courseDates')
+ show(c.name,`<section ${courseSurface(c)} data-course-rule="${E(c.id)}"><span>${nameOf(c.day)} · ${weekText(c.weeks)}</span><b>${label(K.times(c))}</b>${periodLocation(c)}${c.teacher?'<span>'+E(c.teacher)+'</span>':''}</section>${c.note?`<p class="note">${E(c.note)}</p>`:''}${demo?'':`<div class="btns">${btn('edit:'+id,'编辑课程','secondary')}${btn('export:'+id,'导出到日历','primary')}</div>`}${section('上课日期',`<small>${rows.length} 次</small>`)}${rows.map(o=>row('detail:'+o.key,'calendar',pretty(o.date)+' · 第 '+o.week+' 周',label(o)+' · '+shortRoom(o.room)+(o.change?' · 已调课':''),c.color)).join('')}${t.overrides.some(a=>a.id===id)?row('changes','rotate-ccw','查看调停课记录'):''}`,'courseDates')
 }
 function detail(key){
  const o=items.find(x=>x.key===key)
@@ -793,7 +797,7 @@ function detail(key){
  const tips=conflict.length?`<div class="note warn">与 ${conflict.map(x=>E(x.name)).join('、')} 时间冲突</div>`:''
  const links=demo?`<p class="hint">示例课程</p>`+(GKLink.available?btn('syncNow','登录教务并同步','primary block'):btn('import','导入我的课表','primary block')):o.event?row('editEvent:'+o.id,'pencil','编辑日程')+row('export:'+o.key,'bell','导出到日历'):row('change:'+key,'calendar-clock','只调整这一次','调时间、地点或停课',2)+row('rule:'+o.id,'list','本学期上课日期','可为这门课设置日历提醒',3)+row('edit:'+o.id,'pencil','修改整条排课','',1)
  const more=details.slice(3)
- const hero=`<section ${courseSurface(o)} data-course-key="${E(o.key)}"><div><span>${E(details[0][1])}</span><span>${E(o.extra?'学校补课':o.change?'已调课':o.kind||'课程')}</span></div><b>${E(label(o))}</b>${o.event?'':'<span>'+fmtParts(o)+'</span>'}<strong>${I('map-pin',18)}${E(details[2][1])}</strong></section>`
+ const hero=`<section ${courseSurface(o)} data-course-key="${E(o.key)}"><div><span>${E(details[0][1])}</span><span>${E(o.extra?'学校补课':o.change?'已调课':o.kind||'课程')}</span></div><b>${E(label(o))}</b>${periodLocation(o)}</section>`
  show(o.name,hero+(more.length?`<div class="details">${more.map(([a,b])=>`<span>${a}</span><span>${E(b)}</span>`).join('')}</div>`:'')+tips+links,'itemDetail')
 }
 function overlaps(key,page=0){

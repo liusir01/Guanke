@@ -135,8 +135,9 @@
    const rule=t.courses.find(x=>String(x.id)===node.dataset.courseRule)
    if(rule){
     const style=gridValue(),tone=GKGrid.tone(style,rule.color)
-    out.push({...block('classHero',fmtParts(rule),nameOf(rule.day)+' · '+weekText(rule.weeks),'','课程',tone),
-     place:rule.room||'地点待定',style:detailColors(style)})
+    const slot=K.times(rule)
+    out.push({...block('classHero',slot.begin+' – '+slot.end,nameOf(rule.day)+' · '+weekText(rule.weeks),'','课程',tone),
+     period:fmtParts(rule),place:rule.room||'地点待定',style:detailColors(style)})
     if(rule.teacher)out.push({type:'facts',choices:[{title:'任课教师',value:rule.teacher}]})
     return
    }

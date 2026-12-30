@@ -69,7 +69,7 @@ test('iOS 课程详情 · 日期、时间和教室共用课表底色与文字，
     assert.notEqual(start,-1,key)
     assert.match(model.slice(start,start+720),/tone=GKGrid.tone\(style,[\s\S]*block\('classHero'[\s\S]*tone\)[\s\S]*style:detailColors\(style\)/)
   }
-  assert.match(detail,/let style=data.group\("style"\)[\s\S]*data\["sub"\][\s\S]*time; period[\s\S]*data\["place"\][\s\S]*\.foregroundStyle\(\.primary\)[\s\S]*\.background \{\s*CourseFill\(item:data,style:style/)
+  assert.match(detail,/let style=data.group\("style"\)[\s\S]*data\["sub"\][\s\S]*time\s+ViewThatFits[\s\S]*period; location[\s\S]*\.foregroundStyle\(\.primary\)[\s\S]*\.background \{\s*CourseFill\(item:data,style:style/)
   assert.match(grid,/CourseFill\(item:item,style:style[\s\S]*style.courseColor\(item\)[\s\S]*style.int\("depth"\)[\s\S]*0.075,0.155,0.28[\s\S]*scheme == \.dark/)
   assert.doesNotMatch(detail,/width:15,height:15|\.stroke|\.glass|\.background\(color/)
 })

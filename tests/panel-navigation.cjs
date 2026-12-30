@@ -134,6 +134,8 @@ for(const engine of ['chromium','webkit'])test(engine+' · nested panels restore
  a.equal(lesson.rows[0].type,'classHero')
  const dates=await open('rule:'+id,'courseDates',true,1)
  a.equal(dates.rows[0].type,'classHero')
+ a.match(dates.rows[0].period,/^第 .+ 节$/)
+ a.match(dates.rows[0].title,/^\d{1,2}:\d{2} – \d{1,2}:\d{2}$/)
  a.ok(dates.rows[0].place&&dates.rows[0].style&&Number.isInteger(dates.rows[0].tone))
  await open('detail:'+bKey,'itemDetail',true,1)
  const currentKey=()=>p.evaluate(()=>document.querySelector('[data-course-key]')?.dataset.courseKey)

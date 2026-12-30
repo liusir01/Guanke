@@ -4013,28 +4013,31 @@ private struct ClassHero: View {
                 .monospacedDigit().fixedSize(horizontal:false,vertical:true)
         }
     }
+    private var location:some View {
+        Label {
+            Text(data["place"]).font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+        } icon: {
+            Image(systemName:"mappin.and.ellipse")
+        }.labelStyle(.titleAndIcon)
+    }
     var body: some View {
         let style=data.group("style")
         let stacked=type > .xLarge
         let header=stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:7)):
             AnyLayout(HStackLayout(alignment:.center,spacing:6))
-        VStack(alignment:.leading,spacing:13) {
+        VStack(alignment:.leading,spacing:9) {
             header {
                 Text(data["sub"]).font(.subheadline.weight(.medium))
                     .monospacedDigit().fixedSize(horizontal:false,vertical:true)
                 if !stacked { Spacer(minLength:0) }
                 Text(data["value"]).font(.caption.weight(.semibold)).foregroundStyle(data.signal ?? .primary)
             }
+            time
             ViewThatFits(in:.horizontal) {
-                HStack(alignment:.firstTextBaseline,spacing:10) { time; period }.fixedSize()
-                VStack(alignment:.leading,spacing:5) { time; period }
+                HStack(alignment:.firstTextBaseline,spacing:12) { period; location }.fixedSize()
+                VStack(alignment:.leading,spacing:5) { period; location }
             }
-            Divider()
-            Label {
-                Text(data["place"]).font(.body.weight(.semibold)).textSelection(.enabled)
-            } icon: {
-                Image(systemName:"mappin.and.ellipse")
-            }.foregroundStyle(Color.primary.opacity(style.hasGridWall ? 0.96:0.84))
         }
         .foregroundStyle(.primary).lineLimit(nil)
         .fixedSize(horizontal:false,vertical:true)

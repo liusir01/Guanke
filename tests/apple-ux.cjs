@@ -173,7 +173,7 @@ test('Apple timetable keeps holiday badges out of the date width and aligns each
   assert.match(picker,/let longest=weeks\.map[\s\S]*Text\(longest\)\.hidden\(\)\s+\.overlay\(alignment:\.leading\)/)
   assert.match(picker,/textSize\.isAccessibilitySize \? 1:/)
   const detail=swift.slice(swift.indexOf('private struct ClassHero:'),swift.indexOf('private struct Caption:'))
-  assert.match(detail,/ViewThatFits\(in:\.horizontal\)[\s\S]*firstTextBaseline[\s\S]*VStack\(alignment:\.leading,spacing:5\) \{ time; period \}/)
+  assert.match(detail,/ViewThatFits\(in:\.horizontal\)[\s\S]*firstTextBaseline[\s\S]*VStack\(alignment:\.leading,spacing:5\) \{ period; location \}/)
   assert.match(detail,/\.frame\(width:stacked \? nil:labelWidth/)
   assert.doesNotMatch(detail,/\.lineLimit\(1\)/)
 })
