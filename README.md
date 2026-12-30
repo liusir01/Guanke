@@ -6,7 +6,7 @@
 
 [**官网与安装指南**](https://spark-official701.github.io/Guanke/) · [**GitHub 下载**](https://github.com/spark-official701/Guanke/releases/latest) · [**Gitee 下载**](https://gitee.com/Liu1Jiahua2/guanke-updates-test/releases) · [安装与登录](#安装与登录) · [使用指南](#使用指南) · [开源许可](#开源许可) · [更新日志](#更新日志) · [反馈问题](https://github.com/spark-official701/Guanke/issues)
 
-当前版本 [3.2.9](https://github.com/spark-official701/Guanke/releases/tag/v3.2.9) · [更新日志](#更新日志)
+当前版本 [3.2.10](https://github.com/spark-official701/Guanke/releases/tag/v3.2.10) · 构建 34 · [更新日志](#更新日志)
 
 ![i莞大安卓深色首页和整屏壁纸课表，截图采用示例数据](docs/previews/cover.jpg)
 
@@ -163,10 +163,18 @@ i莞大的原创代码采用 [Apache License 2.0](LICENSE)，版权及第三方�
 
 ## 更新日志
 
-### 3.2.9
+### i莞大 3.2.10 · 个人中心与校历
+
+- 个人中心自动读取学籍资料，支持查看完整学号。
+- 优化校历与假期的玻璃效果，统一账号和学期管理的操作列表。
+
+<details>
+<summary>3.2.9</summary>
 
 - 教务首页新增学期绩点趋势，常用查询和办理服务可直接进入。
 - 在学业进度中可直接查看学业对比和毕业预检。
+
+</details>
 
 <details>
 <summary>3.2.8</summary>
