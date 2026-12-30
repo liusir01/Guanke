@@ -56,16 +56,26 @@ for(const engine of ['chromium','webkit'])test(engine+' · 学业概览、试算
   const grades=[{name:'模拟课甲',method:'闭卷',score:'80',points:'3',credit:'2',term:'2025-2026-1'},
     {name:'模拟课乙',score:'良好',points:'3.5',credit:'2',term:'2025-2026-2'},
     {name:'模拟课丙',score:'42',points:'0',credit:'1',term:'2025-2026-2'}]
+  const exams=[{name:'模拟考试',date:K.plus(K.now().date,1),begin:'09:00',end:'10:00'},
+   {name:'模拟补考',date:K.plus(K.now().date,2),begin:'10:00',end:'11:00'}]
   GKStudyUI.academicContext=()=>({term:'2025-2026-1',grades,progress:[{name:'合计',need:'100',got:'75'},{name:'测试模块',need:'20',got:'15'}],
-   exams:[{name:'模拟考试',date:K.plus(K.now().date,1),begin:'09:00',end:'10:00'}],updatedAt:Date.now()})
+   exams,updatedAt:Date.now()})
+  // Home consumes the verified exam summary separately from the grades
+  // and course details supplied to the academic planning pages.
+  const snapshot={...GKStudyUI.homeSnapshot(),exams}
+  GKStudyUI.homeSnapshot=()=>snapshot
   GKNative.schedule()
  })
- await p.waitForFunction(()=>JSON.stringify(model.rows).includes('模拟考试'))
+ await p.waitForFunction(()=>model.rows.some(row=>row.rowKey==='school-tasks'))
  const current=await view()
  const tasks=(await rows()).find(x=>x.rowKey==='school-tasks')
- a.ok(tasks.choices.some(x=>x.title==='模拟考试'&&x.action==='study:exam'))
- a.ok(!tasks.choices.some(x=>x.action==='academic:analysis'))
- a.match(current,/4 \/ 100/);a.doesNotMatch(current,/75 \/ 100/);a.match(current,/2\.6/);a.match(current,/模拟考试/)
+ a.deepEqual(tasks.choices.map(x=>x.action),['academic:risk'])
+ a.match(tasks.choices[0].title,/未通过/)
+ a.match(current,/4 \/ 100/);a.doesNotMatch(current,/75 \/ 100/);a.match(current,/2\.6/);a.doesNotMatch(current,/模拟考试/)
+ await tap('tab:agenda')
+ const exam=await p.evaluate(()=>model.home.metrics.find(x=>x.id==='exam'))
+ a.equal(exam.value,'模拟考试');a.equal(exam.action,'study:exam')
+ await tap('tab:school')
  await tap('academic:plans');await tap('academic:forecast')
  await form({target:'3',credits:'5',score:'90'})
  a.match(await view(),/3\.4/);a.match(await view(),/3\.3/)
@@ -76,6 +86,8 @@ for(const engine of ['chromium','webkit'])test(engine+' · 学业概览、试算
  a.equal((await rows()).filter(r=>r.type==='figure'&&r.choices.length===2).length,2)
  await tap('academic:risk')
  a.match(await view(),/模拟课丙/);a.match(await view(),/重修报名/)
+ a.match(await view(),/模拟补考/);a.doesNotMatch(await view(),/模拟考试/)
+ a.match(await view(),/需进入学校系统自行确认/)
  await tap('academic:assessment');a.match(await view(),/闭卷/);a.match(await view(),/模拟课甲/)
  await p.evaluate(()=>{
   const current=GKStudyUI.academicContext()
