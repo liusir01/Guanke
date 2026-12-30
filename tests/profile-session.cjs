@@ -182,3 +182,25 @@ test('未绑定时指明同步或切换入口，不借用其他学期身份',()=
   }
  }
 })
+
+test('系统先恢复而 WebView 仍隐藏时，等可见后重画本人资料，不重复请求',()=>{
+ for(const ios of [false,true]){
+  const x=app(ios),g=x.g,paint=[]
+  x.load()
+  const started=x.calls.length
+  g.gkReady=true
+  g.GKNative.schedule=()=>paint.push(x.account().studentNumber)
+  g.document.hidden=true
+  g.gkSyncPause()
+  g.gkSyncResume()
+  a.equal(g.link.isPaused(),true)
+  a.equal(x.account().studentNumber,'')
+  a.deepEqual(paint,[])
+  g.document.hidden=false
+  g.gkSyncResume()
+  g.gkSyncResume()
+  a.equal(g.link.isPaused(),false)
+  a.deepEqual(paint,[student])
+  a.equal(x.calls.length,started)
+ }
+})

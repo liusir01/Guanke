@@ -752,11 +752,14 @@ function init(){
  window.gkSchoolSession=externalSession
  window.gkSyncPause=()=>{paused=true;stopHome(true);if(current&&!current.detached){clearTimeout(current.watch);clearTimeout(current.timer)}}
  window.gkSyncResume=()=>{
+  // The activity can resume before the embedded page becomes visible.
+  // Keep the pending redraw until the first visible frame, even mid-query.
+  if(document.hidden)return
   const resumed=paused
   paused=false
+  if(resumed&&window.gkReady&&(tab==='school'||tab==='me'))window.GKNative?.schedule()
   if(current){current.since=Date.now();pulse(current,230);return}
   if(window.gkReady)warmHome()
-  if(resumed&&window.gkReady&&(tab==='school'||tab==='me'))window.GKNative?.schedule()
   window.GKUpdate?.idle?.()
  }
  document.addEventListener('visibilitychange',()=>document.hidden?window.gkSyncPause():window.gkSyncResume())
