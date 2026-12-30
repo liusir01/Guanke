@@ -305,7 +305,9 @@ window.GKStudyUI=(()=>{
   draw()
  }
  const lifetime=k=>(k==='grade'?60:15)*60*1000
- const studyScope=()=>JSON.stringify([demo,t.id,t.start])
+ // A replacement sync can preserve both the local term id and start date.
+ // Invalidate the whole cached card, including name and programme, with it.
+ const studyScope=()=>JSON.stringify([demo,t.id,t.start,GKLink.entry(t.id)?.courseAt])
  let profilePending=false
  function refreshProfile(){
   if(tab!=='me'||profilePending)return
@@ -339,7 +341,10 @@ window.GKStudyUI=(()=>{
   return snapshot
  }
  function schoolSummary(){
-  if(!GKLink.available||!GKLink.canAttach()||scope!==studyScope()||db.campus?.error==='login')return null
+  if(!GKLink.available||document.hidden||GKLink.isPaused()||scope!==studyScope()||db.current!==t.id)return null
+  const state=GKLink.accountState()
+  if(!state.linked||!state.editable)return null
+  let result=null
   for(const k of ['record','graduation']){
    const s=cache.get(k)
    if(!fresh(s,lifetime(k))){
@@ -370,17 +375,21 @@ window.GKStudyUI=(()=>{
        !/^(姓名|未知|未填|暂无|请选择)$/.test(name.trim()))profile.name=name.trim()
     if(/^•••• [0-9]{4}$/.test(account))profile.account=account
     if(ownerNumber?.snapshot===s){
-     const state=GKLink.accountState()
-     if(db.current!==t.id||!state.linked||!state.editable||ownerNumber.courseAt!==GKLink.entry(t.id)?.courseAt){
+     if(ownerNumber.courseAt!==GKLink.entry(t.id)?.courseAt){
       ownerNumber=null
-     }else if(tab==='me'&&!modal&&!document.hidden&&!GKLink.isPaused()){
+     }else if(tab==='me'&&!modal){
       profile.studentNumber=ownerNumber.value
      }
     }
    }
-   if(Object.values(profile).some(Boolean))return profile
+   // A partial student card must not obscure an already verified programme
+   // from this same session. Identity is exclusively from the student card.
+   if(Object.values(profile).some(Boolean)){
+    if(!result)result=profile
+    else for(const key of ['college','major','year','group'])if(!result[key])result[key]=profile[key]
+   }
   }
-  return null
+  return result
  }
  const homeKinds=['grade','completion','exam','inclass','record']
  const emptyHome=Object.freeze({gpa:null,pointCredits:null,gradeCount:0,earned:null,required:null,exams:Object.freeze([])})
@@ -699,7 +708,7 @@ window.GKStudyUI=(()=>{
   const body=s?resultList(s):''
   const related=kind==='completion'&&!loading?div('studyTitle planActions',
     btn('study:comparison',I('columns-3',16)+'学业对比','text')+btn('academic:review',I('graduation-cap',16)+'毕业预检','text')):''
-  show(title(kind),'<section class="study'+(kind==='grade'?' gradePage':'')+'">'+finder +intro(s)+academicHeader(s)+related+tools+'<div id="studyResults"'+pending+'>'+body+'</div>'+reminder+fallback+'</section>','study')
+  show(title(kind),'<section class="study'+(kind==='grade'?' gradePage':kind==='cal'&&!window.GKNative?' calendarPage':'')+'">'+finder +intro(s)+academicHeader(s)+related+tools+'<div id="studyResults"'+pending+'>'+body+'</div>'+reminder+fallback+'</section>','study')
   if(y)SHEET.scrollTop=y
  }
  function gradeActions(){

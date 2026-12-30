@@ -83,39 +83,40 @@ private fun searchKey(text: String) = Normalizer.normalize(text, Normalizer.Form
             val edge = if (center) Alignment.Center else Alignment.BottomCenter
             MochiGlassSurface(modifier = Modifier.align(edge).padding(horizontal = 12.dp, vertical = margin)
                 .widthIn(max = cap).fillMaxWidth().heightIn(max = limit), cornerRadius = 27.dp) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp))
-                    .background(base).padding(horizontal = 12.dp, vertical = margin)) {
-                    if (!slim || !searchable) Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BasicText(request.title, Modifier.weight(1f).semantics { heading() },
-                            style = TextStyle(color = ink, fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold))
-                        IwAction(ui, "关闭", "x", iconOnly = true, onClick = dismiss)
-                    }
-                    if (searchable) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        // Keep one text field and the same focus node while the IME changes height.
-                        MochiTextField(value = query, onValueChange = { query = it },
-                            placeholder = request.hint,
-                            modifier = Modifier.weight(1f).padding(vertical = if (slim) 0.dp else 6.dp))
-                        if (slim) IwAction(ui, "关闭", "x", iconOnly = true, onClick = dismiss)
-                    }
-                    LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), state = state,
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        if (results.isEmpty()) item {
-                            BasicText("没有匹配的选项", Modifier.padding(18.dp),
-                                style = TextStyle(color = Color(ui.muted), fontSize = 15.sp))
+                PanelControlLayer(base, 27.dp) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = margin)) {
+                        if (!slim || !searchable) Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            BasicText(request.title, Modifier.weight(1f).semantics { heading() },
+                                style = TextStyle(color = ink, fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold))
+                            IwAction(ui, "关闭", "x", iconOnly = true, onClick = dismiss)
                         }
-                        items(results, key = { it.index }) { option ->
-                            val chosen = option.selected
-                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                                .background(if (chosen) blue.copy(alpha = .12f) else Color.Transparent)
-                                .selectable(chosen, role = Role.RadioButton, onClick = { choose(option.json) })
-                                .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                BasicText(option.label, Modifier.weight(1f),
-                                    style = TextStyle(color = if (chosen) blue else ink, fontSize = 16.sp,
-                                        lineHeight = 23.sp, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal))
-                                if (chosen) Image(painterResource(R.drawable.gk_check), null,
-                                    Modifier.padding(start = 10.dp).size(21.dp), colorFilter = ColorFilter.tint(blue))
+                        if (searchable) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            // Keep one text field and the same focus node while the IME changes height.
+                            MochiTextField(value = query, onValueChange = { query = it },
+                                placeholder = request.hint,
+                                modifier = Modifier.weight(1f).padding(vertical = if (slim) 0.dp else 6.dp))
+                            if (slim) IwAction(ui, "关闭", "x", iconOnly = true, onClick = dismiss)
+                        }
+                        LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), state = state,
+                            contentPadding = PaddingValues(vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            if (results.isEmpty()) item {
+                                BasicText("没有匹配的选项", Modifier.padding(18.dp),
+                                    style = TextStyle(color = Color(ui.muted), fontSize = 15.sp))
+                            }
+                            items(results, key = { it.index }) { option ->
+                                val chosen = option.selected
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                                    .background(if (chosen) blue.copy(alpha = .12f) else Color.Transparent)
+                                    .selectable(chosen, role = Role.RadioButton, onClick = { choose(option.json) })
+                                    .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    BasicText(option.label, Modifier.weight(1f),
+                                        style = TextStyle(color = if (chosen) blue else ink, fontSize = 16.sp,
+                                            lineHeight = 23.sp, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal))
+                                    if (chosen) Image(painterResource(R.drawable.gk_check), null,
+                                        Modifier.padding(start = 10.dp).size(21.dp), colorFilter = ColorFilter.tint(blue))
+                                }
                             }
                         }
                     }

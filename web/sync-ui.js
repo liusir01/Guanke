@@ -10,7 +10,7 @@ let sessionWarning=''
 // status in memory, bound to the exact linked sheet and its sync generation.
 let expiredSheet=null
 const loginExpired=()=>db.campus?.error==='login'||!!(expiredSheet&&active()&&!needsIdentity()&&
- expiredSheet.id===t.id&&expiredSheet===db.campus.sheets?.[db.campus.lastCode])
+ expiredSheet.id===t.id&&Object.values(db.campus.sheets||{}).includes(expiredSheet))
 const detached=()=>sessionWarning==='cleared'||db.campus?.detached===true
 const needsIdentity=()=>!detached()&&(sessionWarning==='interactive'||db.campus?.identityPending===true)
 const retained=()=>Array.isArray(db.campus?.retained)?db.campus.retained:[]
@@ -591,17 +591,39 @@ function resetOverview(sheet){
  overviewTried.clear();overviewReady.clear();interrupted.clear()
 }
 function nextOverview(){
- if(overviewBlocked||retryOnConnection)return
+ if(overviewBlocked)return
  const needed=k=>!overviewTried.has(k)&&GKStudyUI.homeNeeds(k)
- return tab==='me'&&needed('record')?'record':overviewKinds.find(needed)
+ // A stalled grade/plan read must not lock out the account page. Retain
+ // the original retry for that module and never retry the same failed job.
+ if(tab==='me'&&retryOnConnection!=='record'&&needed('record'))return 'record'
+ if(retryOnConnection||!termOverview(overviewSheet))return
+ return overviewKinds.find(needed)
+}
+function termOverview(sheet){
+ if(!sheet||sheet!==db.campus.sheets?.[db.campus.lastCode]||db.campus.error||sheet.issue)return false
+ const currentWeek=week(t)
+ return currentWeek>=1&&currentWeek<=t.count
 }
 function linkedHome(takingOver=false){
  if(!available||!window.GKNative||!online||globalThis.navigator?.onLine===false||paused||document.hidden||(modal&&!takingOver)||
-   demo||broken||!active()||!canAttach()||db.campus.error||db.current!==t.id)return null
- const code=db.campus.lastCode,sheet=db.campus.sheets?.[code]
- const currentWeek=week(t)
- return sheet&&sheet.id===t.id&&GKSchool.parseTerm(code)===code&&Number.isFinite(sheet.courseAt)&&sheet.courseAt>0&&
-  !sheet.issue&&currentWeek>=1&&currentWeek<=t.count?sheet:null
+   demo||broken||!active()||!canAttach()||loginExpired()||db.current!==t.id)return null
+ const {lastCode,sheets}=db.campus
+ // Earlier terms in the same account can read the student card on demand.
+ // Never search retained terms, match a title, or borrow another sheet.
+ let code=lastCode,sheet=sheets?.[code]
+ if(tab==='me'&&sheet?.id!==t.id){
+  const matches=Object.entries(sheets||{}).filter(([,row])=>row?.id===t.id)
+  if(matches.length!==1)return null
+  ;[code,sheet]=matches[0]
+ }
+ if(!sheet||sheet.id!==t.id||GKSchool.parseTerm(code)!==code||
+    !Number.isSafeInteger(sheet.courseAt)||sheet.courseAt<=0||sheet.courseAt>Date.now())return null
+ if(termOverview(sheet))return sheet
+ // A verified enrolment remains valid between teaching weeks and when
+ // timetable adjustments alone were incomplete. Only read the card, on
+ // an explicit profile visit. Never bypass a login or identity failure.
+ if(tab!=='me'||db.campus.error&&db.campus.error!=='keep-changes')return null
+ return !sheet.issue||['pending','incomplete','network','offline','timeout','cancel','local-conflict'].includes(sheet.issue)?sheet:null
 }
 function stopHome(resume=false){
  clearTimeout(idleTimer);idleTimer=0
@@ -617,12 +639,17 @@ function warmHome(){
  const sheet=linkedHome()
  if(!sheet||sheet!==overviewSheet)stopHome(!!modal||document.hidden||paused)
  if(!sheet)return
+ // Clearing queries applies across term switches until a new sync.
+ if(overviewBlocked&&overviewSheet===db.campus.sheets?.[db.campus.lastCode])return
  if(overviewSheet!==sheet)resetOverview(sheet)
  if(overviewBlocked)return
  // A tab visit may renew expired, previously verified data. Rendering
  // the same screen or expiring a cache entry never starts a periodic read.
  if(overviewTab!==tab){
   overviewTab=tab
+  if(tab==='me'&&!current&&retryOnConnection!=='record'&&GKStudyUI.homeNeeds('record')){
+   overviewTried.delete('record');interrupted.delete('record')
+  }
   for(const k of overviewReady){
    const visible=k==='record'?tab==='me':tab==='agenda'||tab==='school'
    if(visible&&GKStudyUI.homeNeeds(k)){

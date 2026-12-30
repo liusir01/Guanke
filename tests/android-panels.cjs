@@ -40,7 +40,7 @@ test('二级面板 · 短页按内容收起，键盘上方保留可滚动正文�
   assert.match(sheet,/BoxWithConstraints\(Modifier.fillMaxSize\(\).padding\(insets\)\)/)
   assert.match(sheet,/val width = \(maxWidth \* \.78f\).coerceIn\(590.dp, 732.dp\)/)
   assert.doesNotMatch(sheet,/panel\.optBoolean\("query"\) && maxWidth/)
-  assert.match(sheet,/val background = panelTint\(ui.night\(\)\)[\s\S]*?\.background\(background\)/)
+  assert.match(sheet,/val background = panelTint\(ui\.night\(\), panel\.optString\("key"\)\.substringBefore\('\|'\)\)[\s\S]*?PanelControlLayer\(background, radius\)/)
   assert.doesNotMatch(sheet,/Brush\.verticalGradient/)
   const credit=part(cells,'fun ServiceCredit(', 'fun ServiceEntry(')
   assert.match(credit,/DashPair\(title, amount[\s\S]*?ServiceMeter\(ui, item, 1, 4\)\s*CreditBalance\(ui, taking, left, 13\)/)
@@ -55,6 +55,63 @@ test('二级面板 · 短页按内容收起，键盘上方保留可滚动正文�
   assert.match(rows,/next.optString\("pair"\) == fieldPair[\s\S]*?CampusBounds.pair\(width, fieldWidth\(r, scale, paint\), fieldWidth\(next, scale, paint\)\)/)
   assert.match(kt('CampusControls'),/CampusBounds.limit\(raw, limit\)/)
   assert.doesNotMatch(sheet,/postDelayed|requestLayout|fillMaxHeight\(\)/)
+})
+
+test('安卓校历 · 只加深校历面板底色，保留普通面板、旧系统回退和折射控件',()=>{
+  const tint=part(panel,'fun panelTint(', 'fun shadeColor(')
+  assert.match(tint,/Build\.VERSION\.SDK_INT < 31 -> \.97f\s+page == "holidays"/)
+  assert.match(tint,/else -> if \(night\) \.63f else \.49f\s+}\s+return base\.copy\(alpha = opacity\)/)
+  assert.match(sheet,/MochiGlassSurface\(modifier = surface,[\s\S]*?PanelControlLayer\(background, radius\)[\s\S]*?rememberMochiBarBackdrop\(background\)/)
+  assert.match(kt('ServiceRowsChoices'),/MochiTabBar\(selectedIndex = target,[\s\S]*?gel = \.72f/)
+  // Bound secondary text contrast even with solid white or black beneath the tint.
+  const opacity=tint.match(/page == "holidays" -> if \(night\) (\.\d+)f else (\.\d+)f/).slice(1).map(Number)
+  const base=tint.match(/val base = if \(night\) Color\((0x\w+)\) else Color\((0x\w+)\)/).slice(1).map(Number)
+  const ink=java('NativeUI').match(/muted=night\?(0x\w+):(0x\w+)/).slice(1).map(Number)
+  const luma=(color,alpha=1,under=0)=>[16,8,0].reduce((sum,shift,i)=>{
+    const c=((color>>>shift&255)*alpha+under*(1-alpha))/255
+    return sum+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
+  },.05)
+  opacity.forEach((alpha,i)=>{
+    assert.ok(alpha>[.63,.49][i]&&alpha<.9)
+    const ratio=luma(ink[i])/luma(base[i],alpha,i?0:255)
+    assert.ok(Math.max(ratio,1/ratio)>=4.5)
+  })
+})
+
+test('二级分段 · 暗色玻璃与选中蓝字同步，浅色、底栏与滑动行为保持原样',()=>{
+  const tabs=part(kt('ServiceRowsChoices'),'if (useDock) {','        return\n    }')
+  assert.match(tabs,/val bar = MochiTheme\.materials\.bar/)
+  assert.match(tabs,/if \(dark\) bar\?\.copy\(adaptive = false, tint = Color\(0x\w+\)\) else bar/)
+  assert.match(tabs,/material = material, colors = colors,[\s\S]*?gel = \.72f/)
+  assert.match(tabs,/else MochiTabBarDefaults\.colors\(selectedContent = Color\(ui.blue\)\)/)
+  assert.match(root,/MochiTabBarDefaults\.colors\(selectedContent = Color\(ui.blue\)\)/)
+  const tint=Number(tabs.match(/tint = Color\((0x\w+)\)/)[1])
+  const indicator=Number(tabs.match(/indicator = Color\((0x\w+)\)/)[1])
+  const content=Number(tabs.match(/content = Color\((0x\w+)\), selectedContent = Color\(ui.blue\)/)[1])
+  const selected=Number(java('NativeUI').match(/blue=night\?(0x\w+):/)[1])
+  const rgb=n=>[16,8,0].map(shift=>n>>>shift&255)
+  const over=(n,back)=>rgb(n).map((c,i)=>back[i]+(c-back[i])*(n>>>24)/255)
+  const luma=rgb=>rgb.reduce((sum,v,i)=>{
+    const c=v/255
+    return sum+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
+  },.05)
+  // Estimate the contrast against the pale track observed before the fix.
+  const track=over(tint,[136,151,172])
+  assert.ok((tint>>>24)>0&&(tint>>>24)<255)
+  assert.ok(luma(rgb(content))/luma(track)>=4.5)
+  assert.ok(luma(rgb(selected))/luma(over(indicator,track))>=4.5)
+})
+
+test('二级面板 · 分段、筛选和按钮只采样面板自身的底色，不重采首页正文或控件',()=>{
+  const layer=part(panel,'fun PanelControlLayer(', 'fun pickerShade(')
+  assert.match(layer,/val controls = rememberMochiBarBackdrop\(background\.copy\(alpha = 1f\)\)/)
+  assert.match(layer,/Box\(Modifier\.matchParentSize\(\)\.mochiBackdropSource\(controls\)\.background\(background\)\)\s+CompositionLocalProvider\(LocalMochiBackdrop provides controls\) \{ content\(\) \}/)
+  assert.equal(layer.match(/mochiBackdropSource\(/g).length,1)
+  assert.match(sheet,/PanelControlLayer\(background, radius\) \{\s+AnimatedContent\([\s\S]*?CampusSheetPage\(ui, page/)
+  assert.match(sheet,/LocalMochiBackdrop provides live[\s\S]*?LazyColumn\([^\n]*mochiBackdropSource\(live\)[\s\S]*?CampusRow\(ui, cell\)/)
+  assert.doesNotMatch(sheet,/LocalMochiBackdrop provides glass|mochiBackdropSource\(controls\)/)
+  assert.match(panel,/PanelControlLayer\(panelTint\(ui\.night\(\)\), 27\.dp\) \{\s+Column\(/)
+  assert.match(kt('CampusPicker'),/PanelControlLayer\(base, 27\.dp\) \{\s+Column\([\s\S]*?MochiTextField\(/)
 })
 
 test('专业、学期与成绩 · 奇数项空位无虚假按钮，同组数字字号字重统一，换行后标签共享基线',()=>{

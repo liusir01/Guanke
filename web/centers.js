@@ -26,12 +26,19 @@ window.GKCenters=(()=>{
   const entry=profiles(db).find(p=>p?.id===t.id&&p.linked===state.linked)||{}
   return {icon:entry.icon,tone:entry.tone,...Object.fromEntries(fields.map(([k,,len])=>[k,safe(entry[k],len)]))}
  }
+ function linkedTerm(state){
+  if(!GKLink.available||demo||state.linked||!state.editable||state.status!=='本机课表')return null
+  const sheet=db.campus?.sheets?.[db.campus.lastCode]
+  if(!sheet?.courseAt||!GKLink.active()||GKLink.archived(sheet.id))return null
+  return db.terms.find(x=>x.id===sheet.id)
+ }
  function account(){
   const state=GKLink.accountState(),user=saved(state)
   const school=state.linked&&state.editable?GKStudyUI.schoolSummary():null
   const schoolName=safe(school?.name,20)
   const tail=/^•••• [0-9]{4}$/.test(school?.account)?school.account:''
-  const status=state.status==='已同步'?'':state.status
+  const local=GKLink.available&&!demo&&state.editable&&!state.linked&&state.status==='本机课表'
+  const status=local?(linkedTerm(state)?'切回已同步学期查看学籍':'同步课表后显示学籍资料'):state.status==='已同步'?'':state.status
   const studentNumber=!demo&&!broken&&state.linked&&state.editable&&/^(?!1[3-9][0-9]{9}$)[0-9]{8,13}$/.test(school?.studentNumber)?school.studentNumber:''
   const icon=index(user.icon,badges),tone=index(user.tone,colors)
   const [,glyph,symbol]=badges[icon]
@@ -40,7 +47,7 @@ window.GKCenters=(()=>{
   const yearLabel=/^20\d{2}$/.test(year)?year+'级':year
   const guest=demo
   const action=guest?GKLink.available?'syncNow':'import':GKLink.available?'centerAccount':''
-  const sub=guest?(GKLink.available?'同步课表与调停课':'导入个人课表'):college||major||yearLabel||classLabel?'':'东莞理工学院'
+  const sub=guest?(GKLink.available?'同步课表后显示学籍资料':'导入个人课表'):local||college||major||yearLabel||classLabel?'':'东莞理工学院'
   const fallback=state.linked&&state.editable?(GKLink.homeReading?.()==='record'?'正在读取学籍…':'我的账号'):'i莞大'
   return {...item(guest?'欢迎使用 i莞大':user.name||schoolName||fallback,action,sub,tone,guest?(GKLink.available?'登录教务':'导入课表'):GKLink.available?'管理账号':''),
    rowKey:'profile-account',guest,status,stamp:state.stamp,accountTail:tail,studentNumber,
@@ -88,13 +95,16 @@ window.GKCenters=(()=>{
   const a=account(),state=GKLink.accountState()
   const steps=[]
   if(GKLink.available){
-   if(!state.linked)steps.push(row('syncNow','calendar-check','登录教务并同步',GKLink.brief()))
+   if(state.linked&&state.editable)steps.push(row('study:record','user-round','查看学籍卡片','可刷新学校提供的个人资料'))
+   const linked=linkedTerm(state)
+   if(linked)steps.push(row('terms','calendar-range','切回已同步学期',linked.title))
+   else if(!state.linked)steps.push(row('syncNow','calendar-check',state.editable?'同步课表并查看学籍':'登录教务并同步',GKLink.brief()))
    if(GKLink.active())steps.push(row('centerReauth','refresh-cw','重新认证','重新打开学校登录页'))
    steps.push(row('centerSwitch','shuffle','切换账号','另存新账号的课表',2),
     row('syncOff','lock-keyhole','退出教务账号','退出学校登录，保留本机课表',4,'','danger'))
   }
   show('教务账号','<h3>'+E(a.title)+'</h3><p class="muted">'+E([a.status,a.accountTail].filter(Boolean).join('　'))+'</p>'+
-   (steps.length?group(steps.join('')):'')+'<p class="hint">账号尾号和学籍资料仅在当前会话中显示。</p>','centerAccount')
+   (steps.length?group(steps.join('')):'')+'<p class="hint">学籍资料仅在当前会话中显示。完整学号只在个人中心显示，分享截图前请遮挡。</p>','centerAccount')
  }
  function edit(){
   const state=GKLink.accountState()

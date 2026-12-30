@@ -87,14 +87,32 @@ private fun panelGuard(active: Boolean): Modifier =
             }
         }
 
-// The surface already samples the live backdrop. A thin tint preserves its
-// colour and depth. Use a solid, high-contrast base on pre-blur devices.
-private fun panelTint(night: Boolean): Color {
+// Give the calendar's dates a quieter base without changing the live glass
+// or adding another layer behind each row. Keep the pre-blur fallback.
+private fun panelTint(night: Boolean, page: String = ""): Color {
     val base = if (night) Color(0xff132339) else Color(0xfff1f6ff)
-    return base.copy(alpha = if (Build.VERSION.SDK_INT < 31) .97f else if (night) .63f else .49f)
+    val opacity = when {
+        Build.VERSION.SDK_INT < 31 -> .97f
+        page == "holidays" -> if (night) .82f else .84f
+        else -> if (night) .63f else .49f
+    }
+    return base.copy(alpha = opacity)
 }
 
 private fun shadeColor(ui: NativeUI) = if (ui.night()) Color(0x38030c19) else Color(0x20152946)
+
+// The outer glass samples the page behind the sheet. Its controls must sample
+// only the sheet's own tint. Keep the source a sibling so it cannot record
+// the controls themselves (or reintroduce sharp text from the parent page).
+@Composable internal fun PanelControlLayer(
+    background: Color, radius: Dp, content: @Composable () -> Unit
+) {
+    val controls = rememberMochiBarBackdrop(background.copy(alpha = 1f))
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(radius))) {
+        Box(Modifier.matchParentSize().mochiBackdropSource(controls).background(background))
+        CompositionLocalProvider(LocalMochiBackdrop provides controls) { content() }
+    }
+}
 
 internal fun pickerShade(ui: NativeUI) = if (ui.night()) Color(0x1F030c19) else Color(0x15152946)
 
@@ -131,7 +149,7 @@ internal fun pickerShade(ui: NativeUI) = if (ui.night()) Color(0x1F030c19) else 
             val edge = if (centered) Alignment.Center else Alignment.BottomCenter
             val pad = if (maxWidth < 360.dp) 12.dp else 16.dp
             val radius = if (tight) 20.dp else 30.dp
-            val background = panelTint(ui.night())
+            val background = panelTint(ui.night(), panel.optString("key").substringBefore('|'))
             val pull = remember { Animatable(0f) }
             LaunchedEffect(panel.optString("key")) {
                 if (pull.value != 0f) {
@@ -161,10 +179,10 @@ internal fun pickerShade(ui: NativeUI) = if (ui.night()) Color(0x1F030c19) else 
                 .heightIn(max = CampusBounds.listLimit(maxHeight.value, inset.value).dp)
                 .graphicsLayer { translationY = pull.value }
             MochiGlassSurface(modifier = surface, cornerRadius = radius, material = MochiTheme.materials.bar) {
-                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(radius))
-                    .background(background).pointerInput(Unit) { detectTapGestures { } }
-                    .padding(horizontal = pad, vertical = if (tight) 3.dp else 10.dp)) {
+                PanelControlLayer(background, radius) {
                     AnimatedContent(
+                        modifier = Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }
+                            .padding(horizontal = pad, vertical = if (tight) 3.dp else 10.dp),
                         targetState = panel, contentKey = { it.optString("key") }, label = "panel-page",
                         contentAlignment = Alignment.TopCenter,
                         transitionSpec = {
@@ -291,15 +309,16 @@ internal fun pickerShade(ui: NativeUI) = if (ui.night()) Color(0x1F030c19) else 
         Shade(ui, dismiss, standalone = true)
         MochiGlassSurface(Modifier.align(Alignment.Center).padding(insets).padding(14.dp)
             .widthIn(max = 462.dp).fillMaxWidth(), cornerRadius = 27.dp) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp))
-                .background(panelTint(ui.night()))
-                .pointerInput(Unit) { detectTapGestures {} }.verticalScroll(rememberScrollState()).padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(13.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IwText(title, ui.ink, 18, true, Modifier.weight(1f).semantics { heading() })
-                    IwAction(ui, "关闭", "x", iconOnly = true, onClick = dismiss)
+            PanelControlLayer(panelTint(ui.night()), 27.dp) {
+                Column(Modifier.fillMaxWidth()
+                    .pointerInput(Unit) { detectTapGestures {} }.verticalScroll(rememberScrollState()).padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IwText(title, ui.ink, 18, true, Modifier.weight(1f).semantics { heading() })
+                        IwAction(ui, "关闭", "x", iconOnly = true, onClick = dismiss)
+                    }
+                    content()
                 }
-                content()
             }
         }
     }

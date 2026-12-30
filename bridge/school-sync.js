@@ -640,19 +640,31 @@ function academicCard(doc,mem){
  // The read-only student card is the only source of display identity. Never
  // inspect login fields. The owner ID is passed only in the volatile record.
  if(options.phase==='record'){keys.add('姓名');keys.add('学号')}
+ const aliases=new Map([['学生姓名','姓名'],['学生学号','学号'],['所在学院','学院'],['学院名称','学院'],['院系名称','院系'],
+  ['所属专业','专业'],['所在专业','专业'],['行政班级','班级'],['班级名称','班级'],['当前年级','年级']])
  const found=new Map()
  let recognized=false
- for(const labelCell of find(doc,'.layui-form-item label.layui-form-label')){
-  const name=titleOf(labelCell)
+ const card=options.phase==='record'
+ for(const labelCell of find(doc,card?'.layui-form-item .layui-form-label':'.layui-form-item label.layui-form-label')){
+  const caption=titleOf(labelCell)
+  const name=card&&aliases.get(caption)||caption
   if(!keys.has(name))continue
   const item=labelCell.closest('.layui-form-item')
   const block=labelCell.nextElementSibling
-  if(!block?.matches('.layui-input-block')||block.closest('.layui-form-item')!==item)continue
+  if(!block?.matches(card?'.layui-input-block,.layui-input-inline,.layui-form-mid':'.layui-input-block')||
+    !visible(block)||block.closest('.layui-form-item')!==item||block.querySelector('.layui-form-label,.layui-form-item'))continue
   const inputs=find(block,'input:not([type]),input[type=text],input[type=date]').filter(n=>n.closest('.layui-form-item')===item)
-  if(inputs.length!==1)continue
-  let value=clean(inputs[0].value).replace(/\s+/g,' ')
+  // The same labelled field can be rendered as a disabled input, an
+  // inline control or visible text. Never fall back to a hidden field,
+  // placeholder, form-wide search, selected option id or login identifier.
+  let raw
+  if(inputs.length===1)raw=inputs[0].value
+  else if(card&&!inputs.length&&!block.querySelector('input,select,button,textarea,form,a,[contenteditable]'))raw=block.innerText
+  else continue
+  let value=clean(raw).replace(/\s+/g,' ')
   const field=name==='学号'?'教务账号':name
   if(name==='学号'){
+   value=value.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0))
    if(!/^\d{8,13}$/.test(value)||/^1[3-9]\d{9}$/.test(value))continue
    // Preserve leading zeros. Never infer an ID from another field.
   }else if(name==='姓名'){
@@ -672,7 +684,10 @@ function academicCard(doc,mem){
  // the stability signature between polls, even on an authorized read.
  const account=rows.find(row=>row.name==='教务账号')
  if(account)account.value='•••• '+account.value.slice(-4)
- const result=observed(mem,rows,{},420)
+ // Some cards populate the identity controls after the programme fields.
+ // A stable partial card is still usable when the school omits a field.
+ const delay=card&&(!account||!found.has('姓名'))?1000:420
+ const result=observed(mem,rows,{},delay)
  if(account&&result.type==='study'&&options.phase==='record'&&options.includeStudentNumber===true){
   account.value=found.get('教务账号')
  }
@@ -1246,8 +1261,8 @@ function menu(doc,mem){
  const target=choice?choice[2]:course?'学期理论课表':'调停课查询',group=choice?choice[1]:course?'我的课表':'日常管理'
  mem.attempt=(mem.attempt||0)+1
  if(mem.opened&&(mem.attempt-mem.opened<19||Date.now()-mem.openAt<8700))return wait
- const comparing=options.phase==='comparison'
- const pick=(q,s)=>find(doc,q).find(el=>(comparing?titleOf(el):label(el))===s&&!el.querySelector('input,form,button'))
+ const compactMenu=options.phase==='comparison'||options.phase==='record'
+ const pick=(q,s)=>find(doc,q).find(el=>(compactMenu?titleOf(el):label(el))===s&&!el.querySelector('input,form,button'))
  // Advance immediately after a known menu click. A slow or absent menu
  // still uses the coordinator's bounded backoff.
  const advance={type:'wait',after:70}
@@ -1262,14 +1277,14 @@ function menu(doc,mem){
  if(openLeaf())return advance
  // Focusing the search box during the dropdown animation closes the
  // just-opened submenu on small/hidden WebViews. Look for the leaf first.
- if(comparing&&mem.expandAt&&Date.now()-mem.expandAt<1400)return wait
+ if(compactMenu&&mem.expandAt&&Date.now()-mem.expandAt<1400)return wait
  // Synchronous menus can expose the next exact, visible label in this
  // same turn. Stop at any pending animation. Never re-click an ancestor.
  const section=()=>pick('.menu-two-label span,.menu-two-label',group)
  const openGroup=second=>{
   if(!second||!click(second))return wait
   mem.group=mem.attempt
-  if(comparing)mem.expandAt=Date.now()
+  if(compactMenu)mem.expandAt=Date.now()
   if(!busy(doc)&&!find(doc,'input[type=password]').length)openLeaf()
   return advance
  }
@@ -1292,11 +1307,11 @@ function menu(doc,mem){
    return wait
   }
  }
- if(comparing&&mem.root&&!mem.group&&mem.attempt-mem.root<6)return wait
+ if(compactMenu&&mem.root&&!mem.group&&mem.attempt-mem.root<6)return wait
  const generic=pick('li:not(.tag),dd,[role=option]',target)
  if(generic&&!generic.closest('form')&&click(generic)){mem.opened=mem.attempt;mem.openAt=Date.now();return advance}
  const q=doc.getElementById('xsSearch')
- if(comparing&&mem.typed&&visible(q)&&q.matches('.right-search .qz-searchSelect .layui-select-title input[placeholder="请选择"]')){
+ if(compactMenu&&mem.typed&&visible(q)&&q.matches('.right-search .qz-searchSelect .layui-select-title input[placeholder="请选择"]')){
   // Some compact search results are plain spans, with no dd or menu class.
   // Never search document-wide for a matching title or click a partial hit.
   const matches=find(q.closest('.right-search'),'span').filter(n=>label(n).replace(iconsRE,'')===target&&
@@ -1311,7 +1326,7 @@ function menu(doc,mem){
  if(q&&visible(q)&&mem.tried&&!mem.typed&&['text','search'].includes(q.type)&&!q.readOnly){
   mem.typed=true;q.value=target
   q.dispatchEvent(new doc.defaultView.Event('input',{bubbles:true}))
-  q.dispatchEvent(new doc.defaultView.KeyboardEvent('keyup',{bubbles:true,key:comparing?target.slice(-1):'询'}))
+  q.dispatchEvent(new doc.defaultView.KeyboardEvent('keyup',{bubbles:true,key:compactMenu?target.slice(-1):'询'}))
   return wait
  }
  return wait
@@ -1378,7 +1393,7 @@ function inspect(win,depth){
    const link=el.getAttribute('src')||''
    if(root&&!link.toLowerCase().includes(wanted)&&el.title!==(choice?choice[2]:options.phase==='course'?'学期理论课表':'调停课查询')){
     // A named target iframe can navigate without changing its src attribute.
-    if(options.phase!=='comparison')continue
+    if(options.phase!=='comparison'&&options.phase!=='record')continue
     try{
      const target=el.contentWindow.location
      if(target.origin!==origin||target.pathname.toLowerCase()!==wanted)continue

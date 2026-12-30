@@ -477,7 +477,7 @@ private struct Home: View {
         .sheet(isPresented:$app.widgetGuide) { WidgetGuide(window:$windowSize).modifier(CampusSheetMaterial()) }
         .sheet(isPresented:presenting) {
             FormPanel(window:$windowSize)
-                .modifier(CampusSheetMaterial())
+                .modifier(CampusSheetMaterial(holidays:app.scene.group("modal")["key"].hasPrefix("holidays|")))
                 .environmentObject(app)
                 .modifier(LocalImport(sheet:true))
                 .presentationDragIndicator(.visible)
@@ -492,9 +492,11 @@ private struct Home: View {
 // A re-signed IPA can retain the extension but lose its shared container.
 private struct CampusSheetMaterial: ViewModifier {
     @Environment(\.campusOpaque) private var opaque
+    var holidays=false
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 16.4, *) {
             if opaque { content.presentationBackground(Color(uiColor:.systemGroupedBackground)) }
+            else if holidays { content.presentationBackground(.regularMaterial) }
             else { content.presentationBackground(.thinMaterial) }
         } else { content }
     }
@@ -6142,10 +6144,10 @@ private struct Options: View {
                     .frame(maxWidth:.infinity,minHeight:44).interactionContour(Capsule())
             }.buttonStyle(.plain)
             if on {
-                control.glassEffect(.clear.tint(Color.accentColor.opacity(0.34)).interactive(),in:.capsule)
+                control.glassEffect(.regular.tint(Color.accentColor.opacity(0.34)).interactive(),in:.capsule)
                     .glassEffectID(single && !reduced ? "active":slot,in:selectionGlass)
             } else {
-                control.glassEffect(.clear.interactive(),in:.capsule)
+                control.glassEffect(.regular.interactive(),in:.capsule)
                     .glassEffectID(slot,in:selectionGlass)
             }
         } else {

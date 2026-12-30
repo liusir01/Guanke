@@ -83,9 +83,10 @@ test('网页玻璃 · 真实首页、设置、周选择、课程详情、分享�
  await tap('close');await tap('settings')
  await tap('theme:dark')
  assert.notEqual((await style('#tabs')).fill,bar.fill)
+ await checkBar('#sheet .segment')
  assert.notEqual((await style('#sheet .segment .on')).fill,(await style('#sheet .segment button:not(.on)')).fill)
  await p.emulateMedia({contrast:'more'})
- for(const selector of ['#sheet','#sheet .sheethead','#tabs','.homeNew']){
+ for(const selector of ['#sheet','#sheet .sheethead','#sheet .segment','#tabs','.homeNew']){
   assert.equal((await style(selector)).blur,'none',selector)
  }
  assert.match((await style('#tabs')).fill,/^rgb\(/)

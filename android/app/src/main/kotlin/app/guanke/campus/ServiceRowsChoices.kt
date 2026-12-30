@@ -29,6 +29,7 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSegmentedDefaults
+import ui.feice.mochi.theme.MochiTheme
 
 internal val serviceChoiceKinds = setOf("tools", "tiles", "commands", "picks", "strip")
 
@@ -98,9 +99,17 @@ private fun ServiceSegments(ui: NativeUI, entries: List<JSONObject>, checked: In
         BoxWithConstraints(Modifier.fillMaxWidth().guardSelection(gesture), contentAlignment = Alignment.Center) {
             val cell = (maxWidth / tabs.size).coerceIn(48.dp, 118.dp)
             val scale = LocalDensity.current.fontScale
+            // A sheet has a fixed backing. Window samples above it can flip
+            // the glass to a light plate without changing our selected blue.
+            val bar = MochiTheme.materials.bar
+            val material = if (dark) bar?.copy(adaptive = false, tint = Color(0x80101e34)) else bar
+            val colors = if (dark) MochiTabBarDefaults.colors(
+                content = Color(0xffedf4ff), selectedContent = Color(ui.blue),
+                indicator = Color(0xb3103159)
+            ) else MochiTabBarDefaults.colors(selectedContent = Color(ui.blue))
             key(actions, reset) {
                 MochiTabBar(selectedIndex = target, items = tabs, onSelect = select,
-                    colors = MochiTabBarDefaults.colors(selectedContent = Color(ui.blue)),
+                    material = material, colors = colors,
                     behavior = MochiTabBarDefaults.behavior(
                         height = if (scale > 1.25f) 69.dp else 62.dp,
                         itemWidth = cell, gel = .72f

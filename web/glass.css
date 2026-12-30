@@ -205,8 +205,8 @@ button:not(:disabled):active{filter:none}
 /* Keep greetings, dates, page titles and descriptions on the page itself.
    Only the week picker and its arrows form a shared navigation control. */
 #main :is(.homeHead>button,.pagehead .actions button,.weekSteps,.weekTools button.icon,.weekTools button.overview,
- .weekTools .segment,.homeAll,.homeNew,.syncMini,.homeNotice,.studyTile,.weekChanges),
-#sheet,#sheet .sheethead,#main .days,.pictureSave{
+ .homeAll,.homeNew,.syncMini,.homeNotice,.studyTile,.weekChanges),
+:is(#main,#sheet) .segment,#sheet,#sheet .sheethead,#main .days,.pictureSave{
  -webkit-backdrop-filter:var(--bar-optics);backdrop-filter:var(--bar-optics)
 }
 .weekSteps{border-radius:23px;background:var(--sheen),var(--glass);box-shadow:var(--lens-edge)}
@@ -229,7 +229,7 @@ button:not(:disabled):active{filter:none}
  background:var(--sheen),var(--glass);box-shadow:var(--lens-edge)
 }
 button.secondary,.weekSteps button{border-radius:22px}
-#sheet :is(.primary,.segment){-webkit-backdrop-filter:none;backdrop-filter:none}
+#sheet .primary{-webkit-backdrop-filter:none;backdrop-filter:none}
 #main button.homeMetric{background:var(--sheen),var(--frost)}
 :is(#main,#sheet) :is(.segment .on,.studyChoice.applied,.homeAll[aria-expanded=true]){
  background:var(--sheen),var(--selected);box-shadow:var(--lens-edge)
@@ -284,7 +284,9 @@ button.secondary,.weekSteps button{border-radius:22px}
  @media not (prefers-reduced-transparency:reduce) {
   #sheet{background:rgba(239,246,255,.74)}
   .dark #sheet{background:rgba(19,34,56,.8)}
-  #sheet :is(button.secondary,button.actionTile,button.studyTile,.sheethead button,.segment,label.studyChoice,select){
+  #sheet:where(:has(> .calendarPage)){background:rgba(239,246,255,.9)}
+  .dark #sheet:where(:has(> .calendarPage)){background:rgba(19,34,56,.92)}
+  #sheet :is(button.secondary,button.actionTile,button.studyTile,.sheethead button,label.studyChoice,select){
    -webkit-backdrop-filter:saturate(135%) blur(13px);backdrop-filter:saturate(135%) blur(13px)
   }
  }
