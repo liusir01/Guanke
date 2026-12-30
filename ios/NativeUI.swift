@@ -1988,6 +1988,7 @@ private struct CenterListLine:View {
 
 private struct SchoolContent {
     let overview:Entry
+    let trend:Entry?
     let major:Entry
     let services:Entry?
     let tasks:Entry?
@@ -1998,7 +1999,8 @@ private struct SchoolContent {
               let major=rows.first(where:{ $0["rowKey"]=="school-major" }) else { return nil }
         self.overview=overview
         self.major=major
-        services=rows.first { $0["rowKey"]=="school-services" && !$0["action"].isEmpty }
+        trend=rows.first { $0["rowKey"]=="school-trend" && $0.items("choices").count>=2 }
+        services=rows.first { $0["rowKey"]=="school-services" && !$0.items("choices").isEmpty }
         tasks=rows.first { $0["rowKey"]=="school-tasks" && !$0.items("choices").isEmpty }
         // Preserve recovery and sync warnings supplied outside the school model.
         notices=rows.filter { !$0["rowKey"].hasPrefix("school-") }
@@ -2013,12 +2015,15 @@ private struct SchoolPage:View {
             VStack(alignment:.leading,spacing:14) {
                 if !school.notices.isEmpty { ListRows(rows:school.notices) }
                 SchoolOverview(data:school.overview,school:screen["sub"]).privacySensitive()
+                if let trend=school.trend {
+                    SchoolTrend(data:trend).privacySensitive()
+                }
             }
         } rest: {
             VStack(alignment:.leading,spacing:14) {
                 CenterShortcuts(group:school.major)
                 if let services=school.services {
-                    CenterListLine(item:services).glassCard(19)
+                    CenterShortcuts(group:services)
                         .accessibilityIdentifier("gk-school-services")
                 }
                 if let tasks=school.tasks {
@@ -2053,33 +2058,14 @@ private struct SchoolOverview:View {
     }
     var body:some View {
         let values=data.items("choices")
-        let titleLayout=type > .xLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)):
-            AnyLayout(HStackLayout(alignment:.center,spacing:10))
         VStack(alignment:.leading,spacing:12) {
-            titleLayout {
-                heading
-                if !data["action"].isEmpty {
-                    Button { app.tap(data["action"]) } label: {
-                        Label(data["actionLabel"],systemImage:"chart.bar")
-                            .font(.subheadline.weight(.semibold))
-                            .fixedSize(horizontal:false,vertical:true)
-                            .padding(.horizontal,12).frame(minHeight:44)
-                    }
-                    .buttonStyle(.plain).foregroundStyle(Color.accentColor).bubble()
-                    .layoutPriority(1)
+            heading
+            MetricGrid(columns:type.isAccessibilitySize ? 1:3,gap:8) {
+                ForEach(values.indices,id:\.self) { index in
+                    entry(values[index])
                 }
             }
-            MetricGrid(columns:type >= .xxLarge ? 1:2) {
-                ForEach(values.indices.prefix(2),id:\.self) { index in
-                    entry(values[index],credit:false)
-                }
-            }
-            if values.count>2 {
-                Divider()
-                ForEach(values.indices.dropFirst(2),id:\.self) { index in
-                    entry(values[index],credit:true)
-                }
-            }
+            if values.count>2 { creditProgress(values[2]) }
             if !data["sub"].isEmpty {
                 Text(data["sub"]).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal:false,vertical:true)
@@ -2091,13 +2077,22 @@ private struct SchoolOverview:View {
                     in:RoundedRectangle(cornerRadius:23,style:.continuous))
         .surface(23)
     }
-    @ViewBuilder private func entry(_ item:Entry,credit:Bool) -> some View {
-        let empty=item["value"].isEmpty || item["value"]=="—" || item["value"]=="— / —"
+    @ViewBuilder private func entry(_ item:Entry) -> some View {
+        let empty=item["value"].isEmpty || item["value"]=="—"
         let value=empty ? "—":item["value"]
-        let name=credit ? "已修学分 / 毕业要求":item["title"]
-        let spoken=name+"，"+(empty ? "暂无数据":value)
-        metric(item,value:value,credit:credit)
-            .accessibilityElement(children:.ignore).accessibilityLabel(spoken)
+        let spoken=item["title"]+"，"+(empty ? "暂无数据":value)
+        let content=VStack(spacing:5) {
+            academicValue(value).font(.system(.title3,design:.rounded,weight:.bold))
+                .monospacedDigit().foregroundStyle(Color.indigo)
+            Text(item["title"]).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+        }
+        .lineLimit(nil).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+        .frame(maxWidth:.infinity,minHeight:52).interactionContour(Rectangle())
+        if item["action"].isEmpty { content.accessibilityElement(children:.combine) }
+        else {
+            Button { app.tap(item["action"]) } label: { content }
+                .buttonStyle(.plain).accessibilityLabel(spoken)
+        }
     }
     @ViewBuilder private func academicValue(_ value:String) -> some View {
         if #available(iOS 17, *), !reduced {
@@ -2105,37 +2100,90 @@ private struct SchoolOverview:View {
                 .animation(.easeOut(duration:0.18),value:value)
         } else { Text(value) }
     }
-    private func metric(_ item:Entry,value:String,credit:Bool) -> some View {
+    @ViewBuilder private func creditProgress(_ item:Entry) -> some View {
         let amount=data.number("progress")
-        let title=HStack(alignment:.firstTextBaseline,spacing:5) {
-            Text(credit ? "已修学分 / 毕业要求":item["title"])
-                .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
-        }.fixedSize(horizontal:false,vertical:true)
-        let number=academicValue(value).font(.system(.title2,design:.rounded,weight:.bold))
-            .monospacedDigit().lineLimit(nil).fixedSize(horizontal:false,vertical:true)
-            .foregroundStyle(credit ? Color.primary:Color.indigo)
-        let stack=VStack(alignment:.leading,spacing:4) {
-            title
-            number
-        }
-        return VStack(alignment:.leading,spacing:9) {
-            if credit && type <= .large {
-                ViewThatFits(in:.horizontal) {
-                    HStack(alignment:.firstTextBaseline,spacing:8) {
-                        title.fixedSize()
-                        Spacer(minLength:0)
-                        number.fixedSize()
-                    }
-                    stack
+        let required=item["required"].trimmingCharacters(in:.whitespacesAndNewlines)
+        let showTarget = !required.isEmpty && required != "—"
+        let layout=type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:6)):
+            AnyLayout(HStackLayout(spacing:10))
+        if (amount>=0 && amount<=1) || showTarget {
+            layout {
+                if amount>=0 && amount<=1 {
+                    ProgressView(value:amount).progressViewStyle(.linear).tint(.teal)
+                        .accessibilityLabel("已修学分进度")
+                        .animation(reduced ? nil:.easeOut(duration:0.18),value:amount)
                 }
-            } else { stack }
-            if credit && amount>=0 && amount<=1 {
-                ProgressView(value:amount).progressViewStyle(.linear).tint(.teal)
-                    .animation(reduced ? nil:.easeOut(duration:0.18),value:amount)
+                if showTarget {
+                    Text("毕业要求 "+required+" 学分").font(.caption).foregroundStyle(.secondary)
+                        .monospacedDigit().lineLimit(nil).fixedSize(horizontal:false,vertical:true)
+                        .layoutPriority(1)
+                }
             }
         }
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth:.infinity,minHeight:44,alignment:.topLeading).cardContour(14)
+    }
+}
+
+private struct SchoolTrend:View {
+    @EnvironmentObject private var app:Campus
+    @ScaledMetric(relativeTo:.caption) private var slot:CGFloat=64
+    @ScaledMetric(relativeTo:.caption) private var plotHeight:CGFloat=108
+    let data:Entry
+    var body:some View {
+        let terms=data.items("choices")
+        let scores=terms.compactMap { Double($0["value"]) }.filter { $0.isFinite }
+        if scores.count>=2 && scores.count==terms.count {
+            Button { app.tap(data["action"]) } label: {
+                VStack(alignment:.leading,spacing:6) {
+                    HStack {
+                        Text(data["title"]).font(.headline)
+                        Spacer()
+                        Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
+                    }
+                    GeometryReader { bounds in
+                        ScrollView(.horizontal,showsIndicators:false) {
+                            chart(terms,scores:scores)
+                                .frame(width:max(bounds.size.width,slot*CGFloat(terms.count)),height:plotHeight)
+                        }
+                    }.frame(height:plotHeight)
+                }.padding(14).cardContour(20)
+            }
+            .buttonStyle(.plain).glassCard(20)
+            .accessibilityLabel(data["title"])
+            .accessibilityValue(terms.map { $0["title"]+" "+$0["value"] }.joined(separator:"，"))
+        }
+    }
+    private func chart(_ terms:[Entry],scores:[Double]) -> some View {
+        let low=scores.min() ?? 0
+        let high=scores.max() ?? low
+        return VStack(spacing:4) {
+            labels(terms,values:true)
+            Canvas { context,size in
+                let step=size.width/CGFloat(scores.count)
+                var line=Path()
+                var dots=Path()
+                for index in scores.indices {
+                    let ratio=high>low ? CGFloat((scores[index]-low)/(high-low)):0.5
+                    let point=CGPoint(x:(CGFloat(index)+0.5)*step,y:5+(1-ratio)*max(0,size.height-10))
+                    if index==0 {line.move(to:point)} else {line.addLine(to:point)}
+                    dots.addEllipse(in:CGRect(x:point.x-3.5,y:point.y-3.5,width:7,height:7))
+                }
+                context.stroke(line,with:.color(.indigo),lineWidth:2)
+                context.fill(dots,with:.color(.indigo))
+            }
+            labels(terms,values:false)
+        }
+    }
+    private func labels(_ terms:[Entry],values:Bool) -> some View {
+        HStack(spacing:0) {
+            ForEach(terms.indices,id:\.self) { index in
+                let term=terms[index]
+                Text(values ? term["value"]:(term["sub"].isEmpty ? term["title"]:term["sub"]))
+                    .font(values ? .caption.bold():.caption2).monospacedDigit()
+                    .foregroundStyle(values ? Color.primary:Color.secondary)
+                    .multilineTextAlignment(.center).lineLimit(nil).fixedSize(horizontal:false,vertical:true)
+                    .frame(maxWidth:.infinity)
+            }
+        }
     }
 }
 
@@ -2227,13 +2275,6 @@ private struct ScreenToolbar: ToolbarContent {
     var split = false
     var week: Entry { screen.group("week") }
     private var daily: Bool { week.flag("daily") }
-    // The directory row already opens the searchable service catalog.
-    // Keep the toolbar as a fallback for screens without that row.
-    private var hasDirectory:Bool {
-        screen["tab"]=="school" && screen.items("rows").contains {
-            $0["rowKey"]=="school-services" && $0["action"]==screen["action"]
-        }
-    }
     private var perspective: Binding<Bool> {
         Binding(get:{ daily }, set:{ if daily != $0 { app.tap($0 ? "view:day":"view:week") } })
     }
@@ -2272,7 +2313,7 @@ private struct ScreenToolbar: ToolbarContent {
                 } label: { Label("更多课表操作",systemImage:"slider.horizontal.3").font(.body.weight(.semibold)) }
                     .accessibilityLabel("更多课表操作")
             }
-        } else if !screen["action"].isEmpty && !hasDirectory {
+        } else if !screen["action"].isEmpty {
             ToolbarItem(placement:.navigationBarTrailing) {
                 let key = screen["tab"]
                 let title = screen["actionLabel"].isEmpty ? (key=="school" ? "教务系统":key=="agenda" ? "添加安排":"设置"):screen["actionLabel"]
@@ -5959,6 +6000,32 @@ private struct LineItem: View {
     }
 }
 
+// One system selector owns the track and the moving selection. Adding glass
+// to each label would give the filter four independent surfaces again.
+private struct CreditFilter:View {
+    @EnvironmentObject private var app:Campus
+    @ScaledMetric(relativeTo:.subheadline) private var segmentWidth:CGFloat=58
+    let entries:[Entry]
+    let active:String
+    var body:some View {
+        let selection=Binding<String>(get:{ active },set:{ action in
+            guard action != active,entries.contains(where:{ $0["action"]==action }) else {return}
+            app.tap(action)
+        })
+        let selector=Picker("学业进度筛选",selection:selection) {
+            ForEach(entries.indices,id:\.self) { index in
+                Text(entries[index]["title"]).tag(entries[index]["action"])
+            }
+        }
+        .labelsHidden().pickerStyle(.segmented)
+        .frame(minWidth:segmentWidth*CGFloat(entries.count),maxWidth:.infinity,minHeight:44)
+        ViewThatFits(in:.horizontal) {
+            selector
+            ScrollView(.horizontal,showsIndicators:false) { selector }
+        }
+    }
+}
+
 private struct Options: View {
     @Namespace private var selectionGlass
     @Environment(\.campusOpaque) private var opaque
@@ -6008,7 +6075,10 @@ private struct Options: View {
                 }
             }
         }
-        if (kind=="commands" || kind=="tools"), !entries.isEmpty,
+        if kind=="strip",data["rowKey"]=="credit-filter",selected.count==1,
+           let index=selected.first,entries.allSatisfy({$0["action"].hasPrefix("studyStatus:")}) {
+            CreditFilter(entries:entries,active:entries[index]["action"])
+        } else if (kind=="commands" || kind=="tools"), !entries.isEmpty,
            entries.allSatisfy({$0["action"].hasPrefix("comparePick:")}) {
             // College, year and programme names share the school's original
             // action index, even when results were filtered or paginated.

@@ -92,7 +92,8 @@ test('网页玻璃 · 真实首页、设置、周选择、课程详情、分享�
  await p.emulateMedia({contrast:'no-preference'})
  await tap('close');await tap('tab:school')
  for(const selector of ['.pagehead','.pagehead h1','.pagehead small'])await plain(selector)
- await checkBar('button.studyTile')
+ assert.equal(await p.locator('button.officeItem').count(),11)
+ await checkBar('button.officeItem .badge')
  await tap('tab:me')
  await plain('.pagehead')
  await plain('.pagehead h1')
@@ -130,6 +131,34 @@ test('网页玻璃 · 真实首页、设置、周选择、课程详情、分享�
   '</div><div class="gradeDetail">读取中</div><button class="gradeDetail">查看分项</button></section>','testGrades'))
  const signals=await p.locator('.progressFilter button').evaluateAll(buttons=>buttons.map(el=>getComputedStyle(el).color))
  assert.equal(new Set(signals).size,3)
+ await checkBar('#sheet .progressFilter')
+ const filter=p.locator('#sheet .progressFilter')
+ const lens=()=>filter.evaluate(el=>{
+  const glass=getComputedStyle(el,'::before'),target=el.querySelector('button:active')||el.querySelector('.on')
+  return {blur:glass.backdropFilter,transition:glass.transitionDuration,shadow:glass.boxShadow,
+   shift:new DOMMatrixReadOnly(glass.transform).m41+parseFloat(glass.left)-target.offsetLeft,
+   width:parseFloat(glass.width)-target.getBoundingClientRect().width}
+ })
+ for(const count of [3,4]){
+  if(count===4)await filter.evaluate(el=>el.prepend(Object.assign(document.createElement('button'),{textContent:'全部'})))
+  for(let i=0;i<count;i++){
+   await filter.evaluate((el,i)=>[...el.children].forEach((b,n)=>b.classList.toggle('on',n===i)),i)
+   const v=await lens()
+   assert.ok(Math.abs(v.shift)<=1&&Math.abs(v.width)<=1,JSON.stringify(v))
+   assert.equal(v.transition,'0s')
+   assert.match(v.blur,/blur\(/)
+   assert.match(v.shadow,/inset/)
+   assert.equal((await style('#sheet .progressFilter button.on')).shadow,'none')
+  }
+ }
+ await filter.locator('button').first().hover()
+ await p.mouse.down()
+ assert.ok(Math.abs((await lens()).shift)<=1)
+ await p.mouse.up()
+ await p.emulateMedia({contrast:'more'})
+ assert.equal((await lens()).blur,'none')
+ assert.equal((await style('#sheet .progressFilter')).blur,'none')
+ await p.emulateMedia({contrast:'no-preference'})
  await p.locator('div.gradeDetail').hover()
  await plain('div.gradeDetail')
  await p.locator('button.gradeDetail').hover()

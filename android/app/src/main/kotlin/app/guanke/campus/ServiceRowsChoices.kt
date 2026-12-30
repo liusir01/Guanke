@@ -10,6 +10,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import ui.feice.mochi.basic.MochiTabItem
+import ui.feice.mochi.basic.MochiTabBar
+import ui.feice.mochi.basic.MochiTabBarDefaults
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -74,17 +78,42 @@ private fun ServiceSegments(ui: NativeUI, entries: List<JSONObject>, checked: In
     val target = selected.coerceIn(0, entries.lastIndex)
     val gesture = remember(actions) { ServiceRowRules.Gesture() }
     var reset by remember(actions) { mutableIntStateOf(0) }
+    // Icon-based navigation uses exactly the same live glass and travelling
+    // lens as the root dock. Plain, short settings keep their text control.
+    val useDock = icons && entries.all { it.serviceText("glyph").isNotBlank() }
+    val select: (Int) -> Unit = { index ->
+        if (!gesture.allowed()) reset++
+        else if (index in actions.indices && selected != index) {
+            selected = index
+            ui.send(actions[index])
+        }
+    }
+    if (useDock) {
+        val tabs = entries.mapIndexed { index, entry ->
+            val glyph = entry.serviceText("glyph")
+            MochiTabItem(label = captions[index]) { tint ->
+                IwIcon(glyph, ui.statusInk(entry, tint.toArgb()), 19)
+            }
+        }.toImmutableList()
+        BoxWithConstraints(Modifier.fillMaxWidth().guardSelection(gesture), contentAlignment = Alignment.Center) {
+            val cell = (maxWidth / tabs.size).coerceIn(48.dp, 118.dp)
+            val scale = LocalDensity.current.fontScale
+            key(actions, reset) {
+                MochiTabBar(selectedIndex = target, items = tabs, onSelect = select,
+                    colors = MochiTabBarDefaults.colors(selectedContent = Color(ui.blue)),
+                    behavior = MochiTabBarDefaults.behavior(
+                        height = if (scale > 1.25f) 69.dp else 62.dp,
+                        itemWidth = cell, gel = .72f
+                    ), windowInsets = WindowInsets(0, 0, 0, 0))
+            }
+        }
+        return
+    }
     Box(Modifier.fillMaxWidth().guardSelection(gesture)) {
         key(actions, reset) {
             MochiSegmentedControl(
                 selectedIndex = target,
-                onSelect = { index ->
-                    if (!gesture.allowed()) reset++
-                    else if (index in actions.indices && selected != index) {
-                        selected = index
-                        ui.send(actions[index])
-                    }
-                },
+                onSelect = select,
                 items = captions, modifier = Modifier.fillMaxWidth(),
                 colors = MochiSegmentedDefaults.colors(
                     track = if (dark) Color(0x9f1b2c43) else Color(0x92eaf1fa),

@@ -186,3 +186,5 @@
 .creditBox .moduleLine .studyTop small{order:1;flex-basis:100%;overflow-wrap:anywhere}
 .study>.hint,.study #studyResults>.hint{padding:10px 13px;background:var(--secondary);border-radius:14px;line-height:1.55}
 @media(prefers-reduced-motion:reduce){.studyLoading i{animation:none}.creditToggle svg{transition:none}}
+
+.study .planActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}.study .planActions button{display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;white-space:normal;font-size:.89rem}

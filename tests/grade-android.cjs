@@ -36,7 +36,7 @@ test('Android 成绩 · 文字成绩、跨期提示、换行属性和独立勾�
 test('Android 学业概览与分析 · 同组等宽数字，长文字自动换行',()=>{
  const school=kotlin('DashboardCenters'),analysis=kotlin('DashboardCharts'),design=kotlin('CampusDesign')
  assert.match(design,/fontFeatureSettings = if \(numeric\) "tnum" else null/)
- assert.match(school,/metrics\.take\(2\)\.forEach[\s\S]*?SchoolMeasure\(ui,/)
+ assert.match(school,/metrics\.forEach[\s\S]*?SchoolMeasure\(ui,/)
  assert.match(school,/Modifier\.weight\(1f\)\.alignBy\(LastBaseline\)\) \{ SchoolMeasure/)
  for(const side of ['first','second'])assert.ok(school.includes('Box(Modifier.alignByBaseline()) { '+side+'() }'))
  const measure=school.slice(school.indexOf('private fun SchoolMeasure('),school.indexOf('internal fun DashboardSemester('))

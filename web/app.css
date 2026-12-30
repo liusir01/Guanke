@@ -530,3 +530,29 @@ html.reduceMotion *,html.reduceMotion *::before,html.reduceMotion *::after{anima
 .slotTime b,.slotContent b{font-size:1rem;font-weight:650;color:var(--ink)}
 .slotTime small,.slotContent small{font-size:.84rem;color:var(--soft);font-weight:400}
 .slotInk{align-self:stretch;border-radius:2px;background:var(--solid)}
+
+/* The web fallback follows the same compact three-column academic summary. */
+#studyHome .academicCard{background:linear-gradient(122deg,#135ab9,#4147b7 78%,#5846b2);color:white;border-radius:23px;padding:15px 16px;line-height:1.35}
+#studyHome .academicCard .spread{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px}
+#studyHome .academicCard small{font-size:.79rem;color:#edf5ff;line-height:1.42}
+#studyHome .academicStats{margin:13px 0 0;gap:7px}
+#studyHome .academicStat{display:flex;flex-direction:column;justify-content:space-between;align-items:start;gap:6px;min-height:49px;background:none;color:#fff;padding:0;border:0;box-shadow:none;text-align:start;white-space:normal;overflow-wrap:anywhere}
+#studyHome .academicStat strong{color:inherit;font-weight:670;font-size:1.34rem;line-height:1.25;font-variant-numeric:tabular-nums}
+#studyHome .planGoal{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+#studyHome .planGoal progress{flex:1;min-width:4em;background:#ffffff44;height:5px;margin:0;accent-color:white}
+#studyHome .planGoal progress::-webkit-progress-value{background:white}
+#studyHome .planGoal progress::-webkit-progress-bar{background:#ffffff30}
+#studyHome .trendPreview{background:var(--surface);box-shadow:none;color:var(--ink);padding:14px 15px;display:block;width:100%;margin:12px 0 0;border-radius:20px;text-align:left}
+.trendPreview>svg{width:100%;height:auto;display:block;color:var(--blue);max-height:105px}
+.trendTerms{display:flex;justify-content:space-around;gap:5px}
+.trendTerms span{min-width:0;display:grid;text-align:center;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;font-size:.84rem}
+.trendTerms small{font-size:.73rem;margin-top:2px}
+#studyHome .schoolTools .section{margin:17px 0 7px}
+#studyHome .officeGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 4px}
+#studyHome .officeItem{min-width:0;white-space:normal;display:flex;flex-direction:column;justify-content:flex-start;align-items:center;gap:6px;min-height:76px;font-size:.86rem;font-weight:570;padding:5px 1px;line-height:1.4;box-shadow:none;background:none;color:var(--ink)}
+#studyHome .officeItem .badge{width:43px;height:43px;border-radius:15px}
+#studyHome .officeItem:active .badge{transform:scale(.96)}
+#studyHome .officeItem:active,.academicStat:active{opacity:.78}
+#studyHome .officeItem .badge svg{width:22px;height:22px}
+@media(max-width:359px){#studyHome .officeGrid{grid-template-columns:repeat(4,minmax(0,1fr))}#studyHome .officeItem{font-size:.78rem}#studyHome .academicCard{padding:12px}#studyHome .academicStat strong{font-size:1.14rem}}
+@media(min-width:760px) and (orientation:landscape){#studyHome{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);align-items:start;gap:24px}#studyHome .schoolTools .section:first-child{margin-top:0}}

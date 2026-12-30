@@ -460,15 +460,60 @@ function studyTable(doc,mem,kind,observePage=null){
 }
 function studyProgress(doc,mem){
  const cards=find(doc,'.mod-curriculum-system .mod-item-detail')
- if(!cards.length||cards.length>90)return wait
- const rows=snapshot(mem,'progress',cards,()=>progressRows(cards))
+ // Only the personal completion route reaches here. Some versions place
+ // the explicit programme total in a separate block above the detail cards.
+ const summaries=find(doc,'.mod-curriculum-system .total-list,.mod-total-area .total-list,.mod-total-area .study-info-label')
+  .filter(el=>!el.closest('.mod-item-detail')&&(!el.matches('.study-info-label')||!el.closest('.total-list')))
+ if(!cards.length&&!summaries.length||cards.length>90||summaries.length>12)return wait
+ const rows=snapshot(mem,'progress',[...cards,...summaries],()=>{
+  const detail=progressRows(cards)
+  if(!Array.isArray(detail))return detail
+  const totals=completionTotals(summaries)
+  return totals.length>90?incomplete:[...totals,...detail]
+ })
  if(!Array.isArray(rows))return rows
  if(!rows.length||!settle(mem,JSON.stringify(rows),450))return wait
  return sendStudy('培养方案',rows)
 }
+function creditNumber(raw){
+ const text=String(raw??'').normalize('NFKC').replace(iconsRE,'')
+ if(/\d\s+\d/.test(text))return ''
+ return text.replace(/\s+/g,'').match(/^(?:(?:(?:人才)?培养方案)?(?:学分要求|要求学分|应修学分|总学分(?:要求)?)|毕业(?:要求(?:总?学分)?|总学分|学分要求|最低学分(?:要求)?)|最低毕业学分)?:?(\d{1,4}(?:\.\d{1,12})?)(?:学分)?$/)?.[1]||''
+}
+function completionTotals(summaries){
+ const totals=[]
+ const add=(name,need,got='',taking='',left='')=>totals.push({name,need,got,taking,left,status:'',courses:[]})
+ for(const el of summaries){
+  if(el.matches('.study-info-label')){
+   const text=compactTitle(el.textContent.normalize('NFKC'))
+   if(!/^(?:(?:人才)?培养方案|毕业|最低毕业|总学分)/.test(text))continue
+   const need=creditNumber(el.textContent)
+   if(need)add('合计',need)
+   continue
+  }
+  const titles=Array.from(el.querySelectorAll(':scope > .list-header-tr > *'),cell=>compactTitle(cell.textContent.normalize('NFKC')))
+  if(!titles.length)continue
+  if(!titles[0])titles[0]='课程体系'
+  const at=key=>titles.flatMap((title,i)=>creditFields[key].includes(title)||key==='need'&&['学分要求','毕业要求学分'].includes(title)?[i]:[])
+  const nameAt=at('name')
+  if(nameAt.length!==1)continue
+  const columns=['need','got','taking','left'].map(at)
+  for(const line of el.querySelectorAll(':scope > .list-tr')){
+   if(!visible(line)||line.querySelector('input,button,select,textarea,form'))continue
+   const cells=line.children
+   const name=compactTitle((cells[nameAt[0]]?.textContent||'').normalize('NFKC'))
+   // Keep duplicate totals separate so the client can reject ambiguity.
+   const title=name.replace(/:$/,'').replace(/\(学分\)$/,'')
+   if(!/^(?:(?:人才)?培养方案|毕业(?:要求)?)?(?:(?:学分)?(?:合计|总计)|总学分)$/.test(title)&&
+      !/^(?:(?:人才)?培养方案(?:学分要求|要求学分)|毕业(?:要求|要求学分|学分要求|最低学分(?:要求)?)|最低毕业学分)$/.test(title))continue
+   const values=columns.map(index=>cells.length===titles.length&&index.length===1?creditNumber(cells[index[0]].textContent):'')
+   add(name,...values)
+  }
+ }
+ return totals
+}
 function progressRows(cards){
  const plain=(el,size=200)=>textOf(el,size).replace(iconsRE,'').trim()
- const number=s=>(s||'').match(/\d+(?:\.\d+)?/)?.[0]||''
  const rows=[]
  for(const c of cards){
   // School icon fonts use private-use characters. They would render as
@@ -477,7 +522,8 @@ function progressRows(cards){
   const header=c.querySelector('.header-content')
   if(!header||!title)continue
   const nums=plain(header.querySelector('.study-numbers')).normalize('NFKC').replace(/\s+/g,'')
-  const need=number(plain(header.querySelector('.study-info-label')).normalize('NFKC'))
+  const labels=Array.from(header.querySelectorAll('.study-info-label'),el=>creditNumber(plain(el))).filter(Boolean)
+  const need=labels.length===1?labels[0]:''
   const got=nums.match(/已修读?(?:学分)?:?(\d+(?:\.\d+)?)/)?.[1]||''
   const taking=nums.match(/(?:正在修读|修读中|正修读?|在修读?)(?:学分)?:?(\d+(?:\.\d+)?)/)?.[1]||''
   const left=nums.match(/(?:还需|未修读?)(?:学分)?:?(\d+(?:\.\d+)?)/)?.[1]||''

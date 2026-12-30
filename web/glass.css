@@ -296,6 +296,40 @@ button.secondary,.weekSteps button{border-radius:22px}
 #sheet .creditBox summary{min-height:44px}
 #sheet .creditBox summary:active{transform:none;box-shadow:none;opacity:.72}
 
+/* One shared glass track, one lens. The list can offer three or four filters. */
+#sheet .segment.progressFilter{
+ --slots:3;--slot:0;gap:0;padding:4px;isolation:isolate;border:1px solid var(--edge);border-radius:32px;
+ background:var(--glass);box-shadow:var(--lens-edge);
+ -webkit-backdrop-filter:var(--bar-optics);backdrop-filter:var(--bar-optics)
+}
+#sheet .segment.progressFilter button{position:relative;z-index:1;min-width:0;border-radius:28px;white-space:normal}
+#sheet .segment.progressFilter button.on{font-weight:700}
+@supports selector(:has(*)){
+ #sheet .progressFilter:has(>button:nth-child(4)){--slots:4}
+ #sheet .progressFilter:has(>button.on:nth-child(2)){--slot:1}
+ #sheet .progressFilter:has(>button.on:nth-child(3)){--slot:2}
+ #sheet .progressFilter:has(>button.on:nth-child(4)){--slot:3}
+ #sheet .progressFilter:has(>button:active:nth-child(1)){--slot:0}
+ #sheet .progressFilter:has(>button:active:nth-child(2)){--slot:1}
+ #sheet .progressFilter:has(>button:active:nth-child(3)){--slot:2}
+ #sheet .progressFilter:has(>button:active:nth-child(4)){--slot:3}
+ #sheet .segment.progressFilter button:is(.on,:active){background:none;box-shadow:none;transform:none}
+ #sheet .segment.progressFilter::before{
+  content:"";position:absolute;pointer-events:none;inset:4px auto 4px 4px;box-sizing:border-box;
+  width:calc((100% - 8px) / var(--slots));border-radius:28px;border:1px solid var(--edge);
+  background:linear-gradient(161deg,#ffffff50,transparent 55%),var(--selected);
+  box-shadow:inset 0 1px 1px var(--rim),inset 0 -1px 2px var(--inner),0 1px 4px #24547a0a;
+  -webkit-backdrop-filter:saturate(1.7) blur(8px);backdrop-filter:saturate(1.7) blur(8px);
+  transform:translateX(calc(var(--slot) * 100%));transition:transform .24s var(--spring)
+ }
+ #sheet .segment.progressFilter:has(>button:active)::before{transition-duration:.1s}
+}
+.reduceMotion #sheet .segment.progressFilter::before{transition:none}
+@media(prefers-reduced-motion:reduce){#sheet .segment.progressFilter::before{transition:none}}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){
+ #sheet .segment.progressFilter::before{background:var(--selected);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;border-color:var(--blue)}
+}
+
 #shade{background:rgba(16,34,60,.12);-webkit-backdrop-filter:blur(9px) saturate(112%);backdrop-filter:blur(9px) saturate(112%)}
 #sheet{box-shadow:0 5px 22px -14px #0c1f473b}
 .homeSync:has(svg:only-child){min-width:44px}
@@ -308,3 +342,5 @@ button.secondary,.weekSteps button{border-radius:22px}
  #shade{-webkit-backdrop-filter:none;backdrop-filter:none}
  :root #sheet{background:var(--surface)}
 }
+
+#studyHome .officeItem .badge{-webkit-backdrop-filter:var(--bar-optics);backdrop-filter:var(--bar-optics)}

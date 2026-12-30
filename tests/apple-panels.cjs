@@ -50,6 +50,15 @@ test('iOS 学业进度 · 学分概览和体系正文无玻璃，整行展开，
   assert.match(credit,/if course \{return item\["sub"\]\}[\s\S]*item\["count"\][\s\S]*" 门匹配课程"/)
   assert.doesNotMatch(credit,/\.glass|\.surface|\.background|\.stroke|\.onAppear|withAnimation|minimumScaleFactor/)
 })
+test('iOS 学业筛选 · 一个原生分段控件保留实际选项和操作，不叠加玻璃按钮',()=>{
+  const filter=section('private struct CreditFilter:', 'private struct Options:')
+  const options=section('private struct Options:', 'private struct PreferenceGroup:')
+  assert.match(options,/kind=="strip",data\["rowKey"\]=="credit-filter",selected.count==1[\s\S]*hasPrefix\("studyStatus:"\)[\s\S]*CreditFilter\(entries:entries,active:entries\[index\]\["action"\]\)/)
+  assert.match(filter,/Binding<String>\(get:\{ active \},set:[\s\S]*action != active[\s\S]*app.tap\(action\)/)
+  assert.match(filter,/Picker\("学业进度筛选",selection:selection\)[\s\S]*Text\(entries\[index\]\["title"\]\)\.tag\(entries\[index\]\["action"\]\)[\s\S]*\.pickerStyle\(\.segmented\)/)
+  assert.match(filter,/ViewThatFits\(in:\.horizontal\)[\s\S]*ScrollView\(\.horizontal/)
+  assert.doesNotMatch(filter,/\.glass|\.background|\.surface|\.bubble|Button\s*\{|\.animation\(/)
+})
 test('iOS 课程详情 · 日期、时间和教室共用课表底色与文字，支持自定义及明暗配色',()=>{
   const detail=section('private struct ClassHero:', 'private struct FactList:')
   const grid=section('private struct CourseSurface:', 'private struct EventMetrics')

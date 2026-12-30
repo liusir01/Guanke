@@ -41,8 +41,8 @@ for(const engine of (process.env.GK_SERVICE_BOTH?['chromium','webkit']:['chromiu
     const flat=rows=>(rows||[]).flatMap(r=>[r,...flat(r.choices)])
     const all=()=>flat((screenModel.modal||screenModel).rows)
     const actions=()=>all().filter(x=>x.action).map(x=>x.action)
-    const once=(action,context)=>{
-     const hits=all().filter(x=>x.action===action)
+    const once=(action,context,within=all())=>{
+     const hits=within.filter(x=>x.action===action)
      check(hits.length===1,context+' / '+action+' × '+hits.length+' in '+actions().join(','))
      return hits[0]
     }
@@ -67,7 +67,9 @@ for(const engine of (process.env.GK_SERVICE_BOTH?['chromium','webkit']:['chromiu
     }
     const goDirectory=async()=>{
      await root('school')
-     await tap(once('allServices','教务').action)
+     const directory=once('allServices','更多服务')
+     check(directory.title==='更多服务'&&screenModel.action===directory.action&&screenModel.actionLabel==='搜索教务服务','标题搜索与更多服务')
+     await tap(directory.action)
      check(screenModel.modal.title==='全部服务','目录')
     }
     const term=K.blank()
@@ -75,8 +77,12 @@ for(const engine of (process.env.GK_SERVICE_BOTH?['chromium','webkit']:['chromiu
     db.terms=[term];db.current=term.id;selectData();render()
     const before=JSON.stringify(db.terms)
     await root('school')
-    const major=all().find(x=>x.rowKey==='school-major').choices
-    const entries=major.map(x=>({...x,path:'教务 → 常用服务 → '+x.title}))
+    const main=key=>screenModel.rows.find(x=>x.rowKey===key).choices
+    const major=main('school-major'),services=main('school-services')
+    check(major.length===4&&services.length===7,'两组入口数量')
+    check(new Set([...major,...services].map(x=>x.action)).size===11,'教务宫格内重复目标')
+    check(main('school-overview').map(x=>x.action).join(',')==='study:grade,study:grade,study:completion','概览复用现有查询')
+    const entries=major.map(x=>({...x,path:'教务 → 学业管理 → '+x.title}))
     await goDirectory()
     const groups=all().filter(x=>x.action?.startsWith('schoolGroup:'))
     for(const group of groups){
@@ -88,6 +94,10 @@ for(const engine of (process.env.GK_SERVICE_BOTH?['chromium','webkit']:['chromiu
      once(group.action,'返回目录')
     }
     check(new Set(entries.map(e=>e.action)).size===entries.length,'分类中出现重复目标')
+    for(const quick of services.filter(x=>x.action!=='allServices')){
+     const sources=quick.action.startsWith('schoolGroup:')?groups:entries
+     once(quick.action,quick.title,sources)
+    }
     check((await search('不存在的合成服务甲乙丙')).length===0,'无结果搜索')
     const rows=[]
     for(const [id,section,sub,title] of GKServices){
@@ -106,7 +116,8 @@ for(const engine of (process.env.GK_SERVICE_BOTH?['chromium','webkit']:['chromiu
       if(entry.group){await tap('allServices');await tap(once(entry.group,id).action)}
      }
      const start=requests.length,handoff=handoffs.length
-     await tap(once(target,id).action)
+     const scope=entry&&!entry.group?main('school-major'):all()
+     await tap(once(target,id,scope).action)
      let page=screenModel.modal?.title||screenModel.tab
      check(handoffs.length===handoff,'未经本人点击即跳转 '+id)
      if(target.startsWith('study:')){
@@ -150,6 +161,9 @@ for(const engine of (process.env.GK_SERVICE_BOTH?['chromium','webkit']:['chromiu
      'academic:forecast':'绩点试算','academic:history':'学期趋势','academic:review':'毕业预检',
      'academic:risk':'补考与重修','academic:assessment':'课程考核','academic:notices':'教务公告','academic:remind':'时间提醒'}
     for(const [key,word] of Object.entries(local))await search(word,key)
+    for(const group of groups)await search(group.title,group.action)
+    for(const [word,key] of [['平均学分绩点','study:grade'],['加权平均分','study:grade'],
+     ['已修学分','study:completion'],['绩点趋势','academic:history']])await search(word,key)
     for(const entry of entries)await search(entry.title,entry.action)
     await root('agenda')
     check(screenModel.home.metrics.map(r=>r.id).join(',')==='today,exam','首页日程与最近考试')

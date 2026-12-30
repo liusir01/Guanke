@@ -25,7 +25,7 @@
   const ratio=required>0&&earned!=null?Math.min(1,earned/required):null
   const groups=[]
   for(const r of records){
-   if(!r.name||norm(r.name)==='合计')continue
+   if(!r.name||S.isPlanTotal(r.name))continue
    const need=num(r.need),got=num(r.got),left=num(r.left),taking=num(r.taking)
    const missing=left??(need!=null&&got!=null?Math.max(0,need-got):null)
    if(missing>0)groups.push({name:r.name,missing,taking,need,got,specified:left!=null})
@@ -54,8 +54,25 @@
   return output
  }
  function trend(grades){
-  return (performanceOf(grades)?.terms||[]).filter(x=>x.title&&x.title!=='未注明学期'&&(x.gpa!=null||x.weighted!=null))
-    .map(x=>({term:x.title,gpa:x.gpa,weighted:x.weighted,average:x.average,points:x.pointCredits,credits:x.markCredits}))
+  const profile=performanceOf(grades)
+  if(!profile)return []
+  if(profile.trend)return profile.trend
+  // Different exports of one term can use "第一学期" and "-1". Combine
+  // eligible course entries, never average already rounded term GPAs.
+  const labels=new Map()
+  const terms=S.gradeGroups(profile.all.entries,e=>{
+   const title=String(e.row.term||'').trim()
+   const text=norm(title)
+   if(/^(?:[-—/]*|未注明学期|全部(?:学期)?|未知|暂无)$/.test(text))return ''
+   const m=text.match(/^(20\d\d)[-~至—](20\d\d)(?:学年度?)?[-_/第]?([12一二春秋])(?:季)?(?:学期)?$/)
+   const key=m&&+m[1]+1===+m[2]?m[1]+'-'+m[2]+'-'+(/[1一秋]/.test(m[3])?'1':'2'):text
+   if(!labels.has(key))labels.set(key,title)
+   return key
+  })
+  profile.trend=terms.filter(x=>x.title&&(x.gpa!=null||x.weighted!=null))
+   .sort((a,b)=>a.title.localeCompare(b.title,'zh-CN',{numeric:true}))
+   .map(x=>({term:labels.get(x.title),gpa:x.gpa,weighted:x.weighted,average:x.average,points:x.pointCredits,credits:x.markCredits}))
+  return profile.trend
  }
  // DGUT undergraduate regulations, articles 26–27. For published results,
  // keep the original points, including 0. This is optional future modelling.
@@ -143,7 +160,7 @@
  const link=(id,icon,title,sub,tone=0)=>group(row(id,icon,title,sub,tone))
  const titleMap={plans:'学业规划',risk:'需关注的成绩',review:'毕业预检',history:'学期趋势',forecast:'绩点试算',assessment:'课程考核',notices:'教务公告',remind:'时间提醒'}
  function page(kind,content){
-  const back=kind==='plans'?'':btn('academic:plans',I('chevron-left',17)+'学业规划','text')
+  const back=kind==='plans'||modal==='study'||window.GKPanelTrail?.from('study')?'':btn('academic:plans',I('chevron-left',17)+'学业规划','text')
   show(titleMap[kind],'<section class="study">'+back+content+'</section>','academic'+kind[0].toUpperCase()+kind.slice(1))
  }
  const gradePrompt=()=>link('study:grade','chart-column','查询课程成绩','读取成绩后再查看这项分析。')

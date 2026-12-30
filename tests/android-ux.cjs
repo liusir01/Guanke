@@ -225,8 +225,8 @@ test('安卓双中心 · 访客、头像选择、课表计划和空学业概览�
  const origin=rows('profile'),school=rows('school')
  assert.equal(c.GKCenters.school().title,'教务')
  assert.equal(c.GKCenters.school().sub,'东莞理工学院')
- assert.equal(c.GKCenters.school().action,'')
- assert.equal(c.GKCenters.school().actionLabel,'')
+ assert.equal(c.GKCenters.school().action,'allServices')
+ assert.equal(c.GKCenters.school().actionLabel,'搜索教务服务')
  assert.ok(origin['profile-account'].guest)
  assert.equal(origin['profile-account'].action,'syncNow')
  assert.equal(origin['profile-account'].editAction,'centerEdit')
@@ -236,25 +236,25 @@ test('安卓双中心 · 访客、头像选择、课表计划和空学业概览�
  assert.ok(school['school-overview'].progress<0)
  const checkAnalysis=page=>{
   const overview=page['school-overview']
-  assert.equal(overview.action,'academic:analysis')
-  assert.equal(overview.actionLabel,'成绩分析')
-  assert.deepEqual(Array.from(overview.choices,x=>x.title),['平均学分绩点','加权均分','学分进度'])
-  assert.ok(overview.choices.every(item=>!item.action))
-  const actions=Object.values(page).flatMap(row=>[row,...(row.choices||[])])
-  assert.deepEqual(actions.filter(item=>item.action==='academic:analysis'),[overview])
+  assert.ok(!overview.action&&!overview.actionLabel)
+  assert.deepEqual(Array.from(overview.choices,x=>x.title),['平均学分绩点','加权平均分','已修学分'])
+  assert.deepEqual(Array.from(overview.choices,x=>x.action),['study:grade','study:grade','study:completion'])
  }
  checkAnalysis(school)
- assert.ok(school['school-overview'].choices.every(item=>!item.action&&!/\d/.test(item.value)))
+ assert.ok(school['school-overview'].choices.every(item=>!/\d/.test(item.value)))
+ assert.ok(!school['school-overview'].choices[2].required)
+ assert.equal(school['school-trend'],undefined)
  assert.equal(school['school-tasks'],undefined)
  const shortcuts=[
   ['课程成绩','study:grade'],['等级考试','study:level'],['教学大纲','outline'],['学业进度','study:completion']
  ]
  assert.deepEqual(Array.from(school['school-major'].choices,x=>[x.title,x.action]),shortcuts)
- assert.equal(school['school-services'].title,'全部服务')
- assert.equal(school['school-services'].action,'allServices')
- assert.match(school['school-services'].sub,/搜索/)
- assert.equal(school['school-services'].glyph,'search')
- assert.equal(c.GKCenters.school().rows.filter(row=>row.action==='allServices').length,1)
+ const services=school['school-services']
+ assert.equal(services.type,'tiles')
+ assert.deepEqual(Array.from(services.choices,x=>x.action),['study:classroom','study:exam','study:attendance',
+  'calendarInfo','schoolGroup:enrollment','schoolGroup:graduation','allServices'])
+ assert.equal(services.choices.at(-1).action,c.GKCenters.school().action)
+ for(const choice of services.choices)assert.ok(choice.title&&choice.symbol&&c.GKIcons[choice.glyph])
  for(const removed of ['school-plans','school-common','school-business'])assert.equal(school[removed],undefined)
  for(const key of ['school-major','profile-tools']){
   const actions=(school[key]||origin[key]).choices
@@ -269,14 +269,23 @@ test('安卓双中心 · 访客、头像选择、课表计划和空学业概览�
  assert.deepEqual(tones.choices.map(x=>x.tone),[0,1,2,3,4,5])
  c.demo=false;c.db.centerProfiles=[{id:term.id,linked:false,name:'同学甲',icon:2,tone:4}]
  c.GKStudyUI.academicContext=()=>({grades:[{}]})
+ const terms=[{term:'2025-2026-1',gpa:3.2}]
+ c.GKAcademics.trend=()=>terms
  c.GKAcademics.build=()=>({gpa:3.3,weighted:85.25,earned:42,required:145.5,items:[
   {title:'成绩已更新',action:'academic:analysis',glyph:'chart-column'},
   {title:'测试考试安排',action:'study:exam',glyph:'calendar-days'}
  ]})
  const active=rows('school')
  checkAnalysis(active)
- assert.deepEqual(Array.from(active['school-overview'].choices,x=>x.value),['3.300','85.25','42 / 145.5'])
+ assert.deepEqual(Array.from(active['school-overview'].choices,x=>x.value),['3.300','85.25','42'])
+ assert.equal(active['school-overview'].choices[2].required,'145.5')
  assert.equal(active['school-overview'].progress,42/145.5)
+ assert.equal(active['school-trend'],undefined)
+ terms.push({term:'2025-2026-2',gpa:null},{term:'2026-2027-1',gpa:0})
+ const trend=rows('school')['school-trend']
+ assert.equal(trend.action,'academic:history')
+ assert.deepEqual(Array.from(trend.choices,x=>[x.title,x.sub,x.value]),[
+  ['2025-2026-1','2025·1','3.200'],['2026-2027-1','2026·1','0.000']])
  assert.equal(active['school-tasks'],undefined)
  assert.deepEqual(Array.from(active['school-major'].choices,x=>[x.title,x.action]),shortcuts)
  const current=rows('profile')
@@ -294,10 +303,10 @@ test('安卓双中心 · 访客、头像选择、课表计划和空学业概览�
 
 test('安卓学期报告和学业规划 · 图表、选项、数值与操作路径',()=>{
  const charts=kt('DashboardCharts'),centers=kt('DashboardCenters'),home=kt('DashboardPages')
- assert.match(home,/val directory = rows.any \{ it.ds\("rowKey"\) == "school-services" && it.ds\("action"\) == action \}[\s\S]*action.isNotEmpty\(\) && !directory/)
- assert.match(centers,/"school-major" -> CenterGroup\(ui, row, width, true\)/)
+ assert.match(home,/if \(action.isNotEmpty\(\)\)[\s\S]*?model.ds\("actionLabel"\), "search", iconOnly = true[\s\S]*?ui.send\(action\)/)
+ assert.match(centers,/"school-major", "school-services" -> CenterGroup\(ui, row, width, true\)/)
  assert.match(centers,/"school-tasks" -> CenterGroup\(ui, row, width, false\)/)
- assert.match(centers,/"school-services" -> if \(row.ds\("action"\).isNotEmpty\(\)\) CenterEntry/)
+ assert.match(centers,/"school-trend" -> SchoolTrend\(ui, row\)/)
  assert.doesNotMatch(centers,/暂无可显示的事项|school-plans|school-common|school-business/)
  assert.match(centers,/item.optBoolean\("customAvatar"\)/)
  assert.match(kt('CampusSettings'),/ui.field\(field.optInt\("id"\), option.optString\("value"\)\)/)
@@ -365,17 +374,16 @@ test('安卓首页 · 日期、教学周和学期按可用宽度独立换行',()
  assert.match(center,/measure.measure\([\s\S]*?width\(a, leftSize\) \+ width\(b, rightSize\) \+ space <= constraints.maxWidth[\s\S]*?alignByBaseline\(\)[\s\S]*?else Column/)
 })
 
-test('安卓首屏 · 整组无数据才折叠，概览仅一处成绩分析，保留学分进度和异常同步提示',()=>{
+test('安卓首屏 · 概览各指标独立可点，仅在毕业要求有值时显示学分目标',()=>{
  const school=kt('DashboardCenters'),home=kt('DashboardPages')
  assert.match(home,/DashboardRules.hintsOnly\([\s\S]*if \(!hints\) IwText\(value/)
  assert.match(home,/!value.isFinite\(\) \|\| value < 0\) return/)
- assert.match(school,/DashboardRules.queriesOnly\([\s\S]*?if \(!queriesOnly\) DashRule/)
  const overview=school.slice(school.indexOf('private fun SchoolOverview'),school.indexOf('private fun SchoolMeasure'))
  const metric=school.slice(school.indexOf('private fun SchoolMeasure'),school.indexOf('fun DashboardSemester'))
- assert.match(overview,/if \(item.ds\("action"\).isNotEmpty\(\)\)[\s\S]*?IwAction\(ui, item.ds\("actionLabel"\)[\s\S]*?ui.send\(item.ds\("action"\)\)/)
- assert.equal(overview.match(/ui\.send\(/g)?.length,1)
- assert.match(metric,/DashPair\(title, amount, 13, 22,[\s\S]*?DashProgress\(progress,/)
- assert.doesNotMatch(metric,/ui\.send|\.dashTap|\.iwTap|chevron-right/)
+ assert.match(overview,/metrics\.getOrNull\(2\)\?\.ds\("required"\)[\s\S]*?if \(required\.isNotBlank\(\)\)[\s\S]*?DashProgress\(progress,[\s\S]*?毕业要求 \$required 学分/)
+ assert.doesNotMatch(overview,/IwAction|actionLabel/)
+ assert.match(metric,/\.dashTap\(ui, item.ds\("action"\), "查看\$title"\)/)
+ assert.match(metric,/DashPair\(title, amount, 13, 22,/)
  assert.match(school,/it !in listOf\("同步课表和调停课", "已同步"\)/)
 })
 

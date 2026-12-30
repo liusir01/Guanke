@@ -187,8 +187,7 @@ window.GKCenters=(()=>{
    ['上课与考试',[['找教室','study:classroom'],['考试安排','study:exam'],['随堂考试','study:inclass'],['我的考勤','study:attendance']]],
    ['教学日历',[...(window.GKNative?[['校历与假期','calendarInfo']]:[]),['教学周次与调课','study:cal']]]
   ]]},
-  classes:['课表工具',[
-   ['本机课表',[['课程与日程','find'],['本周概览','summaryPanel']]],
+  classes:['教学查询',[
    ['教务查询',[['课表列表','study:list'],['授课安排','study:teach'],['教学计划','study:plan']]]
   ]],
   enrollment:['选课与申请',[
@@ -211,7 +210,7 @@ window.GKCenters=(()=>{
  const directory=[
   ['常用查询','schoolGroup:common','教室、考试、考勤与校历',0],
   plans,
-  ['课表工具','schoolGroup:classes','查课、本周概览与教学计划',1],
+  ['教学查询','schoolGroup:classes','课表列表、授课安排与教学计划',1],
   ['选课与申请','schoolGroup:enrollment','选课、缓考、辅修与微专业',3],
   ['学籍与毕业','schoolGroup:graduation','学籍卡片、学业对比与毕业审核',2],
   ['校园与实践','schoolGroup:campus','教务系统、教学评价与创新创业',5]
@@ -240,9 +239,12 @@ window.GKCenters=(()=>{
   }
   for(const group of Object.values(schoolGroups))for(const [,rows] of group[1])rows.forEach(register)
   majorServices.forEach(register)
+  directory.forEach(([title,action,,tone])=>register([title,action,'',tone]))
+  register(['课程成绩','study:grade','平均学分绩点 加权平均分'])
+  register(['学业进度','study:completion','已修学分 毕业要求 培养方案'])
   // Search also links to the one place that owns each local tool.
   ;[
-   ['学期课表','tab:table','周课表 日课表'],['课程与日程','find','课程清单 查课 无课表课程'],
+   ['本周概览','summaryPanel','周统计'],['学期课表','tab:table','周课表 日课表'],['课程与日程','find','课程清单 查课 无课表课程'],
    ['课程时间','bells','作息时间 上课时间'],['调停课','changes','调停课记录'],
    ['查空闲','free','空闲时间'],['我的学期','terms','学期管理 切换学期'],
    ['记考试','addExam','添加考试'],['数据与备份','dataTools','导入与备份 备份学期 导出日历 本地数据管理'],
@@ -252,7 +254,7 @@ window.GKCenters=(()=>{
    ['学业规划','academic:plans','学业管理'],
    ['成绩分析','academic:analysis','平均学分绩点 加权均分 GPA'],
    ['绩点试算','academic:forecast','目标绩点 GPA试算 预测 模拟'],
-   ['学期趋势','academic:history','历年成绩 绩点变化'],
+   ['学期趋势','academic:history','历年成绩 绩点变化 绩点趋势'],
    ['毕业预检','academic:review','毕业学分 学分差距'],
    ['补考与重修','academic:risk','未通过 挂科 不及格 缓考'],
    ['课程考核','academic:assessment','考核方式 分项成绩'],
@@ -289,7 +291,7 @@ window.GKCenters=(()=>{
   const earned=useSummary?preview.earned:hasScores?model.earned:null
   const required=oldPlan||manualPlan?preview.required:model.required
   const ratio=required>0&&earned!=null?Math.min(1,earned/required):null
-  const credit=earned==null&&required==null?'—':[fmt(earned),fmt(required)].join(' / ')
+  const credit=fmt(earned)
   const previous=oldGrade||oldPlan
   const hint=previous?(pending?'上次结果 · 正在刷新':'上次结果'):manualGrade||manualPlan?'本次查询':pending||(hasScores?'按通过成绩统计学分':context.grades?'暂无已发布成绩':demo?'登录教务后查看':context.progress?'查询课程成绩后显示':'查询成绩和学业进度后显示')
   const partial=useSummary?preview.creditPartial:model.partial
@@ -301,17 +303,25 @@ window.GKCenters=(()=>{
    if(!prior)tasks.push({...item})
    else {prior.title='补考与重修';prior.sub='查看未通过与缓考记录';prior.value='查看'}
   }
-  const rows=[{type:'stats',rowKey:'school-overview',title:'学业概览',action:'academic:analysis',actionLabel:'成绩分析',
+  // Only completed personal grade reads can provide term-by-term performance.
+  const series=(hasScores?GKAcademics.trend(context.grades):[]).filter(x=>Number.isFinite(x.gpa)).slice(-5)
+  const points=series.map(x=>({title:x.term,sub:x.term.replace(/^(\d{4})-\d{4}-(\d+)$/,'$1·$2'),value:x.gpa.toFixed(3)}))
+  const services=[
+   ['找教室','study:classroom','',0],['考试安排','study:exam','',2],['我的考勤','study:attendance','',1],
+   ['校历与假期',window.GKNative?'calendarInfo':'study:cal','',4],['选课与申请','schoolGroup:enrollment','',3],
+   ['学籍与毕业','schoolGroup:graduation','',5],['更多服务','allServices','',0]]
+  const rows=[{type:'stats',rowKey:'school-overview',title:'学业概览',
    sub:partial?(previous?'上次结果 · 仅计已知通过成绩':'已修仅计已知通过成绩'):hint,progress:ratio??-1,
    choices:[
-    {title:'平均学分绩点',value:Number.isFinite(gpa)?gpa.toFixed(3):'—',glyph:'chart-column',symbol:'chart.bar'},
-    {title:'加权均分',value:fmt(weighted),glyph:'calculator',symbol:'function'},
-    {title:'学分进度',value:credit,glyph:'goal',symbol:'target'}
+    {title:'平均学分绩点',value:Number.isFinite(gpa)?gpa.toFixed(3):'—',action:'study:grade',glyph:'chart-column',symbol:'chart.bar'},
+    {title:'加权平均分',value:fmt(weighted),action:'study:grade',glyph:'calculator',symbol:'function'},
+    {title:'已修学分',value:credit,required:required>0?fmt(required):'',action:'study:completion',glyph:'goal',symbol:'target'}
    ]},
-   ...(tasks.length?[{type:'commands',rowKey:'school-tasks',title:'近期事项',choices:tasks.map(x=>({type:'item',...x}))}]:[]),
-   groupOf('tiles','school-major','常用服务',majorServices),
-   {...item('全部服务','allServices','搜索或按分类查找教务功能'),rowKey:'school-services'}]
-  return {title:'教务',sub:'东莞理工学院',action:'',actionLabel:'',rows}
+   ...(points.length>=2?[{type:'figure',rowKey:'school-trend',title:'绩点趋势',action:'academic:history',choices:points}]:[]),
+   groupOf('tiles','school-major','学业管理',majorServices),
+   groupOf('tiles','school-services','教务服务',services),
+   ...(tasks.length?[{type:'commands',rowKey:'school-tasks',title:'近期事项',choices:tasks.map(x=>({type:'item',...x}))}]:[])]
+  return {title:'教务',sub:'东莞理工学院',action:'allServices',actionLabel:'搜索教务服务',rows}
  }
  function routeGroup(key){
   if(!Object.hasOwn(schoolGroups,key))return
@@ -425,19 +435,33 @@ window.GKCenters=(()=>{
     return '<section>'+section(g.title)+links(g)+'</section>'
    }).join('')+'</div><p class="hint central">'+E(pick('brand').title)+'</p></div>'
  }
+ function trendHTML(row){
+  if(!row)return ''
+  const series=row.choices,values=series.map(x=>Number(x.value))
+  const lo=Math.min(...values),hi=Math.max(...values),span=Math.max(.5,hi-lo)
+  const points=values.map((v,i)=>[(i+.5)*300/values.length,35-(v-(lo+hi)/2)*46/span])
+  const plot='<svg viewBox="0 0 300 70" aria-hidden="true"><path d="M0 12H300M0 35H300M0 58H300" stroke="currentColor" opacity=".1"/>'+
+   '<polyline points="'+points.map(pair=>pair.join(',')).join(' ')+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'+
+   points.map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="3" fill="currentColor"/>').join('')+'</svg>'
+  return btn(row.action,'<span class="spread"><b>'+E(row.title)+'</b>'+I('chevron-right',16)+'</span>'+plot+
+   '<span class="trendTerms">'+series.map(c=>'<span><b>'+E(c.value)+'</b><small>'+E(c.sub)+'</small></span>').join('')+'</span>','trendPreview')
+ }
  function overviewHTML(model){
-  const [stats]=model.rows,tasks=model.rows.find(x=>x.rowKey==='school-tasks')
-  const summary=stats.choices.map(c=>'<div class="academicStat"><strong>'+E(c.value)+'</strong><small>'+E(c.title)+'</small></div>').join('')
-  return '<div class="box academicCard"><div class="spread"><b>'+E(stats.title)+'</b>'+btn(stats.action,I('chart-column',16)+E(stats.actionLabel),'secondary')+'</div><small>'+E(stats.sub)+'</small>'+
-   '<div class="academicStats">'+summary+'</div>'+(stats.progress<0?'':'<progress aria-label="已修学分进度" max="1" value="'+stats.progress+'"></progress>')+
-   '</div>'+(tasks?section(tasks.title)+links(tasks):'')
+  const [stats]=model.rows,req=stats.choices[2].required
+  const summary=stats.choices.map(c=>btn(c.action,'<small>'+E(c.title)+'</small><strong>'+E(c.value)+'</strong>','academicStat')).join('')
+  return '<div class="academicCard"><div class="spread"><b>'+E(stats.title)+'</b><small>'+E(stats.sub)+'</small></div>'+
+   '<div class="academicStats">'+summary+'</div>'+(req?'<div class="planGoal">'+(stats.progress<0?'':'<progress aria-label="已修学分进度" max="1" value="'+stats.progress+'"></progress>')+'<small>毕业要求 '+E(req)+' 学分</small></div>':'')+
+   '</div>'+trendHTML(model.rows.find(x=>x.rowKey==='school-trend'))
  }
  function refreshSchool(){
   const target=document.getElementById('academicOverview')
   if(!target)return
   const values=()=>Array.from(target.querySelectorAll('.academicStat strong'))
   const previous=values().map(x=>x.textContent)
-  target.innerHTML=overviewHTML(GKSymbols.screen(school()))
+  const model=GKSymbols.screen(school()),tasks=model.rows.find(x=>x.rowKey==='school-tasks')
+  target.innerHTML=overviewHTML(model)
+  const box=document.getElementById('academicTasks')
+  if(box)box.innerHTML=tasks?section(tasks.title)+links(tasks):''
   if(!previous.length||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return
   values().forEach((el,i)=>{
    if(previous[i]!==el.textContent)el.animate?.([{opacity:.74,transform:'translateY(2px)'},{opacity:1,transform:'translateY(0)'}],{duration:180,easing:'cubic-bezier(.22,.72,.2,1)'})
@@ -445,11 +469,10 @@ window.GKCenters=(()=>{
  }
  function schoolPage(){
   const model=GKSymbols.screen(school())
-  const major=model.rows.find(x=>x.rowKey==='school-major')
-  const directory=model.rows.find(x=>x.rowKey==='school-services')
-  return title(model.title,model.sub)+'<div id="studyHome" class="centerPage">'+
-   '<div id="academicOverview">'+overviewHTML(model)+'</div><div class="schoolTools">'+section(major.title)+
-   divCards(major.choices.map(x=>[x.action,x.glyph,x.title,x.sub,x.tone]))+group(link(directory))+'</div></div>'
+  const grid=model.rows.filter(x=>x.type==='tiles').map(g=>section(g.title)+'<div class="officeGrid">'+g.choices.map(c=>btn(c.action,badge(c.glyph,c.tone)+'<span>'+E(c.title)+'</span>','officeItem')).join('')+'</div>').join('')
+  const tasks=model.rows.find(x=>x.rowKey==='school-tasks')
+  return title(model.title,model.sub,ib(model.action,'search',model.actionLabel))+'<div id="studyHome" class="centerPage">'+
+   '<div id="academicOverview">'+overviewHTML(model)+'</div><div class="schoolTools">'+grid+'<div id="academicTasks">'+(tasks?section(tasks.title)+links(tasks):'')+'</div></div></div>'
  }
  function reportHTML(rows){
   const [s,stats,disclaimer,facts]=rows

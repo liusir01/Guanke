@@ -6,7 +6,7 @@ const dir=pathToFileURL(path.resolve(__dirname,'../web')+path.sep).href
 const term='2026-2027-1',at=Date.parse('2026-09-07T09:48:00+08:00')
 const rows={
  exam:[{name:'合成考试',when:'2026-09-09 08:30-10:10',room:'测试考场',seat:'不应外带的座位'}],
- completion:[{name:'合计',got:'36',need:'144',left:'108',status:'修读中',courses:[]}],
+ completion:[{name:'培养方案总计',got:'36',need:'144',left:'108',status:'修读中',courses:[]}],
  record:[{name:'学院',value:'合成学院'},{name:'姓名',value:'测试同学'},{name:'教务账号',value:'•••• 4321'}],
  grade:[{term,name:'模拟甲',credit:'3',score:'90',points:'4'},{term,name:'模拟乙',credit:'1',score:'0',points:'0'}]
 }
@@ -78,6 +78,12 @@ test('dashboard idle study requests',async t=>{
 
  await t.test('first frame precedes sequential, noninteractive reads and reusable volatile results',async()=>{
   await open()
+  const foreign=await p.evaluate(()=>{
+   GKStudyUI.acceptHome('comparison',{at:Date.now(),more:false,rows:[{name:'合计',need:'190'}]})
+   GKStudyUI.acceptHome('completion',{at:Date.now(),more:true,rows:[{name:'毕业要求',need:'180'}]})
+   return [GKStudyUI.homeSnapshot().required,GKStudyUI.academicContext().progress,GKCenters.school().rows[0].choices[2].required]
+  })
+  assert.deepEqual(foreign,[null,null,''])
   const [,exam]=(await state()).home.metrics
   assert.equal((await state()).home.metrics.length,2)
   assert.match(await p.evaluate(()=>GKCenters.school().rows[0].sub),/正在查询/)
@@ -105,7 +111,9 @@ test('dashboard idle study requests',async t=>{
    if(phase==='grade'){expected[1]='3';expected[2]='3.000'}
    assert.deepEqual(await values(),expected)
    const credits=await p.evaluate(()=>GKCenters.school().rows[0])
-   if(phase!=='grade')assert.match(credits.choices[2].value,/144/)
+   assert.equal(credits.choices[2].value,'3')
+   assert.equal(credits.choices[2].required,phase==='grade'?'':'144')
+   assert.equal(credits.choices[2].action,'study:completion')
    assert.equal(credits.progress,phase==='grade'?-1:3/144)
    assert.equal((await starts()).length,i+1)
    await advance(1000)
@@ -130,7 +138,7 @@ test('dashboard idle study requests',async t=>{
  const preview=()=>p.evaluate(key=>JSON.parse(localStorage.getItem(key)),previewKey)
  const priorOverview=()=>p.evaluate(()=>{
   const r=GKCenters.school().rows[0]
-  return {values:r.choices.map(c=>c.value),sub:r.sub,progress:r.progress}
+  return {values:r.choices.map(c=>c.value),required:r.choices[2].required,sub:r.sub,progress:r.progress}
  })
  const resume=()=>p.goto(dir+'index.html?resume')
  const preparePreview=async()=>{
@@ -157,7 +165,8 @@ test('dashboard idle study requests',async t=>{
   const metrics=async()=>(await state()).home.metrics.slice(1)
   for(const item of await metrics())assert.match(item.detail,/上次结果/)
   assert.equal((await snapshot()).gpa,null)
-  assert.deepEqual(await priorOverview(),{values:['3.000','67.5','3 / 144'],sub:'上次结果 · 正在刷新',progress:3/144})
+  assert.deepEqual(await priorOverview(),{values:['3.000','67.5','3'],required:'144',sub:'上次结果 · 正在刷新',progress:3/144})
+  assert.equal(await p.evaluate(()=>GKCenters.school().rows.some(r=>r.rowKey==='school-trend')),false)
   assert.deepEqual(await p.evaluate(()=>Object.values(GKStudyUI.academicContext()).filter(Array.isArray)),[])
   await advance(700)
   const [job]=await starts()
@@ -165,7 +174,8 @@ test('dashboard idle study requests',async t=>{
   assert.deepEqual(await values(),['9月9日 08:30','3','3.000'])
   await reply(job,'study',{term:'全部学期',rows:rows.grade.slice(0,1),total:1,more:false})
   assert.deepEqual(await values(),['9月9日 08:30','3','4.000'])
-  assert.deepEqual((await priorOverview()).values,['4.000','90','3 / 144'])
+  assert.deepEqual((await priorOverview()).values,['4.000','90','3'])
+  assert.equal((await priorOverview()).required,'144')
   assert.match((await priorOverview()).sub,/上次结果/)
   assert.ok(!await p.evaluate(()=>GKStudyUI.dashboardSnapshot(GKStudyUI.homeSnapshot()).previousGrade))
   assert.ok(await p.evaluate(()=>GKStudyUI.dashboardSnapshot(GKStudyUI.homeSnapshot()).previousPlan))
@@ -181,7 +191,8 @@ test('dashboard idle study requests',async t=>{
   await reply((await starts())[0],'study',{term:'全部学期',rows:[],empty:true,more:false})
   assert.deepEqual(await values(),['—','—','—'])
   assert.equal((await preview()).grade,undefined)
-  assert.deepEqual((await priorOverview()).values,['—','—','— / 144'])
+  assert.deepEqual((await priorOverview()).values,['—','—','—'])
+  assert.equal((await priorOverview()).required,'144')
  })
  await t.test('stale, future, malformed and differently bound previews never fill the dashboard',async()=>{
   await preparePreview()
@@ -280,7 +291,8 @@ test('dashboard idle study requests',async t=>{
   const stats=await overview()
   assert.equal(stats.progress,-1)
   assert.match(stats.choices[0].value,/^3(?:\.0+)?$/)
-  assert.match(stats.choices[2].value,/^3 \/ —$/)
+  assert.equal(stats.choices[2].value,'3')
+  assert.equal(stats.choices[2].required,'')
   const plan=(await starts()).at(-1)
   assert.equal(plan.phase,'completion')
   await reply(plan)
@@ -664,7 +676,8 @@ test('dashboard idle study requests',async t=>{
    await tap('close')
   }
   assert.deepEqual(await values(),['—','3','3.000'])
-  assert.deepEqual((await priorOverview()).values,['3.000','67.5','3 / 144'])
+  assert.deepEqual((await priorOverview()).values,['3.000','67.5','3'])
+  assert.equal((await priorOverview()).required,'144')
   assert.equal((await priorOverview()).sub,'本次查询')
   assert.equal(await preview(),null)
   assert.equal(await p.evaluate(()=>GKStudyUI.academicContext().grades),null)

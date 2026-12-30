@@ -98,7 +98,7 @@ internal fun Modifier.dashFocus(ui: NativeUI): Modifier =
         val toolbarWidth = if (beside) side else width - 130.dp * scale
         val iconMode = toolbarWidth < (115 + syncLabel.length * 15).dp * scale
         val title: @Composable () -> Unit = {
-            DashboardHeader(ui, model, rows, home, beside, iconMode, syncLabel)
+            DashboardHeader(ui, model, home, beside, iconMode, syncLabel)
         }
         Column(Modifier.widthIn(max = limit).fillMaxSize().padding(horizontal = inset)) {
             if (beside) title() else if (wide) Spacer(Modifier.height(dockHeight))
@@ -171,13 +171,12 @@ internal fun Modifier.dashFocus(ui: NativeUI): Modifier =
 }
 
 @Composable private fun DashboardHeader(
-    ui: NativeUI, model: JSONObject, rows: List<JSONObject>, home: JSONObject?,
+    ui: NativeUI, model: JSONObject, home: JSONObject?,
     beside: Boolean, iconMode: Boolean, syncLabel: String
 ) {
     val title = home?.ds("greeting").orEmpty().ifBlank { model.ds("title") }
     val sync = home?.ds("syncAction").orEmpty()
     val action = model.ds("action")
-    val directory = rows.any { it.ds("rowKey") == "school-services" && it.ds("action") == action }
     Row(Modifier.fillMaxWidth().heightIn(min = if (beside) 72.dp else 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -195,8 +194,8 @@ internal fun Modifier.dashFocus(ui: NativeUI): Modifier =
                     }
                     IwAction(ui, "设置", "settings-2", iconOnly = true) { ui.send("settings") }
                 }
-            } else if (action.isNotEmpty() && !directory) {
-                IwAction(ui, model.ds("actionLabel"), "search", iconOnly = iconMode) { ui.send(action) }
+            } else if (action.isNotEmpty()) {
+                IwAction(ui, model.ds("actionLabel"), "search", iconOnly = true) { ui.send(action) }
             }
         }
     }

@@ -65,8 +65,12 @@ async function run(engine){
   }
   const before=await rows(),cards=before.filter(r=>r.credit)
   assert.equal(cards.length,30)
-  // The results have one filter strip, one refresh action, and no duplicate footer.
-  assert.deepEqual(before.filter(r=>r.type==='strip').map(r=>r.rowKey),['credit-filter'])
+  // Related pages have their own strip. The filter and refresh stay unique.
+  const strips=before.filter(r=>r.type==='strip')
+  assert.equal(strips.length,2)
+  assert.deepEqual(strips[0].choices.map(c=>[c.title,c.action]),
+   [['学业对比','study:comparison'],['毕业预检','academic:review']])
+  assert.equal(strips[1].rowKey,'credit-filter')
   assert.deepEqual(before.filter(r=>r.action==='studyRefresh').map(r=>r.type),['inline'])
   assert.equal(before.flatMap(r=>[r,...(r.choices||[])]).filter(r=>r.action==='studySource').length,0)
   assert.equal(before.filter(r=>r.action==='studyMore').length,1)
@@ -104,6 +108,17 @@ async function run(engine){
   for(let i=0;i<6;i++)await tap(expand)
   assert.ok((await rows()).find(r=>r.rowKey==='module-2').open)
   assert.equal(await page.evaluate(()=>requests.length),1)
+  // Starting a new search resets pagination. Expand it again before leaving.
+  if((await rows()).some(r=>r.action==='studyMore'))await tap('studyMore')
+  assert.equal((await rows()).filter(r=>r.credit).length,32)
+  await tap(strips[0].choices[0].action)
+  assert.equal((await panel()).title,'学业对比')
+  assert.deepEqual(await page.evaluate(()=>requests.map(r=>r.phase)),['completion','comparison'])
+  await tap('close')
+  const returned=await panel()
+  assert.equal(returned.title,'学业进度')
+  assert.ok(returned.rows.find(r=>r.rowKey==='module-2')?.open)
+  assert.equal(returned.rows.filter(r=>r.credit).length,32)
   assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(localStorage)),/示例课程组|示例课5|FORBIDDEN/)
   assert.deepEqual(errors,[])
   console.log('PASS',engine,'credit parsing, states, icons, stable keys, disclosure, pagination, filtering, local privacy')

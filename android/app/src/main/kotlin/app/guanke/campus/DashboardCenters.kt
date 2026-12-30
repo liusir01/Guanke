@@ -1,6 +1,10 @@
 package app.guanke.campus
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -85,6 +89,7 @@ import androidx.compose.animation.core.tween
                     "profile-stats", "profile-report" -> if (summary == null) ServiceCell(ui, row)
                     "profile-tools" -> CenterGroup(ui, row, width, true)
                     "school-overview" -> SchoolOverview(ui, row, width)
+                    "school-trend" -> SchoolTrend(ui, row)
                     "school-tasks" -> CenterGroup(ui, row, width, false)
                     else -> ServiceCell(ui, row)
                 }
@@ -95,8 +100,7 @@ import androidx.compose.animation.core.tween
         Column(verticalArrangement = Arrangement.spacedBy(15.dp)) {
             rows.filter { it.ds("rowKey") in tailKeys }.forEach { row ->
                 when (row.ds("rowKey")) {
-                    "school-services" -> if (row.ds("action").isNotEmpty()) CenterEntry(ui, row, Modifier.dashPanel(ui))
-                    "school-major" -> CenterGroup(ui, row, width, true)
+                    "school-major", "school-services" -> CenterGroup(ui, row, width, true)
                     else -> CenterGroup(ui, row, width, false)
                 }
             }
@@ -122,6 +126,7 @@ import androidx.compose.animation.core.tween
     if (choices.isEmpty()) return
     val first = choices.first()
     val title = item.ds("title")
+    val schoolTiles = item.ds("rowKey") in setOf("school-major", "school-services")
     val sync = first.ds("sub").takeIf {
         item.ds("rowKey") == "profile-tools" && first.ds("action") == "syncPanel" &&
             it !in listOf("同步课表和调停课", "已同步")
@@ -144,7 +149,7 @@ import androidx.compose.animation.core.tween
                             val icon = if (action == "syncPanel") "refresh-cw" else entry.ds("glyph")
                             Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
                                 .dashTap(ui, action, dashJoin(label, sub, value))
-                                .padding(horizontal = 2.dp, vertical = 10.dp),
+                                .padding(horizontal = 2.dp, vertical = if (schoolTiles) 7.dp else 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 IwTile(ui, icon, entry.optInt("tone"), 37)
@@ -290,48 +295,43 @@ internal fun dashboardSpoken(value: String): String = DashboardRules.spokenValue
     val metrics = item.dRows()
     val hint = item.ds("sub")
     val progress = item.optDouble("progress", -1.0)
-    val queriesOnly = DashboardRules.queriesOnly(metrics.map { it.ds("value") },
-        item.ds("action"), hint, progress)
+    val required = metrics.getOrNull(2)?.ds("required").orEmpty().takeUnless { it == "—" }.orEmpty()
     val measure = rememberTextMeasurer()
     val density = LocalDensity.current
-    val room = with(density) { ((width - 50.dp) / 2).roundToPx() }
+    val room = with(density) { ((width - 50.dp) / 3).roundToPx() }
     val labelStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     val valueStyle = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
-    val stack = width < 278.dp * density.fontScale || metrics.take(2).any {
+    val stack = metrics.any {
         measure.measure(it.ds("title"), style = labelStyle, softWrap = false).size.width > room ||
-            (!queriesOnly && measure.measure(it.ds("value"), style = valueStyle, softWrap = false).size.width > room)
+            measure.measure(it.ds("value"), style = valueStyle, softWrap = false).size.width > room
     }
-    Column(Modifier.fillMaxWidth().dashFocus(ui).padding(horizontal = 17.dp, vertical = 15.dp),
-        verticalArrangement = Arrangement.spacedBy(if (queriesOnly) 3.dp else 10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IwText(item.ds("title"), -1, 17, true, Modifier.weight(1f).semantics { heading() })
-            if (item.ds("action").isNotEmpty()) {
-                IwAction(ui, item.ds("actionLabel"), "chart-column", Modifier.widthIn(max = width * .54f)) {
-                    ui.send(item.ds("action"))
-                }
-            }
-        }
+    Column(Modifier.fillMaxWidth().dashFocus(ui).padding(horizontal = 17.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        DashPair(item.ds("title"), hint, 17, 12,
+            first = { IwText(item.ds("title"), -1, 17, true, Modifier.semantics { heading() }) },
+            second = { IwText(hint, 0xffeaf3ff.toInt(), 12) })
         if (stack) {
-            metrics.take(2).forEach { SchoolMeasure(ui, it, queriesOnly, false, -1.0) }
-        } else Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            metrics.take(2).forEach { metric ->
-                Box(Modifier.weight(1f).alignBy(LastBaseline)) { SchoolMeasure(ui, metric, queriesOnly, false, -1.0) }
+            metrics.forEach { SchoolMeasure(ui, it, true) }
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            metrics.forEach { metric ->
+                Box(Modifier.weight(1f).alignBy(LastBaseline)) { SchoolMeasure(ui, metric, false) }
             }
         }
-        metrics.drop(2).forEach { credit ->
-            if (!queriesOnly) DashRule(ui, light = true)
-            SchoolMeasure(ui, credit, queriesOnly, true, progress)
+        if (required.isNotBlank()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (progress.isFinite() && progress >= 0) Box(Modifier.weight(1f)) {
+                    DashProgress(progress, 0xff93f4dc.toInt(), light = true)
+                }
+                IwText("毕业要求 $required 学分", 0xffeaf3ff.toInt(), 12, numeric = true)
+            }
         }
-        if (hint.isNotEmpty()) IwText(hint, 0xffeaf3ff.toInt(), 12)
     }
 }
 
-@Composable private fun SchoolMeasure(
-    ui: NativeUI, item: JSONObject, compact: Boolean, credit: Boolean, progress: Double
-) {
-    val title = if (credit && item.ds("title") == "学分进度") "已修 / 毕业要求（学分）" else item.ds("title")
-    val amount = item.ds("value").takeUnless { it.isBlank() || it == "— / —" } ?: "—"
+@Composable private fun SchoolMeasure(ui: NativeUI, item: JSONObject, stack: Boolean) {
+    val title = item.ds("title")
+    val amount = item.ds("value").ifBlank { "—" }
     val reduced = LocalMochiReduceMotion.current == true
     val reveal = remember { Animatable(1f) }
     var previous by remember { mutableStateOf(amount) }
@@ -351,24 +351,68 @@ internal fun dashboardSpoken(value: String): String = DashboardRules.spokenValue
             translationY = (1f - reveal.value) * 8.dp.toPx()
         }) { IwText(amount, -1, 22, true, numeric = true) }
     }
-    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+    Column(Modifier.fillMaxWidth().dashTap(ui, item.ds("action"), "查看$title").semantics(mergeDescendants = true) {
         contentDescription = dashJoin(title, dashboardSpoken(amount))
-    }.heightIn(min = if (compact) 24.dp else 48.dp),
+    }.heightIn(min = 48.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
         val caption: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 IwText(title, 0xffedf5ff.toInt(), 13, false, Modifier.weight(1f, fill = false))
             }
         }
-        when {
-            credit -> {
-                DashPair(title, amount, 13, 22, extra = 6.dp, first = caption,
-                    second = number)
-                DashProgress(progress, 0xff93f4dc.toInt(), light = true)
-            }
-            else -> {
-                caption()
-                number()
+        if (stack) DashPair(title, amount, 13, 22, first = caption, second = number)
+        else {
+            caption()
+            number()
+        }
+    }
+}
+
+@Composable private fun SchoolTrend(ui: NativeUI, item: JSONObject) {
+    val points = item.dRows().mapNotNull { term ->
+        term.ds("value").toFloatOrNull()?.takeIf { it.isFinite() }?.let { term to it }
+    }
+    if (points.size < 2) return
+    val title = item.ds("title")
+    val action = item.ds("action")
+    val low = points.minOf { it.second }
+    val high = points.maxOf { it.second }
+    val middle = (low + high) / 2f
+    val range = (high - low).coerceAtLeast(1f)
+    val spoken = points.joinToString("，") { it.first.ds("title") + " " + it.first.ds("value") }
+    Column(Modifier.fillMaxWidth().dashPanel(ui).dashTap(ui, action, "查看$title")
+        .semantics(mergeDescendants = true) { contentDescription = dashJoin(title, spoken) }
+        .padding(horizontal = 13.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IwText(title, ui.ink, 16, true, Modifier.weight(1f))
+            if (action.isNotBlank()) IwIcon("chevron-right", ui.blue, 16)
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val column = DashboardRules.chartColumn(maxWidth.value, 64f * LocalDensity.current.fontScale, points.size).dp
+            val scroll = rememberScrollState(initial = Int.MAX_VALUE)
+            Column(Modifier.horizontalScroll(scroll).width(column * points.size),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row {
+                    points.forEach { (term, _) ->
+                        IwText(term.ds("value"), ui.blue, 13, true, Modifier.width(column), align = TextAlign.Center, numeric = true)
+                    }
+                }
+                Canvas(Modifier.fillMaxWidth().height(42.dp)) {
+                    val step = size.width / points.size
+                    var previous: Offset? = null
+                    points.forEachIndexed { index, (_, value) ->
+                        val point = Offset((index + .5f) * step, size.height * (.5f - .74f * (value - middle) / range))
+                        previous?.let { drawLine(Color(ui.blue), it, point, 2.dp.toPx()) }
+                        drawCircle(Color(ui.blue), 3.5.dp.toPx(), point)
+                        previous = point
+                    }
+                }
+                Row {
+                    points.forEach { (term, _) ->
+                        IwText(term.ds("sub").ifBlank { term.ds("title") }, ui.muted, 12,
+                            modifier = Modifier.width(column), align = TextAlign.Center)
+                    }
+                }
             }
         }
     }

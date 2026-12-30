@@ -257,8 +257,15 @@ const courseCode=raw=>{
 }
 // Programme modules can overlap. A single explicit total is the only source
 // of the graduation requirement. Its school-reported "got" stays on that page.
+function isPlanTotal(name){
+ const title=normalized(name).replace(/^课程体系:/,'').replace(/:$/,'').replace(/\(学分\)$/,'')
+ // Match the entire caption. A compulsory-course subtotal can end in the
+ // same words as the programme total, but cannot stand in for it.
+ return /^(?:(?:人才)?培养方案|毕业(?:要求)?)?(?:(?:学分)?(?:合计|总计)|总学分)$/.test(title)||
+  /^(?:(?:人才)?培养方案(?:学分要求|要求学分)|毕业(?:要求|要求学分|学分要求|最低学分(?:要求)?)|最低毕业学分)$/.test(title)
+}
 function planTotal(rows){
- const totals=Array.isArray(rows)?rows.filter(r=>normalized(r?.name)==='合计'):[]
+ const totals=Array.isArray(rows)?rows.filter(r=>isPlanTotal(r?.name)):[]
  return totals.length===1?totals[0]:null
 }
 // Use the published result itself, independent of grade points, course type
@@ -340,6 +347,6 @@ function analyzeGrades(entries){
  const terms=gradeGroups(entries,e=>e.row.term||'未注明学期').sort((a,b)=>a.title.localeCompare(b.title,'zh-CN',{numeric:true}))
  return {groups,uncertain,all,omitted:all.omitted,categories,terms}
 }
-const api={creditSummary,planTotal,gradeState,gradeProfiles,analyzeGrades,gradeEntries,gradeCategory,gradeValues,gradeSummary,gradeGroups,kinds,academic,validChoices,valid,partsValid,visibleParts,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
+const api={creditSummary,planTotal,isPlanTotal,gradeState,gradeProfiles,analyzeGrades,gradeEntries,gradeCategory,gradeValues,gradeSummary,gradeGroups,kinds,academic,validChoices,valid,partsValid,visibleParts,matchesGrade,metrics,examInfo,examSlot,roomSlots,search,num}
 if(typeof module!=='undefined')module.exports=api;else root.GKStudy=api
 })(globalThis)

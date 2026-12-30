@@ -14,6 +14,7 @@ test('二级选项 · 单行使用 Mochi，图标与状态色的前景不抢点�
  assert.match(choices,/if \(ServiceRowRules\.fits\(count, checked, width, longest \+ 18f, scale\)\) \{\s*ServiceSegments\(ui, entries, checked\)/)
  assert.match(choices,/\.measure\(it\.serviceText\("title"\), style, softWrap = false\)/)
  assert.match(choices,/optBoolean\("disabled"\) \|\| '\\n' in it\.serviceText\("title"\)/)
+ assert.match(segments,/if \(useDock\)[\s\S]*MochiTabBar\(selectedIndex = target, items = tabs, onSelect = select,[\s\S]*gel = \.72f/)
  assert.match(segments,/MochiSegmentedControl\(\s*selectedIndex = target,[\s\S]*?items = captions/)
  assert.match(segments,/ui\.statusInk\(entry, if \(index == target\) active else ui\.muted\)/)
  assert.match(segments,/if \(decorated\) Row\([^\n]*\.clearAndSetSemantics \{\}/)

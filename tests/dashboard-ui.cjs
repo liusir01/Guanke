@@ -113,9 +113,11 @@ async function runNative(page){
  // results query before reporting an earned amount or progress.
  const overview=()=>page.evaluate(()=>GKCenters.school().rows[0])
  assert.equal((await overview()).progress,-1)
- assert.equal((await overview()).choices[2].value,'— / 144')
+ assert.equal((await overview()).choices[2].value,'—')
+ assert.equal((await overview()).choices[2].required,'144')
  m=await reply('gpa','grade',[{term,name:'试验甲',credit:'3',score:'90',points:'4'},{term,name:'试验乙',credit:'1',score:'0',points:'0'}])
- assert.equal((await overview()).choices[2].value,'3 / 144')
+ assert.equal((await overview()).choices[2].value,'3')
+ assert.equal((await overview()).choices[2].required,'144')
  assert.equal((await overview()).progress,3/144)
  assert.equal((await overview()).choices[0].value,'3.000')
  assert.deepEqual(m.home.metrics.map(x=>x.id),['today','exam'])

@@ -162,6 +162,14 @@ test('教务保留四个主入口，目录、搜索与二级分类都能找到�
   ['课程成绩','study:grade'],['等级考试','study:level'],['教学大纲','outline'],['学业进度','study:completion']
  ])
  const directory=unique(school.rows,'allServices')
+ assert.equal(school.action,'allServices')
+ assert.equal(school.actionLabel,'搜索教务服务')
+ assert.equal(directory.title,'更多服务')
+ assert.deepEqual(actions(school.rows.find(r=>r.rowKey==='school-services').choices),
+  ['study:classroom','study:exam','study:attendance','calendarInfo','schoolGroup:enrollment','schoolGroup:graduation','allServices'])
+ const quick=await tap(unique(school.rows,'schoolGroup:graduation').action)
+ unique(quick.modal.rows,'study:comparison')
+ await tap('close')
  const full=await tap(directory.action)
  const search=full.modal.rows.find(r=>r.input==='search')
  assert.ok(search)
@@ -178,16 +186,27 @@ test('教务保留四个主入口，目录、搜索与二级分类都能找到�
  const exams=await query('考试')
  unique(exams,'study:exam');unique(exams,'study:level')
  assert.ok(!actions(exams).some(key=>['service:exam','service:level'].includes(key)))
- unique(await query('学业对比'),'study:comparison')
+ for(const [word,key,title] of [['学业对比','study:comparison','学业对比'],['课程成绩','study:grade','课程成绩']]){
+  const target=unique(await query(word),key)
+  assert.equal((await tap(target.action)).modal.title,title)
+  const restored=(await tap('close')).modal
+  assert.equal(restored.title,'全部服务')
+  assert.equal(restored.rows.find(r=>r.input==='search').value,word)
+  unique(restored.rows,key)
+ }
  for(const [keyword,key] of [['课程清单','find'],['学期管理','terms'],['调停课','changes'],['作息时间','bells'],['备份','dataTools'],['查空闲','free'],['教务同步','syncPanel']]){
    unique(await query(keyword),key)
  }
  const classes=await tap(unique(await query(''),'schoolGroup:classes').action)
- assert.deepEqual(actions(classes.modal.rows),['find','summaryPanel','study:list','study:teach','study:plan'])
+ assert.deepEqual(actions(classes.modal.rows),['study:list','study:teach','study:plan'])
  await tap('close')
  const reset=await query('')
  const group=await tap(unique(reset,'schoolGroup:graduation').action)
  unique(group.modal.rows,'study:comparison')
+ assert.deepEqual(actions(group.modal.rows),actions(quick.modal.rows))
  const back=await tap('close')
  assert.deepEqual(actions(back.modal.rows),actions(full.modal.rows))
+ await tap('close')
+ const viaTitle=await tap(school.action)
+ assert.deepEqual(actions(viaTitle.modal.rows),actions(full.modal.rows))
 })

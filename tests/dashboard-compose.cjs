@@ -39,8 +39,8 @@ test('同日课程和日程共享时间轴，详情、编辑、类别及分页�
   assert.match(pages, /sync != home\.optJSONObject\("hero"\)\?\.ds\("action"\)/)
 })
 
-test('教务只在目录缺失时保留备用搜索，个人中心字段与掩码分开，学期报告紧邻只读统计', () => {
-  assert.match(pages, /"school-services" && it\.ds\("action"\) == action[\s\S]*action\.isNotEmpty\(\) && !directory/)
+test('教务标题保留搜索图标，个人中心字段与掩码分开，学期报告紧邻只读统计', () => {
+  assert.match(pages, /action\.isNotEmpty\(\)\) \{\s*IwAction\(ui, model\.ds\("actionLabel"\), "search", iconOnly = true\) \{ ui\.send\(action\) \}/)
   for (const key of ['school-tasks','school-major','profile-tools','profile-settings','profile-links',
     'college','major','yearLabel','classLabel','accountTail']) assert.ok(centers.includes('"' + key + '"'), key)
   assert.match(centers, /Regex\("•••• \[0-9\]\{4\}"\)[\s\S]*!guest && maskedAccount\.matches\(it\)/)
@@ -78,21 +78,20 @@ test('同级统计复用数字与标签基线，长考试名和大字推动整�
   assert.match(pages,/val valueHeight = [\s\S]*?pair.maxOf[\s\S]*?IwText\(value, ui.ink, size, true, Modifier.heightIn\(min = valueHeight\), numeric = true\)/)
 })
 
-test('教务概览按栏宽和大字换行，静态指标统一字号，分析入口只在标题行',()=>{
+test('教务概览按实测宽度换行，三个指标字号统一并使用各自操作',()=>{
   const overview=centers.slice(centers.indexOf('private fun SchoolOverview'),centers.indexOf('private fun SchoolMeasure'))
   const metric=centers.slice(centers.indexOf('private fun SchoolMeasure'),centers.indexOf('fun DashboardSemester'))
   assert.match(pages,/val contentWidth = if \(split\) \(width - gap\) \/ 2 else width[\s\S]*?DashboardCenters\(ui, tab, rows, split, contentWidth\)/)
   assert.match(centers,/"school-overview" -> SchoolOverview\(ui, row, width\)/)
-  assert.match(overview,/val room = with\(density\) \{ \(\(width - 50.dp\) \/ 2\).roundToPx\(\)/)
+  assert.match(overview,/val room = with\(density\) \{ \(\(width - 50.dp\) \/ 3\).roundToPx\(\)/)
   assert.match(overview,/fontSize = 22.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"/)
-  assert.match(overview,/width < 278.dp \* density.fontScale \|\| metrics.take\(2\).any[\s\S]*?measure.measure\(it.ds\("title"\)[^\n]*> room[\s\S]*?measure.measure\(it.ds\("value"\)[^\n]*> room/)
-  assert.match(overview,/if \(stack\)[\s\S]*?metrics.take\(2\).forEach[\s\S]*?else Row[\s\S]*?alignBy\(LastBaseline\)[\s\S]*?metrics.drop\(2\).forEach/)
+  assert.match(overview,/val stack = metrics.any[\s\S]*?measure.measure\(it.ds\("title"\)[^\n]*> room[\s\S]*?measure.measure\(it.ds\("value"\)[^\n]*> room/)
+  assert.match(overview,/if \(stack\)[\s\S]*?metrics.forEach[\s\S]*?else Row[\s\S]*?alignBy\(LastBaseline\)/)
   assert.equal(metric.match(/IwText\(amount, -1, 22, true, numeric = true\)/g)?.length,1)
   assert.match(metric,/second = number[\s\S]*caption\(\)\s+number\(\)/)
-  assert.match(metric,/takeUnless \{ it\.isBlank\(\) \|\| it == "— \/ —" \} \?: "—"/)
-  assert.doesNotMatch(metric,/compact -> caption|maxLines|\.dashTap|\.iwTap|ui\.send\(|\.clickable|chevron-right/)
-  assert.equal(overview.match(/IwAction\(ui,/g)?.length,1)
-  assert.match(overview,/IwText\(item.ds\("title"\)[\s\S]*?IwAction\(ui, item.ds\("actionLabel"\)[\s\S]*?ui.send\(item.ds\("action"\)\)[\s\S]*?if \(stack\)/)
+  assert.match(metric,/item\.ds\("value"\)\.ifBlank \{ "—" \}/)
+  assert.match(metric,/\.dashTap\(ui, item\.ds\("action"\), "查看\$title"\)/)
+  assert.doesNotMatch(overview,/IwAction|actionLabel/)
 })
 
 test('学期图表保留无值、零值、横向滚动、点选明细和语音说明', () => {

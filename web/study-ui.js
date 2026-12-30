@@ -135,7 +135,10 @@ window.GKStudyUI=(()=>{
  const expanded=new Map()
  const resetGroups=()=>{expanded.clear();studyStatus='all'}
  const academicStage=()=>kind==='comparison'?'plan'+selection.length:''
- const canCompareBack=()=>kind==='comparison'&&selection.length>0
+ // Keep the caller's filters in this session only. Comparison reports
+ // have their own cache and must never replace a personal completion.
+ let completionParent=null
+ const canCompareBack=()=>kind==='comparison'&&(selection.length>0||!!completionParent)
  function dropBranch(path){
   for(const [key,s] of past)if(path.every((v,i)=>s.choices[i]===v))past.delete(key)
  }
@@ -220,7 +223,7 @@ window.GKStudyUI=(()=>{
   if(homeKinds.some(k=>cache.has(k)))invalidateHome()
   if(modal.startsWith('academic'))window.GKAcademics?.invalidate()
   if(cache.has('record')||cache.has('graduation'))refreshProfile()
-  past.clear();roomWeeks.clear();roomDefault=null;resetGroups()
+  completionParent=null;past.clear();roomWeeks.clear();roomDefault=null;resetGroups()
   progressAt=null;cancelAnimationFrame(refreshFrame)
   query='';filter='';category='';order='';locationFilters={};limit=30
   if(!redraw||kind!=='list')keyword=''
@@ -229,7 +232,7 @@ window.GKStudyUI=(()=>{
   clearTimeout(timer)
  }
  function dismiss(){
-  analysisPending=false
+  completionParent=null;analysisPending=false
   resetGroups();selectedPart=null;resetAnalysis();GKLink.cancelStudy();kind='';loading=false;requestError='';query='';rows=[];hidden.clear()
   selection=[];keyword=''
   cancelAnimationFrame(refreshFrame)
@@ -674,6 +677,7 @@ window.GKStudyUI=(()=>{
  function resumeSheet(){
   if(!kind||scope!==studyScope())return false
   if(!fresh(cache.get(kind),lifetime(kind)))expired()
+  else if(kind==='grade'&&analysisOpen)showAnalysis(true)
   else draw()
   return true
  }
@@ -693,7 +697,9 @@ window.GKStudyUI=(()=>{
   // Build the rows before show() focuses the sheet, so a complete response
   // never needs a second DOM write after focus has already triggered layout.
   const body=s?resultList(s):''
-  show(title(kind),'<section class="study'+(kind==='grade'?' gradePage':'')+'">'+finder+intro(s)+academicHeader(s)+tools+'<div id="studyResults"'+pending+'>'+body+'</div>'+reminder+fallback+'</section>','study')
+  const related=kind==='completion'&&!loading?div('studyTitle planActions',
+    btn('study:comparison',I('columns-3',16)+'学业对比','text')+btn('academic:review',I('graduation-cap',16)+'毕业预检','text')):''
+  show(title(kind),'<section class="study'+(kind==='grade'?' gradePage':'')+'">'+finder +intro(s)+academicHeader(s)+related+tools+'<div id="studyResults"'+pending+'>'+body+'</div>'+reminder+fallback+'</section>','study')
   if(y)SHEET.scrollTop=y
  }
  function gradeActions(){
@@ -755,6 +761,8 @@ window.GKStudyUI=(()=>{
   html=intro(entries.length)+div('analysisOverview',
    div('studyStats analysisSummary',stat(fmt(g.gpa,3),'平均学分绩点')+stat(fmt(g.weighted),'加权均分')+stat(fmt(g.average),'算术均分'))+
    div('analysisMeta','<span>'+earnedLabel+'</span><span>绩点 '+pointRows+' 门 · '+fmt(g.pointCredits)+' 学分</span><span>均分 '+markRows+' 门 · '+fmt(g.markCredits)+' 学分</span>'))+tools
+  html+=div('studyTitle planActions',btn('academic:history',I('chart-column',16)+'学期趋势','text')+
+   btn('academic:forecast',I('calculator',16)+'绩点试算','text'))
   const expanded=new Set(Array.from(SHEET.querySelectorAll('details[data-analysis][open]'),n=>n.dataset.analysis))
   const fold=(key,title,glyph,body)=>'<details class="analysisFold" data-analysis="'+key+'"'+(expanded.has(key)?' open':'')+'><summary>'+
    I(glyph,18)+'<b>'+E(title)+'</b>'+I('chevron-down',16)+'</summary>'+body+'</details>'
@@ -878,7 +886,17 @@ window.GKStudyUI=(()=>{
   if(!GKLink.queryStudy('grade',0,index+1))partFailed('请先结束正在进行的教务查询。')
  }
  function partBack(){
-  if(canCompareBack()){choosePlan(selection.slice(0,-1),true);return true}
+  if(kind==='comparison'&&selection.length){choosePlan(selection.slice(0,-1),true);return true}
+  if(kind==='comparison'&&completionParent){
+   const saved=completionParent
+   open('completion')
+   if(!loading&&cache.get(kind)===saved.source){
+    query=saved.query;studyStatus=saved.status;limit=saved.limit
+    for(const [k,v] of saved.groups)expanded.set(k,v)
+    draw();SHEET.scrollTop=saved.top
+   }
+   return true
+  }
   if(analysisOpen){analysisOpen=false;analysis=null;draw();return true}
   if(!selectedPart)return false
   if(loading)GKLink.cancelStudy()
@@ -942,7 +960,7 @@ window.GKStudyUI=(()=>{
   })
   rows=a
   if(!a.length)return div('progressOverview',stats(stat(0,'课程体系'),stat(0,'未修满的体系'),stat(0,'匹配课程')))+bar+noMatches()
-  const sections=a.filter(x=>x.name!=='合计'&&(kind!=='comparison'||[x.got,x.need,x.taking,x.left].some(Boolean)))
+  const sections=a.filter(x=>!GKStudy.isPlanTotal(x.name)&&(kind!=='comparison'||[x.got,x.need,x.taking,x.left].some(Boolean)))
   const unfinished=sections.filter(x=>num(x.left)>0)
   const total=GKStudy.planTotal(a)
   const credits=v=>String(num(v)??'')
@@ -1139,7 +1157,14 @@ window.GKStudyUI=(()=>{
  }
  function action(code){
   const [a,b]=code.split(':')
-  if(a==='study'&&GKStudy.kinds.includes(b)){open(b);return true}
+  if(a==='study'&&GKStudy.kinds.includes(b)){
+   const child=b==='comparison'&&kind==='completion'&&modal==='study'
+   if(child)rememberGroups()
+   const saved=child?{source:cache.get(kind),query,status:studyStatus,limit,groups:new Map(expanded),top:SHEET.scrollTop}:null
+   open(b)
+   if(saved&&kind==='comparison'){completionParent=saved;window.GKNative?.schedule?.()}
+   return true
+  }
   if(!kind||modal!=='study')return false
   switch(a){
    case 'comparePick':{

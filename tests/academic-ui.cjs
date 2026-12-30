@@ -80,7 +80,7 @@ async function test(engine){
     assert.ok(!(await model()).modal,'start from school home')
     assert.equal((await model()).tab,'school')
     assert.ok(!(await nodes()).some(r=>r.action===action),'no duplicate on home')
-    assert.ok(!(await nodes()).some(r=>r.action==='schoolGroup:graduation'),'category belongs in the directory')
+    assert.equal((await nodes()).filter(r=>r.action==='schoolGroup:graduation').length,1,'one direct entry to student affairs')
     await tap('allServices')
     const directory=(await model()).modal
     assert.equal(directory.title,'全部服务')

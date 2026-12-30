@@ -67,7 +67,7 @@ test('壁纸预览 · 滑动只改草稿和卡片底色，松手才更新桥接�
 test('壁纸预览 · 单个编辑页保留草稿，折叠无提交，系统返回与取消均经同一撤销入口',()=>{
  const panels=kt('CampusPanels')
  const ui=java('NativeUI')
- assert.match(panels,/targetState = panel, contentKey = \{ it\?\.optString\("key"\)/)
+ assert.match(panels,/updateTransition\(targetState = panel[\s\S]*?host\.AnimatedContent\([\s\S]*?contentKey = \{ it\?\.optString\("key"\)/)
  assert.match(panels,/val paper = item\.optString\("key"\)\.startsWith\("gridPaper\|"\)[\s\S]*?if \(paper\) SchedulePaperEditor\(ui, item, insets, revision\)/)
  assert.match(ui,/if\(replace&&panelKey\.startsWith\("gridPaper\|"\)\)\s*finishPaper\(/)
  assert.match(ui,/wallpaper\.dispose\(\)/)
