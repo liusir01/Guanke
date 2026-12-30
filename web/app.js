@@ -781,7 +781,7 @@ function overlaps(key){
  if(!x)return close()
  const g=timetableGroup(x)
  if(!g||g.count<=1)return detail(key)
- const style=gridValue()
+ const style=GKGrid.normalize(db.grid)
  const entries=g.items.map(q=>{
   const tone=GKGrid.tone(style,q.color)
   const meta=[q.room,q.kind||fmtParts(q)].filter(Boolean).join(' · ')

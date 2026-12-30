@@ -85,6 +85,19 @@ test('安卓课表桥接 · 先开始的考试与错峰课冲突，卡片只使�
  assert.equal(card(layout.cells[0]).live,true)
 })
 
+test('安卓冲突明细 · 连续时间表统一时刻列、色条、标题和地点，整行打开详情',()=>{
+ const rows=kt('CampusRows'),service=kt('ServiceRows')
+ assert.match(rows,/type == "conflictSlot" -> \{\s*while \(items\.getOrNull\(i \+ n\)\?\.optString\("type"\) == type\) n\+\+/)
+ assert.match(rows,/"conflictSlot" -> ServiceConflictSlots\(ui, entries\)/)
+ const list=service.slice(service.indexOf('internal fun ServiceConflictSlots'),service.indexOf('private fun ServiceNote'))
+ assert.match(list,/if \(index > 0\) Spacer/)
+ assert.match(list,/iwTap\("查看详情"\) \{ ui.send\(action\) \}[\s\S]*Row\(Modifier.fillMaxWidth\(\).then\(target\)/)
+ assert.match(list,/GridTheme.custom\(ui, style, tone\) else ui.tint\(tone\)/)
+ assert.match(list,/Column\(horizontalAlignment = Alignment.End[\s\S]*"begin"[^\n]*numeric = true[\s\S]*"end"[^\n]*numeric = true/)
+ assert.match(list,/width\(2.dp\).fillMaxHeight\(\).background\(Color\(color\)\)[\s\S]*Column\(Modifier.weight\(1f\)[\s\S]*IwText\(title,[\s\S]*IwText\(meta,/)
+ assert.doesNotMatch(list,/ServiceButton|IwIcon|IwTile|Badge|RoundedCornerShape|MochiButton|maxLines/)
+})
+
 test('手机和平板首页 · 当天出现日程后更新时间轴、类型和原详情入口',()=>{
  const home=kt('DashboardPages')
  assert.match(home,/home\.optBoolean\("hasEvents"\)\) "今日时间轴" else "课程时间轴"/)
