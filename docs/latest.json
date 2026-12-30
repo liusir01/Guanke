@@ -1,26 +1,26 @@
 {
-  "id": 502215250,
-  "tag_name": "v3.2.7",
+  "id": 503597749,
+  "tag_name": "v3.2.8",
   "draft": false,
   "prerelease": false,
-  "published_at": "2026-12-29T10:25:59Z",
-  "body": "## 本次更新\n\n- 首页与教务优先显示本机数据，登录后自动刷新学业概览和个人资料。\n- 课表同屏显示课程和日程，修复切周及长表单编辑问题。\n- 合并重复入口，统一成绩、学分和绩点的排版。\n- 改进学业对比的院系、年级与专业联动。\n- 安卓界面迁移至 Mochi Compose，优化玻璃控件、平板和大字号布局。\n- 改进小米桌面组件添加与刷新，忙碌时延后更新提示。",
+  "published_at": "2026-12-30T07:53:59Z",
+  "body": "## 本次更新\n\n- 首页聚合当天课程、日程和近期考试，学分与绩点集中到教务。\n- 考试按实际时间排布，冲突时只显示一项，点开查看全部。\n- 改进学业对比的院系联动、报表加载和明细识别。\n- 个人中心显示本人学号，优化学期信息和同步提示。\n- 成绩默认双列，课程详情保留色块，优化玻璃控件和转场。",
   "assets": [
     {
-      "id": 964386229,
-      "name": "Guanke-3.2.7-android.apk",
+      "id": 970267301,
+      "name": "Guanke-3.2.8-android.apk",
       "state": "uploaded",
-      "size": 3188616,
-      "digest": "sha256:255514fd7165ff4fb1574d2ffdc7075db6bbeedc2677ef022d2984650e5807d4",
-      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.7/Guanke-3.2.7-android.apk"
+      "size": 3213192,
+      "digest": "sha256:28e2c0075acbb20b1514c903e5c9f3c4bcdbcd8bdcf716adecbd4c9fd9fbeb84",
+      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.8/Guanke-3.2.8-android.apk"
     },
     {
-      "id": 964386605,
-      "name": "Guanke-3.2.7-ios-unsigned.ipa",
+      "id": 970267607,
+      "name": "Guanke-3.2.8-ios-unsigned.ipa",
       "state": "uploaded",
-      "size": 3795044,
-      "digest": "sha256:333521bdee934f6740875694203c2fbdbb4b31fe0dd87990402f587034b9d53e",
-      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.7/Guanke-3.2.7-ios-unsigned.ipa"
+      "size": 3755405,
+      "digest": "sha256:e6c8284925fd594988a96ed809aff6115842439498b3745a864c85cc7dfeb201",
+      "browser_download_url": "https://github.com/spark-official701/Guanke/releases/download/v3.2.8/Guanke-3.2.8-ios-unsigned.ipa"
     }
   ]
 }
