@@ -1260,9 +1260,9 @@ const aboutGroups=[
   ['aboutSite','external-link','i莞大官网',0],['aboutGitHub','book-open','GitHub 源码',3],
   ['aboutGitee','cloud-download','Gitee 下载',1],['aboutCredits','file-text','开源许可',5]]]
 ]
-const localChanges=Object.freeze([[GKUpdate.version,["教务首页新增学期绩点趋势，常用查询和办理服务可直接进入。", "在学业进度中可直接查看学业对比和毕业预检。"]],
- ["3.2.8",["首页集中显示当天课程、日程和近期考试，绩点和学分移至教务。", "课表按考试的实际起止时间排布，点开冲突项可查看全部安排。"]],
- ["3.2.7",["课程和日程可以在同一张课表上查看。", "登录后自动刷新学业概览和个人资料，打开应用时先显示本机记录。"]]])
+const localChanges=Object.freeze([[GKUpdate.version,["个人中心自动读取学籍资料，支持查看完整学号。", "优化校历与假期的玻璃效果，统一账号和学期管理的操作列表。"],"个人中心与校历"],
+ ["3.2.9",["教务首页新增学期绩点趋势，常用查询和办理服务可直接进入。", "在学业进度中可直接查看学业对比和毕业预检。"]],
+ ["3.2.8",["首页集中显示当天课程、日程和近期考试，绩点和学分移至教务。", "课表按考试的实际起止时间排布，点开冲突项可查看全部安排。"]]])
 function about(){
  const header='<div class="brandHead"><img alt="" width="54" height="54" src="icon-192.png"><div><h2>i莞大 '+E(GKUpdate.version)+'</h2><small>非官方个人课表与教务助手</small></div></div>'
  show('关于i莞大',header+aboutGroups.map(([key,title,items])=>section(title)+actionGrid(key,items)).join(''),'about')
@@ -1271,8 +1271,8 @@ function readingCard(title,body,glyph='info',symbol='info.circle'){
  return '<div class="box readCard" data-copy-icon="'+E(glyph)+'" data-copy-symbol="'+E(symbol)+'"><h3>'+I(glyph,19)+E(title)+'</h3><p>'+E(body)+'</p></div>'
 }
 function changelog(){
- show('更新日志',localChanges.map(([version,items],i)=>
-  '<details class="changeNotes"'+(i?'':' open')+'><summary>i莞大 '+E(version)+'</summary><div class="box changeList">'+
+ show('更新日志',localChanges.map(([version,items,topic],i)=>
+  '<details class="changeNotes"'+(i?'':' open')+'><summary>i莞大 '+E(version)+(topic?' · '+E(topic):'')+'</summary><div class="box changeList">'+
   items.map(t=>'<p>'+E(t)+'</p>').join('')+'</div></details>').join(''),'aboutLog')
 }
 function guide(){

@@ -122,6 +122,7 @@ function release(v=U.version){
 }
 test('只按三段式数字版本比较，拒绝降级和预发行标签',()=>{
  a.ok(U.compare('2.10.0','2.9.12')>0)
+ a.ok(U.compare(U.version,'3.2.9')>0)
  a.ok(U.compare('3.0.1','3.0.2')<0)
  a.equal(U.compare(U.version,U.version),0)
  for(const v of ['v2','1.2.3-rc','01.0.0','1.2.3.4','3.2.x','../1.2.3'])a.throws(()=>U.compare(v,U.version))
@@ -139,7 +140,7 @@ test('两个平台只选择固定仓库、对应系统及完整校验值的正�
 test('版本和设备声明在项目、更新器与两端安装包中一致',()=>{
  const plist=src('ios/Info.plist'),android=src('android/app/src/main/AndroidManifest.xml')
  const build=plist.match(/<key>CFBundleVersion<\/key><string>(\d+)<\/string>/)[1]
- a.deepEqual([U.version,build],['3.2.9','33'])
+ a.deepEqual([U.version,build],['3.2.10','34'])
  a.ok(plist.includes('<string>'+U.version+'</string>')&&android.includes('versionName="'+U.version+'"')&&android.includes('versionCode="'+build+'"'))
  const project=src('ios/Guanke.xcodeproj/project.pbxproj')
  a.deepEqual([...new Set([...project.matchAll(/CURRENT_PROJECT_VERSION = (\d+);/g)].map(m=>m[1]))],[build])
@@ -408,6 +409,7 @@ test('先核对正式版本，同版或旧版不要求安装包，新版缺本�
   const older=release('2.2.0'),same=release(),next=release('3.3.0')
   a.deepEqual(U.inspect({...same,assets:[]},android),{v:U.version})
   a.deepEqual(U.inspect({...older,assets:[]},android),{v:'2.2.0'})
+  a.deepEqual(U.inspect(release('3.2.9'),android),{v:'3.2.9'})
   a.deepEqual(U.inspect({...next,assets:[next.assets[android?1:0]]},android),{v:'3.3.0',waiting:true})
   a.deepEqual(U.inspect(next,android),U.metadata(next,android))
   a.throws(()=>U.inspect({...same,draft:true},android))
