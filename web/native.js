@@ -71,10 +71,13 @@
   const title=txt(b)||txt(node)||node.getAttribute('aria-label')||'选择'
   const tone=Number((node.className+' '+(node.querySelector('[class*=" c"]')?.className||'')).match(/\bc(\d+)\b/)?.[1]||0)
   const cls=node.classList
-  if(cls.contains('danger')||cls.contains('red')||/^(delCourse|delTerm|delEvent|remove|syncOff|syncDisconnect|skip):?/.test(act))return block('danger',title,'',act)
+  // A menu row opens a confirmation. Only the confirmation is an action button.
+  const destructive=cls.contains('danger')||cls.contains('red')||/^(delCourse|delTerm|delEvent|remove|syncOff|syncDisconnect|skip)(?:$|:)/.test(act)
+  if(destructive&&!cls.contains('line'))return block('danger',title,'',act)
   if(cls.contains('primary')||node.type==='submit')return button(title,act)
   const sub=txt(small)||Array.from(node.querySelectorAll('span')).filter(k=>!k.children.length).map(txt).filter(q=>q&&q!==title).join(' · ')
   const result=item(title,sub,act,txt(node.querySelector('.end b')),tone)
+  if(destructive)return {...result,destructive:true,signal:4}
   if(act.startsWith('undo:')){
    result.value=sub.includes('已停课')?'停课':'调课';result.signal=GKStatus.status(result.value)
   }
@@ -726,7 +729,9 @@
    if((a.action==='nativeSubmit'&&b.type==='danger')||
       (a.action==='cancelDelete'&&b.action.startsWith('remove:'))||
       (a.action==='close'&&b.action==='syncDisconnect')||
+      (a.action==='centerPrivacy'&&b.action==='centerRemoveConfirm')||
       (a.type==='primary'&&b.type==='item'&&/^(copy:|close$)/.test(b.action))){
+    if(a.action==='centerPrivacy'){a.glyph='x';a.symbol='xmark'}
     nodes.splice(i,2,{type:'actions',choices:[a,b]})
    }
   }

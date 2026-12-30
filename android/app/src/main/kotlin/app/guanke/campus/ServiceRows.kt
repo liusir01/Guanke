@@ -545,7 +545,7 @@ private fun ServiceEntry(ui: NativeUI, item: JSONObject) {
                             else IwTile(ui, icon, item.optInt("tone"), 34)
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (title.isNotBlank()) IwText(title, ui.ink, if (metric) 16 else 15, true)
+                            if (title.isNotBlank()) IwText(title, if (item.optBoolean("destructive")) accent else ui.ink, if (metric) 16 else 15, true)
                             if (category.isNotBlank()) ServiceCourseBadge(ui, category, item.serviceText("gradeKind"))
                             if (sub.isNotBlank()) IwText(sub, ui.muted, 13)
                             if (stack && value.isNotBlank()) IwText(value, accent, if (metric) 18 else 14, true, numeric = metric)

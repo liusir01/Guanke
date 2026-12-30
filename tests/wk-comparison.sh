@@ -67,11 +67,13 @@ def run_probe(app):
     device = str(uuid.UUID(sim('create', name + '-' + uuid.uuid4().hex[:8], model, runtime))).upper()
     try:
         sim('bootstatus', device, '-b', timeout=300)
-        sim('install', device, str(app))
+        # A cold hosted simulator may still be starting system services after bootstatus.
+        # Only increase provisioning time. Keep the query and result deadlines intact.
+        sim('install', device, str(app), timeout=180)
         result = Path(sim('get_app_container', device, bundle, 'data')) / 'Documents' / 'probe.txt'
         if result.exists():
             sys.exit('Unexpected pre-existing probe state.')
-        sim('launch', device, bundle)
+        sim('launch', device, bundle, timeout=180)
         for _ in range(150):
             if result.exists():
                 break

@@ -358,7 +358,7 @@ window.GKCenters=(()=>{
     GKLink.skipHome();GKStudyUI.forget();finish('本次查询记录已清除');break
    case 'centerRemove':
     show('删除本机个人资料','<p>会删除所有学期的手动资料和头像。课表、日程与学校记录会保留。</p>'+
-     btn('centerRemoveConfirm','确认删除','primary danger block top')+btn('centerPrivacy','取消','text block'),'centerRemove');break
+     '<div class="btns">'+btn('centerPrivacy','取消','secondary')+btn('centerRemoveConfirm','确认删除','primary danger')+'</div>','centerRemove');break
    case 'centerRemoveConfirm':
     if(modal==='centerRemove'&&update(s=>{delete s.centerProfiles;delete s.centerAvatar}))finish('已删除本机个人资料')
     break

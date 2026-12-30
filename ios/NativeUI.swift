@@ -4117,10 +4117,11 @@ private struct Caption: View {
     let title: String
     let sub: String
     let size: CGFloat
+    var titleColor: Color = .primary
     var body: some View {
         VStack(alignment:.leading,spacing:4) {
             if !title.isEmpty {
-                Text(title).font(.system(size:size,weight:.semibold)).foregroundStyle(.primary)
+                Text(title).font(.system(size:size,weight:.semibold)).foregroundStyle(titleColor)
                     .multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
             }
             if !sub.isEmpty {
@@ -5896,7 +5897,7 @@ private struct ActionRow: View {
             ForEach(entries.indices,id:\.self) { index in
                 let entry=entries[index]
                 let action=entry["action"]
-                let cancel=action=="cancelDelete" || (action=="close" && entry["title"]=="取消")
+                let cancel=action=="cancelDelete" || ((action=="close" || action=="centerPrivacy") && entry["title"]=="取消")
                 let danger=entry["type"]=="danger" || action.hasPrefix("remove:")
                 let role:ButtonRole? = cancel ? .cancel:danger ? .destructive:nil
                 Button(role:role) { app.tap(action) } label: {
@@ -5955,6 +5956,8 @@ private struct LineItem: View {
     let item: Entry
     var action: String { item["action"] }
     var kind: String { item["type"] }
+    private var destructive: Bool { item.flag("destructive") }
+    private var rowColor: Color { destructive ? (item.signal ?? .red) : item.accent }
     var body: some View {
         if kind=="primary" || kind=="danger" {
             ActionRow(entries:[item])
@@ -5962,7 +5965,7 @@ private struct LineItem: View {
             if action.isEmpty { inner.padding(.horizontal,15).padding(.vertical,12).surface(16) }
             else {
                 HStack(spacing:6) {
-                    Button { app.tap(action) } label: {
+                    Button(role:destructive ? .destructive : nil) { app.tap(action) } label: {
                         inner.padding(.horizontal,4).padding(.vertical,6).cardContour(19)
                     }.actionMaterial().buttonBorderShape(.roundedRectangle(radius:19))
                     EditEventButton(item:item)
@@ -5978,12 +5981,12 @@ private struct LineItem: View {
                         .foregroundStyle(item.signal ?? Color.accentColor).accessibilityHidden(true)
                 } else if !action.isEmpty {
                     Image(systemName:item.icon).font(.body.weight(.medium))
-                        .symbolRenderingMode(.hierarchical).foregroundStyle(item.accent)
+                        .symbolRenderingMode(.hierarchical).foregroundStyle(rowColor)
                         .frame(width:33,height:33)
-                        .background(item.accent.opacity(0.11),in:RoundedRectangle(cornerRadius:10))
+                        .background(rowColor.opacity(0.11),in:RoundedRectangle(cornerRadius:10))
                         .accessibilityHidden(true)
                 }
-                Caption(title:item.actionTitle,sub:item["sub"],size:kind=="metric" ? 17:15.5)
+                Caption(title:item.actionTitle,sub:item["sub"],size:kind=="metric" ? 17:15.5,titleColor:destructive ? rowColor : .primary)
                 if !item["value"].isEmpty {
                     if kind=="metric" {
                         Text(item["value"]).font(.campusMetric).monospacedDigit()
