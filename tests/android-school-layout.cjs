@@ -46,6 +46,7 @@ public class SchoolFixture {
  static class BaseScreen {static String protectedReturn(Uri u,String method){return null;}}
  static class JSONObject {
     JSONObject put(String k,Object v){return this;}
+    Object opt(String k){return null;}
     boolean optBoolean(String k){return false;}
     int optInt(String k){return 0;}
     String optString(String k){return "";}
@@ -92,8 +93,10 @@ public class SchoolFixture {
     page.callbacks.get(3).accept(limit);assert replies.get(3).equals("ok");
     poll(request);page.callbacks.get(4).accept(limit+"x");assert replies.get(4).equals("incomplete");
     login=true;poll(request);assert replies.get(5).equals("login")&&page.callbacks.size()==5;
-    login=false;phase="grade";poll(request);SystemClock.now+=6000;poll(request);
-    assert replies.size()==6&&page.callbacks.size()==6;
+    login=false;poll(request);page.callbacks.get(5).accept("null");
+    assert replies.size()==7&&replies.get(6).equals("incomplete");
+    phase="grade";poll(request);SystemClock.now+=6000;poll(request);
+    assert replies.size()==7&&page.callbacks.size()==7;
  }
 }`
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'android-school-'))

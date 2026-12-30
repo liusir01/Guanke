@@ -92,7 +92,7 @@ private fun ServiceSegments(ui: NativeUI, entries: List<JSONObject>, checked: In
                     selectedContent = if (decorated) Color.Transparent else Color(active),
                     content = if (decorated) Color.Transparent else Color(ui.muted)
                 ),
-                behavior = MochiSegmentedDefaults.behavior(height = if (icons) 62.dp else 48.dp, pressScale = 1.05f)
+                behavior = MochiSegmentedDefaults.behavior(height = if (icons) 62.dp else 48.dp, pressScale = 1.018f)
             )
         }
         // Mochi owns input, drag and accessibility. The optional foreground

@@ -521,6 +521,7 @@ static const NSUInteger GKNoticeLimit=350*1024;
 @property(nonatomic,strong) WKContentWorld *readerWorld;
 @property(nonatomic,strong) dispatch_queue_t reportQueue;
 @property BOOL readPending,readerInstalled;
+@property CFTimeInterval comparisonReadStart;
 @property(nonatomic,strong) GKNative *nativeUI;
 @property(nonatomic,strong) GKOutlineReader *outlines;
 @property(nonatomic,strong) GKPlannerService *planner;
@@ -1051,12 +1052,24 @@ static const NSUInteger GKNoticeLimit=350*1024;
     }
     if(![cmd isEqualToString:@"poll"]||![self.phase isEqualToString:str(c[@"phase"])])return;
     if(!self.siteReady){[self emit:@"wait"];return;}
+    // Match the coordinator's 5 s watchdog. A missing completion could
+    // already have submitted the query. Invalidate that read, never replay it.
+    if(self.readPending&&[self.phase isEqualToString:@"comparison"]&&
+       CACurrentMediaTime()-self.comparisonReadStart>=5.0&&
+       [self readingSite:self.site epoch:self.epoch ticket:token phase:self.phase]){
+        self.epoch++;self.readPending=NO;[self emit:@"incomplete"];return;
+    }
     if(self.readPending)return;
     if(loginPage(self.site.URL)){[self emit:@"login"];return;}
     if(!isSchool(self.site.URL)){[self emit:@"blocked"];return;}
     if(!self.inspector)self.inspector=resource(@"bridge/school-sync.js");
     if(!self.inspector.length){[self emit:@"invalid"];return;}
     NSDictionary *config=@{@"ticket":self.ticket,@"phase":self.phase,@"bound":@([self.phase isEqualToString:@"changes"]&&[c[@"bound"] boolValue]),@"confirmEmpty":@([c[@"confirmEmpty"] boolValue]),@"page":@([c[@"page"] integerValue]),@"seen":@([c[@"seen"] integerValue]),@"week":@([c[@"week"] integerValue]),@"part":@([c[@"part"] integerValue]),@"keyword":([self.phase isEqualToString:@"list"]&&str(c[@"keyword"]).length<=48?str(c[@"keyword"]):@"")};
+    if([self.phase isEqualToString:@"record"]&&[c[@"includeStudentNumber"] isEqual:@YES]){
+        NSMutableDictionary *record=[config mutableCopy];
+        record[@"includeStudentNumber"]=@YES;
+        config=record;
+    }
     if([self.phase isEqualToString:@"comparison"]){
         NSArray *choices=[c[@"choices"] isKindOfClass:NSArray.class]?c[@"choices"]:nil;
         if(!choices||choices.count>3){[self emit:@"invalid"];return;}
@@ -1078,12 +1091,14 @@ static const NSUInteger GKNoticeLimit=350*1024;
     NSString *stage=self.phase;
     __weak WKWebView *target=self.site;
     __weak GKHome *owner=self;
+    if([stage isEqualToString:@"comparison"])self.comparisonReadStart=CACurrentMediaTime();
     self.readPending=YES;
     [self.site evaluateJavaScript:script inFrame:nil inContentWorld:self.readerWorld completionHandler:^(id result,NSError *error){
         GKHome *home=owner;
         if(![home readingSite:target epoch:generation ticket:token phase:stage])return;
         if(error||![result isKindOfClass:[NSDictionary class]]){
-            home.readerInstalled=NO;home.readPending=NO;[home emit:@"wait"];return;
+            home.readerInstalled=NO;home.readPending=NO;
+            [home emit:([stage isEqualToString:@"comparison"]?@"incomplete":@"wait")];return;
         }
         home.readerInstalled=YES;
         // Encode only once. All WebKit work and both document checks stay
@@ -1099,7 +1114,7 @@ static const NSUInteger GKNoticeLimit=350*1024;
                     GKHome *receiver=owner;
                     if(![receiver readingSite:target epoch:generation ticket:token phase:stage])return;
                     receiver.readPending=NO;
-                    if(!code){[receiver emit:@"wait"];return;}
+                    if(!code){[receiver emit:([stage isEqualToString:@"comparison"]?@"incomplete":@"wait")];return;}
                     if([receiver ourDocument:receiver.local.URL])[receiver.local evaluateJavaScript:code completionHandler:nil];
                 });
             }

@@ -78,6 +78,9 @@ function refraction(){
  function showSheet(open){dim=open;updateNative()}
  function follow(e){
   if(!drag||e.pointerId!==drag.id)return
+  // Directional activation: vertical scrolling must never commit a tab.
+  const dx=Math.abs(e.clientX-drag.x),dy=Math.abs(e.clientY-drag.y)
+  if(!drag.moved&&dy>9&&dy>dx){release(e,false);return}
   const {rect,unit,buttons}=drag
   const x=clamp(0,e.clientX-rect.left-7,4*unit-.01)
   const shift=clamp(0,x-unit/2,unit*3)
@@ -106,8 +109,8 @@ function refraction(){
   const btn=e.target.closest('button')
   if(!btn||native||limited()||e.button!==0||matchMedia('(min-width:950px)').matches||!e.isPrimary)return
   const rect=dock.getBoundingClientRect()
-  drag={id:e.pointerId,x:e.clientX,rect,unit:(rect.width-14)/4,buttons:[...dock.querySelectorAll('button')],moved:false}
-  btn.setPointerCapture?.(e.pointerId);dock.classList.add('tracking');if(warp)warp.setAttribute('scale','30');follow(e)
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,rect,unit:(rect.width-14)/4,buttons:[...dock.querySelectorAll('button')],moved:false}
+  btn.setPointerCapture?.(e.pointerId);dock.classList.add('tracking');if(warp)warp.setAttribute('scale','25');follow(e)
  })
  let moveFrame=0,moveEvent
  dock.addEventListener('pointermove',e=>{

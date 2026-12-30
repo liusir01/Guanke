@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import ui.feice.mochi.anim.LocalMochiReduceMotion
+import ui.feice.mochi.effect.glass.LocalMochiGlassShadow
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.mochiBackdropSource
 import ui.feice.mochi.effect.glass.rememberMochiBarBackdrop
@@ -49,7 +50,8 @@ internal object OutlineSheet {
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             setContent {
                 MochiIosTheme(isDark = dark, pureBlackDark = false, glass = true, blur = true) {
-                    CompositionLocalProvider(LocalMochiReduceMotion provides !host.allowMotion()) {
+                    CompositionLocalProvider(LocalMochiReduceMotion provides !host.allowMotion(),
+                        LocalMochiGlassShadow provides { .22f }) {
                         Box(Modifier.fillMaxSize().background(Color(ui.canvasBg)).safeDrawingPadding()) {
                             content(ui) { dialog.dismiss() }
                         }

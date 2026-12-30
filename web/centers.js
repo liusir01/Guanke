@@ -1,5 +1,5 @@
 'use strict'
-// Both views use display models. No school credentials, user IDs or URLs are
+// Both views use display models. No school credentials or login URLs are
 // passed to controls. Build lazily after the application has selected a term.
 window.GKCenters=(()=>{
  const item=(title,action,sub='',tone=0,value='')=>({type:'item',title,action,sub,tone,value})
@@ -31,7 +31,8 @@ window.GKCenters=(()=>{
   const school=state.linked&&state.editable?GKStudyUI.schoolSummary():null
   const schoolName=safe(school?.name,20)
   const tail=/^•••• [0-9]{4}$/.test(school?.account)?school.account:''
-  const status=state.status
+  const status=state.status==='已同步'?'':state.status
+  const studentNumber=!demo&&!broken&&state.linked&&state.editable&&/^(?!1[3-9][0-9]{9}$)[0-9]{8,13}$/.test(school?.studentNumber)?school.studentNumber:''
   const icon=index(user.icon,badges),tone=index(user.tone,colors)
   const [,glyph,symbol]=badges[icon]
   // Preserve field boundaries even with missing data or a middle dot inside a name.
@@ -42,7 +43,7 @@ window.GKCenters=(()=>{
   const sub=guest?(GKLink.available?'同步课表与调停课':'导入个人课表'):college||major||yearLabel||classLabel?'':'东莞理工学院'
   const fallback=state.linked&&state.editable?(GKLink.homeReading?.()==='record'?'正在读取学籍…':'我的账号'):'i莞大'
   return {...item(guest?'欢迎使用 i莞大':user.name||schoolName||fallback,action,sub,tone,guest?(GKLink.available?'登录教务':'导入课表'):GKLink.available?'管理账号':''),
-   rowKey:'profile-account',guest,status,stamp:state.stamp,accountTail:tail,
+   rowKey:'profile-account',guest,status,stamp:state.stamp,accountTail:tail,studentNumber,
    college,major,yearLabel,classLabel,editAction:guest||state.editable?'centerEdit':'',
    customAvatar:!!icon||!!tone,glyph,symbol}
  }
@@ -69,7 +70,7 @@ window.GKCenters=(()=>{
   const rows=[account(),r?termRow(r):{...item('我的学期','terms',demo?'导入或新建个人课表':'管理本机课表',0,'管理'),rowKey:'profile-term'}]
   if(r)rows.push(termStats(r))
   const tools=GKLink.available?[
-   ['教务同步','syncPanel',GKLink.brief(),0],['桌面小组件','widget','',1],['通知设置','alerts','',2],['校园网站','campusLinks','',3]
+   ['教务同步','syncPanel',GKLink.brief().replace(/^已同步(?: · )?/,''),0],['桌面小组件','widget','',1],['通知设置','alerts','',2],['校园网站','campusLinks','',3]
   ]:[['导入课表','import'],['课程清单','find','',1],['调停课','changes','',2],['校园网站','campusLinks','',3]]
   rows.push(groupOf('tools','profile-tools','常用',tools))
   if(r)rows.push({...item('学期报告','semesterReport','课次分布、空闲时段与学期对比',3),rowKey:'profile-report'})
@@ -126,12 +127,12 @@ window.GKCenters=(()=>{
   show('隐私安全',group(
    row('centerClearQueries','rotate-ccw','清除查询记录','清除本次成绩、考试与学籍查询，不移除日程',2)+
    row('centerRemove','trash-2','删除本机个人资料','移除所有学期手动填写的资料及自定义头像',4,'','danger'))+
-   '<p class="hint">学号仅显示末四位。清除查询记录也会清除首页和教务的学业摘要。</p>','centerPrivacy')
+   '<p class="hint">完整学号只在本人登录后的个人中心显示。清除查询记录也会清除首页和教务的学业摘要。</p>','centerPrivacy')
  }
  function policy(){
   show('隐私政策',
    readingCard('学校登录','账号、密码和验证码只在学校认证页填写。退出教务账号会清除本机的学校登录状态。','lock','lock')+
-   readingCard('本机资料','姓名和学号尾号来自当前会话的学籍卡。头像和自填资料仅在本机保存。切换账号或退出时清除自填资料，保留课表和日程。','user-round','person.crop.circle')+
+   readingCard('本机资料','姓名和学号来自当前会话的学籍卡，不写入备份。头像和自填资料仅在本机保存。切换账号或退出时清除自填资料，保留课表和日程。','user-round','person.crop.circle')+
    readingCard('学业摘要','上次核验的绩点、加权均分、学分和最近考试时间在本机最多保留 24 小时，用于启动时展示。更换账号、退出登录、登录失效或切换学期时清除。','clock','clock')+
    readingCard('查询与备份','已关联的当前学期会自动读取成绩、学业进度、考试和学籍卡。可从「隐私安全」清除查询记录。课表备份不含查询结果和首页摘要。','shield-check','checkmark.shield')+
    (window.GKNative?readingCard('课表壁纸','壁纸只保存在本机，分享课表、备份和小组件均不带照片。可在「课表样式 → 壁纸」中移除。','palette','paintpalette'):'')+
@@ -269,7 +270,8 @@ window.GKCenters=(()=>{
  function school(live){
   const context=GKStudyUI.academicContext()
   const stamp=now()
-  const model=GKAcademics.build({...context,stamp,items:demo?[]:items,demo:demo||broken})
+  // The home timeline owns exams and dated local reminders. School owns academic risk.
+  const model=GKAcademics.build({...context,stamp,items:[],exams:[],demo:demo||broken,notices:[]})
   const hasScores=!!context.grades?.length
   const pending=({grade:'正在查询成绩',completion:'正在查询学业进度'})[GKLink.homeReading?.()]
   // Only the overview can use the saved aggregates. Actions, risk and
@@ -291,9 +293,14 @@ window.GKCenters=(()=>{
   const previous=oldGrade||oldPlan
   const hint=previous?(pending?'上次结果 · 正在刷新':'上次结果'):manualGrade||manualPlan?'本次查询':pending||(hasScores?'按通过成绩统计学分':context.grades?'暂无已发布成绩':demo?'登录教务后查看':context.progress?'查询课程成绩后显示':'查询成绩和学业进度后显示')
   const partial=useSummary?preview.creditPartial:model.partial
-  // The overview already reports the last grade read. Keep actual events
-  // and notices, without adding a second shortcut for that read status.
-  const tasks=model.items.filter(x=>x.action!=='academic:analysis')
+  // Exams and notices live on Today. Keep only actionable grade risks here.
+  const tasks=[]
+  for(const item of model.items){
+   if(item.action!=='academic:risk')continue
+   const prior=tasks.find(t=>t.action===item.action)
+   if(!prior)tasks.push({...item})
+   else {prior.title='补考与重修';prior.sub='查看未通过与缓考记录';prior.value='查看'}
+  }
   const rows=[{type:'stats',rowKey:'school-overview',title:'学业概览',action:'academic:analysis',actionLabel:'成绩分析',
    sub:partial?(previous?'上次结果 · 仅计已知通过成绩':'已修仅计已知通过成绩'):hint,progress:ratio??-1,
    choices:[
@@ -403,7 +410,8 @@ window.GKCenters=(()=>{
   const info=[['学院',a.college],['专业',a.major],['年级',a.yearLabel],['班级',a.classLabel]]
    .filter(([,v])=>v).map(([label,v])=>'<div><dt>'+label+'</dt><dd>'+E(v)+'</dd></div>').join('')
   const details=info?'<dl class="centerFacts">'+info+'</dl>':''
-  const status='<span class="centerStatus">'+[a.status,a.accountTail,a.stamp].filter(Boolean).map(v=>'<span>'+E(v)+'</span>').join('')+'</span>'
+  const meta=[a.status,a.studentNumber?'学号 '+a.studentNumber:a.accountTail,a.stamp].filter(Boolean)
+  const status=meta.length?'<span class="centerStatus">'+meta.map(v=>'<span>'+E(v)+'</span>').join('')+'</span>':''
   const accountRow=avatar+btn(a.action,'<span class="grow"><b>'+E(a.title)+'</b>'+status+
    (a.sub?'<small>'+E(a.sub)+'</small>':'')+'</span><span class="profileLink">'+E(a.value)+I('chevron-right',14)+'</span>','profileAccount')
   const semesterRow=btn(s.action,I('calendar-days',19)+'<span class="grow"><b>'+E(s.title)+'</b><small>'+E(s.sub)+'</small></span>'+E(s.value)+I('chevron-down',15),'profileTerm')
@@ -426,7 +434,14 @@ window.GKCenters=(()=>{
  }
  function refreshSchool(){
   const target=document.getElementById('academicOverview')
-  if(target)target.innerHTML=overviewHTML(GKSymbols.screen(school()))
+  if(!target)return
+  const values=()=>Array.from(target.querySelectorAll('.academicStat strong'))
+  const previous=values().map(x=>x.textContent)
+  target.innerHTML=overviewHTML(GKSymbols.screen(school()))
+  if(!previous.length||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return
+  values().forEach((el,i)=>{
+   if(previous[i]!==el.textContent)el.animate?.([{opacity:.74,transform:'translateY(2px)'},{opacity:1,transform:'translateY(0)'}],{duration:180,easing:'cubic-bezier(.22,.72,.2,1)'})
+  })
  }
  function schoolPage(){
   const model=GKSymbols.screen(school())

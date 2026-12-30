@@ -1,6 +1,10 @@
 package app.guanke.campus
 
 import android.view.View
+import android.os.Build
+import androidx.compose.ui.draw.blur
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.togetherWith
@@ -27,6 +31,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import kotlinx.collections.immutable.persistentListOf
 import org.json.JSONObject
 import ui.feice.mochi.anim.LocalMochiReduceMotion
+import ui.feice.mochi.effect.glass.LocalMochiGlassShadow
 import ui.feice.mochi.basic.MochiTabBar
 import ui.feice.mochi.basic.MochiTabBarDefaults
 import ui.feice.mochi.basic.MochiTabItem
@@ -140,10 +145,22 @@ internal class CampusRoot(private val ui: NativeUI) {
         ui.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
         view.setContent {
             MochiIosTheme(isDark = dark, pureBlackDark = false, glass = true, blur = true) {
-                CompositionLocalProvider(LocalMochiReduceMotion provides !animate) { WindowContent() }
+                CompositionLocalProvider(LocalMochiReduceMotion provides !animate,
+                    LocalMochiGlassShadow provides { .22f }) { WindowContent() }
             }
         }
         return ui
+    }
+
+    // Blur the live layer below a presentation, never the text on its surface.
+    // Android 8–11 keep the contrast veil. Do not capture bitmaps or replay frames.
+    @Composable private fun underlay(active: Boolean, radius: Int): Modifier {
+        if (Build.VERSION.SDK_INT < 31) return Modifier
+        val amount by animateDpAsState(
+            if (active) radius.dp else 0.dp,
+            tween(if (animate) 180 else 0, easing = CubicBezierEasing(.22f, .72f, .2f, 1f)),
+            label = "live backdrop")
+        return if (amount < .5.dp) Modifier else Modifier.blur(amount)
     }
 
     @Composable private fun WindowContent() {
@@ -163,7 +180,8 @@ internal class CampusRoot(private val ui: NativeUI) {
             if (overlay) focus.clearFocus()
         }
         Box(Modifier.fillMaxSize().background(Color(ui.canvasBg))) {
-            Box(Modifier.fillMaxSize().mochiBackdropSource(glass)
+            val front = panel != null && !panel.optString("key").startsWith("gridPaper|")
+            Box(Modifier.fillMaxSize().then(underlay(front || overlay, 9)).mochiBackdropSource(glass)
                 .then(if (panel != null || covered) Modifier.clearAndSetSemantics {} else Modifier)) {
                 val active = page
                 val style = active?.takeIf { it.optString("tab") == "table" }
@@ -175,7 +193,7 @@ internal class CampusRoot(private val ui: NativeUI) {
             }
             CompositionLocalProvider(LocalMochiBackdrop provides glass) {
                 Dock()
-                Box(Modifier.matchParentSize().then(if (overlay) Modifier.clearAndSetSemantics {} else Modifier)) {
+                Box(Modifier.matchParentSize().then(underlay(overlay, 6)).then(if (overlay) Modifier.clearAndSetSemantics {} else Modifier)) {
                     val week = page?.takeIf { it.optString("tab") == "table" }?.optJSONObject("week")
                     val split = spot.wide && week != null && !week.optBoolean("daily") &&
                         week.optJSONArray("boards")?.optJSONObject(1) != null
@@ -281,7 +299,7 @@ internal class CampusRoot(private val ui: NativeUI) {
         val ms = if (animate) 185 else 0
         AnimatedVisibility(
             visible = visible && !covered,
-            modifier = Modifier.drawWithContent {
+            modifier = Modifier.then(underlay(help, 6)).drawWithContent {
                 if (visible && !covered) drawContent()
             }.align(if (spot.wide) Alignment.TopCenter else Alignment.BottomCenter)
                 .padding(start = with(density) { spot.left.toDp() } + 9.dp,

@@ -150,6 +150,63 @@ window.GKGrid=(()=>{
   const valid=c[4].find(([v])=>String(v)===value)
   return valid?{...normalize(style),[field]:valid[0]}:null
  }
+ // Odd tracks are lessons, even tracks are the breaks before/between/after
+ // them. Resolve the two edges separately so a bell belongs to exactly one
+ // side of an interval. No pixel rounding until each renderer knows its size.
+ const minute=s=>Number(s.slice(0,2))*60+Number(s.slice(3))
+ function timedDays(groups,bell,gapSet){
+  const periods=bell.map(pair=>pair.map(minute)),tracks=[],minuteBands=[]
+  const first=Math.min(periods[0][0],...groups.map(g=>minute(g.begin)))
+  const last=Math.max(periods[periods.length-1][1],...groups.map(g=>minute(g.end)))
+  for(let i=0;i<=periods.length;i++){
+   const a=i?periods[i-1][1]:first,b=i<periods.length?periods[i][0]:last
+   tracks.push([a,b])
+   if(i<periods.length)tracks.push(periods[i])
+  }
+  const point=(value,ending)=>{
+   const m=minute(value)
+   const i=tracks.findIndex(([a,b])=>b>a&&(ending?a<m&&m<=b:a<=m&&m<b))
+   const [a,b]=tracks[i]
+   return i+(m-a)/(b-a)
+  }
+  // Greedy interval partitioning. Touching edges reuse a lane. A connected
+  // cluster shares its peak width, but an isolated exam uses the full day.
+  groups.sort((a,b)=>a.day-b.day||a.begin.localeCompare(b.begin)||a.end.localeCompare(b.end))
+  for(let i=0;i<groups.length;){
+   const start=i,day=groups[i].day,ends=[]
+   let until=groups[i].end
+   while(i<groups.length&&groups[i].day===day&&groups[i].begin<until){
+    const g=groups[i++]
+    let lane=ends.findIndex(end=>end<=g.begin)
+    if(lane<0)lane=ends.length
+    ends[lane]=g.end
+    if(g.end>until)until=g.end
+    g.lane=lane
+   }
+   for(const g of groups.slice(start,i)){
+    const x=g.main
+    g.clash=ends.length>1
+    // Plain courses keep their existing period layout. A shifted course
+    // sharing a period with an exam may need the true start even without a clash.
+    if(!x.event&&!g.clash&&!groups.some(p=>p.day===day&&p.hasEvent&&
+     p.begin<bell[g.last-1][1]&&p.end>bell[g.first-1][0]))continue
+    const from=point(g.begin,false),to=point(g.end,true)
+    const duration=minute(g.end)-minute(g.begin)
+    g.minute={from,to,lane:g.lane,lanes:ends.length,duration,summary:g.clash||duration<45}
+   }
+  }
+  for(let i=0;i<=periods.length;i++){
+   const [a,b]=tracks[i*2]
+   // Only timed cards can open an extra break. A shifted course that ends
+   // inside one (12:05) needs its final edge even if the exam starts earlier.
+   if(b>a&&groups.some(g=>g.minute&&g.minute.from<i*2+1&&g.minute.to>i*2)){
+    const scale=(b-a)/(periods[0][1]-periods[0][0])
+    minuteBands.push({after:i,scale,occupied:gapSet.has(i)})
+    gapSet.add(i)
+   }
+  }
+  return minuteBands
+ }
  // Position local events against the same bell table used by the time rail.
  // A row collision can be caused by rounding two short events to a period.
  // Only their original half-open time ranges can establish a real conflict.
@@ -203,7 +260,23 @@ window.GKGrid=(()=>{
    }
    return groups
   }
-  return {cells:merge(cells,false),gaps:merge(gaps,true),breaks:[...gapSet].sort((a,b)=>a-b)}
+  const examDays=new Set(bell.length?entries.filter(x=>x.event&&x.kind==='考试').map(x=>x.day):[])
+  const precise=[],regular=source=>source.filter(p=>!examDays.has(p.day))
+  const result={cells:merge(regular(cells),false),gaps:merge(regular(gaps),true)}
+  if(examDays.size){
+   gapSet.clear()
+   for(const g of result.gaps)gapSet.add(g.after)
+   for(const part of [...cells,...gaps])if(examDays.has(part.day)){
+    const gap=part.after!=null
+    const group=merge([part],gap)[0]
+    precise.push(group)
+    if(gap)result.gaps.push(group)
+    else result.cells.push(group)
+   }
+   result.minuteBands=timedDays(precise,bell,gapSet)
+   for(const rows of [result.cells,result.gaps])rows.sort((a,b)=>a.day-b.day||a.begin.localeCompare(b.begin))
+  }
+  return {...result,breaks:[...gapSet].sort((a,b)=>a-b)}
  }
  function slotTitle(group,name){
   const title=name(group.main)
@@ -214,7 +287,7 @@ window.GKGrid=(()=>{
  function slotFlag(group){
   const x=group.main
   if(group.count>1)return group.count+(group.clash?' 项冲突':' 项安排')
-  return x.conflict?'冲突':x.event?x.kind||'日程':x.extra?'补课':x.change?'调课':''
+  return group.clash||x.conflict?'冲突':x.event?x.kind||'日程':x.extra?'补课':x.change?'调课':''
  }
  return {normalize,active,tone,rows,change,placements,slotTitle,slotFlag}
 })()

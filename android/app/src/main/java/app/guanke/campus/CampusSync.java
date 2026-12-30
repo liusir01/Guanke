@@ -255,6 +255,7 @@ final class CampusSync {
             .put("bound","changes".equals(phase)&&msg.optBoolean("bound"))
             .put("confirmEmpty",msg.optBoolean("confirmEmpty")).put("page",msg.optInt("page")).put("seen",msg.optInt("seen")).put("week",msg.optInt("week")).put("part",msg.optInt("part"));
         if("list".equals(phase)&&msg.optString("keyword").length()<=48)cfg.put("keyword",msg.optString("keyword"));
+        if("record".equals(phase)&&Boolean.TRUE.equals(msg.opt("includeStudentNumber")))cfg.put("includeStudentNumber",true);
         if("comparison".equals(phase)){
             JSONArray choices=msg.optJSONArray("choices");
             if(choices==null||choices.length()>3){emit("invalid");return;}
@@ -274,7 +275,9 @@ final class CampusSync {
             if(!current(target,epoch,token,stage))return;
             if(raw!=null&&raw.length()>550000){reading=-1;emit("incomplete");return;}
             if(raw==null||!raw.startsWith("{")){
-                reading=-1;emit("wait");return;
+                // A lost evaluation might already have submitted the form.
+                // Never repeat it just because the return value was lost.
+                reading=-1;emit("comparison".equals(stage)?"incomplete":"wait");return;
             }
             if(raw.length()<8192){deliver(target,epoch,token,stage,encoded(raw,stage));return;}
             REPORTS.execute(()->{

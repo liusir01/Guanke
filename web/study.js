@@ -1,4 +1,4 @@
-/* Transform only the explicitly requested columns. No identifiers, credentials,
+/* Transform only the explicitly requested columns. Only the volatile student card may include an ID. No credentials,
  * school HTML or cookies are needed by these pure functions. */
 (function(root){
 'use strict'
@@ -28,6 +28,13 @@ function validAcademic(kind,d){
  if(kind==='conclusion'&&(!Number.isInteger(d.group)||d.group<1||d.group>4||!isText(d.verdict)||!isText(d.degree)))return false
  if(kind==='comparison'){
   if(!validChoices(d.choices)||d.step!==d.choices.length)return false
+  if(d.plan!=null){
+   if(d.step!==3||!isText(d.plan))return false
+   const prefix=/^(?:\[|【)?(20\d\d)(?:级)?(?:\]|】)?/
+   const major=d.choices[2].replace(/\s+/g,'').replace(prefix,'')
+   const year=prefix.exec(d.plan)?.[1]
+   if(year&&year!==d.choices[1].slice(0,4)||d.plan.replace(prefix,'')!==major+'人才培养方案')return false
+  }
   if(!d.rows.length)return d.empty===true&&!!d.notice
   if(d.step!==3)return d.rows.length<=1100&&d.rows.every(r=>validFields(r,['name'])&&safeChoice(r.name))&&
    new Set(d.rows.map(r=>r.name)).size===d.rows.length
@@ -40,6 +47,7 @@ function validAcademic(kind,d){
  }
  if(!d.rows.length)return d.empty===true&&(!['record','graduation'].includes(kind)||!!d.notice)
  const card=kind==='record'||kind==='graduation'
+ if(card&&(/\d{8,}/.test(d.term)||/\d{8,}/.test(d.notice||'')))return false
  const academicLabels=['学院','所属院系','所在院系','院系','专业','专业名称','班级','所在班级','层次','培养层次','学制','校区','年级','学籍状态','在校状态','入学日期']
  const unique=new Set()
  return d.rows.every(r=>{
@@ -48,7 +56,7 @@ function validAcademic(kind,d){
   if(kind==='record'&&(r.name==='姓名'||r.name==='教务账号')){
    if(unique.has(r.name))return false
    unique.add(r.name)
-   if(r.name==='教务账号')return /^•••• [0-9]{4}$/.test(r.value)
+   if(r.name==='教务账号')return /^(?:•••• [0-9]{4}|(?!1[3-9][0-9]{9}$)[0-9]{8,13})$/.test(r.value)
    return /^[A-Za-z\u3400-\u9fff· ]{1,20}$/.test(r.value)&&/[A-Za-z\u3400-\u9fff]/.test(r.value)&&
     !/姓名|学号|账号|身份证|密码|保密|未填|未知|暂无|请选择|未设置/.test(r.value)
   }

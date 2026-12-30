@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import java.util.function.IntConsumer
 import ui.feice.mochi.anim.LocalMochiReduceMotion
+import ui.feice.mochi.effect.glass.LocalMochiGlassShadow
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonDefaults
 import ui.feice.mochi.basic.MochiButtonStyle
@@ -61,7 +62,8 @@ internal class CampusBrowser(
         isSaveEnabled = false
         setContent {
             MochiIosTheme(isDark = night, pureBlackDark = false, glass = true, blur = true) {
-                CompositionLocalProvider(LocalMochiReduceMotion provides !animate) { body() }
+                CompositionLocalProvider(LocalMochiReduceMotion provides !animate,
+                    LocalMochiGlassShadow provides { .22f }) { body() }
             }
         }
     }
@@ -205,7 +207,7 @@ internal class CampusBrowser(
         val style = MochiButtonStyle.Glass
         MochiButton(onClick = click, modifier = Modifier.fillMaxWidth(), style = style,
             cornerRadius = 20.dp, minHeight = 48.dp,
-            behavior = MochiButtonDefaults.behavior(yieldToScroll = true),
+            behavior = MochiButtonDefaults.behavior(yieldToScroll = true).campusPress(),
             colors = MochiButtonDefaults.colors(style).copy(container = Color(tone).copy(alpha = .10f)),
             contentPadding = PaddingValues(10.dp)) {
             IwText(label, tone, 15, true, align = TextAlign.Center)

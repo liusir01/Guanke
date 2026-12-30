@@ -4,6 +4,9 @@ const test=require('node:test'),a=require('node:assert/strict')
 const {pathToFileURL}=require('node:url'),path=require('node:path')
 const home=pathToFileURL(path.resolve(__dirname,'../web/index.html')).href
 const term='2026-2027-1'
+// Invented identifiers, including a leading zero to catch numeric coercion.
+const firstNumber='209900009876',secondNumber='009900004321'
+const privateNumbers=/209900009876|009900004321/
 const timetable={term,all:true,bound:true,rows:[
  ['节次','星期一','星期二','星期三','星期四','星期五','星期六','星期日'],
  ['第一节','模拟课程 教师：示例；时间：1-18周【1-2节】；地点：A101','','','','','','']
@@ -80,11 +83,20 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
   viewport:{width:320,height:728},hasTouch:true,serviceWorkers:'block'
  },message=>t.diagnostic(message))
  p.on('pageerror',e=>errors.push(e.message))
+ p.on('console',msg=>{if(privateNumbers.test(msg.text()))errors.push('student number in console')})
  await p.route('**/*',r=>r.request().url().startsWith(home.slice(0,-10))?r.continue():r.abort())
  await p.addInitScript(ios=>{
-  window.calls=[];window.opened=[];window.downloads=[];window.widgets=[]
+  window.calls=[];window.opened=[];window.downloads=[];window.widgets=[];window.leaks=0
   const sync=s=>calls.push(JSON.parse(s)),school=s=>opened.push(s)
-  const layout=s=>{window.model=JSON.parse(s);if(model.fault)throw Error('native view')}
+  const layout=s=>{
+   window.model=JSON.parse(s);if(model.fault)throw Error('native view')
+   const copy=JSON.parse(s)
+   if(copy.tab==='me'&&!copy.modal){
+    const row=copy.rows.find(r=>r.rowKey==='profile-account')
+    if(row)delete row.studentNumber
+   }
+   if(/209900009876|009900004321/.test(JSON.stringify(copy)))leaks++
+  }
   const save=(name,data)=>downloads.push({name,data:name.endsWith('.json')?data:data.length})
   if(ios)Object.defineProperty(window,'webkit',{value:{messageHandlers:{
    sync:{postMessage:sync},layout:{postMessage:layout},school:{postMessage:school},save:{postMessage:({name,data})=>save(name,data)},
@@ -116,6 +128,14 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
  }
  await tap('tab:me')
  a.equal((await byKey('profile-account')).guest,true)
+ a.equal((await byKey('profile-account')).studentNumber,'')
+ await tap('study:record')
+ await p.waitForFunction(()=>calls.some(c=>c.phase==='record'&&c.cmd==='poll'))
+ a.ok(await p.evaluate(()=>calls.every(c=>!c.includeStudentNumber)))
+ await query([{name:'教务账号',value:firstNumber}])
+ a.doesNotMatch(await p.evaluate(()=>JSON.stringify([model,GKStudyUI.schoolSummary()])),privateNumbers)
+ await tap('close')
+ await p.evaluate(()=>{calls.length=0})
  if(ios)a.equal(await p.evaluate(()=>typeof window.gkRefreshWidget),'undefined')
  else{
   a.deepEqual(await p.evaluate(()=>[gkRefreshWidget(),widgets.at(-1)]),[true,''])
@@ -173,14 +193,25 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
   }),[0,true,false,1,true])
  }
  await tap('study:record')
+ await p.waitForFunction(()=>calls.some(c=>c.phase==='record'&&c.cmd==='poll'&&c.includeStudentNumber===true))
  await query([{name:'学院',value:'测试学院'},{name:'专业',value:'示例专业'},{name:'年级',value:'2026级'},{name:'班级',value:'示例 2 班'},
-  {name:'姓名',value:'测试学生'},{name:'教务账号',value:'•••• 9876'}])
+  {name:'姓名',value:'测试学生'},{name:'教务账号',value:firstNumber}])
+ a.match(JSON.stringify(await rows()),/•••• 9876/)
+ a.doesNotMatch(await p.evaluate(()=>JSON.stringify([model,GKStudyUI.schoolSummary(),document.querySelector('#sheet')?.textContent])),privateNumbers)
  await tap('close')
  const identity=await byKey('profile-account')
  a.deepEqual([identity.college,identity.major,identity.yearLabel,identity.classLabel],['测试学院','示例专业','2026级','示例 2 班'])
  a.equal(identity.title,'测试学生')
  a.equal(identity.sub,'')
  a.equal(identity.accountTail,'•••• 9876')
+ a.equal(identity.studentNumber,firstNumber)
+ await tap('centerAccount')
+ a.doesNotMatch(await p.evaluate(()=>JSON.stringify(model)),privateNumbers)
+ await tap('close')
+ await tap('tab:school')
+ a.doesNotMatch(await p.evaluate(()=>JSON.stringify([model,GKStudyUI.schoolSummary()])),privateNumbers)
+ await tap('tab:me')
+ a.equal((await byKey('profile-account')).studentNumber,firstNumber)
  a.doesNotMatch(identity.status,/9876|••••/)
  a.doesNotMatch(await p.evaluate(()=>JSON.stringify(localStorage)),/测试学生|•••• 9876/)
  await write({name:'123456789123'})
@@ -198,6 +229,7 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
  a.deepEqual([profile.college,profile.major,profile.yearLabel,profile.classLabel],['测试学院','自填方向','2026级','示例 2 班'])
  a.doesNotMatch(await p.evaluate(()=>JSON.stringify(localStorage)),/测试学院|示例专业|示例 2 班/)
  await tap('backup')
+ a.doesNotMatch(await p.evaluate(()=>JSON.stringify([db,localStorage,sessionStorage,downloads,widgets,calls,opened,GKStudyUI.homeSnapshot(),GKStudyUI.academicContext()])),privateNumbers)
  a.doesNotMatch(await p.evaluate(()=>JSON.stringify(downloads)),/模拟同学|自填方向|测试学院|测试学生|•••• 9876/)
  await p.evaluate(()=>{
   const old=K.blank()
@@ -322,6 +354,7 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
  await p.evaluate(()=>{Date.now=nowReal})
  await tap('close');await tap('tab:me')
  await tap('centerAccount');await tap('centerReauth');await tap('centerContinue')
+ a.doesNotMatch(await p.evaluate(()=>JSON.stringify([model,GKStudyUI.schoolSummary()])),privateNumbers)
  a.deepEqual(await p.evaluate(()=>calls.filter(x=>x.cmd==='start'||x.cmd==='logout').slice(-2).map(x=>x.cmd)),['logout','start'])
  a.equal(await p.evaluate(()=>GKStudyUI.academicContext().grades),null)
  a.deepEqual(await parts(),[])
@@ -331,6 +364,7 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
  a.ok(same)
  await tap(same.action);await send('network',{},'changes');await tap('tab:me')
  a.equal((await byKey('profile-account')).title,'模拟同学')
+ a.equal((await byKey('profile-account')).studentNumber,'')
  // Returning from the school's interactive login must invalidate offscreen
  // profile views even when both snapshots have no grades or exam results.
  const beforeLogin=await p.evaluate(()=>model.session)
@@ -352,9 +386,12 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
  a.equal((await byKey('profile-account')).customAvatar,false)
  await write({name:'新用户'})
  await tap('study:record')
- await query([{name:'学院',value:'另一个学院'}]);await tap('close')
+ await query([{name:'学院',value:'另一个学院'},{name:'教务账号',value:secondNumber}]);await tap('close')
+ a.equal((await byKey('profile-account')).studentNumber,secondNumber)
+ a.doesNotMatch(JSON.stringify(await rows()),/209900009876|9876/)
  a.equal((await byKey('profile-account')).college,'另一个学院')
  await tap('centerPrivacy');await tap('centerClearQueries')
+ a.doesNotMatch(await p.evaluate(()=>JSON.stringify([model,GKStudyUI.schoolSummary()])),privateNumbers)
  a.doesNotMatch(JSON.stringify(await byKey('profile-account')),/另一个学院/)
  a.equal((await byKey('profile-account')).title,'新用户')
  await tap('use:'+id);await tap('tab:me')
@@ -378,5 +415,7 @@ for(const engine of ['chromium','webkit'])test(engine+' · 自愿资料、学期
  })
  a.deepEqual(await p.evaluate(()=>[t.title,db.terms.length,GKLink.accountState().linked,!!GKLink.entry(t.id)]),['恢复本机学期',3,false,false])
  a.doesNotMatch(await p.evaluate(()=>JSON.stringify(localStorage)),/替换前/)
+ a.equal(await p.evaluate(()=>leaks),0)
+ a.doesNotMatch(await p.evaluate(()=>JSON.stringify([db,model,localStorage,sessionStorage,downloads,widgets,calls,opened])),privateNumbers)
  a.deepEqual(errors,[])
 })

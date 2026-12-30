@@ -9,6 +9,12 @@ const ios=src('ios/Guanke.m')
 const android=src('android/app/src/main/java/app/guanke/campus/CampusSync.java')
 const bridge=src('bridge/school-sync.js')
 const controller=src('web/sync-ui.js')
+test('学号只在已确认学籍卡读取时由双端转发授权位',()=>{
+ a.match(android,/if\("record"\.equals\(phase\)&&Boolean\.TRUE\.equals\(msg\.opt\("includeStudentNumber"\)\)\)cfg\.put\("includeStudentNumber",true\)/)
+ a.match(ios,/if\(\[self\.phase isEqualToString:@"record"\]&&\[c\[@"includeStudentNumber"\] isEqual:@YES\]\)\{\s*NSMutableDictionary \*record=\[config mutableCopy\];\s*record\[@"includeStudentNumber"\]=@YES;/)
+ a.match(bridge,/options\.phase==='record'&&options\.includeStudentNumber===true/)
+ a.doesNotMatch(bridge,/console\.(?:log|error|info|debug)|localStorage|sessionStorage/)
+})
 
 test('读取只进入私有 WKContentWorld，安卓每次使用自带源代码',()=>{
  a.match(ios,/readerWorld=\[WKContentWorld worldWithName:/)
@@ -86,6 +92,8 @@ test('导航中断只释放原文档的在途读取，后台结果再次核对�
  a.ok((ios.match(/readingSite:target epoch:generation ticket:token phase:stage/g)||[]).length>=2)
  a.match(android,/if\(reading==generation\)return;/)
  a.match(ios,/if\(self\.readPending\)return;/)
+ a.match(ios,/CACurrentMediaTime\(\)-self\.comparisonReadStart>=5\.0[\s\S]*?self\.epoch\+\+;self\.readPending=NO;\[self emit:@"incomplete"\]/)
+ a.match(ios,/home\.readerInstalled=NO;home\.readPending=NO;\s*\[home emit:\(\[stage isEqualToString:@"comparison"\]\?@"incomplete":@"wait"\)\]/)
  a.match(android,/REPORTS\.execute\(/)
  a.match(ios,/dispatch_async\(home\.reportQueue,/)
 })

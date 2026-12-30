@@ -152,12 +152,12 @@ window.GKStudyUI=(()=>{
    cache.set(kind,previous);armExpiry();draw()
   }else refresh()
  }
- function reselectComparison(index){
+ function reselectComparison(index,stage){
   if(kind!=='comparison'||modal!=='study'||index<0||index>=selection.length)return
   dropBranch(selection.slice(0,index))
   loading=false
   choosePlan(selection.slice(0,index))
-  toast('学校可选项有变，请重新选择'+targets[index])
+  toast(stage==='identity'?'学校返回的培养方案与所选专业不符，请重新选择专业':'学校可选项有变，请重新选择'+targets[index])
  }
  function changeGroup(n){
   if(kind!=='conclusion'||loading||!Number.isInteger(n)||n<1||n>4||graduateGroup===n)return
@@ -171,7 +171,7 @@ window.GKStudyUI=(()=>{
    const picked=step?factTable(selection.map((value,i)=>[targets[i],value])):''
    const rewind=step?div('segment',selection.map((_,i)=>btn('compareEdit:'+i,edit[i],'text')).join('')):''
    const prompt=step<3?'<h3>选择'+targets[step]+' · '+(step+1)+' / 3</h3>':''
-   return picked+rewind+prompt
+   return picked+rewind+prompt+(s?.plan?'<h3>'+E(s.plan)+'</h3>':'')
   }
   if(kind==='conclusion'){
    const summary=s?factTable([['毕业结论',s.verdict||'学校尚未公布'],['学位结论',s.degree||'学校尚未公布']]):''
@@ -188,7 +188,7 @@ window.GKStudyUI=(()=>{
    return note||empty('calendar-check',fallback[kind]||'暂无校方记录','稍后可刷新查看。')
   }
   if(kind==='record'||kind==='graduation'){
-   return note+factTable(s.rows.map(r=>[r.name,r.value||'未填写']))+
+   return note+factTable(s.rows.map(r=>[r.name,r.name==='教务账号'?'•••• '+r.value.slice(-4):r.value||'未填写']))+
     '<p class="hint">这里只显示学业信息。</p>'
   }
   if(kind==='comparison'&&s.step===3)return note+completion(s)
@@ -215,6 +215,7 @@ window.GKStudyUI=(()=>{
   }).join('')
  }
  function forget(redraw=false){
+  ownerNumber=null
   clearPreview()
   if(homeKinds.some(k=>cache.has(k)))invalidateHome()
   if(modal.startsWith('academic'))window.GKAcademics?.invalidate()
@@ -290,7 +291,7 @@ window.GKStudyUI=(()=>{
   }
   if(k==='conclusion'&&s.group!==graduateGroup)return failed(k,'学校返回了其他分组，请重新查询。')
   if(k==='completion'||k==='comparison')resetGroups()
-  cache.set(k,s);requestError=''
+  cache.set(k,k==='record'?privateCard(s):s);requestError=''
   if(homeKinds.includes(k)){invalidateHome();savePreview(k)}
   if(k==='record'||k==='graduation')refreshProfile()
   armExpiry()
@@ -315,7 +316,25 @@ window.GKStudyUI=(()=>{
    render()
   })
  }
- // Never copy a school record into the saved, user-authored profile.
+ // The general query cache, search and details see only the masked card.
+ // The number has the same lifetime as its card and is never serialized
+ // into an academic preview or copied into a user-authored profile.
+ let ownerNumber=null
+ function privateCard(card){
+  ownerNumber=null
+  const account=card.rows.find(r=>r.name==='教务账号')?.value
+  const rows=card.rows.map(({name,value})=>({
+   name,value:name==='教务账号'?'•••• '+value.slice(-4):/\d{8,}/.test(value)?'':value
+  }))
+  const snapshot={term:card.term,at:card.at,more:false,rows,empty:card.empty,notice:card.notice}
+  if(/^(?!1[3-9][0-9]{9}$)[0-9]{8,13}$/.test(account)){
+   const state=GKLink.accountState(),courseAt=GKLink.entry(t.id)?.courseAt
+   if(!demo&&!broken&&db.current===t.id&&state.linked&&state.editable&&Number.isSafeInteger(courseAt)&&courseAt>0&&courseAt<=Date.now()){
+    ownerNumber={snapshot,courseAt,value:account}
+   }
+  }
+  return snapshot
+ }
  function schoolSummary(){
   if(!GKLink.available||!GKLink.canAttach()||scope!==studyScope()||db.campus?.error==='login')return null
   for(const k of ['record','graduation']){
@@ -347,6 +366,14 @@ window.GKStudyUI=(()=>{
     if(/^[A-Za-z\u3400-\u9fff· ]{1,20}$/.test(name)&&/[A-Za-z\u3400-\u9fff]/.test(name)&&
        !/^(姓名|未知|未填|暂无|请选择)$/.test(name.trim()))profile.name=name.trim()
     if(/^•••• [0-9]{4}$/.test(account))profile.account=account
+    if(ownerNumber?.snapshot===s){
+     const state=GKLink.accountState()
+     if(db.current!==t.id||!state.linked||!state.editable||ownerNumber.courseAt!==GKLink.entry(t.id)?.courseAt){
+      ownerNumber=null
+     }else if(tab==='me'&&!modal&&!document.hidden&&!GKLink.isPaused()){
+      profile.studentNumber=ownerNumber.value
+     }
+    }
    }
    if(Object.values(profile).some(Boolean))return profile
   }
@@ -377,7 +404,7 @@ window.GKStudyUI=(()=>{
   const context=studyScope()
   if(scope!==context){if(scope)forget();scope=context}
   if(k==='grade'){partCache.clear();resetAnalysis()}
-  cache.set(k,s)
+  cache.set(k,k==='record'?privateCard(s):s)
   if(k==='record')refreshProfile()
   armExpiry();invalidateHome();savePreview(k)
  }
@@ -521,6 +548,7 @@ window.GKStudyUI=(()=>{
  }
  const academicParts=row=>academicContext().grades?.includes(row)?GKStudy.visibleParts(partCache.get(row)?.parts||[]):[]
  function removeCached(k){
+  if(k==='record')ownerNumber=null
   if(!cache.delete(k))return
   if(homeKinds.includes(k)){
    invalidateHome()
@@ -609,7 +637,7 @@ window.GKStudyUI=(()=>{
   const note=s?(s.term+' · '+when(s)+' 查询'):'教务系统'
   const action=loading?btn('studyCancel',I('x',16)+'取消','text'):kind==='list'?'':btn('studyRefresh',I('refresh-cw',16)+'刷新','text')
   return (s||action?div('studyBar','<small>'+E(note)+'</small>'+action):'')+
-   (loading?'<div role="status" class="studyLoading"><i></i><span id="studyLoading">正在查询'+E(title(kind))+'…</span></div>':'')+
+   (loading?'<div role="status" class="studyLoading"><i></i><span id="studyLoading">正在查询'+E(kind==='comparison'?(targets[selection.length]||'培养方案'):title(kind))+'…</span></div>':'')+
    (requestError?div('note warn',E(requestError)+(s?' 下方保留上次查询结果。':'')):'')
  }
  function controls(s){
@@ -789,9 +817,15 @@ window.GKStudyUI=(()=>{
   const value=(entry||GKStudy.gradeValues(x)).creditPoint
   const score=x.score||'待公布'
   const flag=x.flag||/补考|重修|缓考/.exec(x.examType||'')?.[0]||''
-  const meta=[x.credit?x.credit+' 学分':'',x.points?'绩点 '+x.points:'',label].filter(Boolean).join(' · ')
+  const figures=[x.credit?x.credit+' 学分':'',x.points?'绩点 '+x.points:''].filter(Boolean)
+  const hint=gradeHints.get(x)||''
+  const extra=flag&&flag!==label&&flag!==score&&!hint.endsWith(flag)?flag:''
+  const meta=[...figures,label,extra].filter(Boolean).join(' · ')
   const heading='<b>'+E(x.name)+'</b><span class="gradeScore"><strong data-signal="'+GKStatus.grade(score,x.flag)+'">'+E(score)+'</strong>'+
-   (preview?'查询中':I('chevron-right',16))+'</span><small>'+E(meta)+'</small>'
+   (preview?'查询中':I('chevron-right',16))+'</span>'+
+   (figures.length?'<small class="gradeValues">'+figures.map(f=>'<span>'+E(f)+'</span>').join('')+'</small>':'')+
+   (label?'<span class="gradeAttribute">'+E(label)+'</span>':'')+
+   (extra?'<small>'+E(extra)+'</small>':'')+(hint?'<small>'+E(hint)+'</small>':'')
   const detail=preview?div('gradeDetail',heading):btn('parts:'+i,heading,'gradeDetail',[x.name,x.term,score,meta,'查看分项'].filter(Boolean).join('，'))
   return '<article class="gradeRow" data-grade-kind="'+kind+'" data-flag="'+E(flag)+'" data-credit="'+E(x.credit||'')+'" data-point="'+E(x.points||'')+'" data-credit-point="'+(value==null?'':fmt(value,3))+'" data-attr="'+E(label)+'" data-course-attr="'+E(x.attribute||'')+'" data-category="'+E(x.category||'')+'" data-term="'+E(x.term||'')+'" data-term-hint="'+E(gradeHints.get(x)||'')+'">'+
    (!preview&&gradePick?'<label class="studyCheck"><input type="checkbox" data-include="'+i+'" aria-label="计入 '+E(x.name)+'" '+(hidden.has(x)?'':'checked')+'></label>':'')+
@@ -1094,7 +1128,7 @@ window.GKStudyUI=(()=>{
   switch(a){
    case 'comparePick':{
     const s=cache.get('comparison'),r=s?.rows[+b]
-    if(kind==='comparison'&&!loading&&s?.step===selection.length&&s.step<3&&r&&rows.includes(r))choosePlan([...selection,r.name])
+    if(kind==='comparison'&&!loading&&s?.step===selection.length&&s.step<3&&r&&rows.includes(r)&&JSON.stringify(s.choices)===JSON.stringify(selection))choosePlan([...selection,r.name])
     break
    }
    case 'compareEdit':

@@ -67,14 +67,14 @@ async function enterTable(page,key,demo=true){
  assert.equal(h.demo,demo)
  assert.equal(h.expanded,false)
  assert.ok(h.hero?.state&&h.hero.action)
- assert.deepEqual(h.metrics.map(m=>m.id),['today','exam','credits','gpa'])
+ assert.deepEqual(h.metrics.map(m=>m.id),['today','exam'])
  assert.ok(h.metrics.every(m=>m.action&&m.glyph&&m.symbol))
  assert.ok(Array.isArray(h.timeline))
  assert.ok(!initial.rows.some(r=>r.type==='agendaSlot'||r.choices?.some(c=>c.action==='filter:courses')))
  if(demo){
   assert.equal(h.hero.state,'login')
   assert.deepEqual(h.timeline,[])
-  assert.deepEqual(h.metrics.map(m=>m.value),['—','—','—','—'],'no invented courses, exams or grades')
+  assert.deepEqual(h.metrics.map(m=>m.value),['—','—'],'no invented courses, exams or grades')
  }
  await page.evaluate(()=>window.gkNativeEvent(['do','tab:table','']))
  await page.waitForFunction(key=>window[key]?.tab==='table'&&!!window[key]?.week,key,{polling:50,timeout:9000})

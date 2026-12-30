@@ -47,12 +47,13 @@
   for(const exam of study.exams||[])consider(exam,false)
   return best
  }
- const number=value=>Number.isFinite(value)?String(+value.toFixed(2)):''
  function build({term,items,study,stamp=core.now(),calendar,demo=false,expanded=false,sync='',busy=false,syncAction='syncPanel',loginAction='syncNow',reading=''}){
   const date=stamp.date,minute=mins(stamp.time)
   const period=calendar?.schoolPeriod(date)
   const mark=calendar?.lookup(date)||{}
-  const termName=demo?(period?(period.year+period.half)+' 年'+(period.half?'春季':'秋季')+'学期':''):term.title
+  const canonical=period&&period.start===term.start
+  const academicYear=period?period.year+'–'+(Number(period.year)+1)+' 学年 · '+(period.half?'春季':'秋季')+'学期':''
+  const termName=demo?academicYear:canonical&&/^(?:20\d\d(?:\s*[-–—]\s*20\d\d)?\s*(?:年|学年)?\s*)?(?:第?[一二12]|春季?|秋季?)(?:学期)?$/.test(term.title)?academicYear:term.title
   const n=demo?(period?week(period,date):0):week(term,date)
   const within=demo?!!period&&date<=period.end:n>=1&&n<=term.count
   const session=within?'第 '+n+' 周':demo?(mark.campus||''):n<1?'学期未开始':'学期已结束'
@@ -106,26 +107,13 @@
   const wait=exam?diff(exam.date,date):0
   const examDetail=!exam?'查看考试安排':exam.previous?'上次结果':wait?'还有 '+wait+' 天 · '+md(exam.date):
     exam.begin<=stamp.time?'考试中 · '+exam.end+' 结束':'距开考 '+duration(mins(exam.begin)-minute)
-  const credit=number(data.earned),goal=number(data.required)
-  const progress=credit&&goal&&data.required>0?Math.min(1,Math.max(0,data.earned/data.required)):-1
-  const points=Number.isFinite(data.gpa)?data.gpa.toFixed(3):''
   const metrics=[
    {id:'today',title:'今日课程',value:demo?'—':courses+' 节',detail:demo?'查看课表':remaining?'剩余 '+remaining+' 节':courses?'全部结束':within?'查看日课表':'切换学期',
     action:'homeToday',glyph:'calendar-days',symbol:'calendar',tone:0,progress:-1},
    {id:'exam',title:'最近考试',value:exam?.name||'—',detail:examDetail,action:exam?.action||'study:exam',
     glyph:'clipboard-check',symbol:'doc.text',tone:2,progress:-1},
-   {id:'credits',title:'已修学分',value:credit||'—',detail:data.creditPartial?'仅计已知通过成绩':goal?'毕业要求 '+goal:credit?'已出分且通过':'查看学业进度',progress,
-    action:'study:completion',glyph:'graduation-cap',symbol:'graduationcap',tone:1},
-   {id:'gpa',title:'当前绩点',value:points||'—',detail:points&&data.gradeCount?data.gradeCount+' 门 · '+number(data.pointCredits)+' 学分':'查看课程成绩',
-    action:'study:grade',glyph:'chart-column',symbol:'chart.bar.fill',tone:3,progress:-1}
   ]
-  const [,examMetric,creditMetric,gpaMetric]=metrics
-  if(data.previousGrade&&points)gpaMetric.detail='上次结果'
-  if(data.previousGrade&&credit||data.previousPlan&&goal){
-   creditMetric.detail='上次结果'+(data.creditPartial?' · 部分学分':goal?' · 要求 '+goal:'')
-  }
-  if(reading==='grade'&&!points)gpaMetric.detail='正在查询…'
-  if((reading==='grade'||reading==='completion')&&!credit&&!goal)creditMetric.detail='正在查询…'
+  const examMetric=metrics[1]
   if(reading==='exam'&&!exam)examMetric.detail='正在查询…'
   const emptyTitle=demo?(loginAction==='import'?'等待导入课表':'等待同步课表'):!within?'今天不在所选学期':
    dayNote||'空闲的一天'

@@ -77,7 +77,7 @@ async function runNative(page){
  assert.equal(m.home.hero.action,m.home.timeline[0].action)
  assert.equal(m.home.hero.state,'active')
  assert.equal(m.home.hero.campus,'松山湖校区')
- assert.deepEqual(m.home.metrics.map(x=>x.value),['2 节','—','—','—'])
+ assert.deepEqual(m.home.metrics.map(x=>x.value),['2 节','—'])
  assert.deepEqual(await starts(),[])
  const first=m
  for(const item of [first.home.hero,first.home.timeline[1]]){
@@ -98,7 +98,7 @@ async function runNative(page){
  assert.ok(m.week.boards[1].courses.some(c=>c.title==='合成课堂'))
  assert.equal((await back()).tab,'agenda')
  const reply=async(id,phase,rows)=>{
-  const request=await tap(metric(await state(),id).action)
+  const request=await tap(id==='exam'?metric(await state(),id).action:'study:'+phase)
   assert.ok(request.modal.rows.some(x=>x.type==='loading'))
   await page.evaluate(([phase,data])=>complete(phase,data),[phase,{rows,term,total:rows.length,more:false}])
   const closed=await back()
@@ -111,19 +111,18 @@ async function runNative(page){
  m=await reply('credits','completion',[{name:'合计',got:'36',need:'144',left:'108',status:'修读中',courses:[]}])
  // The degree plan supplies only the requirement. Wait for a completed
  // results query before reporting an earned amount or progress.
- assert.equal(metric(m,'credits').value,'—')
- assert.equal(metric(m,'credits').progress,-1)
- assert.match(metric(m,'credits').detail,/144/)
+ const overview=()=>page.evaluate(()=>GKCenters.school().rows[0])
+ assert.equal((await overview()).progress,-1)
+ assert.equal((await overview()).choices[2].value,'— / 144')
  m=await reply('gpa','grade',[{term,name:'试验甲',credit:'3',score:'90',points:'4'},{term,name:'试验乙',credit:'1',score:'0',points:'0'}])
- assert.equal(metric(m,'credits').value,'3')
- assert.equal(metric(m,'credits').progress,3/144)
- assert.equal(metric(m,'credits').detail,'毕业要求 144')
- assert.equal(metric(m,'gpa').value,'3.000')
- assert.equal(metric(m,'gpa').detail,'2 门 · 4 学分')
+ assert.equal((await overview()).choices[2].value,'3 / 144')
+ assert.equal((await overview()).progress,3/144)
+ assert.equal((await overview()).choices[0].value,'3.000')
+ assert.deepEqual(m.home.metrics.map(x=>x.id),['today','exam'])
  assert.deepEqual((await tap('tab:me')).tab,'me')
  assert.deepEqual((await tap('tab:agenda')).home,m.home)
  for(const id of ['exam','credits','gpa']){
-  const cached=await tap(metric(m,id).action)
+  const cached=await tap(id==='exam'?metric(m,id).action:id==='gpa'?'study:grade':'study:completion')
   assert.ok(cached.modal&&!cached.modal.rows.some(r=>r.type==='loading'))
   await back()
  }
@@ -190,7 +189,7 @@ async function runNative(page){
  assert.equal(morning.session,evening.session)
  assert.equal(morning.home.hero.name,'次日课堂')
  assert.deepEqual(morning.home.timeline.map(x=>x.name),['次日课堂'])
- assert.deepEqual(morning.home.metrics.map(x=>x.value),['1 节','—','—','—'])
+ assert.deepEqual(morning.home.metrics.map(x=>x.value),['1 节','—'])
  assert.deepEqual(await starts(),['exam','completion','grade'])
 }
 

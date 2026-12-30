@@ -27,6 +27,9 @@ import ui.feice.mochi.basic.*
 import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.theme.MochiTheme
 
+/** Bound the glass lift to the button's own gutter, even for a wide row. */
+internal fun MochiButtonBehavior.campusPress() = copy(pressScale = 1.018f, follow = 1.dp, maxGrow = 1.5.dp)
+
 @Composable internal fun IwText(
     text: String, color: Int, size: Number = 15, bold: Boolean = false,
     modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE,
@@ -117,7 +120,7 @@ private val LocalInBar = compositionLocalOf { false }
             horizontalArrangement = Arrangement.Center, content = content)
     } else {
         val colors = MochiButtonDefaults.colors(style).copy(container = base, content = Color(ink))
-        val behavior = MochiButtonDefaults.behavior(yieldToScroll = true)
+        val behavior = MochiButtonDefaults.behavior(yieldToScroll = true).campusPress()
         if (iconOnly) {
             MochiIconButton(onClick = onClick, modifier = mod, enabled = enabled, size = 46.dp,
                 style = style, colors = colors, behavior = behavior) { IwIcon(glyph, ink, 20) }

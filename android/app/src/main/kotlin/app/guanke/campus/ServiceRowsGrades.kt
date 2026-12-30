@@ -81,13 +81,15 @@ private class GradeData(val row: JSONObject) {
     val category = row.serviceText("attribute").ifBlank { row.serviceText("category") }
         .ifBlank { row.serviceText("courseAttribute") }
     val badge = category.ifBlank { if (preview) "核对中" else "" }
+    val credit = row.serviceText("credit")
+    val point = row.serviceText("point")
+    val flag = row.serviceText("flag").takeUnless {
+        it == score || it == category || hint.endsWith(it)
+    }.orEmpty()
     val details = buildList {
-        val credit = row.serviceText("credit")
-        val point = row.serviceText("point")
-        val flag = row.serviceText("flag")
         if (credit.isNotBlank()) add(credit + " 学分")
         if (point.isNotBlank()) add("绩点 " + point)
-        if (flag.isNotBlank() && flag != score && flag != category && !hint.endsWith(flag)) add(flag)
+        if (flag.isNotBlank()) add(flag)
     }.joinToString(" · ")
     val spokenTerm = if (hint != term && " · " in hint && !hint.endsWith("学期"))
         serviceLabel(term, hint.substringAfterLast(" · ")) else term
@@ -133,11 +135,12 @@ private fun GradeCheck(ui: NativeUI, grade: GradeData) {
 }
 
 private const val TITLE = 0
-private const val TERM = 1
-private const val SCORE = 2
+private const val SCORE = 1
+private const val META = 2
 private const val BADGE = 3
-private const val META = 4
-private const val BANDS = 5
+private const val FLAG = 4
+private const val TERM = 5
+private const val BANDS = 6
 private const val SLOTS = BANDS + 2
 
 /** A single measure pass establishes both baselines, including the actual
@@ -162,7 +165,19 @@ private fun GradeBands(ui: NativeUI, entries: List<JSONObject>, columns: Int) {
                         }
                         SCORE -> IwText(grade.score, ui.statusInk(grade.row, ui.ink), 25, true, numeric = true)
                         BADGE -> ServiceCourseBadge(ui, grade.badge, grade.row.serviceText("gradeKind"))
-                        META -> if (grade.details.isNotBlank()) IwText(grade.details, ui.muted, 12, numeric = true)
+                        META -> if (grade.credit.isNotBlank() || grade.point.isNotBlank()) {
+                            val credit = grade.credit.takeIf { it.isNotBlank() }?.let { "$it 学分" }
+                            val points = grade.point.takeIf { it.isNotBlank() }?.let { "绩点 $it" }
+                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                val fields = listOfNotNull(credit, points)
+                                if (maxWidth.value < 124f * LocalDensity.current.fontScale) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        fields.forEach { IwText(it, ui.muted, 12, numeric = true) }
+                                    }
+                                } else IwText(fields.joinToString(" · "), ui.muted, 12, numeric = true)
+                            }
+                        }
+                        FLAG -> if (grade.flag.isNotBlank()) IwText(grade.flag, ui.statusInk(grade.row, ui.muted), 12, true)
                     }
                 }
             }
@@ -174,7 +189,8 @@ private fun GradeBands(ui: NativeUI, entries: List<JSONObject>, columns: Int) {
         val touch = 48.dp.roundToPx()
         val width = (constraints.maxWidth - (columns - 1) * gap) / columns
         val bands = Array(BANDS) { ServiceRowRules.Band() }
-        val spacing = intArrayOf(0, 3.dp.roundToPx(), 5.dp.roundToPx(), 3.dp.roundToPx(), 5.dp.roundToPx())
+        val spacing = intArrayOf(0, 5.dp.roundToPx(), 4.dp.roundToPx(), 6.dp.roundToPx(),
+            4.dp.roundToPx(), 4.dp.roundToPx())
         val baselines = Array(grades.size) { IntArray(BANDS) }
         val texts = grades.mapIndexed { index, grade ->
             List(BANDS) { band ->

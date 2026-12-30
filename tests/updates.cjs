@@ -139,7 +139,7 @@ test('两个平台只选择固定仓库、对应系统及完整校验值的正�
 test('版本和设备声明在项目、更新器与两端安装包中一致',()=>{
  const plist=src('ios/Info.plist'),android=src('android/app/src/main/AndroidManifest.xml')
  const build=plist.match(/<key>CFBundleVersion<\/key><string>(\d+)<\/string>/)[1]
- a.deepEqual([U.version,build],['3.2.7','31'])
+ a.deepEqual([U.version,build],['3.2.8','32'])
  a.ok(plist.includes('<string>'+U.version+'</string>')&&android.includes('versionName="'+U.version+'"')&&android.includes('versionCode="'+build+'"'))
  const project=src('ios/Guanke.xcodeproj/project.pbxproj')
  a.deepEqual([...new Set([...project.matchAll(/CURRENT_PROJECT_VERSION = (\d+);/g)].map(m=>m[1]))],[build])

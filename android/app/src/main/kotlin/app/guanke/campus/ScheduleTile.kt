@@ -231,6 +231,57 @@ private class CardLayout(ui: NativeUI, s: ScheduleSpec, cell: ScheduleCell, thin
     }
 }
 
+// A minute bar is never enlarged to make text fit. When it is very short
+// or shares the day column, a second full-width target carries the details.
+private fun minuteLabel(ui: NativeUI, s: ScheduleSpec, cell: ScheduleCell): (Canvas) -> Unit {
+    val card = cell.card
+    val width = max(1, cell.width - s.px(2)).toFloat()
+    val height = cell.height.toFloat()
+    val conflict = card.optString("flag").contains("冲突")
+    val ink = GridTheme.ink(ui, s.style, card.optInt("tone"), GridTheme.faded(s.style, card))
+    val title = TextPaint(s.text(if (cell.summary) 13 else if (s.tablet) 14 else 11, true)).apply {
+        color = NativeUI.mix(ink, ui.ink, .42f)
+    }
+    val clock = TextPaint(s.text(if (cell.summary) 12 else 10, true)).apply {
+        color = if (conflict) ui.statusInk(card, ui.front(4)) else ink
+    }
+    val begin = card.optString("begin")
+    val end = card.optString("end")
+    val full = "$begin–$end"
+    val day = "周" + "一二三四五六日"[card.optInt("day") - 1]
+    val times = when {
+        cell.summary -> listOf("$day  $full" + if (conflict) "  冲突" else "")
+        clock.measureText(full) <= width -> listOf(full)
+        else -> listOf(begin, end)
+    }
+    val widest = times.maxOf { clock.measureText(it) }
+    if (widest > width) clock.textScaleX = (width / widest).coerceAtLeast(.55f)
+    val lines = mutableListOf<Pair<String, TextPaint>>()
+    var used = 0f
+    fun append(value: String, paint: TextPaint) {
+        if (value.isBlank() || used + paint.fontSpacing > height) return
+        lines += TextUtils.ellipsize(value, paint, width, TextUtils.TruncateAt.END).toString() to paint
+        used += paint.fontSpacing
+    }
+    if (widest * clock.textScaleX <= width + .1f && times.size * clock.fontSpacing <= height) {
+        times.forEach { append(it, clock) }
+    }
+    val room = if (s.style.optInt("room", 1) == 1) card.optString("sub") else ""
+    val name = card.optString("title")
+    append(if (cell.summary && room.isNotEmpty()) "$name  $room" else name, title)
+    if (!cell.summary) {
+        append(room, clock)
+        append(card.optString("flag"), clock)
+    }
+    return { canvas ->
+        var y = (height - used) / 2
+        for ((line, paint) in lines) {
+            canvas.drawText(line, cell.width * .5f, y - paint.ascent(), paint)
+            y += paint.fontSpacing
+        }
+    }
+}
+
 @Composable
 internal fun ScheduleTile(ui: NativeUI, spec: ScheduleSpec, cell: ScheduleCell,
                           thin: Boolean, active: Boolean, modifier: Modifier) {
@@ -264,7 +315,8 @@ internal fun ScheduleTile(ui: NativeUI, spec: ScheduleSpec, cell: ScheduleCell,
             GridTheme.faded(style, card), maxRadius)
         fill.setBounds(0, 0, cell.width, cell.height)
         val base = fill.color?.defaultColor
-        val label = CardLayout(ui, spec, cell, thin)
+        val label: (Canvas) -> Unit = if (card.has("minute")) minuteLabel(ui, spec, cell)
+            else CardLayout(ui, spec, cell, thin)::draw
         onDrawBehind {
             val c = drawContext.canvas.nativeCanvas
             if (draftFill != null && base != null) {
@@ -272,7 +324,7 @@ internal fun ScheduleTile(ui: NativeUI, spec: ScheduleSpec, cell: ScheduleCell,
                 fill.setColor(NativeUI.alpha(base, alpha))
             }
             fill.draw(c)
-            label.draw(c)
+            label(c)
         }
     }) {
         if (interactive && (show || hovered)) {

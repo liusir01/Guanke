@@ -77,7 +77,8 @@ internal class ScheduleSpec(val week: JSONObject, val style: JSONObject, val den
 }
 
 internal data class ScheduleCell(val card: JSONObject, val left: Int, val top: Int, val width: Int,
-                                 val height: Int, val span: Int, val continuation: Boolean)
+                                 val height: Int, val span: Int, val continuation: Boolean,
+                                 val summary: Boolean = false)
 
 internal class ScheduleGrid(val board: JSONObject, val spec: ScheduleSpec, val width: Int) {
     val days = board.scheduleItems("days")
@@ -95,11 +96,17 @@ internal class ScheduleGrid(val board: JSONObject, val spec: ScheduleSpec, val w
         return "addSlot:" + board.optInt("week") + ":$day:$period"
     }
     init {
+        var footer = 0
         if (!spec.daily) {
+            val timed = mutableListOf<JSONObject>()
+            for (band in board.scheduleItems("minuteBands")) {
+                bands.reserve(band.optInt("after", -1), max(1, (spec.line * band.optDouble("scale", 0.0)).roundToInt()))
+            }
             // Input is sorted by weekday, so a later item may insert an earlier band.
             // Finish all insertions before resolving a single y-coordinate.
             val gaps = board.scheduleItems("gaps").filter { gap ->
-                bands.insert(gap.optInt("day"), gap.optInt("after", -1))
+                if (gap.has("minute")) { timed.add(gap); false }
+                else bands.insert(gap.optInt("day"), gap.optInt("after", -1))
             }
             for (gap in gaps) {
                 val day = gap.optInt("day")
@@ -112,6 +119,7 @@ internal class ScheduleGrid(val board: JSONObject, val spec: ScheduleSpec, val w
                 val first = card.optInt("first")
                 val last = card.optInt("last")
                 if (day !in 1..cols || first !in 1..11 || last !in first..11) continue
+                if (card.has("minute")) { timed.add(card); continue }
                 var start = first
                 while (start <= last) {
                     val end = bands.segmentEnd(day, start, last)
@@ -119,8 +127,30 @@ internal class ScheduleGrid(val board: JSONObject, val spec: ScheduleSpec, val w
                     start = end + 1
                 }
             }
+            for (card in timed.sortedWith(compareBy({ it.optInt("day") }, { it.optString("begin") }))) {
+                val minute = card.optJSONObject("minute") ?: continue
+                val day = card.optInt("day")
+                if (day !in 1..cols) continue
+                val lanes = max(1, minute.optInt("lanes"))
+                val lane = minute.optInt("lane").coerceIn(0, lanes - 1)
+                val top = bands.position(minute.optDouble("from"))
+                val bottom = bands.position(minute.optDouble("to"))
+                val column = edge(day) - edge(day - 1)
+                val gutter = spec.px(min(8, spec.style.optInt("gap", 5)) * .5f)
+                fun x(i: Int) = edge(day - 1) + gutter + ((column - 2 * gutter) * (i.toFloat() / lanes)).roundToInt()
+                val w = x(lane + 1) - x(lane)
+                val span = max(1, card.optInt("last") - card.optInt("first") + 1)
+                cells += ScheduleCell(card, x(lane), top, max(1, w - if (lanes > 1) 1 else 0),
+                    max(1, bottom - top), span, false)
+                if (minute.optBoolean("summary")) {
+                    val h = spec.px(48 * spec.scale)
+                    cells += ScheduleCell(card, spec.px(3), bands.bottom() + footer + spec.px(4),
+                        max(1, boardWidth - spec.px(6)), h, span, false, summary = true)
+                    footer += h + spec.px(4)
+                }
+            }
         }
-        height = if (spec.daily) spec.header else bands.bottom() + spec.px(4)
+        height = if (spec.daily) spec.header else bands.bottom() + footer + spec.px(4)
     }
     private fun add(card: JSONObject, day: Int, start: Int, span: Int, continuation: Boolean) {
         val gap = spec.style.optInt("gap", 5)
@@ -128,7 +158,7 @@ internal class ScheduleGrid(val board: JSONObject, val spec: ScheduleSpec, val w
         val space = spec.px(spec.style.optInt("vertical", 5))
         val vertical = if (span == 0 || card.hasScheduleEvent()) min(space, spec.px(4)) else space
         val top = if (span == 0) bands.gapTop(start) else bands.periodTop(start)
-        val size = if (span == 0) bands.gapHeight else bands.height(start, start + span - 1)
+        val size = if (span == 0) bands.gapSize(start) else bands.height(start, start + span - 1)
         cells += ScheduleCell(card, edge(day - 1) + margin, top + vertical / 2,
             max(1, edge(day) - edge(day - 1) - margin * 2), max(1, size - vertical), span, continuation)
     }
@@ -217,7 +247,8 @@ internal fun ScheduleBoard(ui: NativeUI, grid: ScheduleGrid, split: Boolean, act
                     11 -> "课后"
                     else -> "课间"
                 }
-                stamp(label, clock, grid.bands.gapTop(after), s.gapHeight,
+                if (grid.bands.gapSize(after) < clock.fontSpacing) continue
+                stamp(label, clock, grid.bands.gapTop(after), grid.bands.gapSize(after),
                     if (after == 0) "第一节前" else "第 $after 节后，$label")
             }
             val times = s.week.optJSONArray("times")

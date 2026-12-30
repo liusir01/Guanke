@@ -18,6 +18,9 @@ import androidx.compose.ui.unit.*
 import org.json.JSONObject
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import ui.feice.mochi.anim.LocalMochiReduceMotion
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.lazy.*
 import androidx.compose.ui.draw.drawBehind
@@ -52,6 +55,9 @@ internal fun Modifier.dashFocus(ui: NativeUI): Modifier =
 @Composable internal fun DashProgress(value: Double, color: Int, light: Boolean = false) {
     if (!value.isFinite() || value < 0) return
     val share = value.coerceAtMost(1.0).toFloat()
+    val reduced = LocalMochiReduceMotion.current == true
+    val painted by animateFloatAsState(share, tween(if (reduced) 0 else 200,
+        easing = CubicBezierEasing(.22f, .72f, .2f, 1f)), label = "semester progress")
     val tint = Color(color)
     Canvas(Modifier.fillMaxWidth().height(6.dp).semantics {
         progressBarRangeInfo = ProgressBarRangeInfo(share, 0f..1f)
@@ -60,7 +66,7 @@ internal fun Modifier.dashFocus(ui: NativeUI): Modifier =
         val end = (size.width - size.height).coerceAtLeast(0f)
         val start = Offset(size.height / 2, size.height / 2)
         drawLine(track, start, start.copy(x = start.x + end), size.height, StrokeCap.Round)
-        if (share > 0f) drawLine(tint, start, start.copy(x = start.x + end * share), size.height, StrokeCap.Round)
+        if (painted > 0f) drawLine(tint, start, start.copy(x = start.x + end * painted), size.height, StrokeCap.Round)
     }
 }
 
@@ -185,7 +191,7 @@ internal fun Modifier.dashFocus(ui: NativeUI): Modifier =
                 IwBar(ui) {
                     if (sync.isNotEmpty() && sync != home.optJSONObject("hero")?.ds("action")) {
                         IwAction(ui, syncLabel, if (home.optBoolean("busy")) "hourglass" else "refresh-cw",
-                            iconOnly = iconMode) { ui.send(sync) }
+                            iconOnly = iconMode || home.ds("sync").isEmpty()) { ui.send(sync) }
                     }
                     IwAction(ui, "设置", "settings-2", iconOnly = true) { ui.send("settings") }
                 }
@@ -201,7 +207,7 @@ internal fun Modifier.dashFocus(ui: NativeUI): Modifier =
     val week = home.ds("weekLabel")
     val term = home.ds("term")
     val showState = iconMode && home.ds("sync").isNotEmpty() && home.ds("syncAction") != home.optJSONObject("hero")?.ds("action")
-    DashPair(day, week, 14, 13,
+    DashPair(day, week, 14, 13, spread = false,
         first = { IwText(day, ui.muted, 14, numeric = true) },
         second = { IwText(week, ui.blue, 13, true) })
     if (term.isNotEmpty() || showState) DashPair(term, if (showState) sync else "", 12, 12,

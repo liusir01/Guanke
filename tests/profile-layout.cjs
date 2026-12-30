@@ -52,7 +52,7 @@ for(const engine of ['chromium','webkit'])test(engine+' · 我的、同步、日
    db.campus={active:true,sheets:{[term]:{id:local.id,courseAt:Date.now()-5000}}}
    selectData();render()
   },term)
-  a.match(await profile(),/已同步/)
+  a.doesNotMatch(await profile(),/已同步/)
   a.doesNotMatch(await profile(),/上次同步|已同步\s+\d{1,2}[:/月]/)
   a.doesNotMatch(await profile(),/已登录/)
   await tap('syncPanel')

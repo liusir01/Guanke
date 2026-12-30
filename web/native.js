@@ -127,7 +127,9 @@
     const tag=course.conflict?'时间冲突':course.extra?'学校补课':course.change?'已调课':course.kind||'课程'
     const place=course.room||'地点待定'
     const dayCaption=pretty(course.date)+' · 第 '+course.week+' 周'
-    out.push({...block('classHero',course.begin+' – '+course.end,dayCaption,'',tag,course.color),place,signal:GKStatus.status(tag),
+    const style=gridValue(),tone=GKGrid.tone(style,course.color)
+    out.push({...block('classHero',course.begin+' – '+course.end,dayCaption,'',tag,tone),place,signal:GKStatus.status(tag),
+     style:style.palette==='custom'?{palette:style.palette,colors:style.colors}:{},
      ...editLink(course),period:course.event?'':fmtParts(course)})
     const facts=[]
     if(!course.event){
@@ -558,13 +560,13 @@
  function paperWeek(style){
   // A single real, adjusted week. No event notes, links or adjacent weeks.
   const b=weekModel(w,d,style,true)
-  function previewCard({title,sub,place,day,first,last,after,tone,past,live,teacher,time,begin,end,count,event,hasEvent,kind,flag,balanced,signal}){
-   return {title,sub,place,day,first,last,after,tone:GKGrid.tone(style,tone),past,live,teacher:style.teacher===2?'':teacher,
+  function previewCard({title,sub,place,day,first,last,after,tone,past,live,teacher,time,begin,end,count,event,hasEvent,kind,flag,balanced,signal,minute}){
+   return {title,sub,place,day,first,last,after,minute,tone:GKGrid.tone(style,tone),past,live,teacher:style.teacher===2?'':teacher,
     time,begin,end,count,event,hasEvent,kind,flag,balanced,signal}
   }
   const current=b&&{week:b.week,day:b.day,title:b.title,sub:b.sub,month:b.month,cols:b.cols,
    days:b.days.map(({title,date,badge,today,off,work,campus})=>({title,date,badge,today,off,work,campus})),
-   courses:b.courses.map(previewCard),gaps:b.gaps.map(previewCard)}
+   minuteBands:b.minuteBands,courses:b.courses.map(previewCard),gaps:b.gaps.map(previewCard)}
   return {boards:[null,current,null],times:TIMES,style,short:style.stretch===-1,daily:false,term:t.title}
  }
  function gridTitle(x,style){return style.name===1?x.name:compactName(x)}
@@ -767,7 +769,8 @@
    serial++
    previousPanel=key
   }
-  return {key:key+'|'+serial,direction,title,rows:nodes,...(modal==='gridPaper'?{paperError,paperSaving}:modal==='gridStyle'&&paperApplied?{paperApplied:true}:{}),query:modal==='study',form:!!SHEET.querySelector('form'),back:!!window.GKPanelTrail?.has()||modal==='noticeArticle'||['成绩明细','成绩分析'].includes(title)||modal==='study'&&GKStudyUI.canCompareBack()||utilityFromMenu&&['reminders','holidays','freeTime'].includes(modal)||modal==='gridPaper'||modal==='gridStyle'&&(gridSection!=='main'||!!gridFrom)||modal==='outline'&&GKOutline.canBack()}
+  const visit=modal==='itemDetail'?{occurrence:SHEET.querySelector('[data-course-key]')?.dataset.courseKey}:{}
+  return {key:key+'|'+serial,direction,title,rows:nodes,...visit,...(modal==='gridPaper'?{paperError,paperSaving}:modal==='gridStyle'&&paperApplied?{paperApplied:true}:{}),query:modal==='study',form:!!SHEET.querySelector('form'),back:!!window.GKPanelTrail?.has()||modal==='noticeArticle'||['成绩明细','成绩分析'].includes(title)||modal==='study'&&GKStudyUI.canCompareBack()||utilityFromMenu&&['reminders','holidays','freeTime'].includes(modal)||modal==='gridPaper'||modal==='gridStyle'&&(gridSection!=='main'||!!gridFrom)||modal==='outline'&&GKOutline.canBack()}
  }
  function schedule(){
   if(nextFrame)return
@@ -814,16 +817,16 @@
    const name=GKGrid.slotTitle(group,q=>gridTitle(q,style))
    const flag=GKGrid.slotFlag(group)||(!x.event&&K.shifted(x)&&first<=4&&last>=3?'错峰':'')
    const action=(count>1?'overlaps:':'detail:')+x.key
-   return {title:name,balanced:[2,3,4,5].map(n=>courseLines(name,n)),
+   return {title:name,minute:group.minute,balanced:[2,3,4,5].map(n=>courseLines(name,n)),
     sub:gridRoom(x,style),place:x.room||'地点待定',teacher:x.teacher||'',day:x.day,first,last,after,
     tone:x.color,flag,signal:GKStatus.status(flag),count,event:!!x.event,kind:group.event?.kind||'',hasEvent,
     time:begin+' – '+end,begin,end,live:x.date===stamp.date&&set.some(c=>c.begin<=stamp.time&&stamp.time<c.end),
     past:x.date<stamp.date||x.date===stamp.date&&end<=stamp.time,action}
   }
-  const courses=layout.cells.map(card),gaps=layout.gaps.map(card)
+  const courses=layout.cells.map(card),gaps=layout.gaps.map(card),minuteBands=layout.minuteBands
   if(preview){
    const from=dateOf(t,n,1),to=dateOf(t,n,7)
-   return {week:n,day:dd,title:'第 '+n+' 周',sub:md(from)+' – '+md(to),month:+from.slice(5,7)+'月',days:b,cols,courses,gaps}
+   return {week:n,day:dd,title:'第 '+n+' 周',sub:md(from)+' – '+md(to),month:+from.slice(5,7)+'月',days:b,cols,courses,gaps,minuteBands}
   }
   // A week already includes local events in its grid. Keep the detailed day list and tablet timeline.
   if(focused&&view==='day')for(const x of a.filter(x=>x.day===dd)){
@@ -839,7 +842,7 @@
   const dayStamp=pretty(dateOf(t,n,dd))+(b[dd-1]?.caption?' · '+b[dd-1].caption:'')
   const available=range(1,11).filter(j=>!a.some(x=>x.day===dd&&(x.event?x.begin<TIMES[j-1][1]&&x.end>TIMES[j-1][0]:j>=x.first&&j<=x.last)))
   const from=dateOf(t,n,1),to=dateOf(t,n,7)
-  return {week:n,day:dd,active:dateOf(t,n,dd)===stamp.date,title:'第 '+n+' 周',sub:md(from)+' – '+md(to),month:+from.slice(5,7)+'月',days:b,cols,courses,gaps,events,timeline,dayStamp,available,load,
+  return {week:n,day:dd,active:dateOf(t,n,dd)===stamp.date,title:'第 '+n+' 周',sub:md(from)+' – '+md(to),month:+from.slice(5,7)+'月',days:b,cols,courses,gaps,minuteBands,events,timeline,dayStamp,available,load,
    signal:GKStatus.status(changes[0]?.kind),change:changes.length?(changes[0].kind+' · '+changes[0].name+(changes.length>1?' 等 '+changes.length+' 条':'')):'',
    action:'slot:'+n+':'+dd,count:a.filter(x=>!x.event).length}
  }

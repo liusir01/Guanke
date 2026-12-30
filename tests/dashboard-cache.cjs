@@ -58,7 +58,10 @@ test('dashboard idle study requests',async t=>{
  const state=()=>p.evaluate(()=>model)
  const commands=()=>p.evaluate(()=>calls)
  const starts=async()=>(await commands()).filter(x=>x.cmd==='start')
- const values=async()=>(await state()).home.metrics.slice(1).map(x=>x.value)
+ const values=()=>p.evaluate(()=>{
+  const [grade,,credits]=GKCenters.school().rows[0].choices
+  return [model.home.metrics[1].value,credits.value.split(' / ')[0],grade.value]
+ })
  const tap=key=>p.evaluate(k=>gkNativeEvent(['do',k,'']),key)
  const back=()=>p.evaluate(()=>gkNativeEvent(['back','','']))
  const open=async(mode='linked')=>{
@@ -75,9 +78,9 @@ test('dashboard idle study requests',async t=>{
 
  await t.test('first frame precedes sequential, noninteractive reads and reusable volatile results',async()=>{
   await open()
-  const [,exam,credit,gpa]=(await state()).home.metrics
-  assert.equal(credit.detail,'正在查询…')
-  assert.equal(gpa.detail,'正在查询…')
+  const [,exam]=(await state()).home.metrics
+  assert.equal((await state()).home.metrics.length,2)
+  assert.match(await p.evaluate(()=>GKCenters.school().rows[0].sub),/正在查询/)
   assert.doesNotMatch(exam.detail,/没有考试|无考试/)
   await advance(500)
   assert.deepEqual(await commands(),[])
@@ -101,8 +104,8 @@ test('dashboard idle study requests',async t=>{
    if(phase==='exam')expected[0]='合成考试'
    if(phase==='grade'){expected[1]='3';expected[2]='3.000'}
    assert.deepEqual(await values(),expected)
-   const credits=(await state()).home.metrics.find(x=>x.id==='credits')
-   if(phase!=='grade')assert.match(credits.detail,/144/)
+   const credits=await p.evaluate(()=>GKCenters.school().rows[0])
+   if(phase!=='grade')assert.match(credits.choices[2].value,/144/)
    assert.equal(credits.progress,phase==='grade'?-1:3/144)
    assert.equal((await starts()).length,i+1)
    await advance(1000)
@@ -112,7 +115,7 @@ test('dashboard idle study requests',async t=>{
   assert.doesNotMatch(JSON.stringify((await state()).home),/不应外带的座位|模拟甲|模拟乙/)
   await tap('tab:me');await tap('tab:agenda');await advance(5000)
   assert.deepEqual(await values(),expected)
-  for(const metric of (await state()).home.metrics.slice(1)){
+  for(const metric of [(await state()).home.metrics[1],{action:'study:completion'},{action:'study:grade'}]){
    await tap(metric.action)
    assert.ok((await state()).modal.rows.every(r=>r.type!=='loading'))
    await back()
@@ -164,11 +167,11 @@ test('dashboard idle study requests',async t=>{
   assert.deepEqual(await values(),['9月9日 08:30','3','4.000'])
   assert.deepEqual((await priorOverview()).values,['4.000','90','3 / 144'])
   assert.match((await priorOverview()).sub,/上次结果/)
-  assert.doesNotMatch((await metrics())[2].detail,/上次结果/)
-  assert.match((await metrics())[1].detail,/上次结果/)
+  assert.ok(!await p.evaluate(()=>GKStudyUI.dashboardSnapshot(GKStudyUI.homeSnapshot()).previousGrade))
+  assert.ok(await p.evaluate(()=>GKStudyUI.dashboardSnapshot(GKStudyUI.homeSnapshot()).previousPlan))
   await advance(300)
   await reply((await starts()).at(-1))
-  assert.doesNotMatch((await metrics())[1].detail,/上次结果/)
+  assert.ok(!await p.evaluate(()=>GKStudyUI.dashboardSnapshot(GKStudyUI.homeSnapshot()).previousPlan))
   assert.doesNotMatch((await priorOverview()).sub,/上次结果/)
   await advance(300)
   await reply((await starts()).at(-1),'study',{term,rows:[],empty:true,more:false})
@@ -219,7 +222,7 @@ test('dashboard idle study requests',async t=>{
   await advance(600)
   await reply((await starts())[0],'network')
   assert.deepEqual(await values(),['—','3','3.000'])
-  assert.match((await state()).home.metrics[3].detail,/上次结果/)
+  assert.match((await priorOverview()).sub,/上次结果/)
  })
  await t.test('session changes, logout, query clearing and term removal erase the stored preview',async()=>{
   for(const mode of ['interactive','cleared','expired','clearQueries','remove','logout']){
@@ -352,7 +355,7 @@ test('dashboard idle study requests',async t=>{
   await reply(manual,'trusted')
   assert.equal(await p.evaluate(()=>GKLink.accountState().status),'登录已失效')
   await reply(manual);await tap('close')
-  assert.equal((await state()).home.sync,'已同步')
+  assert.equal((await state()).home.sync,'')
   assert.deepEqual(await values(),['—','3','3.000'])
   assert.equal(await p.evaluate(()=>GKLink.accountState().status),'已同步')
   await open();await advance(700);await reply((await starts())[0],'session')
@@ -366,7 +369,7 @@ test('dashboard idle study requests',async t=>{
   for(const type of ['network','blocked','mismatch','authInteraction','incomplete']){
    await open();await advance(700)
    await reply((await starts())[0],type)
-   assert.equal((await state()).home.sync,'已同步',type)
+   assert.equal((await state()).home.sync,'',type)
    assert.equal(await p.evaluate(()=>GKLink.accountState().status),'已同步',type)
    assert.equal((await state()).modal,null)
   }

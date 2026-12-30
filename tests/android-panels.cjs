@@ -74,7 +74,8 @@ test('嵌套面板 · 返回与关闭互斥，表单不被遮罩或下拉误关�
   assert.match(sheet,/if \(!ui.applyingPaper\(\)\) ui.host.event\("back", "", ""\)/)
   assert.match(sheet,/Shade\(ui, if \(form\) null else \{ \{ leave\(\) \} \}\)/)
   assert.match(sheet,/val drag = if \(form\) Modifier else Modifier.pointerInput[\s\S]*?if \(distance >= threshold\) leave\(\)[\s\S]*?onDragCancel = \{ scope.launch \{ pull.animateTo\(0f\)/)
-  assert.match(panel,/if \(pageKey == activeKey\) Modifier else Modifier.clearAndSetSemantics[\s\S]*?PointerEventPass.Initial\).changes.forEach \{ it.consume\(\) \}/)
+  assert.match(panel,/fun panelGuard\(active: Boolean\)[\s\S]*?if \(active\) Modifier else Modifier.clearAndSetSemantics[\s\S]*?PointerEventPass.Initial\).changes.forEach \{ it.consume\(\) \}/)
+  assert.match(panel,/Column\(panelGuard\(pageKey == activeKey\)/)
   assert.match(activity,/getOnBackPressedDispatcher\(\).addCallback[\s\S]*?handleOnBackPressed\(\)\{ back\(\); \}/)
   assert.match(activity,/ui.scene.dismiss\(\)\)return;[\s\S]*?ui.applyingPaper\(\)\)return;[\s\S]*?sync.cancel\(\)\)return;[\s\S]*?window.gkBack && window.gkBack\(\)/)
   assert.match(web('native'),/cmd==='back'\|\|cmd==='do'&&code==='nativeBack'\)\{window.gkBack\(\)/)
@@ -91,7 +92,7 @@ test('纯文字 · 长段落占整栏，标题保留层次，正文可选取，�
 })
 
 test('三级返回 · 实际路由保留父页面与滚动位置，同页更新不入栈，学期变化或登录后清空',()=>{
-  assert.match(panel,/contentKey = \{ it\?\.optString\("key"\) \}/)
+  assert.match(panel,/contentKey = \{ it\.optString\("key"\) \}, label = "panel-page"/)
   assert.match(panel,/val route = pageKey.substringBeforeLast\('\|', pageKey\)[\s\S]*?remember\(pageKey\)[\s\S]*?if \(previous\) positions\[route\] else null[\s\S]*?positions\[route\] = it/)
   assert.match(panel,/if \(key == null\) positions.clear\(\)/)
   const original=web('app')

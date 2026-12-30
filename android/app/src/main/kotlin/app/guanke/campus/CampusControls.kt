@@ -105,7 +105,7 @@ internal object CampusControls {
         MochiButton(onClick = onClick, modifier = modifier, style = style,
             minHeight = height, cornerRadius = 16.dp,
             colors = MochiButtonDefaults.colors(style).copy(container = container),
-            behavior = MochiButtonDefaults.behavior(yieldToScroll = true),
+            behavior = MochiButtonDefaults.behavior(yieldToScroll = true).campusPress(),
             contentPadding = PaddingValues(0.dp), content = content)
     }
 

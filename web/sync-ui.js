@@ -91,8 +91,27 @@ const messages={
  unknown:'这次同步没有完成，仍可查看已保存的课表。'
 }
 const hint=code=>messages[code]||messages.unknown
+const comparisonErrors={
+ menu:'未能打开学业对比菜单，请刷新或进入教务系统查看。',
+ form:'学校的学业对比页面未加载完成，请刷新重试。',
+ yx:'上课院系列表未加载完成，请刷新重试。',
+ nj:'年级列表未加载完成，请刷新或改选院系。',
+ zy:'专业列表未加载完成，请刷新或改选年级。',
+ query:'未找到可用的学业对比查询按钮，请刷新或打开教务系统。',
+ frame:'培养方案页面未加载完成，请刷新重试。',
+ identity:'学校返回的培养方案与所选专业不符，请改选专业。',
+ report:'培养方案的学分或课程明细不完整，请刷新或打开教务系统核对。'
+}
+// Bind a record request to the selected, non-archived sheet. Keep the
+// binding local and pass just one permission bit to the read-only bridge.
+function recordOwner(){
+ if(!active()||demo||broken||db.current!==t.id||!accountState().editable)return ''
+ const at=entry(t.id)?.courseAt
+ return Number.isSafeInteger(at)&&at>0&&at<=Date.now()?JSON.stringify([t.id,t.start,at]):''
+}
 function post(cmd,job=current,extra={}){
  if(!job)return
+ if(job.phase==='record'&&cmd==='poll'&&job.owner&&!job.waiting&&job.owner===recordOwner())extra={...extra,includeStudentNumber:true}
  const raw=JSON.stringify({cmd,ticket:job.ticket,phase:job.phase,interactive:!!job.interactive,page:job.pages?.length||0,week:job.week||0,part:job.part||0,...(job.phase==='list'?{keyword:job.keyword}:job.phase==='comparison'?{choices:job.choices}:{}),seen:job.seen||0,confirmEmpty:!!job.confirmEmpty,bound:!!job.bound,...extra})
  if(window.GuankeDevice?.sync)window.GuankeDevice.sync(raw)
  else window.webkit.messageHandlers.sync.postMessage(raw)
@@ -244,7 +263,8 @@ function error(job,code){
    return
   }
   if(job.part){if(end(job))GKStudyUI.partFailed(hint(code));return}
-  if(end(job))GKStudyUI.failed(job.phase,code==='invalid'||code==='incomplete'?'查询结果不完整，请刷新或打开教务系统查看。':hint(code),code)
+  const explanation=job.phase==='comparison'&&['invalid','incomplete','timeout'].includes(code)&&comparisonErrors[job.stage]
+  if(end(job))GKStudyUI.failed(job.phase,explanation||(code==='invalid'||code==='incomplete'?'查询结果不完整，请刷新或打开教务系统查看。':hint(code)),code)
   return
  }
  if(job.phase==='changes'){
@@ -398,6 +418,7 @@ function report(ticket,reply){
  if(typeof reply==='string')try{reply=JSON.parse(reply)}catch(_){reply={type:'invalid'}}
  if(reply?.phase&&reply.phase!==job.phase)return
  const type=reply?.type
+ if(job.phase==='comparison'&&typeof reply?.stage==='string'&&Object.prototype.hasOwnProperty.call(comparisonErrors,reply.stage))job.stage=reply.stage
  if(job.adopted&&['login','session'].includes(type)){
   // Native interactivity is fixed at start. A manual tap may authorize a
   // fresh login, but must never join pages from two authentication sessions.
@@ -413,7 +434,7 @@ function report(ticket,reply){
   if(['login','session','network','tls','blocked','cancel'].includes(type))error(job,'cancel')
   return
  }
- if(job.homeSheet&&type==='session')return error(job,'login')
+ if(job.study&&type==='session')return error(job,'login')
  if(type==='authInteraction'){
   if(job.interactive&&job.waiting)markSession('interactive')
   return
@@ -431,7 +452,7 @@ function report(ticket,reply){
  // provisional page may race the normal HTTPS landing page. Re-open the
  // fixed student home once, using the school's own existing session only.
  if(type==='emptyHome'||type==='emptyComparison'&&job.phase==='comparison'){
-  if(job.recovered||job.seen||job.pages?.length)return error(job,'network')
+  if(job.recovered||job.seen||job.pages?.length)return error(job,type==='emptyComparison'?'incomplete':'network')
   job.recovered=true;job.since=Date.now();job.authSince=0
   post('recover');return pulse(job,750)
  }
@@ -481,19 +502,25 @@ function report(ticket,reply){
      reply.reselect>=0&&reply.reselect<job.choices.length){
    // Only go back to a shorter path. A stale department/year/program
    // must not pin Refresh to the same request forever.
-   if(end(job))GKStudyUI.reselectComparison(reply.reselect)
+   if(end(job))GKStudyUI.reselectComparison(reply.reselect,job.stage)
    return
   }
   if(type==='invalid'||type==='incomplete')return error(job,type)
   if(type==='study'){
    const data=reply.data
-   if(job.phase==='comparison'&&(data?.step!==job.choices.length||JSON.stringify(data.choices)!==JSON.stringify(job.choices)))return error(job,'incomplete')
+   if(job.phase==='record'){
+    // A student card has one page. Never accumulate ID-bearing pages or
+    // attach a reply to a different term, session or sync generation.
+    if(!Array.isArray(data?.rows)||data.more||job.owner!==recordOwner())return error(job,'incomplete')
+    if(!job.owner&&data.rows.some(r=>r?.name==='教务账号'&&!/^•••• [0-9]{4}$/.test(r.value)))return error(job,'incomplete')
+   }
+   if(job.phase==='comparison'&&(data?.more||data?.step!==job.choices.length||JSON.stringify(data.choices)!==JSON.stringify(job.choices)))return error(job,'incomplete')
    if(job.phase==='conclusion'&&(data?.group!==(job.week||1)||job.pages.length&&(data.verdict!==job.pages[0].verdict||data.degree!==job.pages[0].degree)))return error(job,'incomplete')
    if(!data||!Array.isArray(data.rows)||job.pages.length>=50||typeof data.more!=='boolean'||
       !data.term||job.pages.length&&(data.term!==job.pages[0].term||data.total!==job.pages[0].total)||
       !data.rows.length&&(!data.empty||data.more||job.seen))return error(job,'incomplete')
    if(job.homeSheet&&data.more&&(!Number.isInteger(data.total)||data.total>1100||!GKStudy.valid(job.phase,data)))return error(job,'incomplete')
-   const hash=JSON.stringify(data.rows)
+   const hash=job.phase==='record'?'record':JSON.stringify(data.rows)
    if(job.keys.has(hash)||hash.length>450000)return error(job,'incomplete')
    job.keys.add(hash);job.pages.push(data);job.seen+=data.rows.length
    if(job.seen>1100||data.more&&job.seen>=data.total)return error(job,'incomplete')
@@ -501,6 +528,7 @@ function report(ticket,reply){
     if(job.part)return error(job,'mismatch')
     if(data.total!=null&&data.total!==job.seen)return error(job,'incomplete')
     const snapshot={...job.pages[0],rows:job.pages.flatMap(s=>s.rows),more:false,at:Date.now()}
+    if(job.phase==='record')job.pages=[]
     if(!GKStudy.valid(job.phase,snapshot))return error(job,'incomplete')
     end(job)
     if(!job.homeSheet&&loginExpired())expiredSheet=null
@@ -632,6 +660,7 @@ function queryStudy(kind,week=0,part=0,keyword='',choices=[],homeSheet=null){
   else end(current)
  }
  const job=current={ticket:uid(),study:true,phase:kind,week,part,keyword,choices:kind==='comparison'?[...choices]:[],homeSheet,started:Date.now(),interactive:!homeSheet,pages:[],seen:0,keys:new Set(),since:Date.now()}
+ if(kind==='record')job.owner=recordOwner()
  if(homeSheet||!part&&overviewKinds.includes(kind)&&overviewSheet&&overviewSheet===linkedHome(true))overviewTried.add(kind)
  try{post('start');pulse(job,110)}catch(_){error(job,'network')}
  return true

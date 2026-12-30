@@ -132,6 +132,11 @@ struct Entry {
         var plain = next.raw
         plain.removeValue(forKey:"modal")
         plain.removeValue(forKey:"toast")
+        // Keep the full identifier only in the current, authenticated scene.
+        if tab == "me", var rows = plain["rows"] as? [[String:Any]] {
+            for i in rows.indices { rows[i].removeValue(forKey:"studentNumber") }
+            plain["rows"] = rows
+        }
         pages[tab] = Entry(plain)
         if selected != tab { selected = tab }
         if scene.group("modal")["key"].hasPrefix("gridPaper|") {
@@ -153,7 +158,12 @@ struct Entry {
         }
         scene = next
     }
-    func page(_ key:String) -> Entry { pages[key] ?? Entry() }
+    func page(_ key:String) -> Entry {
+        if key == "me", key == selected, target == nil, scene["tab"] == key, pages[key] != nil {
+            return scene
+        }
+        return pages[key] ?? Entry()
+    }
     @Published var toast = ""
     @Published var picking = false
     @Published var applyingPaper=false
@@ -440,9 +450,10 @@ private struct Home: View {
         }
         .modifier(LocalImport(sheet:false))
         .overlay(alignment:.top) { Announcement() }
-        .sheet(isPresented:$app.widgetGuide) { WidgetGuide(window:$windowSize) }
+        .sheet(isPresented:$app.widgetGuide) { WidgetGuide(window:$windowSize).modifier(CampusSheetMaterial()) }
         .sheet(isPresented:presenting) {
             FormPanel(window:$windowSize)
+                .modifier(CampusSheetMaterial())
                 .environmentObject(app)
                 .modifier(LocalImport(sheet:true))
                 .presentationDragIndicator(.visible)
@@ -455,6 +466,15 @@ private struct Home: View {
 
 // WidgetKit installation is initiated from the system widget gallery.
 // A re-signed IPA can retain the extension but lose its shared container.
+private struct CampusSheetMaterial: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 16.4, *), !opaque {
+            content.presentationBackground(.regularMaterial)
+        } else { content }
+    }
+}
+
 private struct WidgetGuide: View {
     @Binding var window:CGSize
     @State private var measured:CGFloat=0
@@ -785,7 +805,7 @@ private struct TodayControls:View {
                     HStack(spacing:5) {
                         if home.flag("busy") { ProgressView().controlSize(.small) }
                         else { Image(systemName:"arrow.triangle.2.circlepath") }
-                        Text(sync).fixedSize(horizontal:false,vertical:true)
+                        if !home["sync"].isEmpty { Text(sync).fixedSize(horizontal:false,vertical:true) }
                     }.font(tablet ? .body.weight(.medium):.subheadline.weight(.medium)).padding(.horizontal,tablet ? 16:12)
                         .frame(minWidth:44,minHeight:tablet ? 48:44)
                         .interactionContour(Capsule())
@@ -1579,9 +1599,11 @@ private struct ProfileIdentity:View {
         }
     }
     private var identity:some View {
-        let status=account["status"],tail=account["accountTail"],stamp=account["stamp"]
+        let id=account["studentNumber"]
+        let showID = !account.flag("guest") && (8...13).contains(id.count) && id.allSatisfy { $0.isASCII && $0.isNumber }
+        let status=account["status"],tail=showID ? "学号 "+id : account["accountTail"],stamp=account["stamp"]
         let state=Text(status).foregroundStyle(.secondary)
-        let number=Text(tail).monospacedDigit().accessibilityLabel("教务账号，"+tail)
+        let number=Text(tail).monospacedDigit().privacySensitive().accessibilityLabel("教务账号，"+tail)
         return VStack(alignment:.leading,spacing:4) {
             Text(account["title"]).font(.title2.bold())
             if !status.isEmpty && !tail.isEmpty {
@@ -2052,13 +2074,19 @@ private struct SchoolOverview:View {
         metric(item,value:value,credit:credit)
             .accessibilityElement(children:.ignore).accessibilityLabel(spoken)
     }
+    @ViewBuilder private func academicValue(_ value:String) -> some View {
+        if #available(iOS 17, *), !reduced {
+            Text(value).contentTransition(.numericText())
+                .animation(.easeOut(duration:0.18),value:value)
+        } else { Text(value) }
+    }
     private func metric(_ item:Entry,value:String,credit:Bool) -> some View {
         let amount=data.number("progress")
         let title=HStack(alignment:.firstTextBaseline,spacing:5) {
             Text(credit ? "已修学分 / 毕业要求":item["title"])
                 .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
         }.fixedSize(horizontal:false,vertical:true)
-        let number=Text(value).font(.system(.title2,design:.rounded,weight:.bold))
+        let number=academicValue(value).font(.system(.title2,design:.rounded,weight:.bold))
             .monospacedDigit().lineLimit(nil).fixedSize(horizontal:false,vertical:true)
             .foregroundStyle(credit ? Color.primary:Color.indigo)
         let stack=VStack(alignment:.leading,spacing:4) {
@@ -2198,13 +2226,9 @@ private struct ScreenToolbar: ToolbarContent {
                 }.accessibilityLabel("选择教学周，当前"+screen["title"])
             }
             ToolbarItemGroup(placement:.navigationBarTrailing) {
-                Menu {
-                    Picker("课表视图",selection:perspective) {
-                        Label("周课表",systemImage:"calendar").tag(false)
-                        Label("日课表",systemImage:"list.bullet").tag(true)
-                    }.pickerStyle(.inline)
-                } label: {
-                    Label(daily ? "日课表":"周课表",systemImage:daily ? "list.bullet":"calendar.day.timeline.leading")
+                Button { perspective.wrappedValue = !daily } label: {
+                    Image(systemName:daily ? "list.bullet":"calendar.day.timeline.leading")
+                        .frame(minWidth:36,minHeight:36)
                 }
                 .accessibilityLabel("切换课表视图")
                 .accessibilityValue(daily ? "日课表":"周课表")
@@ -2930,8 +2954,9 @@ private struct BoardPlan {
     let cards:[Entry]
     let pieces:[Part]
     let gaps:[Entry]
+    let timed,summaries:[Entry]
     let starts,ends,breakHeights:[CGFloat]
-    let height:CGFloat
+    let height,gridHeight:CGFloat
     @MainActor init(board:Entry,style:Entry,width:CGFloat,step:CGFloat,wide:Bool,short:Bool,daily:Bool=false) {
         let columns=max(1,board.int("cols"))
         let thin = !wide && columns==7
@@ -2945,14 +2970,20 @@ private struct BoardPlan {
         var inserts=[CGFloat](repeating:0,count:12)
         var occupied=[Set<Int>](repeating:[],count:12)
         var sizes=[CGFloat](repeating:step,count:12)
-        for row in breaks {
+        if !daily {
+            for band in board.items("minuteBands") where (0...11).contains(band.int("after")) {
+                inserts[band.int("after")]=step*CGFloat(band.number("scale"))
+            }
+        }
+        let plainBreaks=breaks.filter { $0.group("minute").empty }
+        for row in plainBreaks {
             let after=row.int("after")
             let metrics=EventMetrics(width:cardWidth,wide:wide,row:row)
             inserts[after]=max(inserts[after],metrics.minimumHeight+4)
             occupied[after].insert(row.int("day"))
         }
         var parts:[Part]=[]
-        for row in lessons {
+        for row in lessons where row.group("minute").empty {
             let first=row.int("first"),last=row.int("last"),day=row.int("day")
             guard (1...11).contains(first),last>=first,last<=11,(1...columns).contains(day) else {continue}
             var start=first
@@ -2980,8 +3011,23 @@ private struct BoardPlan {
             top[period]=bottom[period-1]+inserts[period-1]
             bottom[period]=top[period]+sizes[period]
         }
-        cards=lessons;pieces=parts;gaps=breaks
-        starts=top;ends=bottom;breakHeights=inserts;height=bottom[11]+inserts[11]
+        let clockRows=(lessons+breaks).filter { !$0.group("minute").empty }
+        let extra=clockRows.filter { $0.group("minute").flag("summary") }.sorted {
+            $0.int("day")==$1.int("day") ? $0["begin"]<$1["begin"] : $0.int("day")<$1.int("day")
+        }
+        timed=clockRows;summaries=extra
+        cards=lessons;pieces=parts;gaps=plainBreaks
+        starts=top;ends=bottom;breakHeights=inserts
+        gridHeight=bottom[11]+inserts[11]
+        height=bottom[11]+inserts[11]+CGFloat(extra.count)*52
+    }
+    func position(_ edge:Double)->CGFloat {
+        if edge<=0 {return 0}
+        if edge>=23 {return gridHeight}
+        let track=Int(edge),index=track/2
+        let fraction=CGFloat(edge-Double(track))
+        if track.isMultiple(of:2) {return ends[index]+fraction*breakHeights[index]}
+        return starts[index+1]+fraction*(ends[index+1]-starts[index+1])
     }
     func period(at y:CGFloat)->Int? {
         (1...11).first { y>=starts[$0] && y<ends[$0] }
@@ -3004,13 +3050,13 @@ private struct CalendarGrid: View {
                 let rest=value.flag("off") || value["campus"].hasSuffix("假")
                 let hue:Color=rest ? Color.gray.opacity(0.21):today ? Color.blue.opacity(0.14):selected ? Color.blue.opacity(0.045):.clear
                 let start:CGFloat=style.hasGridWall ? head:4
-                let band=CGRect(x:x+0.8,y:start,width:max(1,cell-1.6),height:head+plan.height-start)
+                let band=CGRect(x:x+0.8,y:start,width:max(1,cell-1.6),height:head+plan.gridHeight-start)
                 context.fill(Path(roundedRect:band,cornerRadius:14),with:.color(hue))
             }
             if style.verticalRules {
                 for i in days.indices.dropFirst() {
                     let x=side+CGFloat(i)*cell
-                    context.fill(Path(CGRect(x:x,y:head,width:0.55,height:plan.height)),with:.color(Color.secondary.opacity(style.flag("lines") ? 0.31:0.18)))
+                    context.fill(Path(CGRect(x:x,y:head,width:0.55,height:plan.gridHeight)),with:.color(Color.secondary.opacity(style.flag("lines") ? 0.31:0.18)))
                 }
             }
             for after in 0...11 where plan.breakHeights[after]>0 {
@@ -3089,7 +3135,7 @@ private struct Board: View {
                         addSlot(Int(point.x/cell)+1,period)
                     }
                 }
-                .frame(width:cell*CGFloat(data.int("cols")),height:plan.height)
+                .frame(width:cell*CGFloat(data.int("cols")),height:plan.gridHeight)
                 .offset(x:side,y:head)
                 .accessibilityHidden(true)
             }
@@ -3107,7 +3153,7 @@ private struct Board: View {
                         axis(i).offset(y:head+plan.starts[i+1])
                     }
                     ForEach(0...11,id:\.self) { after in
-                        if plan.breakHeights[after]>0 {
+                        if plan.breakHeights[after]>=14 {
                             breakLabel(after).offset(y:head+plan.ends[after])
                         }
                     }
@@ -3123,6 +3169,12 @@ private struct Board: View {
                     let after=row.int("after")
                     course(row,top:plan.ends[after],height:plan.breakHeights[after],span:1,isGap:true)
                 }
+                ForEach(plan.timed.indices,id:\.self) { i in
+                    minuteCard(plan.timed[i],summary:nil)
+                }
+                ForEach(plan.summaries.indices,id:\.self) { i in
+                    minuteCard(plan.summaries[i],summary:i)
+                }
             }
         }
         .frame(width:width,height:head+(daily ? 0:plan.height+4),alignment:.topLeading)
@@ -3132,6 +3184,54 @@ private struct Board: View {
                     .fill(Color(uiColor:.secondarySystemGroupedBackground).opacity(0.54))
             }
         }
+    }
+    private func minuteCard(_ row:Entry,summary:Int?) -> some View {
+        let m=row.group("minute")
+        let thin = !wide && data.int("cols")==7
+        let gap=min(CGFloat(style.int("gap")),thin ? 8:12)
+        let laneWidth=(cell-gap)/CGFloat(max(1,m.int("lanes")))
+        let left=side+CGFloat(row.int("day")-1)*cell+gap/2+CGFloat(m.int("lane"))*laneWidth
+        let top=plan.position(m.number("from"))
+        let w=summary == nil ? max(1,laneWidth-(m.int("lanes")>1 ? 1:0)):max(1,width-6)
+        let h:CGFloat=summary == nil ? max(1,plan.position(m.number("to"))-top):48
+        let y=summary.map {plan.gridHeight+CGFloat($0)*52+4} ?? top
+        let weekday=data.items("days").dropFirst(max(0,row.int("day")-1)).first?["title"] ?? ""
+        let clock=row["begin"]+(w<65 ? "\n":"–")+row["end"]
+        let clash=row["flag"].contains("冲突")
+        return Button { app.tap(row["action"]) } label: {
+            VStack(spacing:1) {
+                if summary != nil {
+                    Text(weekday+"  "+row["time"]+(clash ? "  冲突":""))
+                        .font(.system(size:12,weight:.semibold)).monospacedDigit()
+                        .foregroundStyle(clash ? Color.red:Color.primary)
+                    Text(row["title"]).font(.system(size:13)).lineLimit(1)
+                } else {
+                    if h>=26 && w>=19 {
+                        Text(clock).font(.system(size:10,weight:.semibold,design:.rounded))
+                            .monospacedDigit().lineLimit(w<65 ? 2:1).minimumScaleFactor(0.65)
+                            .layoutPriority(1)
+                    }
+                    if h>=40 || (h>=14 && h<26) {
+                        Text(row["title"]).font(.system(size:11,weight:.semibold))
+                            .lineLimit(h>=58 ? 2:1).minimumScaleFactor(0.78)
+                    }
+                    if h>=76 && style.int("room")==1 && !row["sub"].isEmpty {
+                        Text(row["sub"]).font(.system(size:10)).lineLimit(1)
+                    }
+                    if h>=92 && !row["flag"].isEmpty {
+                        Text(row["flag"]).font(.system(size:10,weight:.semibold)).lineLimit(1)
+                    }
+                }
+            }
+            .multilineTextAlignment(.center)
+            .frame(width:w,height:h).clipped()
+            .modifier(CourseSurface(item:row,style:style,thin:thin))
+            .cardContour(CGFloat(min(style.int("radius"),thin ? 16:20)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(description(row,isGap:false))
+        .accessibilityHidden(summary == nil && m.flag("summary"))
+        .offset(x:summary == nil ? left:3,y:head+y)
     }
     func dayLabel(_ day: Entry,_ index: Int) -> some View {
         let today=day.flag("today")
@@ -3813,8 +3913,14 @@ private struct ClassHero: View {
             AnyLayout(HStackLayout(alignment:.center,spacing:6))
         VStack(alignment:.leading,spacing:13) {
             header {
-                Text(data["sub"]).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    .monospacedDigit().fixedSize(horizontal:false,vertical:true)
+                HStack(alignment:.center,spacing:8) {
+                    RoundedRectangle(cornerRadius:4,style:.continuous)
+                        .fill(data.group("style").courseColor(data))
+                        .overlay(RoundedRectangle(cornerRadius:4).stroke(Color.primary.opacity(0.16),lineWidth:1))
+                        .frame(width:15,height:15).accessibilityHidden(true)
+                    Text(data["sub"]).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        .monospacedDigit().fixedSize(horizontal:false,vertical:true)
+                }
                 if !stacked { Spacer(minLength:0) }
                 Text(data["value"]).font(.caption.weight(.semibold)).foregroundStyle(color)
             }
@@ -5055,11 +5161,6 @@ private struct GradeCard:View {
     }
     private var caption:some View {
         VStack(alignment:.leading,spacing:7) {
-            HStack(alignment:.firstTextBaseline,spacing:4) {
-                score.frame(maxWidth:.infinity,alignment:.leading)
-                Image(systemName:preview ? "hourglass":"chevron.right")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
-            }
             ZStack(alignment:.topLeading) {
                 Text(item["title"]).font(type.isAccessibilitySize ? .headline:.subheadline.weight(.semibold))
                     .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
@@ -5069,14 +5170,24 @@ private struct GradeCard:View {
                         .hidden().accessibilityHidden(true)
                 }
             }
-            if !item["termHint"].isEmpty || !adjacent["termHint"].isEmpty {
-                let visible = !item["termHint"].isEmpty
-                // Measure the actual peer label: a narrow column can wrap it
-                // to a second line even though the other course has no hint.
-                Text(visible ? item["termHint"]:adjacent["termHint"])
-                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                    .fixedSize(horizontal:false,vertical:true)
-                    .opacity(visible ? 1:0).accessibilityHidden(!visible)
+            HStack(alignment:.firstTextBaseline,spacing:4) {
+                score.frame(maxWidth:.infinity,alignment:.leading)
+                Image(systemName:preview ? "hourglass":"chevron.right")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            if !details.isEmpty {
+                ViewThatFits(in:.horizontal) {
+                    Text(details).fixedSize()
+                    VStack(alignment:.leading,spacing:3) {
+                        if !item["credit"].isEmpty { Text(item["credit"]+" 学分") }
+                        if !item["point"].isEmpty { Text("绩点 "+item["point"]) }
+                    }.fixedSize(horizontal:false,vertical:true)
+                }
+                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
+            if selectable && !item["creditPoint"].isEmpty {
+                Text("学分绩点 "+item["creditPoint"]).font(.caption).monospacedDigit()
+                    .foregroundStyle(.secondary)
             }
             if !item["attribute"].isEmpty {
                 GradeAttribute(item:item)
@@ -5084,12 +5195,12 @@ private struct GradeCard:View {
             if !flag.isEmpty {
                 Text(flag).font(.caption.bold()).foregroundStyle(item.signal ?? Color.secondary)
             }
-            if !details.isEmpty {
-                Text(details).font(.caption).monospacedDigit().foregroundStyle(.secondary)
-            }
-            if selectable && !item["creditPoint"].isEmpty {
-                Text("学分绩点 "+item["creditPoint"]).font(.caption).monospacedDigit()
-                    .foregroundStyle(.secondary)
+            if !item["termHint"].isEmpty || !adjacent["termHint"].isEmpty {
+                let visible = !item["termHint"].isEmpty
+                Text(visible ? item["termHint"]:adjacent["termHint"])
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    .fixedSize(horizontal:false,vertical:true)
+                    .opacity(visible ? 1:0).accessibilityHidden(!visible)
             }
             if preview {
                 Text("正在核对").font(.caption.weight(.medium)).foregroundStyle(.secondary)
@@ -6128,6 +6239,8 @@ private struct PanelDestination {
         switch name {
         case "study","outline","schoolGroup","gridStyle":
             route=path
+        case "itemDetail":
+            route=name+"|"+data["occurrence"]
         default:
             route=name
         }
@@ -6192,8 +6305,104 @@ private struct PanelSizing:ViewModifier {
     }
 }
 
+// Sheet-local. Only offsets survive a drill-down, never fields or a copy of
+// the query results. Read the actual inset-adjusted viewport on iOS 16+.
+private final class PanelOffsets:ObservableObject {
+    var values:[String:CGFloat]=[:]
+    var order:[String]=[]
+    func enter(_ route:String,returning:Bool)->CGFloat {
+        order.removeAll { $0==route }
+        order.append(route)
+        if order.count>18 { values.removeValue(forKey:order.removeFirst()) }
+        if !returning { values.removeValue(forKey:route) }
+        return values[route] ?? 0
+    }
+}
+
+private struct PanelScrollAnchor:UIViewRepresentable {
+    let offsets:PanelOffsets
+    let route:String
+    let returning:Bool
+
+    final class Anchor:UIView {
+        var attach:((UIScrollView)->Void)?
+        var attached=false
+        var observation:NSKeyValueObservation?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { observation=nil;return }
+            var parent=superview
+            while let current=parent {
+                if let scroll=current as? UIScrollView {
+                    attach?(scroll)
+                    return
+                }
+                parent=current.superview
+            }
+        }
+    }
+    func makeUIView(context:Context)->Anchor {
+        let view=Anchor()
+        view.isUserInteractionEnabled=false
+        view.attach={ [weak view] scroll in
+            DispatchQueue.main.async { [weak scroll,weak view] in
+                guard let scroll,let view,view.window != nil else {return}
+                let y=offsets.enter(route,returning:returning || view.attached)
+                view.attached=true
+                if y>0 && !scroll.isDragging {
+                    scroll.layoutIfNeeded()
+                    let top = -scroll.adjustedContentInset.top
+                    let end=scroll.contentSize.height-scroll.bounds.height+scroll.adjustedContentInset.bottom
+                    scroll.setContentOffset(CGPoint(x:scroll.contentOffset.x,y:max(top,min(end,top+y))),animated:false)
+                }
+                view.observation=scroll.observe(\.contentOffset,options:[.new]) { scroll,_ in
+                    offsets.values[route]=max(0,scroll.contentOffset.y+scroll.adjustedContentInset.top)
+                }
+            }
+        }
+        return view
+    }
+    func updateUIView(_ view:Anchor,context:Context) {}
+}
+
+private struct PanelTravel:ViewModifier {
+    @Environment(\.campusReducedMotion) private var reduced
+    @GestureState(resetTransaction:Transaction(animation:.interactiveSpring(response:0.22,dampingFraction:0.94)))
+    private var pull:CGFloat=0
+    let route:String
+    let returning:Bool
+    let canSwipe:Bool
+    let back:()->Void
+    func body(content:Content)->some View {
+        let side:CGFloat=returning ? -1:1
+        let slide=AnyTransition.asymmetric(
+            insertion:.opacity.combined(with:.offset(x:side*26)),
+            removal:.opacity)
+        ZStack {
+            content.id(route)
+                .transition(reduced ? .identity:slide)
+        }
+        .animation(reduced ? nil:.timingCurve(0.22,0.74,0.25,1,duration:returning ? 0.21:0.24),value:route)
+        .offset(x:reduced ? 0:pull)
+        .simultaneousGesture(DragGesture(minimumDistance:15)
+            .updating($pull) { drag,state,_ in
+                let dx=drag.translation.width
+                if canSwipe && drag.startLocation.x<=24 && dx>abs(drag.translation.height)*1.5 {
+                    state=min(42,dx*0.45)
+                }
+            }
+            .onEnded { drag in
+                let dx=drag.translation.width
+                if canSwipe && drag.startLocation.x<=24 && dx>68 && dx>abs(drag.translation.height)*1.5 {
+                    back()
+                }
+            },including:canSwipe ? .all:.subviews)
+    }
+}
+
 private struct FormPanel: View {
     @Binding var window:CGSize
+    @StateObject private var offsets=PanelOffsets()
     @State private var bodyHeight:CGFloat=0
     @State private var footer:CGFloat=0
     @State private var choices:[FieldRoute]=[]
@@ -6218,6 +6427,7 @@ private struct FormPanel: View {
             data["key"].hasPrefix("about") ||
             panel.rows.contains(where:{ $0["rowKey"]=="report-summary" })
         let destination=PanelDestination(data)
+        let returning=data.int("direction")<0
         let scrollActions=type.isAccessibilitySize || vertical == .compact ||
             (window.height>0 && window.height<480)
         let pinned=scrollActions || panel.actions.isEmpty ? 0:footer
@@ -6237,13 +6447,18 @@ private struct FormPanel: View {
                     }
                 }
                 .modifier(PanelHeight(value:$bodyHeight))
+                .background(PanelScrollAnchor(offsets:offsets,route:destination.route,returning:returning))
             }
-            .modifier(Arrival())
-            .id(destination.route)
-            .transition(.identity)
+            .modifier(PanelTravel(route:destination.route,returning:returning,
+                canSwipe:data.flag("back") && !modal.flag("form") && choices.isEmpty && !app.applyingPaper,
+                back:{ if app.scene.group("modal")["key"]==data["key"] {app.back()} }))
             .background {
                 if grouped {
-                    Color(uiColor:.systemGroupedBackground).ignoresSafeArea(.container)
+                    if #available(iOS 16.4, *) {
+                        Color(uiColor:.systemGroupedBackground).opacity(0.16).ignoresSafeArea(.container)
+                    } else {
+                        Color(uiColor:.systemGroupedBackground).ignoresSafeArea(.container)
+                    }
                 }
             }
             .safeAreaInset(edge:.bottom,spacing:0) {
@@ -6279,7 +6494,7 @@ private struct FormPanel: View {
         }
         .disabled(app.applyingPaper)
         .overlay(alignment:.top) { Announcement() }
-        .interactiveDismissDisabled(app.applyingPaper || modal.flag("form") || !choices.isEmpty)
+        .interactiveDismissDisabled(app.applyingPaper || modal.flag("form") || modal.flag("back") || !choices.isEmpty)
         .onChange(of:data["key"]) { _ in choices.removeAll() }
         .onChange(of:choices) { path in if path.isEmpty {choiceHeight=0} }
         .modifier(PanelSizing(window:window,measured:panelHeight))

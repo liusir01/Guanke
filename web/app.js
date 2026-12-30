@@ -256,6 +256,7 @@ function previousSheet(){
  if(!panelTrail.length||modal==='deleteConfirm')return false
  const parent=panelTrail.pop()
  if(parent.tab!==tab||parent.term!==t?.id){clearPanelTrail();close();return true}
+ const height=!window.GKNative&&SHEET.animate?SHEET.offsetHeight:0
  releaseWeekCanvas()
  if(modal==='study')window.GKStudyUI?.dismiss()
  if(modal==='semesterReport'||modal==='centerEdit')GKCenters.dismiss()
@@ -270,6 +271,7 @@ function previousSheet(){
  else if(parent.key==='syncPanel')GKLink.handle('syncPanel')
  else SHEET.replaceChildren(...parent.nodes)
  SHEET.scrollTop=parent.scroll;SHEET.focus({preventScroll:true})
+ if(!window.GKNative&&SHEET.animate){returningPanel=false;moveSheet(-1,height)}
  window.GKNative?.schedule()
  return true
 }
@@ -279,8 +281,83 @@ window.GKPanelTrail={
  reset:clearPanelTrail,
  direction:()=>{const b=returningPanel;returningPanel=false;return b}
 }
-let deleteDraft=null
+let deleteDraft=null,sheetTravel=null,sheetExit=null,sheetSpring=null,gradeListTop=0
+const pageTravel=[]
+const sheetMotion=()=>!window.GKNative&&!!SHEET.animate&&!document.documentElement.classList.contains('reduceMotion')&&!matchMedia('(prefers-reduced-motion: reduce)').matches
+// Dragging the non-interactive part of the header follows the same route as
+// Escape. Body scroll, toolbar buttons and unsaved forms own their gestures.
+if(!window.GKNative){
+ let drag=null
+ SHEET.addEventListener('pointerdown',e=>{
+  const head=e.target.closest('.sheethead')
+  if(!head||!e.isPrimary||e.button!==0||e.target.closest('button')||SHEET.querySelector('form'))return
+  sheetSpring?.cancel()
+  head.setPointerCapture(e.pointerId)
+  drag={head,id:e.pointerId,x:e.clientX,y:e.clientY,delta:0}
+ })
+ SHEET.addEventListener('pointermove',e=>{
+  if(!drag||drag.id!==e.pointerId||!drag.head.isConnected)return
+  const dy=e.clientY-drag.y
+  drag.delta=dy>Math.abs(e.clientX-drag.x)*1.5?dy:0
+  if(sheetMotion())SHEET.style.translate='0 '+Math.min(42,drag.delta*.45)+'px'
+ })
+ function release(e){
+  if(!drag||drag.id!==e.pointerId)return
+  const current=drag,offset=SHEET.style.translate
+  drag=null;SHEET.style.translate=''
+  if(current.head.isConnected&&e.type==='pointerup'&&current.delta>=74)window.gkBack()
+  if(offset&&sheetMotion())sheetSpring=SHEET.animate([{translate:offset},{translate:'0 0'}],
+   {duration:185,easing:'cubic-bezier(.22,.74,.25,1)'})
+ }
+ for(const name of ['pointerup','pointercancel','lostpointercapture'])SHEET.addEventListener(name,release)
+}
+function moveSheet(direction,height=0){
+ sheetSpring?.cancel()
+ sheetTravel?.cancel()
+ for(const motion of pageTravel.splice(0))motion.cancel()
+ if(!sheetMotion())return
+ const timing={duration:direction<0?210:240,easing:'cubic-bezier(.22,.74,.25,1)'}
+ if(!direction){
+  sheetTravel=SHEET.animate([{opacity:.22,transform:'translateY(24px)'},{opacity:1,transform:'none'}],timing)
+  return
+ }
+ // Keep the glass in place. Only move the visible contents and follow the
+ // new intrinsic height, releasing it immediately after the transition.
+ const next=SHEET.offsetHeight,top=SHEET.scrollTop
+ if(height&&height!==next)sheetTravel=SHEET.animate([{height:height+'px'},{height:next+'px'}],timing)
+ for(const el of SHEET.children){
+  if(el.offsetTop>top+next)break
+  if(el.offsetTop+el.offsetHeight<top||!el.offsetHeight)continue
+  const offset=el.classList.contains('sheethead')?0:direction*20
+  pageTravel.push(el.animate([{opacity:.62,translate:offset+'px 0'},{opacity:1,translate:'0 0'}],timing))
+ }
+}
+function retireSheet(){
+ sheetSpring?.cancel()
+ sheetTravel?.cancel()
+ for(const motion of pageTravel.splice(0))motion.cancel()
+ if(!sheetMotion()||SHEET.querySelector('form')){SHEET.replaceChildren();return}
+ // Synchronously end the modal and release focus. The outgoing visual is
+ // inert and can be interrupted by another open in the same event loop.
+ SHADE.inert=true;SHADE.classList.add('retiring')
+ sheetTravel=SHEET.animate([{transform:'translateY(0)'},{transform:'translateY(22px)'}],
+  {duration:170,easing:'ease-in',fill:'forwards'})
+ sheetExit=SHADE.animate([{opacity:1},{opacity:0}],{duration:170,easing:'ease-in'})
+ sheetExit.onfinish=e=>{
+  if(!SHADE.hidden||sheetExit!==e.target)return
+  SHADE.classList.remove('retiring');SHEET.replaceChildren();sheetTravel.cancel();sheetExit=null
+ }
+}
 function show(title,content,kind=''){
+ const opening=SHADE.hidden,from=modal,heading=SHEET.querySelector('#subject')?.textContent
+ const height=!window.GKNative&&!opening?SHEET.offsetHeight:0
+ sheetSpring?.cancel()
+ SHEET.style.translate=''
+ const gradeChild=from==='study'&&kind==='study'&&['成绩分析','成绩明细'].includes(title)
+ const gradeBack=from==='study'&&kind==='study'&&title==='课程成绩'&&['成绩分析','成绩明细'].includes(heading)
+ if(gradeChild&&heading==='课程成绩')gradeListTop=SHEET.scrollTop
+ if(sheetExit){sheetExit.cancel();sheetExit=null;sheetTravel?.cancel();SHADE.classList.remove('retiring')}
+ SHADE.inert=false
  recordPanel(kind||title)
  if((modal==='semesterReport'||modal==='centerEdit')&&kind!==modal)GKCenters.dismiss()
  if(kind!=='deleteConfirm')deleteDraft=null
@@ -290,7 +367,12 @@ function show(title,content,kind=''){
  modal=kind||title
  SHEET.innerHTML=`<div class="sheethead"><h2 id="subject">${E(title)}</h2>${panelTrail.length?ib('close','chevron-left','返回'):ib('close','x','关闭')}</div>`+content
  window.GKGlass?.showSheet(true);SHADE.hidden=false;$('#shell').inert=true;document.body.style.overflow='hidden'
- SHEET.scrollTop=0;SHEET.focus({preventScroll:true})
+ SHEET.scrollTop=gradeBack?gradeListTop:0;SHEET.focus({preventScroll:true})
+ if(!window.GKNative){
+  if(opening)moveSheet(0)
+  else if(from!==modal||from==='study'&&heading!==title)moveSheet(returningPanel||gradeBack?-1:1,height)
+  returningPanel=false
+ }
 }
 function close(){
  if(SHADE.hidden)return
@@ -299,12 +381,13 @@ function close(){
   const draft=deleteDraft
   deleteDraft=null;modal='arrangement'
   SHEET.replaceChildren(...draft.nodes);SHEET.scrollTop=draft.scroll
-  SHEET.focus({preventScroll:true});return
+  SHEET.focus({preventScroll:true});moveSheet(-1);return
  }
  clearPanelTrail();releaseWeekCanvas()
  if(modal==='syncIdentity')GKLink.cancelIdentity()
  if(modal==='study')window.GKStudyUI?.dismiss()
- window.GKGlass?.showSheet(false);SHADE.hidden=true;$('#shell').inert=false;document.body.style.overflow='';SHEET.innerHTML='';modal='';pending=null
+ window.GKGlass?.showSheet(false);SHADE.hidden=true;$('#shell').inert=false;document.body.style.overflow='';modal='';pending=null;gradeListTop=0
+ retireSheet()
  if(returnEl?.isConnected)returnEl.focus({preventScroll:true})
 }
 function finish(s,top=false){close();render(top);if(s)toast(s)}
@@ -428,7 +511,7 @@ function tablePage(){
  const opener=btn('overview',I(expanded?'chevron-up':'chevron-down',18)+'<i class="'+syncFlag+'"></i>','overview',expanded?'收起课表概览':'展开课表概览与同步状态','aria-expanded="'+expanded+'"')
  const ctrls='<div class="weekHead">'+
    '<div class="weekSteps">'+btn('week:'+(w-1),I('chevron-left',18),'prevWeek','上一周',w===1?'disabled':'')+picker+btn('week:'+(w+1),I('chevron-right',18),'nextWeek','下一周',w===t.count?'disabled':'')+jump+'</div>'+
-   '<div class="weekTools">'+segmented('view',[['week','周'],['day','日']],view)+ib('add','plus','添加课程或日程','quickAdd')+opener+'</div></div>'
+   '<div class="weekTools">'+'<div class="segment">'+['week','day'].map(v=>btn('view:'+v,I(v==='week'?'columns-3':'list',18),view===v?'on':'',v==='week'?'周课表':'日课表','aria-pressed="'+(view===v)+'"')).join('')+'</div>'+ib('add','plus','添加课程或日程','quickAdd')+opener+'</div></div>'
  const overview=expanded?'<div class="weekOverview">'+header+(demo?'':hero())+GKLink.status()+'<div class="weekLinks">'+btn('find',I('search',16)+'查课')+btn('free',I('calendar-search',16)+'空闲')+(changesBar?'':btn('changes',I('calendar-clock',16)+'调停课'))+btn('summaryPanel',I('chart-column',16)+'统计')+'</div></div>':''
  const note=demo?`<div class="compactInfo"><span class="pill">示例课表</span>${btn('newCourse','手动添加课程')}</div>`:''
  const summary=demo?'':`<div class="compactInfo"><span class="small">${isHere?'本周 · ':''}${normals.length} 次课 · ${normals.reduce((a,x)=>a+x.last-x.first+1,0)} 节${list.some(x=>x.conflict)?' · 有冲突':''}</span><div class="weekActions">${btn('weekImage','分享课表')}${expanded?'':btn('free','查空闲')}</div></div>`
@@ -453,6 +536,7 @@ function tablePage(){
 function matrix(list,cols){
  const n=now(),layout=GKGrid.placements(list,TIMES)
  const breaks=new Set(layout.breaks),tracks=[],rowIndex=[],gapIndex=[]
+ const minuteBands=new Map((layout.minuteBands||[]).map(b=>[b.after,b]))
  let out=''
  for(let i=0;i<=TIMES.length;i++){
   if(i){
@@ -460,13 +544,35 @@ function matrix(list,cols){
    out+='<div class="tick" style="grid-area:'+rowIndex[i]+'/1"><b>'+i+'</b><span>'+TIMES[i-1][0]+'</span><span>'+TIMES[i-1][1]+'</span></div><div class="band '+([4,8].includes(i)?'split':'')+'" style="grid-row:'+rowIndex[i]+'"></div>'
   }
   if(breaks.has(i)){
-   gapIndex[i]=tracks.push('var(--plan-height)')
+   const band=minuteBands.get(i),size=band&&'calc(var(--tick) * '+band.scale+')'
+   gapIndex[i]=tracks.push(!band?'var(--plan-height)':band.occupied?'max(var(--plan-height), '+size+')':size)
    const caption=({0:'课前',4:'午间',8:'傍晚',11:'课后'})[i]||'课间'
-   out+='<div class="tick planTick" style="grid-area:'+gapIndex[i]+'/1">'+caption+'</div>'
+   if(!band||band.occupied||band.scale>=.34)out+='<div class="tick planTick" style="grid-area:'+gapIndex[i]+'/1">'+caption+'</div>'
   }
  }
  if(actual()===w&&day(today())<=cols)out+='<div class="ribbon" style="grid-column:'+(day(today())+1)+'"></div>'
- const holes=new Set(layout.gaps.map(g=>g.day+'/'+g.after))
+ const holes=new Set(layout.gaps.filter(g=>!g.minute).map(g=>g.day+'/'+g.after))
+ const summaries=[]
+ function timedTile(g){
+  const {main:x,begin,end,minute:{from,to,lane,lanes,duration,summary}}=g
+  const row=i=>i%2?rowIndex[(i+1)/2]:gapIndex[i/2]
+  const a=row(Math.floor(from)),b=row(Math.ceil(to)-1)
+  const name=compactName(x),clock=begin+'–'+end
+  const label=[nameOf(x.day),clock,name,x.room,GKGrid.slotFlag(g)].filter(Boolean).join(' ')
+  // Absolutely positioned grid items need both column edges. An automatic
+  // end would resolve against the far side of the entire week.
+  const style='grid-column:'+(x.day+1)+'/'+(x.day+2)+';grid-row:'+a+'/'+(b+1)+
+   ';top:calc('+tracks[a-1]+' * '+(from-Math.floor(from))+');bottom:calc('+tracks[b-1]+' * '+(Math.ceil(to)-to)+')'+
+   ';left:'+(100*lane/lanes)+'%;width:'+(100/lanes)+'%'
+  const live=x.date===n.date&&begin<=n.time&&n.time<end
+  const classes='course planTile minuteTile c'+x.color+(live?' live':'')+(g.clash?' simultaneous':'')+(duration<45?' brief':'')
+  const time='<span class="planTime">'+begin+'<br>'+end+'</span>'
+  const body=(duration>=27?time:'')+(duration>=13?'<b>'+E(name)+'</b>':'')+
+   (duration>=72?'<span>'+E(shortRoom(x.room))+'</span>':'')+
+   (duration>=95?'<em class="flag">'+E(GKGrid.slotFlag(g))+'</em>':'')
+  out+=btn('detail:'+x.key,body,classes,label,'style="'+style+'"')
+  if(summary)summaries.push(x)
+ }
  function tile(group,start,end,continuation=false){
   const {main:x,items:set,day:col,count,hasEvent,begin,end:finish}=group
   const flag=GKGrid.slotFlag(group)
@@ -485,6 +591,7 @@ function matrix(list,cols){
    'style="grid-column:'+(col+1)+';grid-row:'+start+'/'+(end+1)+';--lines:'+Math.max(1,(end-start+1)*2-1)+'"'+(continuation?' tabindex="-1" aria-hidden="true"':''))
  }
  for(const g of layout.cells){
+  if(g.minute){timedTile(g);continue}
   let segment=g.first
   for(let i=g.first;i<g.last;i++)if(holes.has(g.day+'/'+i)){
    tile(g,rowIndex[segment],rowIndex[i],segment!==g.first)
@@ -492,7 +599,7 @@ function matrix(list,cols){
   }
   tile(g,rowIndex[segment],rowIndex[g.last],segment!==g.first)
  }
- for(const g of layout.gaps)tile(g,gapIndex[g.after],gapIndex[g.after])
+ for(const g of layout.gaps)if(g.minute)timedTile(g);else tile(g,gapIndex[g.after],gapIndex[g.after])
  if(w===actual()&&day(n.date)<=cols){
   const j=TIMES.findIndex(r=>r[0]<=n.time&&r[1]>n.time)
   if(j>=0){
@@ -500,7 +607,9 @@ function matrix(list,cols){
    out+='<div class="nowMark" style="grid-row:'+rowIndex[j+1]+';top:'+(ratio*100)+'%"></div>'
   }
  }
- return '<div class="matrix" style="grid-template-rows:'+tracks.join(' ')+'">'+out+'</div>'
+ const extra=summaries.sort((a,b)=>a.day-b.day||a.begin.localeCompare(b.begin)).map(x=>
+  btn('detail:'+x.key,'<span>'+nameOf(x.day)+' '+x.begin+'–'+x.end+'</span><b>'+E(compactName(x))+'</b>'+(x.conflict?'<strong>冲突</strong>':''),'minuteDetail c'+x.color)).join('')
+ return '<div class="matrix" style="grid-template-rows:'+tracks.join(' ')+'">'+out+'</div>'+extra
 }
 function agendaItem(x){
  return btn('detail:'+x.key,`<span class="time">${x.begin}<small>${x.end}</small></span><span class="stripe"></span><span class="grow"><b>${E(x.name)}</b><small>${E(shortRoom(x.room))}${x.event?' · '+x.kind:' · '+fmtParts(x)}${x.change?' · 已调课':''}</small></span>${x.conflict?'<span class="tiny warn">冲突</span>':''}`,'agendaItem c'+x.color)
@@ -554,7 +663,7 @@ function dashboardData(stamp=now(),study=GKStudyUI.homeSnapshot()){
    const sheet=GKLink.entry(t.id)
    if(sheet?.issue)sync='调停课待核对'
    else if(sheet?.courseAt&&Number.isFinite(+sheet.courseAt)&&sheet.courseAt>0&&sheet.courseAt<4102444800000){
-    sync='已同步'
+    sync=''
    }
   }
  }else if(demo)sync='导入课表'
@@ -580,7 +689,7 @@ function agendaPage(){
  const h=dashboardData(),x=h.hero
  const info=(icon,text)=>text?'<span>'+I(icon,16)+E(text)+'</span>':''
  const head='<header class="homeHead"><div><h1>'+E(h.greeting)+'</h1><div>'+E(h.dateLabel)+'</div></div>'+
-  (h.syncAction&&h.syncAction!==x.action?btn(h.syncAction,I('refresh-cw',15)+E(h.sync),'homeSync'):'')+ib('settings','settings','设置')+
+  (h.syncAction&&h.syncAction!==x.action?btn(h.syncAction,I('refresh-cw',16)+E(h.sync),'homeSync',h.sync||'同步课表和调停课'):'')+ib('settings','settings','设置')+
   '<small>'+E([h.term,h.weekLabel].filter(Boolean).join(' · '))+'</small></header>'
  const news=h.notice?btn(h.notice.action,I('bell',16)+'<b>'+E(h.notice.source)+'</b><span>'+E(h.notice.title)+'</span><small>'+E(h.notice.date)+'</small>'+I('chevron-right',14),'homeNotice'):''
  const focus=btn(x.action,'<span class="homeStatus">'+E(x.label)+(x.countdown?'<b>'+E(x.countdown)+'</b>':'')+'</span>'+
@@ -649,7 +758,7 @@ function detail(key){
  const conflict=items.filter(x=>x!==o&&x.date===o.date&&x.begin<o.end&&x.end>o.begin)
  const tips=conflict.length?`<div class="note warn">与 ${conflict.map(x=>E(x.name)).join('、')} 时间冲突</div>`:''
  const links=demo?`<p class="hint">示例课程</p>`+(GKLink.available?btn('syncNow','登录教务并同步','primary block'):btn('import','导入我的课表','primary block')):o.event?row('editEvent:'+o.id,'pencil','编辑日程')+row('export:'+o.key,'bell','导出到日历'):row('change:'+key,'calendar-clock','只调整这一次','调时间、地点或停课',2)+row('rule:'+o.id,'list','本学期上课日期','可为这门课设置日历提醒',3)+row('edit:'+o.id,'pencil','修改整条排课','',1)
- show(o.name,`<span class="pill">${o.extra?'学校补课':o.change?'已调课':o.kind||'课程'}</span><div class="box details" data-course-key="${E(o.key)}">${details.map(([a,b])=>`<span>${a}</span><span>${E(b)}</span>`).join('')}</div>`+tips+links,'itemDetail')
+ show(o.name,`<span class="pill"><i aria-hidden="true" class="courseSwatch c${E(o.color)}"></i>${o.extra?'学校补课':o.change?'已调课':o.kind||'课程'}</span><div class="box details" data-course-key="${E(o.key)}">${details.map(([a,b])=>`<span>${a}</span><span>${E(b)}</span>`).join('')}</div>`+tips+links,'itemDetail')
 }
 function overlaps(key){
  const x=items.find(a=>a.key===key)
@@ -1097,9 +1206,9 @@ const aboutGroups=[
   ['aboutSite','external-link','i莞大官网',0],['aboutGitHub','book-open','GitHub 源码',3],
   ['aboutGitee','cloud-download','Gitee 下载',1],['aboutCredits','file-text','开源许可',5]]]
 ]
-const localChanges=Object.freeze([[GKUpdate.version,["首页与教务优先显示本机数据，登录后自动刷新学业概览和个人资料。","课表同屏显示课程和日程，修复切周及长表单编辑问题。","合并重复入口，统一成绩、学分和绩点的排版。","改进学业对比的院系、年级与专业联动。","安卓界面迁移至 Mochi Compose，优化玻璃控件、平板和大字号布局。","改进小米桌面组件添加与刷新，忙碌时延后更新提示。"]],
- ["3.2.6",["莞课更名为 i莞大，安卓接入 Mochi Compose。","学期和筛选选项随内容展开，较长的列表支持搜索。","修复学业对比中院系、年级和专业的联动。","改进桌面小组件的添加提示和课次刷新。","修正单双周排课、调课搜索和已修学分统计，改善备份恢复。"]],
- ["3.2.5",["新增整屏壁纸预览和课程配色，点周次即可选周。","优化安卓底栏实时模糊、平板布局和面板高度，返回时保留上一级页面。","精简个人中心，新增全局设置和学期报告。","成绩支持预加载和分类色标，新增绩点试算、学期趋势及学分缺口分析。","改进桌面小组件和应用更新。"]]])
+const localChanges=Object.freeze([[GKUpdate.version,["首页聚合当天课程、日程和近期考试，学分与绩点集中到教务。", "考试按实际时间落在课表中，支持跨节、课间和冲突查看。", "改进学业对比的院系联动、报表加载和明细识别。", "个人中心显示本人学号，优化学期信息和同步提示。", "调整成绩排版、课程色块和二级页面过渡，减轻控件阴影。"]],
+ ["3.2.7",["首页与教务优先显示本机数据，登录后自动刷新学业概览和个人资料。","课表同屏显示课程和日程，修复切周及长表单编辑问题。","合并重复入口，统一成绩、学分和绩点的排版。","改进学业对比的院系、年级与专业联动。","安卓界面迁移至 Mochi Compose，优化玻璃控件、平板和大字号布局。","改进小米桌面组件添加与刷新，忙碌时延后更新提示。"]],
+ ["3.2.6",["莞课更名为 i莞大，安卓接入 Mochi Compose。","学期和筛选选项随内容展开，较长的列表支持搜索。","修复学业对比中院系、年级和专业的联动。","改进桌面小组件的添加提示和课次刷新。","修正单双周排课、调课搜索和已修学分统计，改善备份恢复。"]]])
 function about(){
  const header='<div class="brandHead"><img alt="" width="54" height="54" src="icon-192.png"><div><h2>i莞大 '+E(GKUpdate.version)+'</h2><small>非官方个人课表与教务助手</small></div></div>'
  show('关于i莞大',header+aboutGroups.map(([key,title,items])=>section(title)+actionGrid(key,items)).join(''),'about')

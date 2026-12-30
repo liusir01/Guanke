@@ -73,27 +73,19 @@ test('考试按日期和时段择近，作业与活动不计作课程，随堂�
  assert.equal(at('12:00','2026-09-01').value,'—')
  assert.equal(at('12:00','2026-09-01').action,'study:exam')
 })
-test('学分和绩点对待缺失、真实零分、超额完成和未登录展示一致',()=>{
+test('首页只展示今日安排与考试，学业数据缺失或更新均不引入重复卡片',()=>{
  const t=make([base('one')])
  const data={earned:0,required:140.5,gpa:0,pointCredits:3,gradeCount:1}
- const metrics=study=>dash(t,start,'09:21',{study}).metrics
- assert.deepEqual(metrics({}).map(x=>x.value),['1 节','—','—','—'])
- assert.equal(metrics({})[2].progress,-1)
- assert.equal(metrics(data)[2].progress,0)
- assert.equal(metrics(data)[2].value,'0')
- assert.equal(metrics(data)[2].detail,'毕业要求 140.5')
- assert.equal(metrics({earned:0})[2].detail,'已出分且通过')
- assert.match(metrics({...data,creditPartial:true})[2].detail,/已知/)
- assert.equal(metrics({earned:4})[2].value,'4')
- assert.equal(metrics({required:140})[2].value,'—')
- assert.equal(metrics(data)[3].value,'0.000')
- assert.equal(metrics({...data,earned:174})[2].progress,1)
- assert.equal(metrics({...data,earned:70.25})[2].progress,.5)
- assert.equal(metrics({...data,required:0})[2].progress,-1)
+ for(const study of [{},data,{...data,earned:174},{...data,creditPartial:true}]){
+  const out=dash(t,start,'09:21',{study})
+  assert.deepEqual(out.metrics.map(x=>x.id),['today','exam'])
+  assert.deepEqual(out.metrics.map(x=>x.value),['1 节','—'])
+  assert.doesNotMatch(JSON.stringify(out),/study:(completion|grade)|绩点|学分/)
+ }
  const welcome=dash(t,start,'09:21',{demo:true,study:data})
  assert.equal(welcome.hero.state,'login')
  assert.equal(welcome.timeline.length,0)
- assert.deepEqual(welcome.metrics.map(x=>x.value),['—','—','—','—'])
+ assert.deepEqual(welcome.metrics.map(x=>x.value),['—','—'])
  assert.equal(welcome.hero.action,'syncNow')
 })
 test('校历的教学期、复习考试和寒假在上海午夜切换，不套用外学期课次',()=>{
@@ -107,7 +99,7 @@ test('校历的教学期、复习考试和寒假在上海午夜切换，不套�
  assert.match(dash(t,'2027-01-05').weekLabel,/复习考试/)
  assert.match(dash(t,'2027-01-16','06:00',{demo:true}).weekLabel,/寒假/)
  assert.equal(dash(t,'2027-02-22').hero.action,'terms')
- assert.match(dash(t,'2027-02-22','12:00',{demo:true}).term,/2027 年春季/)
+ assert.match(dash(t,'2027-02-22','12:00',{demo:true}).term,/2026–2027 学年 · 春季/)
  const clockAt=ms=>D.build({term:t,calendar,items:K.slots(t),stamp:K.now(ms)})
  const midnight=Date.parse('2026-08-30T16:00:00Z')
  assert.equal(clockAt(midnight-1).greeting,'晚上好')

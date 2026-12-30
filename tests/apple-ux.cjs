@@ -11,7 +11,7 @@ const home=pathToFileURL(path.resolve(__dirname,'../web/index.html')).href
 test('SwiftUI exposes one view selector, separate edit targets and a WidgetKit guide',()=>{
   const swift=readFileSync(path.resolve(__dirname,'../ios/NativeUI.swift'),'utf8')
   const reader=readFileSync(path.resolve(__dirname,'../ios/OutlineReader.h'),'utf8')
-  assert.equal(swift.match(/Picker\("课表视图"/g)?.length,1)
+  assert.equal(swift.match(/perspective\.wrappedValue = !daily/g)?.length,1)
   const options=swift.split('手动同步课表和调停课')[1].split('Label("更多课表操作"')[0]
   assert.deepEqual([...options.matchAll(/\bitem\(([^\n]+?)\)/g)].map(x=>x[1].split(',')[0]),['添加安排','查空闲','调停课','分享课表','课表样式'].map(s=>JSON.stringify(s)))
   assert.match(options,/if !split \{ item\("添加安排"/)

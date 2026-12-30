@@ -277,7 +277,7 @@ test('安卓双中心 · 访客、头像选择、课表计划和空学业概览�
  checkAnalysis(active)
  assert.deepEqual(Array.from(active['school-overview'].choices,x=>x.value),['3.300','85.25','42 / 145.5'])
  assert.equal(active['school-overview'].progress,42/145.5)
- assert.deepEqual(Array.from(active['school-tasks'].choices,x=>[x.title,x.action]),[['测试考试安排','study:exam']])
+ assert.equal(active['school-tasks'],undefined)
  assert.deepEqual(Array.from(active['school-major'].choices,x=>[x.title,x.action]),shortcuts)
  const current=rows('profile')
  assert.equal(current['profile-account'].title,'同学甲')

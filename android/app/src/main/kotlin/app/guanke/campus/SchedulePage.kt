@@ -102,7 +102,7 @@ private fun ScheduleHeading(ui: NativeUI, model: JSONObject, week: JSONObject, w
         val compactWidth = (16 + (2 + (if (sync) 1 else 0) + (if (today) 1 else 0)) * 48).dp
         val below = if (wide) free < compactWidth else free < compactWidth + 95.dp
         val area = if (below) maxWidth else free
-        val label = area >= compactWidth + (if (wide && !below) 0.dp else 112.dp) + (62 * scale).dp
+
         Row(Modifier.fillMaxWidth().padding(top = if (wide && below) 72.dp else 0.dp)
             .heightIn(min = if (wide && !below) 72.dp else 58.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -124,8 +124,8 @@ private fun ScheduleHeading(ui: NativeUI, model: JSONObject, week: JSONObject, w
                 }
                 val target = if (daily) "周课表" else "日课表"
                 val mode = if (daily) "日课表" else "周课表"
-                IwAction(ui, if (label) mode else "切换到$target", if (daily) "list" else "columns-3",
-                    Modifier.semantics { contentDescription = "当前是$mode，切换到$target" }, iconOnly = !label) {
+                IwAction(ui, "切换到$target", if (daily) "list" else "columns-3",
+                    Modifier.semantics { contentDescription = "当前是$mode，切换到$target" }, iconOnly = true) {
                     ui.send(if (daily) "view:week" else "view:day")
                 }
                 if (sync) {

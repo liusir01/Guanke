@@ -3,6 +3,7 @@ package app.guanke.campus
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -63,7 +64,7 @@ internal fun ServiceButton(
     MochiButton(
         onClick = { ui.send(action) }, enabled = !item.optBoolean("disabled"),
         modifier = modifier.then(state), style = style, minHeight = 48.dp, cornerRadius = 17.dp,
-        behavior = MochiButtonDefaults.behavior(yieldToScroll = true),
+        behavior = MochiButtonDefaults.behavior(yieldToScroll = true).campusPress(),
         colors = MochiButtonDefaults.colors(style).copy(container = tint), contentPadding = padding
     ) {
         val description = if (label.isEmpty()) Modifier else Modifier.clearAndSetSemantics { contentDescription = label }
@@ -157,8 +158,17 @@ private fun ServiceMeter(ui: NativeUI, item: JSONObject, tone: Int = item.optInt
 private fun ServiceClass(ui: NativeUI, item: JSONObject) {
     // Edit/export are already provided by the accompanying tools group.
     val tone = item.optInt("tone")
+    val style = item.optJSONObject("style")
+    val swatch = if (style != null && style.optString("palette") == "custom")
+        GridTheme.custom(ui, style, tone) else ui.tint(tone)
     Column(Modifier.fillMaxWidth().padding(6.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        ServicePair(ui, item.serviceText("sub"), item.serviceText("value"), ui.statusInk(item, ui.front(tone)))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            val shape = RoundedCornerShape(4.dp)
+            Spacer(Modifier.size(15.dp).background(Color(swatch), shape)
+                .border(1.dp, Color(ui.ink).copy(alpha = .16f), shape))
+            ServicePair(ui, item.serviceText("sub"), item.serviceText("value"), ui.statusInk(item, ui.front(tone)))
+        }
         IwText(item.serviceText("title"), ui.ink, 25, true, numeric = true)
         val period = item.serviceText("period")
         if (period.isNotBlank()) IwText(period, ui.front(tone), 14)

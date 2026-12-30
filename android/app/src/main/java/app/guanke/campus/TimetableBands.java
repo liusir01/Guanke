@@ -6,7 +6,7 @@ final class TimetableBands {
     private static final int LAST=11;
     private final int days,header,line;
     final int gapHeight;
-    private final int[] occupied=new int[LAST+1],top=new int[LAST+1];
+    private final int[] occupied=new int[LAST+1],top=new int[LAST+1],heights=new int[LAST+1];
     private int extra;
 
     TimetableBands(int days,int header,int line,int gapHeight){
@@ -18,14 +18,29 @@ final class TimetableBands {
     }
     boolean insert(int day,int after){
         if(!valid(day,after)||occupied(day,after))return false;
-        if(!hasGap(after)){
-            for(int i=after+1;i<=LAST;i++)top[i]+=gapHeight;
-            extra+=gapHeight;
-        }
+        reserve(after,gapHeight);
         occupied[after]|=1<<(day-1);
         return true;
     }
-    boolean hasGap(int after){return occupied[after]!=0;}
+    // A minute interval may cross a break without occupying it as a
+    // standalone card. Reserve the axis once before resolving any edges.
+    void reserve(int after,int height){
+        if(after<0||after>LAST||height<=heights[after])return;
+        int delta=height-heights[after];
+        for(int i=after+1;i<=LAST;i++)top[i]+=delta;
+        extra+=delta;
+        heights[after]=height;
+    }
+    boolean hasGap(int after){return heights[after]>0;}
+    int gapSize(int after){return heights[after];}
+    int position(double edge){
+        if(edge<=0)return header;
+        if(edge>=2*LAST+1)return bottom();
+        int band=(int)edge,index=band/2;
+        boolean lesson=band%2!=0;
+        int y=lesson?periodTop(index+1):gapTop(index);
+        return y+(int)Math.round((edge-band)*(lesson?line:heights[index]));
+    }
     boolean occupied(int day,int after){
         return valid(day,after)&&(occupied[after]&(1<<(day-1)))!=0;
     }

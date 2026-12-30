@@ -40,72 +40,71 @@ import ui.feice.mochi.theme.MochiTheme
         if (key == null) positions.clear()
     }
     val animate = ui.motion()
+    // The backdrop belongs to the presentation, not to either sliding page.
+    // Keep it stationary, including while the upper surface follows a drag.
+    val travel = with(LocalDensity.current) { 26.dp.roundToPx() }
+    val settle = CubicBezierEasing(.22f, .74f, .25f, 1f)
+    AnimatedVisibility(
+        visible = panel != null,
+        enter = fadeIn(tween(if (animate) 180 else 0, easing = settle)),
+        exit = fadeOut(tween(if (animate) 170 else 0))
+    ) { Box(Modifier.fillMaxSize().background(shadeColor(ui))) }
+    // One host surface for the entire ordinary stack. Only the full-screen
+    // wallpaper editor and presentation/dismissal change the outer layer.
     AnimatedContent(
-        targetState = panel, contentKey = { it?.optString("key") }, label = "panel",
-        modifier = Modifier.fillMaxSize(),
+        targetState = panel, contentKey = { it?.optString("key")?.startsWith("gridPaper|") },
+        label = "panel-host", modifier = Modifier.fillMaxSize(),
         transitionSpec = {
-            val ms = if (animate) 225 else 0
-            val half = if (animate) 146 else 0
-            val direction = if ((targetState?.optInt("direction") ?: 0) < 0) -1 else 1
             when {
-                initialState == null -> (fadeIn(tween(half)) + slideInVertically(tween(ms)) { it / 11 }) togetherWith ExitTransition.None
-                targetState == null -> EnterTransition.None togetherWith (fadeOut(tween(half)) + slideOutVertically(tween(ms)) { it / 10 })
-                else -> (fadeIn(tween(half)) + slideInHorizontally(tween(ms)) { direction * it / 10 }) togetherWith
-                    (fadeOut(tween(half)) + slideOutHorizontally(tween(ms)) { -direction * it / 11 })
+                !animate -> EnterTransition.None togetherWith ExitTransition.None
+                initialState == null -> (fadeIn(tween(170)) +
+                    slideInVertically(tween(260, easing = settle)) { travel }) togetherWith ExitTransition.None
+                targetState == null -> EnterTransition.None togetherWith (fadeOut(tween(170)) +
+                    slideOutVertically(tween(190, easing = settle)) { travel })
+                else -> fadeIn(tween(170)) togetherWith fadeOut(tween(140))
             }
         }
     ) { item ->
         if (item != null) {
-            val pageKey = item.optString("key")
-            val route = pageKey.substringBeforeLast('|', pageKey)
-            val previous = item.optInt("direction") < 0
-            val list = remember(pageKey) {
-                val saved = if (previous) positions[route] else null
-                (saved ?: LazyListState()).also {
-                    positions[route] = it
-                    while (positions.size > 18) positions.remove(positions.keys.first())
+            val paper = item.optString("key").startsWith("gridPaper|")
+            val current = paper == activeKey?.startsWith("gridPaper|")
+            Box(panelGuard(current).fillMaxSize()) {
+                CompositionLocalProvider(LocalMochiGlassShadow provides { .18f }) {
+                    if (paper) SchedulePaperEditor(ui, item, insets, revision)
+                    else CampusSheet(ui, item, positions, activeKey, insets, deviceMessage)
                 }
-            }
-            // An exiting sheet still draws for a few frames. It must never submit its field ids
-            // to the next form or emit another action during the transition.
-            val guard = if (pageKey == activeKey) Modifier else Modifier.clearAndSetSemantics {}
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-                    }
-                }
-            Box(guard.fillMaxSize()) {
-                if (pageKey.startsWith("gridPaper|")) SchedulePaperEditor(ui, item, insets, revision)
-                else CampusSheet(ui, item, list, insets, deviceMessage)
             }
         }
     }
 }
 
-@Composable private fun Shade(ui: NativeUI, dismiss: (() -> Unit)?) {
-    Box(Modifier.fillMaxSize().background(if (ui.night()) Color(0x80030c19) else Color(0x48152946))
+// Both the outgoing host and its outgoing rows must drop pointer and
+// accessibility events before the bridge can receive a stale form id.
+private fun panelGuard(active: Boolean): Modifier =
+    if (active) Modifier else Modifier.clearAndSetSemantics {}
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+            }
+        }
+
+private fun shadeColor(ui: NativeUI) = if (ui.night()) Color(0x45030c19) else Color(0x25152946)
+
+@Composable private fun Shade(ui: NativeUI, dismiss: (() -> Unit)?, standalone: Boolean = false) {
+    Box(Modifier.fillMaxSize().background(if (standalone) shadeColor(ui) else Color.Transparent)
         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { dismiss?.invoke() }
         .clearAndSetSemantics {})
 }
 
 @Composable private fun CampusSheet(
-    ui: NativeUI, panel: JSONObject, list: LazyListState, insets: PaddingValues, deviceMessage: String
+    ui: NativeUI, panel: JSONObject, positions: MutableMap<String, LazyListState>, activeKey: String?,
+    insets: PaddingValues, deviceMessage: String
 ) {
-    val route = panel.optString("key").substringBefore('|')
     val title = panel.optString("title")
     val form = panel.optBoolean("form")
-    val nested = panel.optBoolean("back")
     val motion = ui.motion()
-    val rows = panel.optJSONArray("rows")
-    val drafts = remember(panel.optString("key")) { if (form) HashMap<String, FieldDraft>() else null }
-    val widget = route == "widgetHelp"
-    // Keep the message scrollable on short screens. Reveal it on every result,
-    // including two identical refresh responses, without a second live toast.
-    if (widget) LaunchedEffect(list, ui.scene.widgetRevision) {
-        if (list.canScrollBackward) list.scrollToItem(0)
-    }
-    val style = route == "gridStyle"
-    val settings = route == "globalSettings"
+    val travel = with(LocalDensity.current) { 22.dp.roundToPx() }
+    val settle = CubicBezierEasing(.22f, .74f, .25f, 1f)
     fun leave() {
         if (!ui.applyingPaper()) ui.host.event("back", "", "")
     }
@@ -128,73 +127,139 @@ import ui.feice.mochi.theme.MochiTheme
             val radius = if (tight) 20.dp else 30.dp
             val background = if (ui.night()) Color(0xeb17283d) else Color(0xecf3f7fd)
             val pull = remember { Animatable(0f) }
-            val scope = rememberCoroutineScope()
+            LaunchedEffect(panel.optString("key")) {
+                if (pull.value != 0f) {
+                    if (motion) pull.animateTo(0f, spring(dampingRatio = .94f, stiffness = 610f))
+                    else pull.snapTo(0f)
+                }
+            }
             val surface = Modifier.align(edge).padding(horizontal = inset, vertical = inset)
                 .widthIn(max = width).fillMaxWidth()
                 .heightIn(max = CampusBounds.listLimit(maxHeight.value, inset.value).dp)
                 .graphicsLayer { translationY = pull.value }
             MochiGlassSurface(modifier = surface, cornerRadius = radius, material = MochiTheme.materials.bar) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(radius))
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(radius))
                     .background(background).pointerInput(Unit) { detectTapGestures { } }
                     .padding(horizontal = pad, vertical = if (tight) 3.dp else 10.dp)) {
-                    val drag = if (form) Modifier else Modifier.pointerInput(motion, nested) {
-                        var distance = 0f
-                        val threshold = 74.dp.toPx()
-                        detectVerticalDragGestures(
-                            onDragStart = { distance = 0f },
-                            onVerticalDrag = { change, delta ->
-                                distance = (distance + delta).coerceAtLeast(0f)
-                                change.consume()
-                                if (motion) scope.launch { pull.snapTo(distance * .72f) }
-                            }, onDragEnd = {
-                                if (distance >= threshold) leave()
-                                else scope.launch { pull.animateTo(0f, spring(stiffness = 530f)) }
-                            }, onDragCancel = { scope.launch { pull.animateTo(0f) } }
-                        )
-                    }
-                    val live = rememberMochiBarBackdrop(background)
-                    CompositionLocalProvider(LocalMochiBackdrop provides live) {
-                        Row(Modifier.fillMaxWidth().then(drag).padding(vertical = if (tight) 0.dp else 2.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            if (nested) IwAction(ui, "返回", "chevron-left", iconOnly = true) { ui.send("nativeBack") }
-                            IwText(title, ui.ink, if (tight) 17 else 19, true,
-                                Modifier.weight(1f).padding(horizontal = if (nested) 10.dp else 5.dp).semantics { heading() },
-                                maxLines = if (tight) 1 else 3)
-                            if (!nested) IwAction(ui, "关闭", "x", iconOnly = true) { ui.send("close") }
-                        }
-                    }
-                    val tail = rows?.optJSONObject(rows.length() - 1)
-                    val footer = tail?.optJSONArray("choices")?.takeIf {
-                        style && it.length() == 2 && it.optJSONObject(0)?.optString("action") == "grid:reset" &&
-                            it.optJSONObject(1)?.optString("action") == "close" && canPin
-                    }
-                    val cards = remember(rows, windowWidth, inset, pad, width, scale, footer) {
-                        campusRows(rows, CampusBounds.bodyWidth(windowWidth.value, inset.value, width.value, pad.value),
-                            scale, widget, footer != null, settings)
-                    }
-                    val animateList = motion && !style && !form
-                    LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).mochiBackdropSource(live),
-                        state = list, contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (settings) 6.dp else 10.dp)) {
-                        if (widget) item(key = "widget-live") {
-                            IwText(deviceMessage, ui.blue, 14, true, Modifier.padding(5.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite })
-                        }
-                        items(cards, key = { it.id }, contentType = { it.kind }) { cell ->
-                            val entrance = if (animateList && cell.kind != "field")
-                                Modifier.animateItem(fadeInSpec = tween(155), placementSpec = null, fadeOutSpec = null)
-                            else Modifier
-                            CompositionLocalProvider(LocalFieldDrafts provides drafts) {
-                                Box(Modifier.fillMaxWidth().then(entrance)) { CampusRow(ui, cell) }
+                    AnimatedContent(
+                        targetState = panel, contentKey = { it.optString("key") }, label = "panel-page",
+                        contentAlignment = Alignment.TopCenter,
+                        transitionSpec = {
+                            val direction = if (targetState.optInt("direction") < 0) -1 else 1
+                            val ms = if (direction < 0) 210 else 240
+                            if (!motion) (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                            else {
+                                val enter = fadeIn(tween(165)) +
+                                    slideInHorizontally(tween(ms, easing = settle)) { direction * travel }
+                                val exit = fadeOut(tween(120)) +
+                                    slideOutHorizontally(tween(ms, easing = settle)) { -direction * travel / 2 }
+                                (enter togetherWith exit).using(SizeTransform(clip = true) { _, _ ->
+                                    tween(ms, easing = settle)
+                                })
                             }
                         }
-                    }
-                    if (footer != null) {
-                        Spacer(Modifier.height(6.dp))
-                        CampusControls.Actions(ui, footer.records())
+                    ) { page ->
+                        CampusSheetPage(ui, page, positions, activeKey, deviceMessage, tight, canPin,
+                            windowWidth, inset, pad, width, scale, background, pull)
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable private fun CampusSheetPage(
+    ui: NativeUI, panel: JSONObject, positions: MutableMap<String, LazyListState>, activeKey: String?,
+    deviceMessage: String, tight: Boolean, canPin: Boolean, windowWidth: Dp, inset: Dp, pad: Dp,
+    width: Dp, scale: Float, background: Color, pull: Animatable<Float, AnimationVector1D>
+) {
+    val pageKey = panel.optString("key")
+    val route = pageKey.substringBeforeLast('|', pageKey) + "|" + panel.optString("occurrence")
+    val previous = panel.optInt("direction") < 0
+    val list = remember(pageKey) {
+        val saved = if (previous) positions[route] else null
+        // A fast pop can briefly leave two LazyColumns in composition.
+        // Give each one its own scroll owner, even on the return frame.
+        LazyListState(saved?.firstVisibleItemIndex ?: 0, saved?.firstVisibleItemScrollOffset ?: 0).also {
+            positions[route] = it
+            while (positions.size > 18) positions.remove(positions.keys.first())
+        }
+    }
+    val page = panel.optString("key").substringBefore('|')
+    val title = panel.optString("title")
+    val form = panel.optBoolean("form")
+    val nested = panel.optBoolean("back")
+    val motion = ui.motion()
+    val rows = panel.optJSONArray("rows")
+    val drafts = remember(panel.optString("key")) { if (form) HashMap<String, FieldDraft>() else null }
+    val widget = page == "widgetHelp"
+    // Keep the message scrollable on short screens. Reveal it on every result,
+    // including two identical refresh responses, without a second live toast.
+    if (widget) LaunchedEffect(list, ui.scene.widgetRevision) {
+        if (list.canScrollBackward) list.scrollToItem(0)
+    }
+    val style = page == "gridStyle"
+    val settings = page == "globalSettings"
+    val scope = rememberCoroutineScope()
+    fun leave() {
+        if (!ui.applyingPaper()) ui.host.event("back", "", "")
+    }
+    Column(panelGuard(pageKey == activeKey).fillMaxWidth()) {
+        val drag = if (form) Modifier else Modifier.pointerInput(motion, nested) {
+            var distance = 0f
+            val threshold = 74.dp.toPx()
+            detectVerticalDragGestures(
+                onDragStart = { distance = 0f },
+                onVerticalDrag = { change, delta ->
+                    distance = (distance + delta).coerceAtLeast(0f)
+                    change.consume()
+                    if (motion) scope.launch { pull.snapTo(distance * .72f) }
+                }, onDragEnd = {
+                    if (distance >= threshold) leave()
+                    else scope.launch { pull.animateTo(0f, spring(dampingRatio = .94f, stiffness = 610f)) }
+                }, onDragCancel = { scope.launch { pull.animateTo(0f) } }
+            )
+        }
+        val live = rememberMochiBarBackdrop(background)
+        CompositionLocalProvider(LocalMochiBackdrop provides live) {
+            Row(Modifier.fillMaxWidth().then(drag).padding(vertical = if (tight) 0.dp else 2.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (nested) IwAction(ui, "返回", "chevron-left", iconOnly = true) { ui.send("nativeBack") }
+                IwText(title, ui.ink, if (tight) 17 else 19, true,
+                    Modifier.weight(1f).padding(horizontal = if (nested) 10.dp else 5.dp).semantics { heading() },
+                    maxLines = if (tight) 1 else 3)
+                if (!nested) IwAction(ui, "关闭", "x", iconOnly = true) { ui.send("close") }
+            }
+        }
+        val tail = rows?.optJSONObject(rows.length() - 1)
+        val footer = tail?.optJSONArray("choices")?.takeIf {
+            style && it.length() == 2 && it.optJSONObject(0)?.optString("action") == "grid:reset" &&
+                it.optJSONObject(1)?.optString("action") == "close" && canPin
+        }
+        val cards = remember(rows, windowWidth, inset, pad, width, scale, footer) {
+            campusRows(rows, CampusBounds.bodyWidth(windowWidth.value, inset.value, width.value, pad.value),
+                scale, widget, footer != null, settings)
+        }
+        val animateList = motion && !style && !form && panel.optInt("direction") == 0
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).mochiBackdropSource(live),
+            state = list, contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(if (settings) 6.dp else 10.dp)) {
+            if (widget) item(key = "widget-live") {
+                IwText(deviceMessage, ui.blue, 14, true, Modifier.padding(5.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            items(cards, key = { it.id }, contentType = { it.kind }) { cell ->
+                val entrance = if (animateList && cell.kind != "field")
+                    Modifier.animateItem(fadeInSpec = tween(155), placementSpec = null, fadeOutSpec = null)
+                else Modifier
+                CompositionLocalProvider(LocalFieldDrafts provides drafts) {
+                    Box(Modifier.fillMaxWidth().then(entrance)) { CampusRow(ui, cell) }
+                }
+            }
+        }
+        if (footer != null) {
+            Spacer(Modifier.height(6.dp))
+            CampusControls.Actions(ui, footer.records())
         }
     }
 }
@@ -204,7 +269,7 @@ import ui.feice.mochi.theme.MochiTheme
     content: @Composable ColumnScope.() -> Unit
 ) {
     Box(Modifier.fillMaxSize().semantics { paneTitle = title }) {
-        Shade(ui, dismiss)
+        Shade(ui, dismiss, standalone = true)
         MochiGlassSurface(Modifier.align(Alignment.Center).padding(insets).padding(14.dp)
             .widthIn(max = 462.dp).fillMaxWidth(), cornerRadius = 27.dp) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp))

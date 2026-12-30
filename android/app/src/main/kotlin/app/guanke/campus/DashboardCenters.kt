@@ -22,6 +22,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonDefaults
 import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.anim.LocalMochiReduceMotion
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 
 // Decide using the actual viewport and scaled glyphs. The two fields stay
 // independent even if a real programme, place or name contains a middle dot.
@@ -184,7 +188,8 @@ private val maskedAccount = Regex("•••• [0-9]{4}")
     val guest = item.optBoolean("guest")
     val name = item.ds("title")
     val status = item.ds("status")
-    val tail = item.ds("accountTail").takeIf { !guest && maskedAccount.matches(it) }.orEmpty()
+    val number = item.ds("studentNumber").takeIf { !guest && it.length in 8..13 && it.all { ch -> ch in '0'..'9' } }.orEmpty()
+    val tail = if (number.isNotEmpty()) "学号 $number" else item.ds("accountTail").takeIf { !guest && maskedAccount.matches(it) }.orEmpty()
     val sub = item.ds("sub")
     val action = item.ds("action")
     val caption = item.ds("value")
@@ -210,7 +215,7 @@ private val maskedAccount = Regex("•••• [0-9]{4}")
                     first = { IwText(status, 0xffedf5ff.toInt(), 12.5f) },
                     second = {
                         IwText(tail, 0xffedf5ff.toInt(), 12.5f,
-                            modifier = Modifier.clearAndSetSemantics { contentDescription = "教务账号尾号 " + tail.takeLast(4) },
+                            modifier = Modifier.clearAndSetSemantics { contentDescription = if (number.isEmpty()) "教务账号尾号 " + tail.takeLast(4) else "学号 " + number.toList().joinToString(" ") },
                             numeric = true)
                     })
                 if (sub.isNotEmpty()) IwText(sub, 0xffedf5ff.toInt(), 12.5f)
@@ -240,7 +245,7 @@ private val maskedAccount = Regex("•••• [0-9]{4}")
                     MochiButton(onClick = { ui.send(action) }, style = style, minHeight = 44.dp, cornerRadius = 22.dp,
                         modifier = Modifier.widthIn(max = maxManageWidth)
                             .semantics { contentDescription = caption },
-                        behavior = MochiButtonDefaults.behavior(yieldToScroll = true),
+                        behavior = MochiButtonDefaults.behavior(yieldToScroll = true).campusPress(),
                         colors = MochiButtonDefaults.colors(style).copy(
                             container = Color.White.copy(alpha = .97f), content = Color(tint)),
                         contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 11.dp, vertical = 8.dp)) {
@@ -327,6 +332,25 @@ internal fun dashboardSpoken(value: String): String = DashboardRules.spokenValue
 ) {
     val title = if (credit && item.ds("title") == "学分进度") "已修 / 毕业要求（学分）" else item.ds("title")
     val amount = item.ds("value").takeUnless { it.isBlank() || it == "— / —" } ?: "—"
+    val reduced = LocalMochiReduceMotion.current == true
+    val reveal = remember { Animatable(1f) }
+    var previous by remember { mutableStateOf(amount) }
+    LaunchedEffect(amount, reduced) {
+        if (!reduced && previous != amount) {
+            previous = amount
+            reveal.snapTo(.74f)
+            reveal.animateTo(1f, tween(180))
+        } else {
+            previous = amount
+            reveal.snapTo(1f)
+        }
+    }
+    val number: @Composable () -> Unit = {
+        Box(Modifier.graphicsLayer {
+            alpha = reveal.value
+            translationY = (1f - reveal.value) * 8.dp.toPx()
+        }) { IwText(amount, -1, 22, true, numeric = true) }
+    }
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
         contentDescription = dashJoin(title, dashboardSpoken(amount))
     }.heightIn(min = if (compact) 24.dp else 48.dp),
@@ -339,12 +363,12 @@ internal fun dashboardSpoken(value: String): String = DashboardRules.spokenValue
         when {
             credit -> {
                 DashPair(title, amount, 13, 22, extra = 6.dp, first = caption,
-                    second = { IwText(amount, -1, 22, true, numeric = true) })
+                    second = number)
                 DashProgress(progress, 0xff93f4dc.toInt(), light = true)
             }
             else -> {
                 caption()
-                IwText(amount, -1, 22, true, numeric = true)
+                number()
             }
         }
     }

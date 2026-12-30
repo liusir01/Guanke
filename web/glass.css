@@ -142,9 +142,12 @@ body{background:var(--bg)}
 /* The only continuously filtered surfaces are the glass controls. Static
    cards use translucent fills so a page scroll doesn't blur every row. */
 #main .box,#main .group,#sheet .group,#sheet .box,#shade{backdrop-filter:none;-webkit-backdrop-filter:none}
-#shade{background:#14274538}
-#sheet{animation:sheetIn .17s cubic-bezier(.2,.72,.25,1)}
-@keyframes sheetIn{from{transform:translate3d(0,16px,0);opacity:.65}to{transform:translate3d(0,0,0);opacity:1}}
+#shade{background:#14274525}
+#sheet{
+ --lens-edge:inset 0 1px 1px var(--rim),inset 0 -1px 1px var(--inner),0 1px 3px #1e45790a;
+ --liquid:var(--lens-edge);--shadow:0 2px 7px #16375d0a;
+ animation:none;box-shadow:inset 0 1px 1px var(--rim),0 -3px 16px #102c500c
+}
 button:not(:disabled):active{filter:none}
 #main.tableScreen{padding-top:calc(4px + var(--sa))}
 .weekHead,.weekSteps,.weekTools,.weekLinks,.firstSync{display:flex;align-items:center}
@@ -242,6 +245,7 @@ button.secondary,.weekSteps button{border-radius:22px}
 }
 /* Leave the native select hit layer clear; the label paints the control. */
 #sheet .studyChoice select{box-shadow:none}
+#sheet :is(button.primary,.gridWeeks button.chosen){box-shadow:inset 0 1px 1px #ceeaff80,inset 0 -1px 1px #071d5a21}
 @media(hover:hover){
  :is(#main,#sheet) :is(.weekSteps button,button.profileAccount,button.line,button.homeRow,button.agendaItem,button.gradeDetail,summary):not(:disabled):hover{
   background-color:var(--press)
@@ -249,6 +253,9 @@ button.secondary,.weekSteps button{border-radius:22px}
 }
 :is(#main,#sheet) :is(button:enabled:not(.course),a[data-a],summary,.studyChoice):active{
  box-shadow:inset 0 0 0 5rem var(--press),inset 0 2px 3px var(--inner)
+}
+#sheet :is(button:enabled:not(.course),a[data-a],summary,.studyChoice):active{
+ transform:scale(.99);filter:none;box-shadow:inset 0 0 0 5rem var(--press)
 }
 :is(#main,#sheet,#tabs) :is(button,summary,a[data-a],select,input,textarea):focus-visible{
  outline:3px solid var(--blue);outline-offset:2px
@@ -267,4 +274,14 @@ button.secondary,.weekSteps button{border-radius:22px}
 }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
  :root,:root.dark{--glass:var(--surface);--frost:var(--surface);--sheen:none}
+}
+
+/* One live filter below the whole presentation. Keep stacked controls sharp. */
+#shade{background:rgba(16,34,60,.12);-webkit-backdrop-filter:blur(9px) saturate(112%);backdrop-filter:blur(9px) saturate(112%)}
+#sheet{box-shadow:0 5px 22px -14px #0c1f473b}
+.homeSync:has(svg:only-child){min-width:44px}
+#main .weekTools .segment button{display:grid;place-items:center}
+@media(prefers-reduced-transparency:reduce){
+ #shade{background:rgba(16,34,60,.30);-webkit-backdrop-filter:none;backdrop-filter:none}
+ #sheet{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}
 }

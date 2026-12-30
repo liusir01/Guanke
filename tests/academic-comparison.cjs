@@ -76,6 +76,18 @@ for(const apple of [false,true])test((apple?'iOS':'Android')+' · 校内权限�
  blocked.send({type:'blocked'});blocked.send({type:'blocked'})
  assert.deepEqual(blocked.events,['start','recover','finish'])
  assert.equal(blocked.errors[0].code,'blocked')
+ for(const [stage,word] of Object.entries({menu:'菜单',form:'学业对比页面',yx:'院系',nj:'年级',zy:'专业',query:'查询按钮',frame:'培养方案页面',report:'课程明细'})){
+  const failed=app(picks)
+  failed.send({type:'wait',stage})
+  failed.send({type:'incomplete',stage:'FORBIDDEN'})
+  assert.deepEqual(failed.events,['start','finish'])
+  assert.ok(failed.errors[0].hint.includes(word))
+  assert.doesNotMatch(failed.errors[0].hint,/FORBIDDEN/)
+ }
+ const wrong=app(picks)
+ wrong.send({type:'study',data:{choices:picks,step:3,plan:'其他专业人才培养方案',term:'对比学业情况',more:false,empty:true,notice:'暂无',rows:[]}})
+ assert.deepEqual(wrong.loaded,[])
+ assert.equal(wrong.errors[0].code,'incomplete')
 })
 const home=F.doc(`
  <div class="menu-one-label" onclick="area.hidden=false"><span>学籍毕业</span></div>
@@ -159,7 +171,7 @@ const total=F.doc(`<div class="mod-curriculum-system"><div class="mod-total-area
  '<div class="header-th"><span class="header-th-cell">'+v+'</span></div>').join('')}</div>
  ${Array.from({length:7},(_,j)=>'<div class="list-tr">'+(j===6?['合计','60','30','12','18']:['示例体系'+(j+1),'10','5','2','3']).map((v,i)=>
  '<div class="list-td"><div class="list-td-cell'+(i?'':' jClass-item')+'">'+v+'</div></div>').join('')+'</div>').join('')}
- </div></div></div>`,'示例人才培养方案')
+ </div></div></div>`,'示例专业9人才培养方案')
 for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','webkit']){
  test(engine+' · 学业对比同源菜单、联动、查询和渲染',async t=>{
   const ios=engine==='webkit'
@@ -258,6 +270,7 @@ for(const engine of process.env.GK_ENGINE?[process.env.GK_ENGINE]:['chromium','w
     }else{
      assert.match(JSON.stringify(rows),/示例体系6/)
      assert.match(JSON.stringify(rows),/正修读/)
+     assert.match(JSON.stringify(rows),/示例专业9人才培养方案/)
     }
    }
   })
