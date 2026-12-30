@@ -38,7 +38,7 @@ window.GKCenters=(()=>{
   const schoolName=safe(school?.name,20)
   const tail=/^•••• [0-9]{4}$/.test(school?.account)?school.account:''
   const local=GKLink.available&&!demo&&state.editable&&!state.linked&&state.status==='本机课表'
-  const status=GKLink.canRetryRecord?.()?'学籍暂未读取，点管理账号重试':local?(linkedTerm(state)?'切回已同步学期查看学籍':'同步课表后显示学籍资料'):state.status==='已同步'?'':state.status
+  const status=GKLink.canRetryRecord?.()?'学籍读取失败，可重试':local?(linkedTerm(state)?'切回已同步学期查看学籍':'同步课表后显示学籍资料'):state.status==='已同步'?'':state.status
   const studentNumber=!demo&&!broken&&state.linked&&state.editable&&/^(?!1[3-9][0-9]{9}$)[0-9]{8,13}$/.test(school?.studentNumber)?school.studentNumber:''
   const icon=index(user.icon,badges),tone=index(user.tone,colors)
   const [,glyph,symbol]=badges[icon]
@@ -103,7 +103,8 @@ window.GKCenters=(()=>{
    steps.push(row('centerSwitch','shuffle','切换账号','另存新账号的课表',2),
     row('syncOff','lock-keyhole','退出教务账号','退出学校登录，保留本机课表',4,'','danger'))
   }
-  show('教务账号','<h3>'+E(a.title)+'</h3><p class="muted">'+E([a.status,a.accountTail].filter(Boolean).join('　'))+'</p>'+
+  const summary=[GKLink.canRetryRecord?.()?'':a.status,a.accountTail].filter(Boolean).join('　')
+  show('教务账号','<h3>'+E(a.title)+'</h3>'+(summary?'<p class="muted">'+E(summary)+'</p>':'')+
    (steps.length?group(steps.join('')):'')+'<p class="hint">学籍资料仅在当前会话中显示。完整学号只在个人中心显示，分享截图前请遮挡。</p>','centerAccount')
  }
  function edit(){
