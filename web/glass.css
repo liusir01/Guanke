@@ -276,7 +276,27 @@ button.secondary,.weekSteps button{border-radius:22px}
  :root,:root.dark{--glass:var(--surface);--frost:var(--surface);--sheen:none}
 }
 
-/* One live filter below the whole presentation. Keep stacked controls sharp. */
+/* The shared sheet and sticky title sample live colours. Only interactive
+   child surfaces get a glass edge. Let plain academic data read as text. */
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ @media not (prefers-reduced-transparency:reduce) {
+  #sheet{background:var(--sheen),linear-gradient(168deg,#f5faffad,#edf5ff87)}
+  .dark #sheet{background:var(--sheen),linear-gradient(168deg,#162942c9,#142139a8)}
+  #sheet :is(button.secondary,button.actionTile,button.studyTile,.sheethead button,.segment,label.studyChoice,select,.creditToggle){
+   -webkit-backdrop-filter:saturate(135%) blur(13px);backdrop-filter:saturate(135%) blur(13px)
+  }
+ }
+}
+#sheet .studyCard.creditBox{
+ background:transparent;border:0;box-shadow:none;border-radius:0;padding:10px 4px;
+ -webkit-backdrop-filter:none;backdrop-filter:none
+}
+#sheet .studyCard.creditBox+.creditBox{border-top:1px solid var(--line);padding-top:16px}
+#sheet .creditBox .creditToggle{width:fit-content;min-height:42px;padding:4px 13px;
+ border-radius:17px;background:var(--sheen),var(--glass);box-shadow:var(--lens-edge)}
+#sheet .creditBox summary:active{transform:none;box-shadow:none}
+#sheet .creditBox summary:active .creditToggle{background:var(--selected)}
+
 #shade{background:rgba(16,34,60,.12);-webkit-backdrop-filter:blur(9px) saturate(112%);backdrop-filter:blur(9px) saturate(112%)}
 #sheet{box-shadow:0 5px 22px -14px #0c1f473b}
 .homeSync:has(svg:only-child){min-width:44px}
@@ -284,4 +304,8 @@ button.secondary,.weekSteps button{border-radius:22px}
 @media(prefers-reduced-transparency:reduce){
  #shade{background:rgba(16,34,60,.30);-webkit-backdrop-filter:none;backdrop-filter:none}
  #sheet{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+@media(prefers-contrast:more),(forced-colors:active){
+ #shade{-webkit-backdrop-filter:none;backdrop-filter:none}
+ :root #sheet{background:var(--surface)}
 }

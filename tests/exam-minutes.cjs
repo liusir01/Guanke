@@ -12,6 +12,7 @@ const sample=[
  exam(1,'08:33','08:48','one'),exam(1,'08:48','08:49','tiny'),exam(1,'08:49','09:10','two'),
  exam(2,'08:55','09:40','cross'),exam(3,'09:15','09:20','gap'),exam(3,'09:20','09:25','gap2'),
  exam(4,'09:25','10:10','A'),exam(4,'09:30','10:25','B'),exam(4,'09:35','09:45','C'),
+ exam(4,'11:16','11:32','shortA'),exam(4,'11:20','11:44','shortB'),exam(4,'11:44','11:55','solo'),
  exam(5,'11:50','14:40','lunch'),exam(6,'07:51','08:30','early'),exam(7,'22:00','22:31','late')
 ]
 test('考试 · 精确时刻、同节相邻、跨课间与午休、跨日列且原数据不变',()=>{
@@ -19,8 +20,8 @@ test('考试 · 精确时刻、同节相邻、跨课间与午休、跨日列且�
  const layout=grid.placements(sample,K.TIMES)
  const rows=[...layout.cells,...layout.gaps]
  const row=key=>rows.find(g=>g.main.key===key)
- assert.equal(rows.length,sample.length)
- assert.ok(rows.every(g=>g.count===1&&g.minute))
+ assert.equal(rows.length,sample.length-3)
+ assert.ok(rows.every(g=>g.minute&&g.minute.lanes===1))
  close(row('one').minute.from,1+3/45)
  close(row('one').minute.to,row('tiny').minute.from)
  close(row('tiny').minute.to,row('two').minute.from)
@@ -32,12 +33,15 @@ test('考试 · 精确时刻、同节相邻、跨课间与午休、跨日列且�
  close(row('gap').minute.from,2)
  close(row('gap').minute.to,2.5)
  close(row('gap2').minute.to,3)
- for(const id of ['A','B','C']){
-  assert.equal(row(id).minute.lanes,3)
-  assert.equal(grid.slotFlag(row(id)),'冲突')
- }
- assert.equal(new Set(['A','B','C'].map(id=>row(id).minute.lane)).size,3)
- for(const [after,duration] of [[0,39],[1,10],[2,15],[4,150],[11,31]])
+ const primary=row('A')
+ assert.equal(grid.slotFlag(primary),'3 项冲突')
+ assert.equal(grid.slotTitle(primary,x=>x.name),'考试A')
+ assert.equal(primary.end,'10:10')
+ assert.equal(primary.minute.summary,false)
+ assert.deepEqual(Array.from(primary.items,x=>x.key),['A','B','C'])
+ assert.ok(!row('B')&&!row('C'))
+ assert.ok(!layout.breaks.includes(2),'隐藏场次不应拉长课间')
+ for(const [after,duration] of [[0,39],[1,10],[4,150],[11,31]])
   close(layout.minuteBands.find(b=>b.after===after).scale,duration/45)
  assert.equal(JSON.stringify(sample),source)
 })
@@ -50,8 +54,11 @@ test('考试 · 错峰课临界点、单双周、真实重叠与 ICS 导出',()=
  const monday=slots.filter(x=>x.week===1),layout=grid.placements(monday,K.TIMES)
  const all=[...layout.cells,...layout.gaps]
  assert.equal(all.find(g=>g.main.key==='edge').clash,false)
- assert.equal(all.find(g=>g.main.key==='over').clash,true)
- assert.equal(all.find(g=>!g.main.event).minute.lanes,2)
+ const main=all.find(g=>!g.main.event)
+ assert.equal(main.count,2)
+ assert.equal(main.items[1].key,'over')
+ assert.equal(main.minute.lanes,1)
+ assert.equal(main.hasEvent,false)
  const edge=grid.placements(monday.filter(x=>x.key!=='over'),K.TIMES)
  assert.ok(edge.minuteBands.some(b=>b.after===4))
  close(edge.cells.find(g=>!g.main.event).minute.to,8+5/150)
@@ -60,6 +67,19 @@ test('考试 · 错峰课临界点、单双周、真实重叠与 ICS 导出',()=
  assert.equal((exported.match(/BEGIN:VALARM/g)||[]).length,3)
 })
 
+test('链式冲突只显示主项，首尾相接和同一时间的其他日期独立',()=>{
+ const a=exam(1,'09:10','09:16','a'),b=exam(1,'09:15','09:24','b'),c=exam(1,'09:23','10:00','c')
+ const d=exam(1,'10:00','10:30','d'),e=exam(2,'09:15','09:24','e')
+ const plan=grid.placements([c,d,b,a,e],K.TIMES)
+ const visible=[...plan.cells,...plan.gaps]
+ assert.equal(visible.length,3)
+ const primary=visible.find(g=>g.main===a)
+ assert.deepEqual(Array.from(primary.items,x=>x.key),['a','b','c'])
+ assert.equal(primary.end,a.end)
+ assert.equal(primary.minute.duration,6)
+ assert.equal(primary.minute.summary,true)
+ assert.ok(visible.some(g=>g.main===d&&g.count===1)&&visible.some(g=>g.main===e&&g.count===1))
+})
 test('考试 · 全日每个一分钟区间都在同一条连续时间轴上',()=>{
  const clock=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')
  const events=Array.from({length:1439},(_,m)=>exam(1,clock(m),clock(m+1),String(m)))
@@ -132,16 +152,38 @@ if(process.env.GK_MINUTE_UI)for(const engine of ['chromium','webkit'])test(engin
     term.events=sample.map(x=>({...x,date:K.dateOf(term,1,x.day)}))
     db.terms=[term];db.current=term.id;save();selectData();w=1;d=1;render()
    },sample)
+   const dayActions=['overlaps:A','overlaps:shortA','detail:solo']
+   assert.equal(await page.evaluate(()=>tableFocus({date:K.dateOf(t,1,4),time:'10:19'}).tableAction),'overlaps:A')
    if(native){
     const board=await page.evaluate(()=>model.week.boards[1])
     const cards=[...board.courses,...board.gaps]
-    assert.equal(cards.length,sample.length)
-    assert.ok(board.minuteBands.length>=5)
-    for(const x of sample){
-     const card=cards.find(c=>c.action==='detail:'+x.key)
+    assert.equal(cards.length,sample.length-3)
+    assert.ok(board.minuteBands.length>=4)
+    assert.doesNotMatch(JSON.stringify(cards),/考试B|考试C|试室B|试室C|shortB/)
+    for(const x of sample.filter(x=>!['B','C','shortB'].includes(x.key))){
+     const card=cards.find(c=>c.action===(['A','shortA'].includes(x.key)?'overlaps:':'detail:')+x.key)
      assert.equal(card.time,x.begin+' – '+x.end)
      assert.ok(card.minute.from<card.minute.to)
     }
+    const tap=key=>page.evaluate(async key=>{
+     window.gkNativeEvent(['do',key,'']);await Promise.resolve();return model.modal
+    },key)
+    const list=await tap('overlaps:A')
+    assert.match(list.title,/3 项冲突/)
+    for(const x of sample.filter(x=>['A','B','C'].includes(x.key))){
+     const target=list.rows.find(r=>r.action==='detail:'+x.key)
+     assert.ok(target.sub.includes(x.begin+' – '+x.end))
+     assert.equal((await tap(target.action)).title,x.name)
+     assert.equal((await tap('close')).title,list.title)
+    }
+    await tap('close')
+    await tap('day:4')
+    assert.deepEqual(await page.evaluate(()=>model.rows.filter(x=>/^(overlaps|detail):/.test(x.action)).map(x=>x.action)),dayActions)
+    assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(model.rows)),/考试B|考试C|shortB/)
+    const pair=await tap('overlaps:shortA')
+    assert.deepEqual(pair.rows.filter(x=>x.action?.startsWith('detail:')).map(x=>x.action),['detail:shortA','detail:shortB'])
+    await tap('close')
+    await tap('view:week')
     const result=await page.evaluate(()=>{
      window.gkNativeEvent(['do','detail:tiny',''])
      return Promise.resolve().then(()=>model.modal)
@@ -152,7 +194,7 @@ if(process.env.GK_MINUTE_UI)for(const engine of ['chromium','webkit'])test(engin
     const geometry=await page.evaluate(()=>{
      const rect=e=>{const {x,y,width,height}=e.getBoundingClientRect();return {x,y,width,height}}
      return {rail:[...document.querySelectorAll('.tick:not(.planTick)')].map(rect),
-      cards:Object.fromEntries([...document.querySelectorAll('.minuteTile')].map(e=>[e.dataset.a.slice(7),rect(e)]))}
+      cards:Object.fromEntries([...document.querySelectorAll('.minuteTile')].map(e=>[e.dataset.a.split(':')[1],rect(e)]))}
     })
     const {cards:c,rail:[first,second]}=geometry
     const near=(a,b)=>assert.ok(Math.abs(a-b)<.12,a+' vs '+b)
@@ -162,14 +204,13 @@ if(process.env.GK_MINUTE_UI)for(const engine of ['chromium','webkit'])test(engin
      const layout=await page.evaluate(()=>{
       const rect=e=>{const {left,right}=e.getBoundingClientRect();return {left,right}}
       return {days:[...document.querySelectorAll('#board .days [data-a^="day:"]')].map(rect),
-       bars:[...document.querySelectorAll('.minuteTile')].map(e=>({id:e.dataset.a.slice(7),...rect(e)}))}
+       bars:[...document.querySelectorAll('.minuteTile')].map(e=>({id:e.dataset.a.split(':')[1],...rect(e)}))}
      })
      for(const bar of layout.bars){
       const x=sample.find(r=>r.key===bar.id)
       const day=layout.days[x.day-1]
-      const lanes=['A','B','C'].includes(bar.id)?3:1
       assert.ok(bar.left>=day.left-.1&&bar.right<=day.right+.1,JSON.stringify({bar,day}))
-      near((bar.right-bar.left)*lanes,day.right-day.left)
+      near(bar.right-bar.left,day.right-day.left)
      }
      return layout.days.length
     }
@@ -180,8 +221,31 @@ if(process.env.GK_MINUTE_UI)for(const engine of ['chromium','webkit'])test(engin
     near(c.cross.height,first.height)
     near(c.gap.y,first.y+first.height)
     near(c.gap2.y+c.gap2.height,second.y)
-    assert.ok(c.A.x+c.A.width<=c.B.x+.1&&c.B.x+c.B.width<=c.C.x+.1)
-    for(const [id,selector] of [['tiny','.minuteDetail'],['one','.minuteTile'],['gap','.minuteDetail'],['A','.minuteTile'],['B','.minuteTile'],['C','.minuteTile']]){
+    assert.ok(c.A&&!c.B&&!c.C)
+    near(c.A.height,first.height)
+    const visible=await page.locator('#board').textContent()
+    assert.match(visible,/3项冲突/)
+    assert.doesNotMatch(visible,/考试B|考试C|试室B|试室C|shortB/)
+    await page.locator('.minuteTile[data-a="overlaps:A"]').tap()
+    for(const x of sample.filter(x=>['A','B','C'].includes(x.key))){
+     const row=page.locator('#sheet [data-a="detail:'+x.key+'"]')
+     assert.ok((await row.textContent()).includes(x.begin+' – '+x.end))
+     await row.tap()
+     assert.equal(await page.locator('#subject').textContent(),x.name)
+     await page.locator('#sheet .sheethead [data-a="close"]').tap()
+     assert.match(await page.locator('#subject').textContent(),/3 项冲突/)
+    }
+    await page.locator('#sheet .sheethead [data-a="close"]').tap()
+    await page.locator('#shade').waitFor({state:'hidden'})
+    await page.locator('.minuteDetail[data-a="overlaps:shortA"]').tap()
+    assert.equal(await page.locator('#sheet [data-a="detail:shortB"]').count(),1)
+    await page.locator('#sheet .sheethead [data-a="close"]').tap()
+    await page.locator('#shade').waitFor({state:'hidden'})
+    await page.locator('#board .days [data-a="day:4"]').tap()
+    assert.deepEqual(await page.locator('#board .agendaItem').evaluateAll(els=>els.map(x=>x.dataset.a)),dayActions)
+    assert.doesNotMatch(await page.locator('#board').textContent(),/考试B|考试C|shortB/)
+    await page.locator('[data-a="view:week"]').tap()
+    for(const [id,selector] of [['tiny','.minuteDetail'],['one','.minuteTile'],['gap','.minuteDetail']]){
      await page.locator(selector+'[data-a="detail:'+id+'"]').tap({timeout:15000})
      assert.equal(await page.locator('#subject').textContent(),'考试'+id)
      assert.ok(await page.locator('[data-course-key="'+id+'"]').isVisible())

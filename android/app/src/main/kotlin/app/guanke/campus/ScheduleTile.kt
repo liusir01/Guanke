@@ -148,6 +148,13 @@ private class CardLayout(ui: NativeUI, s: ScheduleSpec, cell: ScheduleCell, thin
                 text(word, statusPaint.fit(word, .75f), center = true)
             }
             var space = h - minimumHeading - (flag?.let { it.height + gap } ?: 0)
+            if (card.optBoolean("shifted") && status.contains("冲突")) {
+                val shifted = text("错峰", meta, center = true)
+                if (shifted.height + gap <= space) {
+                    details += shifted
+                    space -= shifted.height + gap
+                }
+            }
             val location = if (room.isBlank()) null else {
                 val place = font(metaSize, ink, tablet)
                 if (!tablet && room.length <= 6 && place.measureText(room) > width) {
@@ -231,27 +238,35 @@ private class CardLayout(ui: NativeUI, s: ScheduleSpec, cell: ScheduleCell, thin
     }
 }
 
-// A minute bar is never enlarged to make text fit. When it is very short
-// or shares the day column, a second full-width target carries the details.
+// A minute bar is never enlarged to make text fit. A very short interval
+// also gets a full-width target below the grid, with the same primary data.
 private fun minuteLabel(ui: NativeUI, s: ScheduleSpec, cell: ScheduleCell): (Canvas) -> Unit {
     val card = cell.card
-    val width = max(1, cell.width - s.px(2)).toFloat()
+    val status = card.optString("flag")
+    val conflict = status.contains("冲突")
+    val shifted = card.optBoolean("shifted")
+    val width = max(1, cell.width - s.px(if (conflict) 6 else 2)).toFloat()
     val height = cell.height.toFloat()
-    val conflict = card.optString("flag").contains("冲突")
     val ink = GridTheme.ink(ui, s.style, card.optInt("tone"), GridTheme.faded(s.style, card))
     val title = TextPaint(s.text(if (cell.summary) 13 else if (s.tablet) 14 else 11, true)).apply {
         color = NativeUI.mix(ink, ui.ink, .42f)
     }
-    val clock = TextPaint(s.text(if (cell.summary) 12 else 10, true)).apply {
-        color = if (conflict) ui.statusInk(card, ui.front(4)) else ink
+    val clock = TextPaint(s.text(if (cell.summary) 12 else 10, true)).apply { color = ink }
+    val badge = TextPaint(s.text(if (s.tablet) 10 else 9, true)).apply {
+        color = ui.statusInk(card, ui.front(4))
     }
+    val count = card.optInt("count", 1)
+    val marker = if (count > 1) "${count}项冲突" else "冲突"
+    val badgeWidth = badge.measureText(marker)
+    if (badgeWidth > width) badge.textScaleX = (width / badgeWidth).coerceIn(.68f, 1f)
     val begin = card.optString("begin")
     val end = card.optString("end")
     val full = "$begin–$end"
     val day = "周" + "一二三四五六日"[card.optInt("day") - 1]
     val times = when {
-        cell.summary -> listOf("$day  $full" + if (conflict) "  冲突" else "")
+        cell.summary -> listOf("$day  $full" + (if (shifted) "  错峰" else "") + (if (conflict) "  $marker" else ""))
         clock.measureText(full) <= width -> listOf(full)
+        conflict && clock.measureText(full) * .76f <= width -> listOf(full)
         else -> listOf(begin, end)
     }
     val widest = times.maxOf { clock.measureText(it) }
@@ -263,17 +278,29 @@ private fun minuteLabel(ui: NativeUI, s: ScheduleSpec, cell: ScheduleCell): (Can
         lines += TextUtils.ellipsize(value, paint, width, TextUtils.TruncateAt.END).toString() to paint
         used += paint.fontSpacing
     }
-    if (widest * clock.textScaleX <= width + .1f && times.size * clock.fontSpacing <= height) {
+    // Reserve the primary title before adding the end clock or room. The
+    // coloured edge remains visible even in a one-minute interval.
+    val showBadge = conflict && !cell.summary && title.fontSpacing + badge.fontSpacing + clock.fontSpacing <= height
+    val reserve = title.fontSpacing + (if (showBadge) badge.fontSpacing else 0f)
+    if (widest * clock.textScaleX <= width + .1f && times.size * clock.fontSpacing + reserve <= height) {
         times.forEach { append(it, clock) }
+    } else if (clock.fontSpacing + reserve <= height) {
+        append(begin, clock)
     }
     val room = if (s.style.optInt("room", 1) == 1) card.optString("sub") else ""
     val name = card.optString("title")
     append(if (cell.summary && room.isNotEmpty()) "$name  $room" else name, title)
     if (!cell.summary) {
+        if (showBadge) append(marker, badge)
+        if (shifted) append("错峰", clock)
         append(room, clock)
-        append(card.optString("flag"), clock)
+        if (!conflict && !shifted) append(status, clock)
     }
     return { canvas ->
+        if (conflict && !cell.summary) {
+            val stripe = min(cell.width.toFloat(), max(1f, s.px(2).toFloat()))
+            canvas.drawRect(0f, 0f, stripe, height, badge)
+        }
         var y = (height - used) / 2
         for ((line, paint) in lines) {
             canvas.drawText(line, cell.width * .5f, y - paint.ascent(), paint)
@@ -293,6 +320,8 @@ internal fun ScheduleTile(ui: NativeUI, spec: ScheduleSpec, cell: ScheduleCell,
         if (card.hasScheduleEvent()) add(card.optString("kind").ifBlank { "含日程" })
         add(card.optString("title"))
         add(card.optString("flag"))
+        if (card.optBoolean("shifted") && !card.optString("flag").contains("错峰")) add("错峰")
+        if (action.startsWith("overlaps:")) add("点按查看全部安排")
         add(card.optString("time"))
         if (card.optBoolean("live")) add("进行中")
         if (style.optInt("room", 1) != 0) add(card.optString("place").ifBlank { card.optString("sub") })

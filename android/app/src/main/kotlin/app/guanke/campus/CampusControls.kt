@@ -104,7 +104,7 @@ internal object CampusControls {
         val style = MochiButtonStyle.Glass
         MochiButton(onClick = onClick, modifier = modifier, style = style,
             minHeight = height, cornerRadius = 16.dp,
-            colors = MochiButtonDefaults.colors(style).copy(container = container),
+            colors = MochiButtonDefaults.colors(style).copy(container = container.copy(alpha = minOf(container.alpha, .48f))),
             behavior = MochiButtonDefaults.behavior(yieldToScroll = true).campusPress(),
             contentPadding = PaddingValues(0.dp), content = content)
     }
@@ -157,7 +157,7 @@ internal object CampusControls {
             val grouped = tone >= 0
             val ink = Color(ui.ink)
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(if (grouped) 8.dp else 18.dp))
-                .background(if (setting && !grouped) Color(ui.card) else Color.Transparent)
+                .background(if (setting && !grouped) Color(ui.card).copy(alpha = .5f) else Color.Transparent)
                 .toggleable(checked, role = Role.Switch, onValueChange = update,
                     interactionSource = remember { MutableInteractionSource() }, indication = null)
                 .heightIn(min = if (grouped) 58.dp else 52.dp)

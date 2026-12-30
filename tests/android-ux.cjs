@@ -416,7 +416,7 @@ public class LayoutFixture {
         check(!ServiceRowRules.validEdits(2,asList("compareEdit:1","compareEdit:0")));
         check(!ServiceRowRules.validEdits(3,asList("compareEdit:0","compareEdit:1")));
         for(int phone:new int[]{320,360,390,430})check(gradeColumns(phone-44,1)==2);
-        check(gradeColumns(220,1)==1&&gradeColumns(276,1.4f)==1&&gradeColumns(535,2)==2);
+        check(gradeColumns(220,1)==1&&gradeColumns(276,1.4f)==2&&gradeColumns(316,1.5f)==2&&gradeColumns(276,2f)==1&&gradeColumns(535,2)==2);
         for(boolean shortcuts:new boolean[]{false,true}){
             check(columns(330,shortcuts)==4&&columns(800-44,shortcuts)==4);
             check(columns((320-30)/1.6f,shortcuts)==2);

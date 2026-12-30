@@ -169,36 +169,16 @@ window.GKGrid=(()=>{
    const [a,b]=tracks[i]
    return i+(m-a)/(b-a)
   }
-  // Greedy interval partitioning. Touching edges reuse a lane. A connected
-  // cluster shares its peak width, but an isolated exam uses the full day.
-  groups.sort((a,b)=>a.day-b.day||a.begin.localeCompare(b.begin)||a.end.localeCompare(b.end))
-  for(let i=0;i<groups.length;){
-   const start=i,day=groups[i].day,ends=[]
-   let until=groups[i].end
-   while(i<groups.length&&groups[i].day===day&&groups[i].begin<until){
-    const g=groups[i++]
-    let lane=ends.findIndex(end=>end<=g.begin)
-    if(lane<0)lane=ends.length
-    ends[lane]=g.end
-    if(g.end>until)until=g.end
-    g.lane=lane
-   }
-   for(const g of groups.slice(start,i)){
-    const x=g.main
-    g.clash=ends.length>1
-    // Plain courses keep their existing period layout. A shifted course
-    // sharing a period with an exam may need the true start even without a clash.
-    if(!x.event&&!g.clash&&!groups.some(p=>p.day===day&&p.hasEvent&&
-     p.begin<bell[g.last-1][1]&&p.end>bell[g.first-1][0]))continue
-    const from=point(g.begin,false),to=point(g.end,true)
-    const duration=minute(g.end)-minute(g.begin)
-    g.minute={from,to,lane:g.lane,lanes:ends.length,duration,summary:g.clash||duration<45}
-   }
+  for(const g of groups){
+   if(!g.timed)continue
+   const from=point(g.begin,false),to=point(g.end,true)
+   const duration=minute(g.end)-minute(g.begin)
+   // A conflict owns one full-width target. Only the visible item can
+   // contribute time to the rail, including the before/after-school bands.
+   g.minute={from,to,lane:0,lanes:1,duration,summary:duration<45}
   }
   for(let i=0;i<=periods.length;i++){
    const [a,b]=tracks[i*2]
-   // Only timed cards can open an extra break. A shifted course that ends
-   // inside one (12:05) needs its final edge even if the exam starts earlier.
    if(b>a&&groups.some(g=>g.minute&&g.minute.from<i*2+1&&g.minute.to>i*2)){
     const scale=(b-a)/(periods[0][1]-periods[0][0])
     minuteBands.push({after:i,scale,occupied:gapSet.has(i)})
@@ -207,82 +187,64 @@ window.GKGrid=(()=>{
   }
   return minuteBands
  }
- // Position local events against the same bell table used by the time rail.
- // A row collision can be caused by rounding two short events to a period.
- // Only their original half-open time ranges can establish a real conflict.
+ // Group by actual half-open intervals before projecting anything to a
+ // lesson or break. Keep the running end only for chain membership: A can
+ // overlap B and B overlap C without extending A's visible time to C's end.
  function placements(entries,times){
-  const cells=[],gaps=[],gapSet=new Set()
   const bell=Array.isArray(times)?times:[]
-  for(const item of entries){
-   let first=item.first,last=item.last
-   if(item.event){
+  const cells=[],gaps=[],gapSet=new Set(),groups=[]
+  const sorted=[...entries].sort((a,b)=>a.day-b.day||a.begin.localeCompare(b.begin)||a.end.localeCompare(b.end))
+  for(let i=0;i<sorted.length;){
+   const start=i,day=sorted[i].day
+   let until=sorted[i++].end
+   while(i<sorted.length&&sorted[i].day===day&&sorted[i].begin<until){
+    if(sorted[i].end>until)until=sorted[i].end
+    i++
+   }
+   const items=sorted.slice(start,i)
+   const main=items.find(x=>!x.event)||items[0]
+   const {begin,end}=main,count=items.length
+   const g={day,items,main,begin,end,count,clash:count>1,hasEvent:!!main.event,event:main.event?main:undefined}
+   if(main.event){
     let after=0
-    first=last=0
-    for(let i=0;i<bell.length;i++){
-     const [begin,end]=bell[i]
-     if(end<=item.begin)after=i+1
-     if(begin<item.end&&item.begin<end){if(!first)first=i+1;last=i+1}
+    for(let j=0;j<bell.length;j++){
+     const [a,b]=bell[j]
+     if(b<=begin)after=j+1
+     if(a<end&&begin<b){if(!g.first)g.first=j+1;g.last=j+1}
     }
-    if(!first){
-     gaps.push({day:item.day,after,item})
-     gapSet.add(after)
-     continue
-    }
-   }
-   cells.push({day:item.day,first,last,item})
+    if(!g.first)g.after=after
+   }else{g.first=main.first;g.last=main.last}
+   groups.push(g)
+   if(g.after!=null)gaps.push(g)
+   else cells.push(g)
   }
-  function merge(source,gap){
-   const byClock=(a,b)=>a.begin.localeCompare(b.begin)||a.end.localeCompare(b.end)
-   source.sort((a,b)=>a.day-b.day||(gap?a.after-b.after:a.first-b.first)||byClock(a.item,b.item))
-   const groups=[]
-   for(const part of source){
-    const prev=groups[groups.length-1]
-    if(prev&&part.day===prev.day&&(gap?part.after===prev.after:part.first<=prev.last)){
-     prev.items.push(part.item)
-     if(!gap)prev.last=Math.max(prev.last,part.last)
-    }else{
-     const row=gap?{after:part.after}:{first:part.first,last:part.last}
-     groups.push({...row,day:part.day,items:[part.item]})
-    }
+  // Leave normal lesson placement and standalone non-exam appointments
+  // alone. Use clock coordinates on days where snapping can hide an item.
+  const preciseDays=new Set(entries.filter(x=>x.event&&x.kind==='考试').map(x=>x.day))
+  const buckets=new Set()
+  for(const g of groups){
+   if(g.clash&&g.items.some(x=>x.event))preciseDays.add(g.day)
+   const first=g.after==null?g.first*2-1:g.after*2
+   const last=g.after==null?g.last*2-1:g.after*2
+   for(let i=first;i<=last;i++){
+    const key=g.day+'/'+i
+    if(buckets.has(key))preciseDays.add(g.day)
+    buckets.add(key)
    }
-   for(const g of groups){
-    const group=g.items.sort(byClock)
-    g.begin=group[0].begin;g.end='';g.clash=false
-    for(const x of group){
-     if(x.begin<g.end)g.clash=true
-     if(x.end>g.end)g.end=x.end
-    }
-    // Lead with the course even when a personal event starts slightly earlier.
-    g.main=group.find(x=>!x.event)||group[0]
-    g.event=group.find(x=>x.event)
-    g.hasEvent=!!g.event
-    g.count=group.length
-   }
-   return groups
   }
-  const examDays=new Set(bell.length?entries.filter(x=>x.event&&x.kind==='考试').map(x=>x.day):[])
-  const precise=[],regular=source=>source.filter(p=>!examDays.has(p.day))
-  const result={cells:merge(regular(cells),false),gaps:merge(regular(gaps),true)}
-  if(examDays.size){
-   gapSet.clear()
-   for(const g of result.gaps)gapSet.add(g.after)
-   for(const part of [...cells,...gaps])if(examDays.has(part.day)){
-    const gap=part.after!=null
-    const group=merge([part],gap)[0]
-    precise.push(group)
-    if(gap)result.gaps.push(group)
-    else result.cells.push(group)
+  for(const g of groups){
+   if(bell.length&&preciseDays.has(g.day)){
+    g.timed=g.hasEvent||g.clash||groups.some(p=>p.day===g.day&&p.hasEvent&&
+     p.begin<bell[g.last-1][1]&&p.end>bell[g.first-1][0])
    }
-   result.minuteBands=timedDays(precise,bell,gapSet)
-   for(const rows of [result.cells,result.gaps])rows.sort((a,b)=>a.day-b.day||a.begin.localeCompare(b.begin))
+   if(!g.timed&&g.after!=null)gapSet.add(g.after)
   }
-  return {...result,breaks:[...gapSet].sort((a,b)=>a-b)}
+  const timed=groups.filter(g=>g.timed)
+  const minuteBands=timed.length?timedDays(timed,bell,gapSet):undefined
+  return {cells,gaps,minuteBands,breaks:[...gapSet].sort((a,b)=>a-b)}
  }
  function slotTitle(group,name){
-  const title=name(group.main)
-  if(!group.hasEvent||group.count===1)return title
-  const companion=group.main.event?group.items[1]:group.event
-  return title+' · '+name(companion)+(group.count>2?' 等':'')
+  return name(group.main)
  }
  function slotFlag(group){
   const x=group.main

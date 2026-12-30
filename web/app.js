@@ -216,7 +216,7 @@ function releaseWeekCanvas(){
 // login form, query results or a canvas. A term/account boundary ends the trail.
 const panelParents=new Set([
  'about','aboutCredits','noticeList','centerPrivacy','centerAccount','dataTools','tableMenu',
- 'freeTime','schoolGroup','nativeServices','itemDetail','courseDates','unscheduled',
+ 'freeTime','schoolGroup','nativeServices','itemDetail','overlapList','courseDates','unscheduled',
  '我的学期','课程与日程','导入课表','调停课记录','syncPanel','version','semesterReport',
  'academicPlans','academicRisk','academicReview','academicForecast','academicHistory',
  'academicAssessment','academicRemind','academicNotices','globalSettings'
@@ -471,6 +471,16 @@ const title=(name,sub,tools='')=>`<header class="pagehead"><div class="grow"><h1
 const actual=()=>week(t)
 const today=()=>now().date
 const byWeek=()=>items.filter(o=>o.week===w)
+function timetableGroup(x){
+ const layout=GKGrid.placements(items.filter(a=>a.date===x.date),TIMES)
+ return [...layout.cells,...layout.gaps].find(g=>g.items.includes(x))
+}
+function tableFocus(n){
+ const x=items.find(x=>x.date>n.date||x.date===n.date&&x.end>n.time)
+ if(!x)return null
+ const g=x.conflict&&timetableGroup(x)
+ return g?.count>1?{...g.main,gridCount:g.count,tableAction:'overlaps:'+g.main.key}:{...x,tableAction:'detail:'+x.key}
+}
 function hero(){
  if(demo&&GKLink.available)return GKLink.welcome()
  if(demo)return `<div class="hero welcome"><div class="copy"><div class="eyebrow">${I('school',16)} 东莞理工学院</div><h2>把课表装进口袋</h2><p>导入教务系统的 Excel 课表</p>${btn('import',I('file-spreadsheet',18)+'导入课表','primary')}</div></div>`
@@ -479,11 +489,11 @@ function hero(){
    const sum=shown.filter(o=>!o.event).reduce((a,x)=>a+x.last-x.first+1,0)
    return `<div class="hero"><div class="copy"><div class="eyebrow">${I('calendar-days',17)} ${view==='week'?'第 '+w+' 周':pretty(dateOf(t,w,d))}</div><h2>${shown.length?shown.length+' 项安排':'没有安排'}</h2><p>${sum?'共 '+sum+' 节课':'暂无排课'}${shown.some(o=>o.conflict)?' · 存在冲突':''}</p></div></div>`
   }
-  let n=now(),x=items.find(x=>x.date>n.date||x.date===n.date&&x.end>n.time)
+ const n=now(),x=tableFocus(n)
  if(x){
   let same=x.date===n.date,tom=x.date===plus(n.date,1),live=same&&x.begin<=n.time
-  const state=live?'正在进行':same?'下一项 · '+until(mins(x.begin)-n.mins):tom?'明天 · '+x.begin:'下一项 · '+pretty(x.date)
-  return btn('detail:'+x.key,`<div class="copy"><div class="eyebrow">${I(live?'clock':'clock-3',16)} ${state}</div><h2>${E(x.name)}</h2><p>${label(x)}　${E(shortRoom(x.room))}</p></div>`,'hero')
+  const state=x.gridCount>1?x.gridCount+' 项冲突':live?'正在进行':same?'下一项 · '+until(mins(x.begin)-n.mins):tom?'明天 · '+x.begin:'下一项 · '+pretty(x.date)
+  return btn(x.tableAction,`<div class="copy"><div class="eyebrow">${I(live?'clock':'clock-3',16)} ${state}</div><h2>${E(x.name)}</h2><p>${label(x)}　${E(shortRoom(x.room))}</p></div>`,'hero')
  }
  const finalLesson=[...items].reverse().find(x=>!x.event)
  const recent=finalLesson?.week!==w?finalLesson:null
@@ -523,7 +533,9 @@ function tablePage(){
  }).join('')}</div>`
  let body=''
  if(view==='day'){
-  const a=list.filter(o=>o.day===d)
+  const layout=GKGrid.placements(list.filter(o=>o.day===d),TIMES)
+  const a=[...layout.cells,...layout.gaps].sort((a,b)=>a.begin.localeCompare(b.begin))
+   .map(({main,count})=>({...main,gridCount:count}))
   body=`<div style="padding:0 13px">${a.length?a.map(agendaItem).join(''):empty('coffee',pretty(dateOf(t,w,d))+' 没有安排',demo?'此处为示例。':'可以记下自习或考试时间。',btn('add','添加安排'))}</div>`
  }else if(!list.length){
   const target=items.find(x=>x.week>w&&!x.event)||[...items].reverse().find(x=>x.week<w&&!x.event)
@@ -554,7 +566,7 @@ function matrix(list,cols){
  const holes=new Set(layout.gaps.filter(g=>!g.minute).map(g=>g.day+'/'+g.after))
  const summaries=[]
  function timedTile(g){
-  const {main:x,begin,end,minute:{from,to,lane,lanes,duration,summary}}=g
+  const {main:x,begin,end,minute:{from,to,duration,summary}}=g
   const row=i=>i%2?rowIndex[(i+1)/2]:gapIndex[i/2]
   const a=row(Math.floor(from)),b=row(Math.ceil(to)-1)
   const name=compactName(x),clock=begin+'–'+end
@@ -563,30 +575,33 @@ function matrix(list,cols){
   // end would resolve against the far side of the entire week.
   const style='grid-column:'+(x.day+1)+'/'+(x.day+2)+';grid-row:'+a+'/'+(b+1)+
    ';top:calc('+tracks[a-1]+' * '+(from-Math.floor(from))+');bottom:calc('+tracks[b-1]+' * '+(Math.ceil(to)-to)+')'+
-   ';left:'+(100*lane/lanes)+'%;width:'+(100/lanes)+'%'
+   ';left:0;width:100%'
   const live=x.date===n.date&&begin<=n.time&&n.time<end
   const classes='course planTile minuteTile c'+x.color+(live?' live':'')+(g.clash?' simultaneous':'')+(duration<45?' brief':'')
   const time='<span class="planTime">'+begin+'<br>'+end+'</span>'
-  const body=(duration>=27?time:'')+(duration>=13?'<b>'+E(name)+'</b>':'')+
+  const conflict=g.clash&&duration>=14?'<strong class="clashCount">'+g.count+'项冲突</strong>':''
+  const body=(duration>=(g.clash?40:27)?time:'')+conflict+
+   (duration>=(g.clash?27:13)?'<b>'+E(name)+'</b>':'')+
    (duration>=72?'<span>'+E(shortRoom(x.room))+'</span>':'')+
-   (duration>=95?'<em class="flag">'+E(GKGrid.slotFlag(g))+'</em>':'')
-  out+=btn('detail:'+x.key,body,classes,label,'style="'+style+'"')
-  if(summary)summaries.push(x)
+   (!g.clash&&duration>=95?'<em class="flag">'+E(GKGrid.slotFlag(g))+'</em>':'')
+  const action=(g.clash?'overlaps:':'detail:')+x.key
+  out+=btn(action,body,classes,label,'style="'+style+'"')
+  if(summary)summaries.push({x,action,flag:g.clash?GKGrid.slotFlag(g):''})
  }
  function tile(group,start,end,continuation=false){
-  const {main:x,items:set,day:col,count,hasEvent,begin,end:finish}=group
+  const {main:x,day:col,count,hasEvent,begin,end:finish}=group
   const flag=GKGrid.slotFlag(group)
   const name=GKGrid.slotTitle(group,compactName)
-  const live=x.date===n.date&&set.some(q=>q.begin<=n.time&&n.time<q.end)
+  const live=x.date===n.date&&begin<=n.time&&n.time<finish
   const loc=shortRoom(x.room),compact=/^[0-9]{1,2}[A-Za-z]-?\d{3}$/.test(loc)
   const room=compact?loc.replace(/-/g,''):loc
   const single=start===end
   const label=nameOf(col)+' '+begin+'–'+finish+' '+name+' '+room+' '+flag
   const detail=hasEvent?'<span class="planTime">'+begin+(single?'':' – '+finish)+'</span>':''
   const text=(continuation?'续 · ':'')+E(name)
-  const body=detail+'<b>'+text+'</b>'+(!single||!hasEvent?'<span class="'+(compact?'code':'')+'">'+E(room)+'</span>':'')+
+  const body=detail+(group.clash?'<strong class="clashCount">'+count+'项冲突</strong>':'')+'<b>'+text+'</b>'+(!single||!hasEvent?'<span class="'+(compact?'code':'')+'">'+E(room)+'</span>':'')+
    (x.teacher&&end-start>=2&&!flag?'<span class="teacher">'+E(x.teacher)+'</span>':'')+
-   (flag&&!single?'<em class="flag">'+E(flag)+'</em>':'')
+   (flag&&!single&&!group.clash?'<em class="flag">'+E(flag)+'</em>':'')
   out+=btn((count>1?'overlaps:':'detail:')+x.key,body,'course c'+x.color+(live?' live':'')+(single?' single':'')+(hasEvent?' planTile':''),label,
    'style="grid-column:'+(col+1)+';grid-row:'+start+'/'+(end+1)+';--lines:'+Math.max(1,(end-start+1)*2-1)+'"'+(continuation?' tabindex="-1" aria-hidden="true"':''))
  }
@@ -607,12 +622,13 @@ function matrix(list,cols){
    out+='<div class="nowMark" style="grid-row:'+rowIndex[j+1]+';top:'+(ratio*100)+'%"></div>'
   }
  }
- const extra=summaries.sort((a,b)=>a.day-b.day||a.begin.localeCompare(b.begin)).map(x=>
-  btn('detail:'+x.key,'<span>'+nameOf(x.day)+' '+x.begin+'–'+x.end+'</span><b>'+E(compactName(x))+'</b>'+(x.conflict?'<strong>冲突</strong>':''),'minuteDetail c'+x.color)).join('')
+ const extra=summaries.sort((a,b)=>a.x.day-b.x.day||a.x.begin.localeCompare(b.x.begin)).map(({x,action,flag})=>
+  btn(action,'<span>'+nameOf(x.day)+' '+x.begin+'–'+x.end+'</span><b>'+E(compactName(x))+'</b>'+(flag?'<strong>'+E(flag)+'</strong>':''),'minuteDetail c'+x.color)).join('')
  return '<div class="matrix" style="grid-template-rows:'+tracks.join(' ')+'">'+out+'</div>'+extra
 }
 function agendaItem(x){
- return btn('detail:'+x.key,`<span class="time">${x.begin}<small>${x.end}</small></span><span class="stripe"></span><span class="grow"><b>${E(x.name)}</b><small>${E(shortRoom(x.room))}${x.event?' · '+x.kind:' · '+fmtParts(x)}${x.change?' · 已调课':''}</small></span>${x.conflict?'<span class="tiny warn">冲突</span>':''}`,'agendaItem c'+x.color)
+ const flag=x.gridCount>1?x.gridCount+' 项冲突':x.conflict?'冲突':''
+ return btn((x.gridCount>1?'overlaps:':'detail:')+x.key,`<span class="time">${x.begin}<small>${x.end}</small></span><span class="stripe"></span><span class="grow"><b>${E(x.name)}</b><small>${E(shortRoom(x.room))}${x.event?' · '+x.kind:' · '+fmtParts(x)}${x.change?' · 已调课':''}</small></span>${flag?'<span class="tiny warn">'+flag+'</span>':''}`,'agendaItem c'+x.color)
 }
 
 function weeksSheet(){
@@ -763,11 +779,12 @@ function detail(key){
 function overlaps(key){
  const x=items.find(a=>a.key===key)
  if(!x)return close()
- const parts=GKGrid.placements(items.filter(a=>a.date===x.date),TIMES)
- const g=[...parts.cells,...parts.gaps].find(v=>v.items.includes(x))
+ const g=timetableGroup(x)
  if(!g||g.count<=1)return detail(key)
- const heading=g.clash?'时间冲突':'同一时段的安排'
- show(heading+' · '+pretty(x.date),g.items.map(agendaItem).join(''))
+ show(g.count+' 项冲突 · '+pretty(x.date),group(g.items.map(q=>
+  row('detail:'+q.key,q.event?'calendar-clock':'book-open',q.name,
+   [q.begin+' – '+q.end,q.kind||fmtParts(q),q.room].filter(Boolean).join(' · '),q.color)
+ ).join('')),'overlapList')
 }
 const periodFields=(x)=>`<div class="fieldrow" data-pair="period">${['first','last'].map((k,i)=>`<label>${i?'结束节次':'开始节次'}<select name="${k}">${range(1,11).map(v=>opt(v,`第 ${v} 节`,x[k])).join('')}</select></label>`).join('')}</div>`
 const bellField=x=>`<label>上课作息<select name="bell">${[['auto','按教室自动识别'],['normal','常规作息'],['late','松山湖 7 号楼错峰']].map(([v,k])=>opt(v,k,x.bell)).join('')}</select></label>`
@@ -1206,7 +1223,7 @@ const aboutGroups=[
   ['aboutSite','external-link','i莞大官网',0],['aboutGitHub','book-open','GitHub 源码',3],
   ['aboutGitee','cloud-download','Gitee 下载',1],['aboutCredits','file-text','开源许可',5]]]
 ]
-const localChanges=Object.freeze([[GKUpdate.version,["首页聚合当天课程、日程和近期考试，学分与绩点集中到教务。", "考试按实际时间落在课表中，支持跨节、课间和冲突查看。", "改进学业对比的院系联动、报表加载和明细识别。", "个人中心显示本人学号，优化学期信息和同步提示。", "调整成绩排版、课程色块和二级页面过渡，减轻控件阴影。"]],
+const localChanges=Object.freeze([[GKUpdate.version,["首页聚合当天课程、日程和近期考试，学分与绩点集中到教务。", "考试按实际时间排布，冲突时只显示一项，点开查看全部。", "改进学业对比的院系联动、报表加载和明细识别。", "个人中心显示本人学号，优化学期信息和同步提示。", "成绩默认双列，课程详情保留色块，优化玻璃控件和转场。"]],
  ["3.2.7",["首页与教务优先显示本机数据，登录后自动刷新学业概览和个人资料。","课表同屏显示课程和日程，修复切周及长表单编辑问题。","合并重复入口，统一成绩、学分和绩点的排版。","改进学业对比的院系、年级与专业联动。","安卓界面迁移至 Mochi Compose，优化玻璃控件、平板和大字号布局。","改进小米桌面组件添加与刷新，忙碌时延后更新提示。"]],
  ["3.2.6",["莞课更名为 i莞大，安卓接入 Mochi Compose。","学期和筛选选项随内容展开，较长的列表支持搜索。","修复学业对比中院系、年级和专业的联动。","改进桌面小组件的添加提示和课次刷新。","修正单双周排课、调课搜索和已修学分统计，改善备份恢复。"]]])
 function about(){

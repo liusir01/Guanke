@@ -191,7 +191,7 @@ private fun ScheduleInspector(ui: NativeUI, week: JSONObject, board: JSONObject,
                     track = Color(ui.fieldBg), thumb = Color(0xFF135AC2),
                     selectedContent = Color.White, content = Color(ui.ink)
                 ),
-                behavior = MochiSegmentedDefaults.behavior(height = 46.dp, pressScale = 1.03f)
+                behavior = MochiSegmentedDefaults.behavior(height = 46.dp, pressScale = 1.018f)
             )
             if (login) IwAction(ui, "登录教务", "lock-keyhole", Modifier.align(Alignment.CenterHorizontally),
                 primary = true) { ui.send("syncMain") }

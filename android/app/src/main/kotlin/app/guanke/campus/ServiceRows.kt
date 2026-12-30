@@ -41,8 +41,7 @@ internal fun JSONObject.serviceEntries(): List<JSONObject> {
 
 internal fun serviceLabel(vararg parts: String) = parts.filter(String::isNotBlank).joinToString("，")
 
-/** A button with local Mochi tint. Using a live backdrop for every search
- * result would repeatedly sample the same scrolling sheet. */
+/** Use a light tint on actionable content. Plain text inherits the sheet. */
 @Composable
 internal fun ServiceButton(
     ui: NativeUI, item: JSONObject, modifier: Modifier = Modifier,
@@ -56,7 +55,7 @@ internal fun ServiceButton(
     }
     val style = MochiButtonStyle.Glass
     val tint = if (isSelected) Color(ui.blue).copy(alpha = if (ui.night()) .23f else .12f)
-        else Color(ui.card).copy(alpha = if (ui.night()) .82f else .74f)
+        else Color(ui.card).copy(alpha = if (ui.night()) .54f else .44f)
     val state = Modifier.semantics {
         if (item.has("on")) selected = isSelected
         if (item.has("open")) stateDescription = if (item.optBoolean("open")) "已展开" else "已收起"
@@ -386,10 +385,11 @@ private fun ServiceCredit(ui: NativeUI, item: JSONObject) {
     val state = item.serviceText("value")
     val sub = item.serviceText("sub")
     val fields = item.serviceEntries()
-    val words = fields.joinToString("，") { it.serviceText("title") + it.serviceText("value") + " 学分" }
-    val label = serviceLabel(item.serviceText("title"), state, sub, words, if (open) "收起课程明细" else "展开课程明细")
-    ServiceButton(ui, item, Modifier.fillMaxWidth(), label = label) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    val label = serviceLabel(item.serviceText("title"), state,
+        if (!active) "" else if (open) "收起课程明细" else "展开课程明细")
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        ServiceButton(ui, item, Modifier.fillMaxWidth(), label = label,
+            padding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 IwIcon(item.serviceText("glyph").ifBlank { "book-open" }, if (course) accent else ui.blue, 19)
@@ -397,9 +397,12 @@ private fun ServiceCredit(ui: NativeUI, item: JSONObject) {
                 if (state.isNotBlank()) IwText(state, accent, 13, true, Modifier.fillMaxWidth(.32f), align = TextAlign.End)
                 if (active) IwIcon(if (open) "chevron-up" else "chevron-down", ui.blue, 16)
             }
-            if (sub.isNotBlank()) IwText(sub, ui.muted, 13)
-            // Unmatched comparison details have no credit totals or progress.
-            if (fields.isNotEmpty()) {
+        }
+        // Values are read-only. Only the expandable heading is a glass control.
+        if (sub.isNotBlank()) IwText(sub, ui.muted, 13, modifier = Modifier.padding(horizontal = 5.dp))
+        if (fields.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 ServiceMeter(ui, item, 1)
                 ServiceStats(ui, item)
             }

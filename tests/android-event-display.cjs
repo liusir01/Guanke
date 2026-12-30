@@ -37,6 +37,54 @@ test('日程卡 · 名称和实际钟点优先，冲突和同格数量可见，�
  assert.match(tile,/target\.hoverable\(hover\)\.iwTap[\s\S]*?ui\.send\(action\)/)
 })
 
+test('安卓冲突卡 · 仅主项使用整列和实时时段，点按后查看所有安排，错峰文字独立',()=>{
+ const board=kt('ScheduleBoard'),tile=kt('ScheduleTile')
+ const timed=board.slice(board.indexOf('for (card in timed.sortedWith'),board.indexOf('height = if (spec.daily)'))
+ assert.doesNotMatch(timed,/optInt\("lanes?"\)|optJSONArray\("items"\)/)
+ assert.match(timed,/bands.position\(minute.optDouble\("from"\)\)[\s\S]*bands.position\(minute.optDouble\("to"\)\)/)
+ assert.match(timed,/edge\(day - 1\) \+ gutter, top, column - 2 \* gutter,\s*max\(1, bottom - top\)/)
+ assert.match(timed,/if \(minute.optBoolean\("summary"\)\)[\s\S]*summary = true/)
+ const minute=tile.slice(tile.indexOf('private fun minuteLabel'),tile.indexOf('internal fun ScheduleTile'))
+ assert.match(minute,/val marker = if \(count > 1\).*项冲突/)
+ assert.match(minute,/if \(showBadge\) append\(marker, badge\)[\s\S]*if \(shifted\) append\("错峰", clock\)/)
+ assert.match(minute,/if \(conflict && !cell.summary\)[\s\S]*canvas.drawRect\(0f, 0f, stripe, height, badge\)/)
+ assert.match(tile,/action.startsWith\("overlaps:"\)[\s\S]*点按查看全部安排[\s\S]*ui.send\(action\)/)
+ assert.doesNotMatch(minute,/card\.optJSONArray\("items"\)/)
+})
+
+test('安卓课表桥接 · 先开始的考试与错峰课冲突，卡片只使用错峰课的时段、地点及进行状态',()=>{
+ const vm=require('node:vm'), K=require('../web/core.js'), env={window:{}}
+ const source=name=>fs.readFileSync(path.resolve(__dirname,'../web',name+'.js'),'utf8')
+ vm.runInNewContext(source('grid'),env)
+ const GKGrid=env.window.GKGrid
+ const term={...K.blank(),start:'2026-08-31',count:3}
+ term.courses=[{id:'late',day:1,first:3,last:4,room:'7B-301',bell:'late',weeks:[1],name:'错峰实验',color:2}]
+ term.events=[{id:'early',date:term.start,begin:'10:15',end:'10:45',name:'冲突考试',kind:'考试',room:'6A-105',color:0}]
+ const slots=K.slots(term), layout=GKGrid.placements(slots,K.TIMES)
+ assert.equal(layout.cells.length+layout.gaps.length,1)
+ const stamp={date:term.start,time:'10:17'}
+ const fn=source('native').match(/^  function card\(group\)\{[\s\S]*?^  \}/m)
+ assert.ok(fn)
+ const card=vm.runInNewContext('('+fn[0]+')',{GKGrid,K,stamp,style:{},gridTitle:x=>x.name,
+  gridRoom:x=>x.room,courseLines:x=>x,GKStatus:{status:()=>4}})
+ const row=card(layout.cells[0])
+ assert.equal(row.action,'overlaps:'+slots.find(x=>!x.event).key)
+ assert.equal(row.title,'错峰实验')
+ assert.equal(row.flag,'2 项冲突')
+ assert.equal(row.shifted,true)
+ assert.equal(row.place,'7B-301')
+ assert.equal(row.time,'10:30 – 12:05')
+ assert.ok(Math.abs(row.minute.from-(5+5/45))<1e-7)
+ assert.ok(Math.abs(row.minute.to-(8+5/150))<1e-7)
+ assert.equal(row.live,false)
+ assert.equal(row.event,false)
+ assert.equal(row.hasEvent,false)
+ assert.equal(row.kind,'')
+ assert.doesNotMatch(JSON.stringify(row),/冲突考试|6A-105|10:15|10:45/)
+ stamp.time='10:30'
+ assert.equal(card(layout.cells[0]).live,true)
+})
+
 test('手机和平板首页 · 当天出现日程后更新时间轴、类型和原详情入口',()=>{
  const home=kt('DashboardPages')
  assert.match(home,/home\.optBoolean\("hasEvents"\)\) "今日时间轴" else "课程时间轴"/)
@@ -89,6 +137,14 @@ test('JVM · 穷举 12 处课间组合，跨节课程和长按边界',t=>{
 public class BandTest {
  static void ok(boolean value){if(!value)throw new AssertionError();}
  public static void main(String[] args){
+  for(int days:new int[]{5,7})for(int w=38+days;w<=1340;w++)for(int day=1;day<=days;day++){
+   int left=TimetableMetrics.edge(w,38,days,day-1),right=TimetableMetrics.edge(w,38,days,day);
+   int inset=TimetableMetrics.cardInset(right-left,4);
+   ok(left+inset<right-inset);
+   ok(TimetableMetrics.dayAt(left+inset,w,38,days)==day);
+   ok(TimetableMetrics.dayAt(right-inset-.1f,w,38,days)==day);
+   if(right-left>=9)ok(inset==4);
+  }
   for(int days:new int[]{5,7})for(int mask=0;mask<4096;mask++){
    int header=65,line=53,gap=49;
    TimetableBands b=new TimetableBands(days,header,line,gap);
@@ -129,7 +185,7 @@ public class BandTest {
   }
  }
 }`)
-  const compile=spawnSync(exe('javac'),['--release','8','-encoding','UTF-8','-d',dir,path.join(root,'TimetableBands.java'),file],{encoding:'utf8',timeout:30000})
+  const compile=spawnSync(exe('javac'),['--release','8','-encoding','UTF-8','-d',dir,path.join(root,'TimetableBands.java'),path.join(root,'TimetableMetrics.java'),file],{encoding:'utf8',timeout:30000})
   assert.equal(compile.status,0,compile.stderr)
   const run=spawnSync(exe('java'),['-cp',dir,'app.guanke.campus.BandTest'],{encoding:'utf8',timeout:30000})
   assert.equal(run.status,0,run.stderr)

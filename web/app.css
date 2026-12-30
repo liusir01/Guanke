@@ -489,7 +489,7 @@ a.inline{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
 }
 html.reduceMotion *,html.reduceMotion *::before,html.reduceMotion *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 
-/* Keep the real clock interval intact. Short or concurrent slots also get
+/* Keep the real clock interval intact. Short slots also get
    a full-width button, so their touch targets never cover the next slot. */
 #board .matrix .course.planTile.minuteTile{
  position:absolute;margin:0;padding:0 1px;gap:0;min-height:0;
@@ -501,7 +501,9 @@ html.reduceMotion *,html.reduceMotion *::before,html.reduceMotion *::after{anima
 #board .matrix .course.minuteTile .planTime{font-size:10px;line-height:1.15;flex:none}
 #board .matrix .course.minuteTile b{font-size:.75rem;line-height:1.15;-webkit-line-clamp:3}
 #board .matrix .course.minuteTile span:not(.planTime){max-width:100%;-webkit-line-clamp:1}
-#board .matrix .course.minuteTile.simultaneous .planTime{font-size:8px}
+#board .matrix .course.minuteTile.simultaneous .planTime{font-size:9px;line-height:1.05}
+#board .matrix .course .clashCount{color:var(--bad);font-size:10px;letter-spacing:-.04em;line-height:1.15;white-space:nowrap;flex:none}
+#board .matrix .course.minuteTile.simultaneous b{line-height:1.06;font-size:11px}
 #board .minuteDetail{display:flex;width:100%;min-height:44px;margin-top:4px;gap:8px;padding:6px 10px;border-radius:10px;background:var(--p);color:var(--q);text-align:left;font-size:.83rem}
 #board .minuteDetail b{flex:1;overflow-wrap:anywhere}
 #board .minuteDetail span{font-variant-numeric:tabular-nums}

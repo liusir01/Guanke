@@ -128,7 +128,7 @@ function brief(){
  const e=entry(t.id)
  if(!e)return '查看同步学期'
  if(e.issue)return '课表已保存 · 调停课待核对'
- if(e.courseAt)return '已同步'+(e.changes?.length?' · '+e.changes.length+' 条变动':'')
+ if(e.courseAt)return e.changes?.length?e.changes.length+' 条变动':''
  return '查看同步状态'
 }
 // Timetable sync survives restarts. It is not evidence of a live school session.
@@ -152,6 +152,7 @@ function profileStatus(){
  }
 function status(){
  if(!available||demo&&(current||!db.campus?.error))return ''
+ if(!brief())return ''
  const cls=current?'working':db.campus?.error||entry(t.id)?.issue?'partial':!active()?'off':''
  return btn('syncPanel',`<i></i><span>${E(brief())}</span>`+I('chevron-right',15),'syncMini '+cls)
 }
@@ -186,7 +187,8 @@ function preview(){
 function panel(){
  const c=db.campus||{},e=entry(t.id)||c.sheets?.[c.lastCode]
  const names=Object.keys(c.sheets||{}).filter(k=>e&&c.sheets[k]?.id===e.id)
- show('教务同步',`<div class="syncPanel"><h3>${E(brief())}</h3><p class="muted">东莞理工学院 · ${E(names[0]||'学校统一身份认证')}</p>`+
+ const hintLine=brief()
+ show('教务同步',`<div class="syncPanel">${hintLine?'<h3>'+E(hintLine)+'</h3>':''}<p class="muted">东莞理工学院 · ${E(names[0]||'学校统一身份认证')}</p>`+
  (!current&&c.error&&c.error!=='cancel'&&c.error!=='blocked'?`<p class="note warn">${E(hint(c.error))}</p>`:'')+
  (e?.issue&&current?.phase!=='changes'?`<p class="note warn">调停课未更新，请到教务系统核对。</p>`:'')+
  `<p class="muted">账号和验证码只在学校登录页输入。同步后可离线查看课表。</p>`+

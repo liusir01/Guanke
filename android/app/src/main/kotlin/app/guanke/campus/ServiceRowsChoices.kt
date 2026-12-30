@@ -87,7 +87,7 @@ private fun ServiceSegments(ui: NativeUI, entries: List<JSONObject>, checked: In
                 },
                 items = captions, modifier = Modifier.fillMaxWidth(),
                 colors = MochiSegmentedDefaults.colors(
-                    track = if (dark) Color(0xff1b2c43) else Color(0xffeaf1fa),
+                    track = if (dark) Color(0x9f1b2c43) else Color(0x92eaf1fa),
                     thumb = if (dark) Color(0xff285187) else Color(0xffcbe3ff),
                     selectedContent = if (decorated) Color.Transparent else Color(active),
                     content = if (decorated) Color.Transparent else Color(ui.muted)

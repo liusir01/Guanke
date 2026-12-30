@@ -70,7 +70,9 @@ public class GradeFixture {
  static void check(boolean ok){if(!ok)throw new AssertionError();}
  public static void main(String[] args){
    check(ServiceRowRules.gradeColumns(248f,1f)==2);
-   check(ServiceRowRules.gradeColumns(340f,1.6f)==1);
+   check(ServiceRowRules.gradeColumns(340f,1.6f)==2);
+   check(ServiceRowRules.gradeColumns(240f,1.5f)==2);
+   check(ServiceRowRules.gradeColumns(275f,2f)==1);
    check(ServiceRowRules.gradeColumns(500f,2f)==2);
    // 420 dpi, 1.4x system type, 794px panel content width. Give the
    // longer label enough room by using spare width in the last column.

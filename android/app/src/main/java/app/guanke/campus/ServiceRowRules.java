@@ -30,7 +30,7 @@ final class ServiceRowRules {
     }
 
     static int gradeColumns(float width, float scale) {
-        return width >= Math.max(248f, 236f * Math.max(1f, scale)) ? 2 : 1;
+        return width >= Math.max(234f, 160f * Math.max(1f, scale)) ? 2 : 1;
     }
 
     static int textWidth(int cell, int inset, int touch) {

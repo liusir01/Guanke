@@ -39,6 +39,7 @@ for(const engine of ['chromium','webkit'])test(engine+' · 我的、同步、日
   await tap('tab:me')
   a.match(await profile(),/登录教务/)
   await tap('syncPanel')
+  a.doesNotMatch(await p.locator('#sheet').innerText(),/已同步/)
   a.deepEqual(await buttons('sync-actions'),['syncNow','syncOfficial'])
   if(!native)a.equal(await p.locator('.actionGrid').evaluate(el=>new Set([...el.children].map(n=>n.offsetTop)).size),1)
   await tap('close');await tap('about')
@@ -56,6 +57,7 @@ for(const engine of ['chromium','webkit'])test(engine+' · 我的、同步、日
   a.doesNotMatch(await profile(),/上次同步|已同步\s+\d{1,2}[:/月]/)
   a.doesNotMatch(await profile(),/已登录/)
   await tap('syncPanel')
+  a.doesNotMatch(await p.locator('#sheet').innerText(),/已同步/)
   a.deepEqual(await buttons('sync-actions'),['syncNow','syncOfficial'])
   await tap('close')
   a.equal(await p.evaluate(()=>starts.length),0)
@@ -111,6 +113,17 @@ for(const engine of ['chromium','webkit'])test(engine+' · 我的、同步、日
     const [a,b,c]=el.children
     return a.offsetTop===b.offsetTop&&c.offsetTop>b.offsetTop&&el.scrollWidth<=el.clientWidth
    }))
+   const oldSize=p.viewportSize()
+   const oldFont=await p.evaluate(()=>document.documentElement.style.fontSize)
+   await p.setViewportSize({width:360,height:800})
+   await p.evaluate(()=>{document.documentElement.style.fontSize='24px'})
+   a.ok(await grid.evaluate(el=>{
+    const [a,b,c]=el.children
+    return a.offsetTop===b.offsetTop && c.offsetTop>b.offsetTop &&
+     [...el.querySelectorAll('.gradeRow,.gradeDetail,.gradeDetail>b')].every(x=>x.clientWidth>=x.scrollWidth && x.clientHeight>=x.scrollHeight)
+   }), '360px large grades retain two columns and wrap long names')
+   await p.evaluate(value=>{document.documentElement.style.fontSize=value},oldFont)
+   await p.setViewportSize(oldSize)
    a.equal(await p.locator('.gradeScore strong').first().innerText(),'0')
    await tap('gradeAnalysis')
    await p.locator('[data-analysis="entries"] summary').click()

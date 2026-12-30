@@ -74,6 +74,7 @@ for sdk in iphoneos iphonesimulator; do
         if [[ "$mode" == --package ]]; then
             cp "$tmp/device.ipa" "$out/Guanke-$version-ios-unsigned.ipa"
             if [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REF_NAME:-}" == next ]]; then
+                node --test tests/widget-timeline.cjs
                 bash tests/wk-comparison.sh
             fi
             smoke_checkpoint "Unsigned ARM64 package ready (simulators not requested)"

@@ -76,6 +76,7 @@ test('网页玻璃 · 真实首页、设置、周选择、课程详情、分享�
  assert.equal(sticky.shadow,'none')
  await plain('#subject')
  assert.match((await style('#sheet .sheethead button')).shadow,/inset/)
+ assert.match((await style('#sheet .sheethead button')).blur,/blur\(/)
  assert.match((await style('#sheet select')).image,/gradient/)
  assert.match((await style('#sheet [type=submit]')).shadow,/inset/)
  await tap('close');await tap('settings')

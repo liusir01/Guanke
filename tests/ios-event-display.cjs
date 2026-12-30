@@ -25,10 +25,10 @@ test('iOS 日程来源 · 课前、同一课间、课后及同一节的两种安
     event(1,'18:45','19:00'),event(1,'09:15','09:20'),
     event(2,'10:00','10:10'),event(2,'10:10','10:20')
   ],bells)
-  assert.deepEqual(Array.from(gaps,g=>[g.day,g.after]),[[1,0],[1,1],[1,11],[2,1]])
-  assert.equal(grid.slotTitle(cells[0],x=>x.name),'示例课程 · 小组讨论')
-  assert.equal(grid.slotFlag(cells[0]),'2 项冲突')
-  assert.equal(grid.slotFlag(cells[1]),'2 项安排')
+  assert.deepEqual(Array.from(gaps,g=>[g.day,g.after]),[[1,0],[1,11],[2,1]])
+  assert.equal(grid.slotTitle(cells[0],x=>x.name),'示例课程')
+  assert.equal(grid.slotFlag(cells[0]),'3 项冲突')
+  assert.deepEqual(Array.from(cells.slice(1),g=>[g.begin,g.count]),[['10:00',1],['10:10',1]])
   const bridge=source('web/native.js')
   assert.match(bridge,/courses:b\.courses\.map\(previewCard\),gaps:b\.gaps\.map\(previewCard\)/)
   assert.match(bridge,/count>1\?'overlaps:':'detail:'/)
@@ -50,17 +50,25 @@ test('iOS 周课表 · 各周独立布局，预览复用课间高度，第一周
   assert.match(swift,/Board\(app:app,data:board,cards:board\.items\("courses"\),\s*plan:BoardPlan\(/)
 })
 
-test('iOS 课表 · 真实起止时间与课程开关独立，同格保留两个名称和数量',()=>{
+test('iOS 课表 · 冲突只显示主项、数量及真实时间，轻点展开全组',()=>{
   const event=section('private struct EventMetrics {','private struct BoardPlan {')
   assert.match(swift,/var includesEvent:Bool \{flag\("event"\) \|\| flag\("hasEvent"\)\}/)
   assert.match(event,/row\["begin"\].*prefix\(5\)/)
   assert.match(event,/row\["end"\].*suffix\(5\)/)
   assert.match(event,/metrics\.split \? "\\n":"–"/)
   assert.doesNotMatch(event,/style\.int\("time"\)/)
-  assert.match(event,/grouped,let divider=text\.range\(of:" · "\)/)
+  assert.doesNotMatch(event,/range\(of:" · "\)|divider\.lowerBound/)
+  assert.match(event,/Text\(row\.timetableFlag\)[\s\S]*?Text\(row\["title"\]\)/)
   assert.match(event,/if grouped \{return 2\}/)
   assert.match(event,/Text\(clock\)[\s\S]*?\.layoutPriority\(1\)/)
-  assert.match(event,/String\(row\.int\("count"\)\)\+"项"/)
+  assert.match(swift,/count>1 && self\["flag"\]\.contains\("冲突"\) \? String\(count\)\+"项冲突"/)
+  const minute=section('private func minuteCard(','func dayLabel(')
+  assert.doesNotMatch(minute,/m\.int\("lanes?"\)/)
+  assert.match(minute,/max\(1,cell-gap\)/)
+  assert.match(minute,/Button \{ app\.tap\(row\["action"\]\) \}[\s\S]*Text\(row\.timetableFlag\)[\s\S]*Text\(row\["title"\]\)/)
+  assert.match(minute,/\.accessibilityHint\(grouped \? "展开查看同一时段的各项安排"/)
+  const course=section('private struct CourseText:','private struct CourseLoad:')
+  assert.match(course,/!single \|\| row\.int\("count"\)>1[\s\S]*Text\(row\.timetableFlag\)/)
 })
 
 test('iOS 课表 · 空格长按排除课间，拆分后的课程只读一次，日程保留详情',()=>{

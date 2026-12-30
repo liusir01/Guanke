@@ -131,16 +131,14 @@ internal class ScheduleGrid(val board: JSONObject, val spec: ScheduleSpec, val w
                 val minute = card.optJSONObject("minute") ?: continue
                 val day = card.optInt("day")
                 if (day !in 1..cols) continue
-                val lanes = max(1, minute.optInt("lanes"))
-                val lane = minute.optInt("lane").coerceIn(0, lanes - 1)
                 val top = bands.position(minute.optDouble("from"))
                 val bottom = bands.position(minute.optDouble("to"))
                 val column = edge(day) - edge(day - 1)
-                val gutter = spec.px(min(8, spec.style.optInt("gap", 5)) * .5f)
-                fun x(i: Int) = edge(day - 1) + gutter + ((column - 2 * gutter) * (i.toFloat() / lanes)).roundToInt()
-                val w = x(lane + 1) - x(lane)
+                // A collision has one primary interval. The bridge keeps the
+                // other records behind the overlaps action, never in lanes.
+                val gutter = TimetableMetrics.cardInset(column, spec.px(min(8, spec.style.optInt("gap", 5)) * .5f))
                 val span = max(1, card.optInt("last") - card.optInt("first") + 1)
-                cells += ScheduleCell(card, x(lane), top, max(1, w - if (lanes > 1) 1 else 0),
+                cells += ScheduleCell(card, edge(day - 1) + gutter, top, column - 2 * gutter,
                     max(1, bottom - top), span, false)
                 if (minute.optBoolean("summary")) {
                     val h = spec.px(48 * spec.scale)

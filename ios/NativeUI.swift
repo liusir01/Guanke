@@ -300,6 +300,40 @@ struct Entry {
     #endif
 }
 
+// Controls supply their own material. Read-only content stays flat, even
+// inside a sheet or alongside a button that has a glass effect.
+private struct CampusControl<S:Shape>:ViewModifier {
+    @Environment(\.campusOpaque) private var opaque
+    let shape:S
+    var interactive=true
+    var tint:Color?=nil
+    var colored=false
+    func body(content:Content) -> some View {
+        if opaque {
+            if colored { content }
+            else { content.background(tint ?? Color(uiColor:.secondarySystemGroupedBackground),in:shape) }
+        } else if #available(iOS 26.0, *) {
+            if !interactive { content.glassEffect(.clear,in:shape) }
+            else if let tint { content.glassEffect(.clear.tint(tint).interactive(),in:shape) }
+            else { content.glassEffect(.clear.interactive(),in:shape) }
+        } else if colored {
+            // A white label on a custom blue backing needs its original contrast.
+            content
+        } else if let tint {
+            content.background(tint.opacity(0.9),in:shape).background(.thinMaterial,in:shape)
+        } else { content.background(.thinMaterial,in:shape) }
+    }
+}
+
+private struct ReadingSurface:View {
+    @Environment(\.campusOpaque) private var opaque
+    let radius:CGFloat
+    var body:some View {
+        RoundedRectangle(cornerRadius:radius,style:.continuous)
+            .fill(Color(uiColor:.secondarySystemGroupedBackground).opacity(opaque ? 1:0.42))
+    }
+}
+
 private extension View {
     // The hit region and the system's lifted preview must use the same path.
     // Do not clip the glass itself: the system draws its refraction outside it.
@@ -334,38 +368,27 @@ private extension View {
     @ViewBuilder func glassCard(_ radius:CGFloat = 18,tint:Color?=nil) -> some View {
         let shape = RoundedRectangle(cornerRadius:radius,style:.continuous)
         let control=self.buttonBorderShape(.roundedRectangle(radius:radius))
-        if #available(iOS 26.0, *) {
-            if let tint {
-                control.interactionContour(shape).glassEffect(.regular.tint(tint).interactive(),in:shape)
-            } else {
-                control.interactionContour(shape).glassEffect(.regular.interactive(),in:shape)
-            }
-        } else if let tint {
-            control.interactionContour(shape).background(tint,in:shape)
-        } else { control.interactionContour(shape).background(.regularMaterial,in:shape) }
+        control.interactionContour(shape).modifier(CampusControl(shape:shape,tint:tint))
     }
     @ViewBuilder func bubble() -> some View {
         let control=self.buttonBorderShape(.capsule).interactionContour(Capsule())
-        if #available(iOS 26.0, *) { control.glassEffect(.regular.interactive(),in:.capsule) }
-        else { control.background(.regularMaterial,in:Capsule()) }
+        control.modifier(CampusControl(shape:Capsule()))
     }
     // A list of related controls shares one surface. The individual rows,
     // switches and menus keep their own press feedback and accessibility.
     @ViewBuilder func glassPanel(_ radius:CGFloat,controlsOnly:Bool=true) -> some View {
         let shape=RoundedRectangle(cornerRadius:radius,style:.continuous)
         if !controlsOnly { self.surface(radius) }
-        else if #available(iOS 26.0, *) { self.glassEffect(.regular,in:shape) }
-        else { self.background(.regularMaterial,in:shape) }
+        else { self.modifier(CampusControl(shape:shape,interactive:false)) }
     }
     // Apply before the colour layer so it stays behind the text. An opaque
     // material here would override the user's palette or wallpaper opacity.
     @ViewBuilder func colorControl<S:Shape>(_ shape:S,active:Bool=true) -> some View {
-        if #available(iOS 26.0, *), active { self.glassEffect(.clear.interactive(),in:shape) }
+        if active { self.modifier(CampusControl(shape:shape,colored:true)) }
         else { self }
     }
     func surface(_ radius: CGFloat = 19) -> some View {
-        self.background(Color(uiColor:.secondarySystemGroupedBackground),
-                        in:RoundedRectangle(cornerRadius:radius,style:.continuous))
+        self.background { ReadingSurface(radius:radius) }
     }
     @ViewBuilder func adaptTabs() -> some View {
         if #available(iOS 18.0, *) { self.tabViewStyle(.sidebarAdaptable) }
@@ -408,6 +431,7 @@ private enum CampusMotionKey:EnvironmentKey {
     static let defaultValue=false
 }
 private extension EnvironmentValues {
+    var campusOpaque:Bool { accessibilityReduceTransparency || colorSchemeContrast == .increased }
     var campusReducedMotion:Bool {
         get { accessibilityReduceMotion || self[CampusMotionKey.self] }
         set { self[CampusMotionKey.self]=newValue }
@@ -467,10 +491,11 @@ private struct Home: View {
 // WidgetKit installation is initiated from the system widget gallery.
 // A re-signed IPA can retain the extension but lose its shared container.
 private struct CampusSheetMaterial: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.campusOpaque) private var opaque
     @ViewBuilder func body(content: Content) -> some View {
-        if #available(iOS 16.4, *), !opaque {
-            content.presentationBackground(.regularMaterial)
+        if #available(iOS 16.4, *) {
+            if opaque { content.presentationBackground(Color(uiColor:.systemGroupedBackground)) }
+            else { content.presentationBackground(.thinMaterial) }
         } else { content }
     }
 }
@@ -515,7 +540,7 @@ private struct WidgetGuide: View {
                 .lineSpacing(4).padding(20).frame(maxWidth:600)
                 .modifier(PanelHeight(value:$measured))
             }
-            .frame(maxWidth:.infinity).background(Color(uiColor:.systemGroupedBackground))
+            .frame(maxWidth:.infinity)
             .navigationTitle("桌面小组件").navigationBarTitleDisplayMode(.inline)
             .campusBars()
             .toolbar {
@@ -2267,8 +2292,7 @@ private extension View {
         shadow(color:Color(uiColor:.systemBackground).opacity(enabled ? 0.88:0),radius:0.95,x:0,y:0)
     }
     func timetablePanel(_ wallpaper:Bool,radius:CGFloat = 19) -> some View {
-        background(Color(uiColor:.secondarySystemGroupedBackground).opacity(wallpaper ? 0.72:1),
-                   in:RoundedRectangle(cornerRadius:radius,style:.continuous))
+        modifier(CampusControl(shape:RoundedRectangle(cornerRadius:radius,style:.continuous),interactive:false))
     }
 }
 
@@ -2746,6 +2770,10 @@ private final class WeekController: UIViewController, UIScrollViewDelegate {
 
 private extension Entry {
     var includesEvent:Bool {flag("event") || flag("hasEvent")}
+    var timetableFlag:String {
+        let count=int("count")
+        return count>1 && self["flag"].contains("冲突") ? String(count)+"项冲突":self["flag"]
+    }
     var hasGridWall:Bool {(1...5).contains(int("wall"))}
     var periodSpan:Int {
         let first=int("first"),last=int("last")
@@ -2841,6 +2869,7 @@ private struct WallpaperRaster:View {
 
 private struct CourseSurface: ViewModifier {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.campusOpaque) private var opaque
     let item: Entry
     let style: Entry
     let thin: Bool
@@ -2857,10 +2886,10 @@ private struct CourseSurface: ViewModifier {
         let strength=muted ? 0.085:min(limit,tint+(live ? 0.09:0))
         let neutral:Color=dark ? .black:.white
         let base=style.hasGridWall ? neutral:Color(uiColor:.secondarySystemGroupedBackground)
-        content.clipShape(shape).colorControl(shape).background {
-            base
+        content.clipShape(shape).modifier(CampusControl(shape:shape,interactive:true,colored:opaque)).background {
+            base.opacity(opaque ? 1:0.38)
                 .overlay(color.opacity(strength))
-                .compositingGroup().clipShape(shape).opacity(style.courseOpacity)
+                .compositingGroup().clipShape(shape).opacity(opaque ? 1:style.courseOpacity)
         }
         .interactionContour(shape)
     }
@@ -2893,22 +2922,9 @@ private struct EventText:View {
     let wide:Bool
     private var begin:String {row["begin"].isEmpty ? String(row["time"].prefix(5)):row["begin"]}
     private var end:String {row["end"].isEmpty ? String(row["time"].suffix(5)):row["end"]}
-    @ViewBuilder private func title(_ lines:Int,grouped:Bool)->some View {
-        let text=row["title"]
-        if grouped,let divider=text.range(of:" · ") {
-            // A long course name must not consume the event's line.
-            VStack(spacing:0) {
-                Text(String(text[..<divider.lowerBound])).lineLimit(lines/2)
-                Text(String(text[divider.upperBound...])).lineLimit(lines-lines/2)
-            }
-        } else {
-            Text(text).lineLimit(lines)
-        }
-    }
     var body:some View {
         let metrics=EventMetrics(width:width,wide:wide,row:row)
         let conflict=row["flag"].contains("冲突")
-        let count=String(row.int("count"))+"项"
         let color=style.int("past")==1 && row.flag("past") ? Color.secondary:style.courseColor(row)
         let mark=metrics.grouped && conflict ? Color.red:color
         let clock=begin+(metrics.split ? "\n":"–")+end
@@ -2918,12 +2934,13 @@ private struct EventText:View {
         let lines=max(metrics.lines,min(5,Int(titleBudget/metrics.titleHeight)))
         VStack(alignment:.center,spacing:1) {
             if metrics.grouped {
-                Text(width>=72 && !row["flag"].isEmpty ? row["flag"]:(conflict ? "! "+count:count))
+                Text(row.timetableFlag)
                     .font(.system(size:10,weight:.bold)).lineLimit(1).minimumScaleFactor(0.74)
+                    .foregroundStyle(conflict ? Color.red:Color.primary)
                     .frame(height:14)
             }
-            title(lines,grouped:metrics.grouped).font(.system(size:wide ? 14:11,weight:.semibold))
-                .minimumScaleFactor(0.86)
+            Text(row["title"]).font(.system(size:wide ? 14:11,weight:.semibold))
+                .lineLimit(lines).minimumScaleFactor(0.86)
             if place {
                 Text(row["sub"]).font(.system(size:11)).lineLimit(1).minimumScaleFactor(0.85)
             }
@@ -3189,36 +3206,44 @@ private struct Board: View {
         let m=row.group("minute")
         let thin = !wide && data.int("cols")==7
         let gap=min(CGFloat(style.int("gap")),thin ? 8:12)
-        let laneWidth=(cell-gap)/CGFloat(max(1,m.int("lanes")))
-        let left=side+CGFloat(row.int("day")-1)*cell+gap/2+CGFloat(m.int("lane"))*laneWidth
+        // The shared model chooses one representative and its actual times.
+        // Keep its full day column; the action opens every conflicting entry.
+        let left=side+CGFloat(row.int("day")-1)*cell+gap/2
         let top=plan.position(m.number("from"))
-        let w=summary == nil ? max(1,laneWidth-(m.int("lanes")>1 ? 1:0)):max(1,width-6)
+        let w=summary == nil ? max(1,cell-gap):max(1,width-6)
         let h:CGFloat=summary == nil ? max(1,plan.position(m.number("to"))-top):48
         let y=summary.map {plan.gridHeight+CGFloat($0)*52+4} ?? top
         let weekday=data.items("days").dropFirst(max(0,row.int("day")-1)).first?["title"] ?? ""
         let clock=row["begin"]+(w<65 ? "\n":"–")+row["end"]
         let clash=row["flag"].contains("冲突")
+        let grouped=row.int("count")>1
+        let small=grouped && h<52
         return Button { app.tap(row["action"]) } label: {
             VStack(spacing:1) {
                 if summary != nil {
-                    Text(weekday+"  "+row["time"]+(clash ? "  冲突":""))
+                    Text(weekday+"  "+row["time"]+(grouped ? "  "+row.timetableFlag:""))
                         .font(.system(size:12,weight:.semibold)).monospacedDigit()
                         .foregroundStyle(clash ? Color.red:Color.primary)
                     Text(row["title"]).font(.system(size:13)).lineLimit(1)
                 } else {
-                    if h>=26 && w>=19 {
-                        Text(clock).font(.system(size:10,weight:.semibold,design:.rounded))
+                    if grouped && h>=12 {
+                        Text(row.timetableFlag).font(.system(size:small ? 9:10,weight:.bold))
+                            .foregroundStyle(clash ? Color.red:Color.primary)
+                            .lineLimit(1).minimumScaleFactor(0.72).layoutPriority(2)
+                    }
+                    if (grouped ? h>=24 : (h>=40 || (h>=14 && h<26))) {
+                        Text(row["title"]).font(.system(size:small ? 10:11,weight:.semibold))
+                            .lineLimit(h>=(grouped ? 70:58) ? 2:1).minimumScaleFactor(0.78)
+                    }
+                    if h>=(grouped ? 42:26) && w>=19 {
+                        Text(clock).font(.system(size:small ? 8:10,weight:.semibold,design:.rounded))
                             .monospacedDigit().lineLimit(w<65 ? 2:1).minimumScaleFactor(0.65)
                             .layoutPriority(1)
                     }
-                    if h>=40 || (h>=14 && h<26) {
-                        Text(row["title"]).font(.system(size:11,weight:.semibold))
-                            .lineLimit(h>=58 ? 2:1).minimumScaleFactor(0.78)
-                    }
-                    if h>=76 && style.int("room")==1 && !row["sub"].isEmpty {
+                    if h>=(grouped ? 86:76) && style.int("room")==1 && !row["sub"].isEmpty {
                         Text(row["sub"]).font(.system(size:10)).lineLimit(1)
                     }
-                    if h>=92 && !row["flag"].isEmpty {
+                    if !grouped && h>=92 && !row["flag"].isEmpty {
                         Text(row["flag"]).font(.system(size:10,weight:.semibold)).lineLimit(1)
                     }
                 }
@@ -3230,6 +3255,7 @@ private struct Board: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(description(row,isGap:false))
+        .accessibilityHint(grouped ? "展开查看同一时段的各项安排":"查看详情")
         .accessibilityHidden(summary == nil && m.flag("summary"))
         .offset(x:summary == nil ? left:3,y:head+y)
     }
@@ -3387,7 +3413,7 @@ private struct CourseText: View {
     private var reservedHeight:CGFloat {
         let count=[showTeacher,showTime,splitTime,showRoom].filter { $0 }.count
         let details=CGFloat(count)*(ceil(caption*1.3)+(single ? 0:2))
-        let badge:CGFloat = !row["flag"].isEmpty && !single ? 20:0
+        let badge:CGFloat = !row["flag"].isEmpty && (!single || row.int("count")>1) ? 20:0
         return 2*padY+details+badge
     }
     private var titleHeight:CGFloat {ceil(font*1.25+1)}
@@ -3397,12 +3423,12 @@ private struct CourseText: View {
     }
     var body:some View {
         VStack(alignment:align,spacing:single ? 0:2) {
-            if !row["flag"].isEmpty && !single {
-                Text(row["flag"]).font(.system(size:wide ? 11:10,weight:.bold))
+            if !row["flag"].isEmpty && (!single || row.int("count")>1) {
+                Text(row.timetableFlag).font(.system(size:wide ? 11:10,weight:.bold))
                     .foregroundStyle(row.signal ?? .primary).lineLimit(1).minimumScaleFactor(0.76)
                     .padding(.vertical,1.5)
             }
-            Text(single && !row["flag"].isEmpty ? row["flag"]+" · "+name:name).font(.system(size:font,weight:style.int("bold")==1 ? .semibold:.regular))
+            Text(single && row.int("count")<=1 && !row["flag"].isEmpty ? row["flag"]+" · "+name:name).font(.system(size:font,weight:style.int("bold")==1 ? .semibold:.regular))
                 .lineLimit(lines).minimumScaleFactor(0.86).lineSpacing(0.7)
             if style.int("anchor")==0 { Spacer(minLength:0) }
             if showTime {
@@ -3996,7 +4022,7 @@ private struct FactList: View {
             }
         }.padding(.horizontal,edits.isEmpty ? 17:0)
             .background {
-                if edits.isEmpty { Color(uiColor:.secondarySystemGroupedBackground).clipShape(RoundedRectangle(cornerRadius:19,style:.continuous)) }
+                if edits.isEmpty { ReadingSurface(radius:19) }
             }
     }
 }
@@ -4518,21 +4544,13 @@ private struct PaperEditor:View {
 private struct PaperGlass:ViewModifier {
     func body(content:Content)->some View {
         let shape=RoundedRectangle(cornerRadius:30,style:.continuous)
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular,in:shape)
-        } else {
-            content.background(.regularMaterial,in:shape)
-        }
+        content.modifier(CampusControl(shape:shape,interactive:false))
     }
 }
 
 private struct PaperCapsule:ViewModifier {
     func body(content:Content)->some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular,in:.capsule)
-        } else {
-            content.background(.regularMaterial,in:Capsule())
-        }
+        content.modifier(CampusControl(shape:Capsule(),interactive:false))
     }
 }
 
@@ -4571,11 +4589,7 @@ private struct PaperCanvas:View {
         .padding(topTabs ? 4:5)
     }
     @ViewBuilder private var tabs:some View {
-        if #available(iOS 26.0, *) {
-            tabLabels.glassEffect(.regular,in:.capsule)
-        } else {
-            tabLabels.background(.regularMaterial,in:Capsule())
-        }
+        tabLabels.modifier(PaperCapsule())
     }
     @ViewBuilder private func header(_ board:Entry) -> some View {
         HStack(spacing:8) {
@@ -4903,7 +4917,6 @@ private struct FieldChoices:View {
                     .onAppear {height=0}
             } else {list}
         }
-        .background(Color(uiColor:.systemGroupedBackground))
         .navigationTitle(route.title.isEmpty ? "选择":route.title)
         .navigationBarTitleDisplayMode(.inline)
         .campusBars()
@@ -5040,28 +5053,21 @@ private struct SmallAction: View {
 
 private struct Marks: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo:.title) private var scoreUnit:CGFloat=28
+    @State private var contentWidth:CGFloat=0
     @Environment(\.campusReducedMotion) private var reduced
     let grades:[Entry]
+    private var columns:Int {
+        // One unusually long mark must not collapse the entire result list.
+        // Measure the sheet after its insets, including on iPad split view.
+        let minimum:CGFloat=typeSize >= .accessibility2 ? 320:(typeSize >= .xxxLarge ? 240:234)
+        if typeSize >= .accessibility3 || (contentWidth>0 && contentWidth<minimum) { return 1 }
+        return 2
+    }
     var body:some View {
-        // Keep the lazy grid, but make a single decision for all grade cards.
-        // Account for a rounded tabular digit, a full-width grade and the chevron.
-        let units=grades.map { item in
-            item["value"].reduce(CGFloat.zero) { width, character in
-                width+(character.isASCII && character.isNumber ? 0.7:1)
-            }
-        }.max() ?? 0
-        let width=max(128,ceil((units+0.85)*scoreUnit)+30)
-        Group {
-            if typeSize >= .xxLarge { cards(count:1) }
-            else {
-                ViewThatFits(in:.horizontal) {
-                    cards(count:2).frame(minWidth:2*width+10)
-                    cards(count:1)
-                }
-            }
-        }
-        .animation(reduced ? nil:.easeOut(duration:0.18),value:grades.first?.flag("placeholder"))
+        cards(count:columns)
+            .frame(maxWidth:.infinity)
+            .onGeometryChange(for:CGFloat.self) { $0.size.width.rounded(.down) } action: { contentWidth=$0 }
+            .animation(reduced ? nil:.easeOut(duration:0.18),value:grades.first?.flag("placeholder"))
     }
     private func cards(count:Int) -> some View {
         let columns=Array(repeating:GridItem(.flexible(minimum:1),spacing:10,alignment:.top),count:count)
@@ -5123,7 +5129,7 @@ private struct GradeCard:View {
             .filter { !$0.isEmpty }.joined(separator:"，")
     }
     private var score:some View {
-        Text(item["value"]).font(.system(.title,design:.rounded,weight:.bold))
+        Text(item["value"]).font(.system(type >= .xxxLarge ? .title3:.title,design:.rounded,weight:.bold))
             .foregroundStyle(item.signal ?? Color.primary).monospacedDigit()
             .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
     }
@@ -5175,19 +5181,14 @@ private struct GradeCard:View {
                 Image(systemName:preview ? "hourglass":"chevron.right")
                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
             }
-            if !details.isEmpty {
-                ViewThatFits(in:.horizontal) {
-                    Text(details).fixedSize()
-                    VStack(alignment:.leading,spacing:3) {
-                        if !item["credit"].isEmpty { Text(item["credit"]+" 学分") }
-                        if !item["point"].isEmpty { Text("绩点 "+item["point"]) }
-                    }.fixedSize(horizontal:false,vertical:true)
+            if !details.isEmpty || (selectable && !item["creditPoint"].isEmpty) {
+                VStack(alignment:.leading,spacing:3) {
+                    if !item["credit"].isEmpty { Text(item["credit"]+" 学分") }
+                    if !item["point"].isEmpty { Text("绩点 "+item["point"]) }
+                    if selectable && !item["creditPoint"].isEmpty { Text("学分绩点 "+item["creditPoint"]) }
                 }
                 .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-            }
-            if selectable && !item["creditPoint"].isEmpty {
-                Text("学分绩点 "+item["creditPoint"]).font(.caption).monospacedDigit()
-                    .foregroundStyle(.secondary)
+                .lineLimit(nil).fixedSize(horizontal:false,vertical:true)
             }
             if !item["attribute"].isEmpty {
                 GradeAttribute(item:item)
@@ -5207,7 +5208,8 @@ private struct GradeCard:View {
             }
         }
         .multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
-        .padding(13).frame(maxWidth:.infinity,minHeight:151,alignment:.topLeading).cardContour(20)
+        .padding(.horizontal,10).padding(.vertical,13)
+        .frame(maxWidth:.infinity,minHeight:151,alignment:.topLeading).cardContour(20)
     }
 }
 
@@ -5850,6 +5852,7 @@ private struct LineItem: View {
 
 private struct Options: View {
     @Namespace private var selectionGlass
+    @Environment(\.campusOpaque) private var opaque
     @Environment(\.campusReducedMotion) var reduced
     @EnvironmentObject var app: Campus
     @Environment(\.horizontalSizeClass) var size
@@ -5948,7 +5951,7 @@ private struct Options: View {
     }
     @ViewBuilder private func option(_ entry:Entry,index:Int,single:Bool) -> some View {
         let on=entry.flag("on")
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, *), !opaque {
             // Only a unique selection travels. Multiple course colours or
             // checkboxes retain per-index IDs, never duplicate glass sources.
             let slot="option-\(index)"
@@ -5957,10 +5960,10 @@ private struct Options: View {
                     .frame(maxWidth:.infinity,minHeight:44).interactionContour(Capsule())
             }.buttonStyle(.plain)
             if on {
-                control.glassEffect(.regular.tint(Color.accentColor.opacity(0.34)).interactive(),in:.capsule)
+                control.glassEffect(.clear.tint(Color.accentColor.opacity(0.34)).interactive(),in:.capsule)
                     .glassEffectID(single && !reduced ? "active":slot,in:selectionGlass)
             } else {
-                control.glassEffect(.regular.interactive(),in:.capsule)
+                control.glassEffect(.clear.interactive(),in:.capsule)
                     .glassEffectID(slot,in:selectionGlass)
             }
         } else {
@@ -6423,9 +6426,6 @@ private struct FormPanel: View {
         let academic=data["key"].hasPrefix("academic")
         let gradePage=data.flag("query") && ["课程成绩","成绩明细","成绩分析"].contains(data["title"])
         let preferences=["globalSettings|","gridStyle|","gridPaper|"].contains {data["key"].hasPrefix($0)}
-        let grouped=preferences || academic || data.flag("query") || data["key"].hasPrefix("center") ||
-            data["key"].hasPrefix("about") ||
-            panel.rows.contains(where:{ $0["rowKey"]=="report-summary" })
         let destination=PanelDestination(data)
         let returning=data.int("direction")<0
         let scrollActions=type.isAccessibilitySize || vertical == .compact ||
@@ -6452,15 +6452,6 @@ private struct FormPanel: View {
             .modifier(PanelTravel(route:destination.route,returning:returning,
                 canSwipe:data.flag("back") && !modal.flag("form") && choices.isEmpty && !app.applyingPaper,
                 back:{ if app.scene.group("modal")["key"]==data["key"] {app.back()} }))
-            .background {
-                if grouped {
-                    if #available(iOS 16.4, *) {
-                        Color(uiColor:.systemGroupedBackground).opacity(0.16).ignoresSafeArea(.container)
-                    } else {
-                        Color(uiColor:.systemGroupedBackground).ignoresSafeArea(.container)
-                    }
-                }
-            }
             .safeAreaInset(edge:.bottom,spacing:0) {
                 if !scrollActions && !panel.actions.isEmpty {
                     ActionRow(entries:panel.actions)

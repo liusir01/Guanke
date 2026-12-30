@@ -11,6 +11,10 @@ final class TimetableMetrics {
         for(int day=1;day<=days;day++)if(x<edge(width,side,days,day))return day;
         return 0;
     }
+    // Even a narrow split-screen day keeps one positive-width hit target.
+    static int cardInset(int column,int requested){
+        return Math.max(0,Math.min(requested,(column-1)/2));
+    }
     static int columns(int width,int minimum,int gap){
         return Math.min(4,Math.max(1,(width+gap)/(minimum+gap)));
     }

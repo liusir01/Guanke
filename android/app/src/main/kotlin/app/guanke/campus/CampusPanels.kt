@@ -13,6 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import android.os.Build
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -88,6 +90,13 @@ private fun panelGuard(active: Boolean): Modifier =
             }
         }
 
+// The surface already samples the live backdrop. A thin tint preserves its
+// colour and depth. Use a solid, high-contrast base on pre-blur devices.
+private fun panelTint(night: Boolean): Color {
+    val base = if (night) Color(0xff132339) else Color(0xfff1f6ff)
+    return base.copy(alpha = if (Build.VERSION.SDK_INT < 31) .97f else if (night) .63f else .49f)
+}
+
 private fun shadeColor(ui: NativeUI) = if (ui.night()) Color(0x45030c19) else Color(0x25152946)
 
 @Composable private fun Shade(ui: NativeUI, dismiss: (() -> Unit)?, standalone: Boolean = false) {
@@ -116,16 +125,19 @@ private fun shadeColor(ui: NativeUI) = if (ui.night()) Color(0x45030c19) else Co
             val windowWidth = maxWidth
             val canPin = maxHeight > 264.dp
             val scale = LocalDensity.current.fontScale
-            val width = when {
-                title == "选择教学周" -> 664.dp
-                panel.optBoolean("query") && maxWidth >= 860.dp -> 766.dp
-                else -> 590.dp
-            }
+            // Adjacent pages share an edge even on a landscape tablet.
+            val width = (maxWidth * .78f).coerceIn(590.dp, 732.dp)
             val inset = if (tight) 2.dp else if (centered) 14.dp else 8.dp
             val edge = if (centered) Alignment.Center else Alignment.BottomCenter
             val pad = if (maxWidth < 360.dp) 12.dp else 16.dp
             val radius = if (tight) 20.dp else 30.dp
-            val background = if (ui.night()) Color(0xeb17283d) else Color(0xecf3f7fd)
+            val background = panelTint(ui.night())
+            val glaze = remember(background) {
+                Brush.verticalGradient(listOf(
+                    background.copy(alpha = (background.alpha + .12f).coerceAtMost(1f)),
+                    background, background.copy(alpha = (background.alpha + .05f).coerceAtMost(1f))
+                ))
+            }
             val pull = remember { Animatable(0f) }
             LaunchedEffect(panel.optString("key")) {
                 if (pull.value != 0f) {
@@ -139,7 +151,7 @@ private fun shadeColor(ui: NativeUI) = if (ui.night()) Color(0x45030c19) else Co
                 .graphicsLayer { translationY = pull.value }
             MochiGlassSurface(modifier = surface, cornerRadius = radius, material = MochiTheme.materials.bar) {
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(radius))
-                    .background(background).pointerInput(Unit) { detectTapGestures { } }
+                    .background(glaze).pointerInput(Unit) { detectTapGestures { } }
                     .padding(horizontal = pad, vertical = if (tight) 3.dp else 10.dp)) {
                     AnimatedContent(
                         targetState = panel, contentKey = { it.optString("key") }, label = "panel-page",
@@ -273,7 +285,7 @@ private fun shadeColor(ui: NativeUI) = if (ui.night()) Color(0x45030c19) else Co
         MochiGlassSurface(Modifier.align(Alignment.Center).padding(insets).padding(14.dp)
             .widthIn(max = 462.dp).fillMaxWidth(), cornerRadius = 27.dp) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(27.dp))
-                .background(if (ui.night()) Color(0xfa17283e) else Color(0xfaf6f9ff))
+                .background(panelTint(ui.night()))
                 .pointerInput(Unit) { detectTapGestures {} }.verticalScroll(rememberScrollState()).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(13.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
