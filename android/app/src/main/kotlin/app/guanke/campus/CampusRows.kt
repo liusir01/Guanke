@@ -68,6 +68,10 @@ internal fun campusRows(
             rowKey == "analysis-summary" -> { if (nextKey == "analysis-meta") n++; "summary" }
             rowKey == "avatar-icon" && nextKey == "avatar-tone" -> { n++; "avatar" }
             type == "facts" && comparisonEdits(r, next) -> { n++; "comparison" }
+            type == "conflictSlot" -> {
+                while (items.getOrNull(i + n)?.optString("type") == type) n++
+                type
+            }
             type == "grade" -> { if (columns == 2 && nextType == "grade") n++; "grade" }
             type == "field" && nextType == "field" && fieldPair.isNotEmpty() &&
                 next.optString("pair") == fieldPair &&
@@ -121,6 +125,7 @@ internal fun campusRows(
         "summary" -> DashboardSummary(ui, item, second?.optString("title"))
         "chart" -> DashboardFigure(ui, item)
         "comparison" -> ServiceComparison(ui, item, entries[1].getJSONArray("choices"))
+        "conflictSlot" -> ServiceConflictSlots(ui, entries)
         "grade" -> ServiceGradePair(ui, entries)
         "tiles", "tools", "commands", "picks", "strip" -> ServiceChoices(ui, item)
         "courseColors" -> ScheduleColorEditor(ui, item)

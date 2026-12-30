@@ -508,3 +508,15 @@ html.reduceMotion *,html.reduceMotion *::before,html.reduceMotion *::after{anima
 #board .minuteDetail b{flex:1;overflow-wrap:anywhere}
 #board .minuteDetail span{font-variant-numeric:tabular-nums}
 #board .minuteDetail strong{color:var(--bad)}
+/* A single time rail. The whole line opens details; no nested tiles. */
+#sheet .conflictList{padding:0 3px}
+#sheet .conflictSlot{display:grid;grid-template-columns:max-content 3px minmax(0,1fr);gap:12px;align-items:center;
+ width:100%;text-align:left;min-height:62px;padding:13px 2px;border-radius:0;border:0;background:none;box-shadow:none;
+ color:var(--ink);line-height:1.35;white-space:normal}
+#sheet .conflictSlot+.conflictSlot{border-top:1px solid var(--line)}
+#sheet .conflictSlot:active{opacity:.64;transform:none;box-shadow:none}
+.slotTime,.slotContent{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.slotTime{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+.slotTime b,.slotContent b{font-size:1rem;font-weight:650;color:var(--ink)}
+.slotTime small,.slotContent small{font-size:.84rem;color:var(--soft);font-weight:400}
+.slotInk{align-self:stretch;border-radius:2px;background:var(--solid)}

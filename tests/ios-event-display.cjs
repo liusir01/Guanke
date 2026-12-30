@@ -71,6 +71,17 @@ test('iOS 课表 · 冲突只显示主项、数量及真实时间，轻点展开
   assert.match(course,/!single \|\| row\.int\("count"\)>1[\s\S]*Text\(row\.timetableFlag\)/)
 })
 
+test('iOS 冲突展开 · 双行时间、课程色条与文字按行对齐，整行直达详情',()=>{
+  const slot=section('private struct ConflictSlot:','private struct ListRows:')
+  const list=section('private struct ListRows:','private struct Note:')
+  assert.match(list,/case "conflictSlot":\s+ConflictSlot\(row:row\)\s+if cell.id != entries.last\?\.id \{ Divider\(\) \}/)
+  assert.match(slot,/Button \{ app.tap\(row\["action"\]\) \} label: \{\s+HStack/)
+  assert.match(slot,/VStack\(alignment:\.trailing,[\s\S]*Text\(row\["begin"\]\)\s+Text\(row\["end"\]\)[\s\S]*monospacedDigit\(\)/)
+  assert.match(slot,/Rectangle\(\).fill\(style.courseColor\(row\)\)\.frame\(width:2\)\s+VStack\(alignment:\.leading,[\s\S]*Text\(row\["title"\]\)[\s\S]*Text\(row\["meta"\]\)/)
+  assert.match(slot,/\.lineLimit\(nil\)[\s\S]*\.interactionContour\(Rectangle\(\)\)[\s\S]*\.buttonStyle\(\.plain\)[\s\S]*row\["sub"\]/)
+  assert.doesNotMatch(slot,/\.glass|\.background|\.surface|\.bubble|RoundedRectangle|Capsule|Image\(|\bLabel\(/)
+})
+
 test('iOS 课表 · 空格长按排除课间，拆分后的课程只读一次，日程保留详情',()=>{
   const board=section('private struct Board:','private struct CourseText:')
   assert.match(board,/plan\.period\(at:point\.y\)/)

@@ -100,6 +100,36 @@ internal fun ServiceCell(ui: NativeUI, item: JSONObject) {
 }
 
 @Composable
+internal fun ServiceConflictSlots(ui: NativeUI, slots: List<JSONObject>) {
+    Column(Modifier.fillMaxWidth()) {
+        slots.forEachIndexed { index, slot ->
+            if (index > 0) Spacer(Modifier.fillMaxWidth().height(.5.dp).background(Color(ui.ink).copy(alpha = .14f)))
+            val tone = slot.optInt("tone")
+            val style = slot.optJSONObject("style")
+            val color = if (style != null && style.optString("palette") == "custom")
+                GridTheme.custom(ui, style, tone) else ui.tint(tone)
+            val title = slot.serviceText("title")
+            val action = slot.serviceText("action")
+            val meta = slot.serviceText("meta")
+            val target = if (action.isBlank()) Modifier else Modifier.iwTap("查看详情") { ui.send(action) }
+            Row(Modifier.fillMaxWidth().then(target).heightIn(min = 48.dp)
+                .padding(horizontal = 5.dp, vertical = 12.dp).height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    IwText(slot.serviceText("begin"), ui.ink, 14, true, numeric = true)
+                    IwText(slot.serviceText("end"), ui.muted, 14, numeric = true)
+                }
+                Spacer(Modifier.width(2.dp).fillMaxHeight().background(Color(color)))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    IwText(title, ui.ink, 16, true)
+                    if (meta.isNotBlank()) IwText(meta, ui.muted, 14)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ServiceNote(ui: NativeUI, item: JSONObject) {
     val title = item.serviceText("title")
     val sub = item.serviceText("sub")

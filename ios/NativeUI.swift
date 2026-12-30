@@ -5564,6 +5564,37 @@ private struct AboutBrand:View {
     }
 }
 
+private struct ConflictSlot:View {
+    @EnvironmentObject private var app:Campus
+    let row:Entry
+    var body:some View {
+        let style=app.scene.group("week").group("style")
+        Button { app.tap(row["action"]) } label: {
+            HStack(alignment:.center,spacing:12) {
+                VStack(alignment:.trailing,spacing:4) {
+                    Text(row["begin"])
+                    Text(row["end"]).foregroundStyle(.secondary)
+                }
+                .font(.subheadline.monospacedDigit()).fixedSize()
+                Rectangle().fill(style.courseColor(row)).frame(width:2)
+                VStack(alignment:.leading,spacing:4) {
+                    Text(row["title"]).font(.body.weight(.medium))
+                    if !row["meta"].isEmpty {
+                        Text(row["meta"]).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .lineLimit(nil).multilineTextAlignment(.leading)
+                .frame(maxWidth:.infinity,alignment:.leading)
+            }
+            .fixedSize(horizontal:false,vertical:true)
+            .frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+            .padding(.vertical,4).interactionContour(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(row["title"]+"，"+row["sub"])
+    }
+}
+
 private struct ListRows: View {
     let rows: [Entry]
     var academic=false
@@ -5622,6 +5653,9 @@ private struct ListRows: View {
             ForEach(entries) { cell in
                 let row=cell.item
                 switch row["type"] {
+                case "conflictSlot":
+                    ConflictSlot(row:row)
+                    if cell.id != entries.last?.id { Divider() }
                 case "aboutBrand": AboutBrand(row:row)
                 case "commands" where ["about-services","about-project"].contains(row["rowKey"]):
                     CenterList(group:row).padding(.top,8)

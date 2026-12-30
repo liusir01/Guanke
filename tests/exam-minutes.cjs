@@ -172,6 +172,8 @@ if(process.env.GK_MINUTE_UI)for(const engine of ['chromium','webkit'])test(engin
     assert.match(list.title,/3 项冲突/)
     for(const x of sample.filter(x=>['A','B','C'].includes(x.key))){
      const target=list.rows.find(r=>r.action==='detail:'+x.key)
+     assert.equal(target.type,'conflictSlot')
+     assert.deepEqual([target.begin,target.end],[x.begin,x.end])
      assert.ok(target.sub.includes(x.begin+' – '+x.end))
      assert.equal((await tap(target.action)).title,x.name)
      assert.equal((await tap('close')).title,list.title)
@@ -230,6 +232,9 @@ if(process.env.GK_MINUTE_UI)for(const engine of ['chromium','webkit'])test(engin
     for(const x of sample.filter(x=>['A','B','C'].includes(x.key))){
      const row=page.locator('#sheet [data-a="detail:'+x.key+'"]')
      assert.ok((await row.textContent()).includes(x.begin+' – '+x.end))
+     assert.equal(await row.locator('.slotInk').count(),1)
+     assert.equal(await row.locator('svg,.tiny,.tag').count(),0)
+     assert.equal(await row.evaluate(el=>getComputedStyle(el).boxShadow),'none')
      await row.tap()
      assert.equal(await page.locator('#subject').textContent(),x.name)
      await page.locator('#sheet .sheethead [data-a="close"]').tap()

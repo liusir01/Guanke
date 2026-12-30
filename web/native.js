@@ -121,6 +121,15 @@
    return
   }
   if(c.contains('pill')&&node.nextElementSibling?.hasAttribute('data-course-key'))return
+  if(c.contains('conflictSlot')){
+   const q=items.find(x=>'detail:'+x.key===node.dataset.a)
+   if(!q)return
+   const style=gridValue(),tone=GKGrid.tone(style,q.color)
+   const meta=txt(node.querySelector('.slotContent small'))
+   out.push({...block('conflictSlot',q.name,[q.begin+' – '+q.end,meta].filter(Boolean).join(' · '),'detail:'+q.key,'',tone),
+    begin:q.begin,end:q.end,meta,style:style.palette==='custom'?{palette:'custom',colors:style.colors}:{}})
+   return
+  }
   if(node.hasAttribute('data-course-key')){
    const course=items.find(x=>x.key===node.dataset.courseKey)
    if(course){

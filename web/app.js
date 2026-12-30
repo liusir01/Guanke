@@ -781,10 +781,16 @@ function overlaps(key){
  if(!x)return close()
  const g=timetableGroup(x)
  if(!g||g.count<=1)return detail(key)
- show(g.count+' 项冲突 · '+pretty(x.date),group(g.items.map(q=>
-  row('detail:'+q.key,q.event?'calendar-clock':'book-open',q.name,
-   [q.begin+' – '+q.end,q.kind||fmtParts(q),q.room].filter(Boolean).join(' · '),q.color)
- ).join('')),'overlapList')
+ const style=gridValue()
+ const entries=g.items.map(q=>{
+  const tone=GKGrid.tone(style,q.color)
+  const meta=[q.room,q.kind||fmtParts(q)].filter(Boolean).join(' · ')
+  const custom=style.palette==='custom'?' style="--solid:'+E(style.colors[tone])+'"':''
+  const body=`<span class="slotTime"><b>${E(q.begin)}</b><span hidden> – </span><small>${E(q.end)}</small></span>`+
+   `<span class="slotInk" aria-hidden="true"${custom}></span><span class="slotContent"><b>${E(q.name)}</b>${meta?'<small>'+E(meta)+'</small>':''}</span>`
+  return btn('detail:'+q.key,body,'conflictSlot c'+tone,[q.begin+' 到 '+q.end,q.name,meta,'查看详情'].filter(Boolean).join('，'))
+ }).join('')
+ show(g.count+' 项冲突 · '+pretty(x.date),'<div class="conflictList">'+entries+'</div>','overlapList')
 }
 const periodFields=(x)=>`<div class="fieldrow" data-pair="period">${['first','last'].map((k,i)=>`<label>${i?'结束节次':'开始节次'}<select name="${k}">${range(1,11).map(v=>opt(v,`第 ${v} 节`,x[k])).join('')}</select></label>`).join('')}</div>`
 const bellField=x=>`<label>上课作息<select name="bell">${[['auto','按教室自动识别'],['normal','常规作息'],['late','松山湖 7 号楼错峰']].map(([v,k])=>opt(v,k,x.bell)).join('')}</select></label>`
