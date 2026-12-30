@@ -50,7 +50,7 @@ const updated = source.replace(/<img data-preview="(\w+)"(?: data-source="([a-f0
   if (refresh && (!changed || hash !== oldHash)) {
    const bytes = execFileSync('ffmpeg', ['-loglevel','error','-nostdin','-i',file,
     '-vf','scale='+sizes[key]+':-2:flags=lanczos','-frames:v','1','-c:v','libwebp',
-    '-quality',key==='style'?'64':'65','-compression_level','6','-f','webp','pipe:1'])
+    '-quality',key==='style'?'64':key==='school'?'52':key==='analysis'?'58':'65','-compression_level','6','-f','webp','pipe:1'])
    src = prefix + bytes.toString('base64')
   } else {
    assert.equal(hash, oldHash, 'Refresh the preview for '+key)
