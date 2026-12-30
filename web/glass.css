@@ -212,7 +212,9 @@ button:not(:disabled):active{filter:none}
 .weekSteps{border-radius:23px;background:var(--sheen),var(--glass);box-shadow:var(--lens-edge)}
 #sheet,#main .days,.pictureSave{background:var(--sheen),var(--frost)}
 /* Keep the sticky title legible while sheet content scrolls beneath it. */
-#sheet .sheethead{background:linear-gradient(var(--frost) 75%,var(--glass))}
+#sheet .sheethead{background:transparent;border-bottom-color:transparent}
+#sheet.hasScrolled .sheethead{background:var(--frost);border-bottom-color:var(--line)}
+#sheet:not(.hasScrolled) .sheethead{-webkit-backdrop-filter:none;backdrop-filter:none}
 .pictureSave{border-radius:17px 17px 0 0;box-shadow:var(--bar-shade)}
 @media(min-width:950px){
  #tabs{background:var(--sheen),var(--glass);box-shadow:var(--bar-shade);
@@ -280,8 +282,8 @@ button.secondary,.weekSteps button{border-radius:22px}
    child surfaces get a glass edge. Let plain academic data read as text. */
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
  @media not (prefers-reduced-transparency:reduce) {
-  #sheet{background:var(--sheen),linear-gradient(168deg,#f5faffad,#edf5ff87)}
-  .dark #sheet{background:var(--sheen),linear-gradient(168deg,#162942c9,#142139a8)}
+  #sheet{background:rgba(239,246,255,.74)}
+  .dark #sheet{background:rgba(19,34,56,.8)}
   #sheet :is(button.secondary,button.actionTile,button.studyTile,.sheethead button,.segment,label.studyChoice,select,.creditToggle){
    -webkit-backdrop-filter:saturate(135%) blur(13px);backdrop-filter:saturate(135%) blur(13px)
   }

@@ -16,7 +16,10 @@ function readable(ink, fill) {
 }
 const controls=kt('CampusControls'), design=kt('CampusDesign'), rows=kt('CampusRows')
 const root=kt('CampusRoot'), choices=kt('ServiceRowsChoices'), native=java('NativeUI')
-const track=colors(choices,/track = if \(dark\) Color\((0xff\w+)\) else Color\((0xff\w+)\)/)
+const track=colors(choices,/track = if \(dark\) Color\((0x[\da-f]{8})\) else Color\((0x[\da-f]{8})\)/).map((value,i)=>{
+  const base=i?0xfff1f6ff:0xff132339,alpha=(value>>>24)/255
+  return [16,8,0].reduce((n,s)=>n|(Math.round((value>>>s&255)*alpha+(base>>>s&255)*(1-alpha))<<s),0)
+})
 const thumb=colors(choices,/thumb = if \(dark\) Color\((0xff\w+)\) else Color\((0xff\w+)\)/)
 const active=colors(choices,/val active = if \(dark\) (0xff\w+).toInt\(\) else (0xff\w+).toInt\(\)/)
 const normal=colors(native,/muted=night\?(0xff\w+):(0xff\w+)/)

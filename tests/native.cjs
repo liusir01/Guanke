@@ -180,13 +180,18 @@ async function check(engine){
   // A dense, synthetic make-up date must never overflow the native transport.
   await page.evaluate(()=>{
    window.oldSlots=items
-   items=Array.from({length:4000},(_,i)=>({...items[0],name:'模拟加课'+i,key:'sim-'+i,week:w,day:d,first:1,last:2,event:false,begin:'08:30',end:'10:10'}))
+   items=Array.from({length:4000},(_,i)=>({...items[0],name:'模拟加课'+i,key:'sim-'+i,date:dateOf(t,w,d),week:w,day:d,first:1,last:2,event:false,begin:'08:30',end:'10:10'}))
   })
   const large=await tap('day:6')
   assert.ok(JSON.stringify(large).length<300000)
-  assert.ok(buttons(large.rows).some(x=>x.action==='eventPage:1'))
-  const nextBatch=await tap('eventPage:1')
-  assert.ok(buttons(nextBatch.rows).some(x=>x.action==='detail:sim-80'))
+  const groups=buttons(large.rows).filter(x=>x.action.startsWith('overlaps:'))
+  assert.equal(groups.length,1)
+  const firstBatch=await tap(groups[0].action)
+  assert.ok(JSON.stringify(firstBatch).length<300000)
+  const nextAction=buttons(firstBatch.modal.rows).find(x=>x.action.startsWith('clashPage:1:'))
+  const nextBatch=await tap(nextAction.action)
+  assert.ok(buttons(nextBatch.modal.rows).some(x=>x.action==='detail:sim-80'))
+  await close()
   await page.evaluate(()=>{items=window.oldSlots;delete window.oldSlots})
   await tap('view:week');await tap('today')
   const picked=(await tap('sideDay:1')).week

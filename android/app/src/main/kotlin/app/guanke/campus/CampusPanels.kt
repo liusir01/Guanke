@@ -13,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import android.os.Build
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -132,12 +131,6 @@ private fun shadeColor(ui: NativeUI) = if (ui.night()) Color(0x45030c19) else Co
             val pad = if (maxWidth < 360.dp) 12.dp else 16.dp
             val radius = if (tight) 20.dp else 30.dp
             val background = panelTint(ui.night())
-            val glaze = remember(background) {
-                Brush.verticalGradient(listOf(
-                    background.copy(alpha = (background.alpha + .12f).coerceAtMost(1f)),
-                    background, background.copy(alpha = (background.alpha + .05f).coerceAtMost(1f))
-                ))
-            }
             val pull = remember { Animatable(0f) }
             LaunchedEffect(panel.optString("key")) {
                 if (pull.value != 0f) {
@@ -151,7 +144,7 @@ private fun shadeColor(ui: NativeUI) = if (ui.night()) Color(0x45030c19) else Co
                 .graphicsLayer { translationY = pull.value }
             MochiGlassSurface(modifier = surface, cornerRadius = radius, material = MochiTheme.materials.bar) {
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(radius))
-                    .background(glaze).pointerInput(Unit) { detectTapGestures { } }
+                    .background(background).pointerInput(Unit) { detectTapGestures { } }
                     .padding(horizontal = pad, vertical = if (tight) 3.dp else 10.dp)) {
                     AnimatedContent(
                         targetState = panel, contentKey = { it.optString("key") }, label = "panel-page",

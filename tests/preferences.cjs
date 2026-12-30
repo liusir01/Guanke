@@ -157,7 +157,9 @@ for(const engine of ['chromium','webkit'])test(engine+' · global settings, acce
   const refreshed=await load()
   const places=refreshed.week.boards[1].courses
   assert.equal(places[0].sub,'201')
-  assert.equal(places[0].time.slice(-5),refreshed.week.times[3][1])
+  assert.equal(places[0].time.slice(-5),refreshed.week.times[1][1])
+  assert.equal(places[0].count,2)
+  assert.match(places[0].action,/^overlaps:/)
   assert.equal(places[1].sub,'体育馆')
   await p.evaluate(()=>{
    const d=JSON.parse(localStorage.getItem('guanke-local-1'))

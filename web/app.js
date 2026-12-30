@@ -348,6 +348,7 @@ function retireSheet(){
   SHADE.classList.remove('retiring');SHEET.replaceChildren();sheetTravel.cancel();sheetExit=null
  }
 }
+SHEET.addEventListener?.('scroll',()=>SHEET.classList.toggle('hasScrolled',SHEET.scrollTop>1),{passive:true})
 function show(title,content,kind=''){
  const opening=SHADE.hidden,from=modal,heading=SHEET.querySelector('#subject')?.textContent
  const height=!window.GKNative&&!opening?SHEET.offsetHeight:0
@@ -367,6 +368,7 @@ function show(title,content,kind=''){
  modal=kind||title
  SHEET.innerHTML=`<div class="sheethead"><h2 id="subject">${E(title)}</h2>${panelTrail.length?ib('close','chevron-left','返回'):ib('close','x','关闭')}</div>`+content
  window.GKGlass?.showSheet(true);SHADE.hidden=false;$('#shell').inert=true;document.body.style.overflow='hidden'
+ SHEET.classList.toggle('hasScrolled',!!(gradeBack&&gradeListTop>1))
  SHEET.scrollTop=gradeBack?gradeListTop:0;SHEET.focus({preventScroll:true})
  if(!window.GKNative){
   if(opening)moveSheet(0)
@@ -776,13 +778,16 @@ function detail(key){
  const links=demo?`<p class="hint">示例课程</p>`+(GKLink.available?btn('syncNow','登录教务并同步','primary block'):btn('import','导入我的课表','primary block')):o.event?row('editEvent:'+o.id,'pencil','编辑日程')+row('export:'+o.key,'bell','导出到日历'):row('change:'+key,'calendar-clock','只调整这一次','调时间、地点或停课',2)+row('rule:'+o.id,'list','本学期上课日期','可为这门课设置日历提醒',3)+row('edit:'+o.id,'pencil','修改整条排课','',1)
  show(o.name,`<span class="pill"><i aria-hidden="true" class="courseSwatch c${E(o.color)}"></i>${o.extra?'学校补课':o.change?'已调课':o.kind||'课程'}</span><div class="box details" data-course-key="${E(o.key)}">${details.map(([a,b])=>`<span>${a}</span><span>${E(b)}</span>`).join('')}</div>`+tips+links,'itemDetail')
 }
-function overlaps(key){
+function overlaps(key,page=0){
  const x=items.find(a=>a.key===key)
  if(!x)return close()
  const g=timetableGroup(x)
  if(!g||g.count<=1)return detail(key)
  const style=GKGrid.normalize(db.grid)
- const entries=g.items.map(q=>{
+ const limit=80,pages=Math.ceil(g.count/limit)
+ const cursor=Number.isSafeInteger(page)?Math.max(0,Math.min(page,pages-1)):0
+ const start=cursor*limit
+ const entries=g.items.slice(start,start+limit).map(q=>{
   const tone=GKGrid.tone(style,q.color)
   const meta=[q.room,q.kind||fmtParts(q)].filter(Boolean).join(' · ')
   const custom=style.palette==='custom'?' style="--solid:'+E(style.colors[tone])+'"':''
@@ -790,7 +795,11 @@ function overlaps(key){
    `<span class="slotInk" aria-hidden="true"${custom}></span><span class="slotContent"><b>${E(q.name)}</b>${meta?'<small>'+E(meta)+'</small>':''}</span>`
   return btn('detail:'+q.key,body,'conflictSlot c'+tone,[q.begin+' 到 '+q.end,q.name,meta,'查看详情'].filter(Boolean).join('，'))
  }).join('')
- show(g.count+' 项冲突 · '+pretty(x.date),'<div class="conflictList">'+entries+'</div>','overlapList')
+ const nav=pages===1?'':actionGrid('conflict-pages',[
+  ...(cursor>0?[['clashPage:'+(cursor-1)+':'+key,'chevron-left','上一页',0]]:[]),
+  ...(cursor+1<pages?[['clashPage:'+(cursor+1)+':'+key,'chevron-right','下一页',0]]:[])
+ ])
+ show(g.count+' 项冲突 · '+pretty(x.date),nav+'<div class="conflictList">'+entries+'</div>','overlapList')
 }
 const periodFields=(x)=>`<div class="fieldrow" data-pair="period">${['first','last'].map((k,i)=>`<label>${i?'结束节次':'开始节次'}<select name="${k}">${range(1,11).map(v=>opt(v,`第 ${v} 节`,x[k])).join('')}</select></label>`).join('')}</div>`
 const bellField=x=>`<label>上课作息<select name="bell">${[['auto','按教室自动识别'],['normal','常规作息'],['late','松山湖 7 号楼错峰']].map(([v,k])=>opt(v,k,x.bell)).join('')}</select></label>`
@@ -1326,6 +1335,7 @@ function action(code){
  case 'summaryPanel':return summaryPanel()
  case 'free':return freeSheet()
  case 'detail':return detail(v)
+ case 'clashPage':return overlaps(j,+v)
  case 'overlaps':return overlaps(v)
  case 'rule':return courseRule(v)
  case 'newCourse':case 'addCourse':return editCourse('')
