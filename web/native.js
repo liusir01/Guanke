@@ -78,6 +78,7 @@
   const sub=txt(small)||Array.from(node.querySelectorAll('span')).filter(k=>!k.children.length).map(txt).filter(q=>q&&q!==title).join(' · ')
   const result=item(title,sub,act,txt(node.querySelector('.end b')),tone)
   if(destructive)return {...result,destructive:true,signal:4}
+  if(act==='centerPrivacy'&&title==='取消')return {...result,glyph:'x',symbol:'xmark'}
   if(act.startsWith('undo:')){
    result.value=sub.includes('已停课')?'停课':'调课';result.signal=GKStatus.status(result.value)
   }
@@ -729,9 +730,7 @@
    if((a.action==='nativeSubmit'&&b.type==='danger')||
       (a.action==='cancelDelete'&&b.action.startsWith('remove:'))||
       (a.action==='close'&&b.action==='syncDisconnect')||
-      (a.action==='centerPrivacy'&&b.action==='centerRemoveConfirm')||
       (a.type==='primary'&&b.type==='item'&&/^(copy:|close$)/.test(b.action))){
-    if(a.action==='centerPrivacy'){a.glyph='x';a.symbol='xmark'}
     nodes.splice(i,2,{type:'actions',choices:[a,b]})
    }
   }

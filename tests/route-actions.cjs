@@ -236,6 +236,7 @@ test('隐私安全与我的学期保留图标列表，删除确认和取消成�
   assert.equal(cancel.title,'取消')
   assert.equal(remove.type,'danger')
   assert.notEqual(cancel.glyph,remove.glyph)
+  if(action==='centerRemove')assert.deepEqual([cancel.glyph,cancel.symbol],['x','xmark'])
   await tap(cancel.action)
   await tap('close')
  }
