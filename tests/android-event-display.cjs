@@ -15,7 +15,9 @@ test('周课表 · 时间栏、日期长按、事件分段与课间分隔线共�
  assert.match(board,/period in it\.optInt\("first"\)\.\.it\.optInt\("last"\)/)
  assert.match(board,/bands\.segmentEnd\(day, start, last\)/)
  assert.match(board,/if \(span == 0\) bands\.gapTop\(start\) else bands\.periodTop\(start\)/)
- assert.match(board,/bands\.periodTop\(i \+ 1\)\.toFloat\(\)/)
+ assert.match(board,/rules = if \(spec.daily\) emptyList\(\) else bands.rules\(\)/)
+ assert.match(board,/if \(!cell.summary\)[\s\S]*?rule.cover\(day, cell.top, cell.top \+ cell.height\)/)
+ assert.match(board,/rule.visible\(day\)[\s\S]*?rule.y.toFloat\(\)/)
  assert.match(kt('ScheduleTile'),/if \(cell\.continuation\).*clearAndSetSemantics/)
  assert.match(kt('SchedulePreview'),/ScheduleBoard\(ui, grid, split = false, active = false/)
  const slide=pager.slice(pager.indexOf('.graphicsLayer {'),pager.indexOf('ScheduleBoard(ui, grid'))
@@ -75,7 +77,9 @@ test('安卓课表桥接 · 先开始的考试与错峰课冲突，卡片只使�
  assert.equal(row.place,'7B-301')
  assert.equal(row.time,'10:30 – 12:05')
  assert.ok(Math.abs(row.minute.from-(5+5/45))<1e-7)
- assert.ok(Math.abs(row.minute.to-(8+5/150))<1e-7)
+ const lunch=layout.minuteBands.find(b=>b.after===4)
+ assert.equal(lunch.scale,10/45)
+ assert.ok(Math.abs((row.minute.to-8)*lunch.scale*45-5)<1e-7)
  assert.equal(row.live,false)
  assert.equal(row.event,false)
  assert.equal(row.hasEvent,false)
@@ -150,6 +154,30 @@ test('JVM · 穷举 12 处课间组合，跨节课程和长按边界',t=>{
 public class BandTest {
  static void ok(boolean value){if(!value)throw new AssertionError();}
  public static void main(String[] args){
+  // 90 px per lesson: the 10-minute recess is 20 px high. A transparent
+  // Mon 1–2 and Tue 08:55–09:40 both used to reveal lines at y=150,170.
+  for(int days:new int[]{5,7}){
+   TimetableBands clock=new TimetableBands(days,60,90,96);
+   clock.reserve(1,20);
+   clock.reserve(4,20);
+   int start=clock.position(1+25/45.),end=clock.position(3+15/45.);
+   ok(start==110&&end==200&&end-start==90);
+   ok(clock.position(8.5)-clock.position(7+40/45.)==20);
+   ok(clock.periodTop(5)==460&&clock.periodAt(450)==0);
+   java.util.List<TimetableBands.Rule> rules=clock.rules();
+   ok(rules.size()==10&&rules.get(0).y==160);
+   ok(rules.get(3).y==450&&rules.get(3).cut&&rules.get(7).cut);
+   for(TimetableBands.Rule row:rules){
+    row.cover(1,clock.periodTop(1)+4,clock.gapTop(2)-4);
+    row.cover(2,start,end);
+    row.cover(3,clock.position(7+40/45.),clock.position(8.5));
+    ok(row.y>60&&row.y<clock.bottom());
+    for(int d=1;d<=days;d++)ok(row.visible(d)==(d>2||row.y!=160));
+   }
+   // A distinct non-minute break entry retains its own two edges.
+   ok(clock.insert(days,1)&&clock.rules().size()==11);
+   ok(clock.rules().get(0).y==150&&clock.rules().get(1).y==246);
+  }
   for(int days:new int[]{5,7})for(int w=38+days;w<=1340;w++)for(int day=1;day<=days;day++){
    int left=TimetableMetrics.edge(w,38,days,day-1),right=TimetableMetrics.edge(w,38,days,day);
    int inset=TimetableMetrics.cardInset(right-left,4);
@@ -166,6 +194,12 @@ public class BandTest {
     ok(b.insert(days,after)&&b.insert(1,after)&&!b.insert(days,after));
    }
    ok(b.extra()==Integer.bitCount(mask)*gap);
+   int previous=header;
+   ok(b.rules().size()==10+Integer.bitCount(mask));
+   for(TimetableBands.Rule row:b.rules()){
+    ok(row.y>previous&&row.y<b.bottom());
+    previous=row.y;
+   }
    int y=header;
    ok(b.periodAt(y-.01f)==0);
    for(int after=0;after<=11;after++){

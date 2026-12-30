@@ -154,20 +154,38 @@ window.GKGrid=(()=>{
  // them. Resolve the two edges separately so a bell belongs to exactly one
  // side of an interval. No pixel rounding until each renderer knows its size.
  const minute=s=>Number(s.slice(0,2))*60+Number(s.slice(3))
+ // Long recesses can be hours wide. Only fold time when the whole week
+ // is idle. A short spacer still distinguishes separated events, including
+ // an exam that ends before the next lesson begins.
+ function breakClock(a,b,intervals){
+  const used=intervals.filter(([start,end])=>start<b&&end>a)
+  if(!used.length||b-a<=45)return null
+  const skips=[]
+  let cursor=a
+  for(const [start,end] of used){
+   if(start>cursor+5)skips.push([cursor+5,start])
+   cursor=Math.max(cursor,end)
+  }
+  if(cursor+5<b)skips.push([cursor+5,b])
+  if(!skips.length)return null
+  const offset=m=>skips.reduce((value,[start,end])=>value-Math.max(0,Math.min(end,m)-start),m-a)
+  return {length:offset(b),offset}
+ }
  function timedDays(groups,bell,gapSet){
   const periods=bell.map(pair=>pair.map(minute)),tracks=[],minuteBands=[]
+  const intervals=groups.map(g=>[minute(g.begin),minute(g.end)]).sort((x,y)=>x[0]-y[0])
   const first=Math.min(periods[0][0],...groups.map(g=>minute(g.begin)))
   const last=Math.max(periods[periods.length-1][1],...groups.map(g=>minute(g.end)))
   for(let i=0;i<=periods.length;i++){
    const a=i?periods[i-1][1]:first,b=i<periods.length?periods[i][0]:last
-   tracks.push([a,b])
+   tracks.push([a,b,breakClock(a,b,intervals)])
    if(i<periods.length)tracks.push(periods[i])
   }
   const point=(value,ending)=>{
    const m=minute(value)
    const i=tracks.findIndex(([a,b])=>b>a&&(ending?a<m&&m<=b:a<=m&&m<b))
-   const [a,b]=tracks[i]
-   return i+(m-a)/(b-a)
+   const [a,b,clock]=tracks[i]
+   return i+(clock?clock.offset(m)/clock.length:(m-a)/(b-a))
   }
   for(const g of groups){
    if(!g.timed)continue
@@ -178,9 +196,9 @@ window.GKGrid=(()=>{
    g.minute={from,to,lane:0,lanes:1,duration,summary:duration<45}
   }
   for(let i=0;i<=periods.length;i++){
-   const [a,b]=tracks[i*2]
+   const [a,b,clock]=tracks[i*2]
    if(b>a&&groups.some(g=>g.minute&&g.minute.from<i*2+1&&g.minute.to>i*2)){
-    const scale=(b-a)/(periods[0][1]-periods[0][0])
+    const scale=(clock?clock.length:b-a)/(periods[0][1]-periods[0][0])
     minuteBands.push({after:i,scale,occupied:gapSet.has(i)})
     gapSet.add(i)
    }
@@ -237,9 +255,16 @@ window.GKGrid=(()=>{
     g.timed=g.hasEvent||g.clash||groups.some(p=>p.day===g.day&&p.hasEvent&&
      p.begin<bell[g.last-1][1]&&p.end>bell[g.first-1][0])
    }
-   if(!g.timed&&g.after!=null)gapSet.add(g.after)
   }
   const timed=groups.filter(g=>g.timed)
+  // A fixed-height break card elsewhere in the week would inflate this
+  // clock interval on every day. Use the shared scale for such cards too.
+  for(const i of new Set(gaps.map(g=>g.after))){
+   const start=i?bell[i-1][1]:'00:00',end=i<bell.length?bell[i][0]:'24:00'
+   if(timed.some(g=>g.begin<end&&g.end>start)){
+    for(const g of gaps)if(g.after===i&&!g.timed){g.timed=true;timed.push(g)}
+   }else gapSet.add(i)
+  }
   const minuteBands=timed.length?timedDays(timed,bell,gapSet):undefined
   return {cells,gaps,minuteBands,breaks:[...gapSet].sort((a,b)=>a-b)}
  }

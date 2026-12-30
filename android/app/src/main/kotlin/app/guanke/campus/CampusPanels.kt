@@ -43,7 +43,6 @@ import ui.feice.mochi.theme.MochiTheme
     val animate = ui.motion()
     // The backdrop belongs to the presentation, not to either sliding page.
     // Keep it stationary, including while the upper surface follows a drag.
-    val travel = with(LocalDensity.current) { 26.dp.roundToPx() }
     val settle = CubicBezierEasing(.22f, .74f, .25f, 1f)
     AnimatedVisibility(
         visible = panel != null,
@@ -52,27 +51,26 @@ import ui.feice.mochi.theme.MochiTheme
     ) { Box(Modifier.fillMaxSize().background(shadeColor(ui))) }
     // One host surface for the entire ordinary stack. Only the full-screen
     // wallpaper editor and presentation/dismissal change the outer layer.
-    AnimatedContent(
-        targetState = panel, contentKey = { it?.optString("key")?.startsWith("gridPaper|") },
-        label = "panel-host", modifier = Modifier.fillMaxSize(),
+    val host = updateTransition(targetState = panel, label = "panel-host")
+    host.AnimatedContent(
+        contentKey = { it?.optString("key")?.startsWith("gridPaper|") },
+        modifier = Modifier.fillMaxSize(),
         transitionSpec = {
-            when {
-                !animate -> EnterTransition.None togetherWith ExitTransition.None
-                initialState == null -> (fadeIn(tween(170)) +
-                    slideInVertically(tween(260, easing = settle)) { travel }) togetherWith ExitTransition.None
-                targetState == null -> EnterTransition.None togetherWith (fadeOut(tween(170)) +
-                    slideOutVertically(tween(190, easing = settle)) { travel })
-                else -> fadeIn(tween(170)) togetherWith fadeOut(tween(140))
-            }
+            val paper = initialState?.optString("key")?.startsWith("gridPaper|") == true ||
+                targetState?.optString("key")?.startsWith("gridPaper|") == true
+            if (animate && paper) (fadeIn(tween(150)) togetherWith fadeOut(tween(130))).using(null)
+            else (EnterTransition.None togetherWith ExitTransition.None).using(null)
         }
     ) { item ->
         if (item != null) {
+            val visibility = this
             val paper = item.optString("key").startsWith("gridPaper|")
             val current = paper == activeKey?.startsWith("gridPaper|")
             Box(panelGuard(current).fillMaxSize()) {
-                CompositionLocalProvider(LocalMochiGlassShadow provides { .18f }) {
+                CompositionLocalProvider(LocalMochiGlassShadow provides { .10f }) {
                     if (paper) SchedulePaperEditor(ui, item, insets, revision)
-                    else CampusSheet(ui, item, positions, activeKey, insets, deviceMessage)
+                    else CampusSheet(ui, item, positions, activeKey, insets, deviceMessage,
+                        visibility, host.currentState == null, host.targetState == null)
                 }
             }
         }
@@ -96,22 +94,25 @@ private fun panelTint(night: Boolean): Color {
     return base.copy(alpha = if (Build.VERSION.SDK_INT < 31) .97f else if (night) .63f else .49f)
 }
 
-private fun shadeColor(ui: NativeUI) = if (ui.night()) Color(0x45030c19) else Color(0x25152946)
+private fun shadeColor(ui: NativeUI) = if (ui.night()) Color(0x38030c19) else Color(0x20152946)
+
+internal fun pickerShade(ui: NativeUI) = if (ui.night()) Color(0x1F030c19) else Color(0x15152946)
 
 @Composable private fun Shade(ui: NativeUI, dismiss: (() -> Unit)?, standalone: Boolean = false) {
-    Box(Modifier.fillMaxSize().background(if (standalone) shadeColor(ui) else Color.Transparent)
+    Box(Modifier.fillMaxSize().background(if (standalone) pickerShade(ui) else Color.Transparent)
         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { dismiss?.invoke() }
         .clearAndSetSemantics {})
 }
 
 @Composable private fun CampusSheet(
     ui: NativeUI, panel: JSONObject, positions: MutableMap<String, LazyListState>, activeKey: String?,
-    insets: PaddingValues, deviceMessage: String
+    insets: PaddingValues, deviceMessage: String, visibility: AnimatedVisibilityScope,
+    entering: Boolean, leaving: Boolean
 ) {
     val title = panel.optString("title")
     val form = panel.optBoolean("form")
     val motion = ui.motion()
-    val travel = with(LocalDensity.current) { 22.dp.roundToPx() }
+    val travel = with(LocalDensity.current) { 16.dp.roundToPx() }
     val settle = CubicBezierEasing(.22f, .74f, .25f, 1f)
     fun leave() {
         if (!ui.applyingPaper()) ui.host.event("back", "", "")
@@ -138,7 +139,24 @@ private fun shadeColor(ui: NativeUI) = if (ui.night()) Color(0x45030c19) else Co
                     else pull.snapTo(0f)
                 }
             }
-            val surface = Modifier.align(edge).padding(horizontal = inset, vertical = inset)
+            // Measure the glass alone. The backdrop and the outside tap target stay still.
+            val available = with(LocalDensity.current) { (maxHeight - inset * 2).roundToPx() }
+            val bottom = with(LocalDensity.current) { (insets.calculateBottomPadding() + inset).roundToPx() }
+            val fromBottom: (Int) -> Int = { height ->
+                val gap = if (centered) ((available - height + 1) / 2).coerceAtLeast(0) else 0
+                height + bottom + gap
+            }
+            val slide = with(visibility) {
+                Modifier.animateEnterExit(
+                    enter = if (motion && entering) slideInVertically(
+                        tween(310, easing = CubicBezierEasing(.2f, .78f, .22f, 1f)), initialOffsetY = fromBottom
+                    ) else EnterTransition.None,
+                    exit = if (motion && leaving) slideOutVertically(
+                        tween(235, easing = CubicBezierEasing(.35f, .02f, .65f, 1f)), targetOffsetY = fromBottom
+                    ) else ExitTransition.None
+                )
+            }
+            val surface = Modifier.align(edge).padding(horizontal = inset, vertical = inset).then(slide)
                 .widthIn(max = width).fillMaxWidth()
                 .heightIn(max = CampusBounds.listLimit(maxHeight.value, inset.value).dp)
                 .graphicsLayer { translationY = pull.value }
@@ -245,7 +263,6 @@ private fun shadeColor(ui: NativeUI) = if (ui.night()) Color(0x45030c19) else Co
             campusRows(rows, CampusBounds.bodyWidth(windowWidth.value, inset.value, width.value, pad.value),
                 scale, widget, footer != null, settings)
         }
-        val animateList = motion && !style && !form && panel.optInt("direction") == 0
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).mochiBackdropSource(live),
             state = list, contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp),
             verticalArrangement = Arrangement.spacedBy(if (settings) 6.dp else 10.dp)) {
@@ -254,11 +271,8 @@ private fun shadeColor(ui: NativeUI) = if (ui.night()) Color(0x45030c19) else Co
                     .semantics { liveRegion = LiveRegionMode.Polite })
             }
             items(cards, key = { it.id }, contentType = { it.kind }) { cell ->
-                val entrance = if (animateList && cell.kind != "field")
-                    Modifier.animateItem(fadeInSpec = tween(155), placementSpec = null, fadeOutSpec = null)
-                else Modifier
                 CompositionLocalProvider(LocalFieldDrafts provides drafts) {
-                    Box(Modifier.fillMaxWidth().then(entrance)) { CampusRow(ui, cell) }
+                    Box(Modifier.fillMaxWidth()) { CampusRow(ui, cell) }
                 }
             }
         }

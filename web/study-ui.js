@@ -634,7 +634,7 @@ window.GKStudyUI=(()=>{
  function intro(s){
   if(!GKLink.available)return div('note warn',E(requestError||'请在安装版i莞大中使用学校查询。'))
   if(kind==='list'&&!loading&&!requestError&&!s)return ''
-  const note=s?(s.term+' · '+when(s)+' 查询'):'教务系统'
+  const note=s?[s.term,s.at?when(s)+' 查询':''].filter(Boolean).join(' · ')||'教务系统':'教务系统'
   const action=loading?btn('studyCancel',I('x',16)+'取消','text'):kind==='list'?'':btn('studyRefresh',I('refresh-cw',16)+'刷新','text')
   return (s||action?div('studyBar','<small>'+E(note)+'</small>'+action):'')+
    (loading?'<div role="status" class="studyLoading"><i></i><span id="studyLoading">正在查询'+E(kind==='comparison'?(targets[selection.length]||'培养方案'):title(kind))+'…</span></div>':'')+
@@ -645,7 +645,7 @@ window.GKStudyUI=(()=>{
   if(GKStudy.academic.includes(kind)&&!['comparison','conclusion'].includes(kind))return ''
   if(kind==='comparison'&&s.step<3&&a.length<6)return ''
   const prompt=kind==='comparison'&&s.step<3?'搜索'+targets[s.step]:({
-   classroom:'教学楼、教室名或类型',comparison:'课程体系、课程名或编号',completion:'课程体系、课程名或编号',
+   classroom:'教学楼、教室名或类型',comparison:'课程体系、课程名或编号',completion:'课程体系、名称或编号',
    list:'在结果中筛选课程、教师或教室',cal:'搜索教学周或备注',level:'搜索考试名称或等级'
   })[kind]||'输入课程名或课程编号'
   const search=kind==='list'&&a.length<=6?'':'<div class="searchBox">'+I('search',18)+'<input type="search" id="studySearch" autocomplete="off" maxlength="80" placeholder="'+E(prompt)+'" value="'+E(query)+'" aria-label="'+E(prompt)+'"></div>'
@@ -945,8 +945,16 @@ window.GKStudyUI=(()=>{
   const sections=a.filter(x=>x.name!=='合计'&&(kind!=='comparison'||[x.got,x.need,x.taking,x.left].some(Boolean)))
   const unfinished=sections.filter(x=>num(x.left)>0)
   const total=GKStudy.planTotal(a)
-  const statsRow=total&&!narrowed?stats(stat(total.need||'—','要求'),stat(total.got||'—','已修'),stat(total.taking||'—','正修读'),stat(total.left||'—','未修')):
-   stats(stat(sections.length,'课程体系'),stat(unfinished.length,'未修满的体系'),stat(a.reduce((n,r)=>n+filtered.get(r).length,0),narrowed?'匹配课程':'课程明细'))
+  const credits=v=>String(num(v)??'')
+  let statsRow
+  if(total&&!narrowed){
+   const need=num(total.need),got=num(total.got)
+   const track=need>0&&got!=null?' style="--earned-share:'+Math.min(100,100*got/need)+'%"':''
+   statsRow='<div class="studyStats creditSummary"'+track+'>'+
+    '<div><small hidden>要求</small><b>'+E(credits(total.need)||'—')+'</b></div>'+
+    '<div><small hidden>已修</small><span>已修 / 要求学分</span><b>'+E(credits(total.got)||'—')+'</b></div>'+
+    stat(credits(total.taking)||'—',kind==='comparison'?'正修读':'修读中')+stat(credits(total.left)||'—','未修')+'</div>'
+  }else statsRow=stats(stat(sections.length,'课程体系'),stat(unfinished.length,'未修满的体系'),stat(a.reduce((n,r)=>n+filtered.get(r).length,0),narrowed?'匹配课程':'课程明细'))
   // Bound automatic disclosure on broad searches. The other groups remain
   // individually accessible; do not flood the native channel with 30 plans.
   let autoRows=0
@@ -956,16 +964,24 @@ window.GKStudyUI=(()=>{
    const progress=need&&got!=null?'<progress aria-label="'+E(r.name)+'已修学分" value="'+Math.min(got,need)+'" max="'+need+'"></progress>':''
    const courses=filtered.get(r)
    const values=[['已修',r.got,1],['修读中',r.taking,0],['未修',r.left,2]].filter(([,v])=>num(v)!=null)
-   const facts=values.length?div('creditFacts',values.map(([label,v,n])=>'<span data-signal="'+n+'"><small>'+label+'</small><b>'+E(fmt(num(v),5))+'</b></span>').join('')):''
-   const info=join(need!=null?'要求 '+need+' 学分':'',courses.length?courses.length+' 门'+(narrowed?'匹配课程':'课程'):'')||(!values.length?'学校未列出学分要求':'')
-   const state=r.status?chip(r.status,'enrollment e'+GKStatus.enrollment(r.status)):''
-   const title=head(r.name,info,state)+progress+facts
-   const key=' data-module-id="'+index+'"'
+   // Keep the bridge's three independent values. The header already shows earned credits.
+   const facts=values.length?div('creditFacts',values.map(([label,v,n])=>'<span data-signal="'+n+'"'+(n===1?' hidden':'')+'><small>'+label+'</small><b>'+E(credits(v))+'</b></span>').join('')):''
+   const count=courses.length||''
+   const info=count?count+' 门'+(narrowed?'匹配课程':'课程'):need==null&&!values.length?'学校未列出学分要求':''
+   const state=r.status?chip(r.status,'enrollment e'+GKStatus.enrollment(r.status)+(r.status==='修读中'&&num(r.taking)>0?' repeated':'')):''
+   const amount=got!=null&&need!=null?got+' / '+need:got!=null?'已修 '+got:need!=null?'要求 '+need:''
+   const toggle=count?'<span class="creditToggle" aria-hidden="true">'+I('chevron-down',16)+'</span>':''
+   const requirement=need!=null?'<span hidden>要求 '+need+' 学分'+(info?' · ':'')+'</span>':''
+   const label=got!=null&&need!=null?' aria-label="已修 '+got+' 学分，要求 '+need+' 学分"':''
+   const title='<div class="studyTop"><div class="creditHeading"><b>'+E(r.name)+'</b>'+
+    '<span class="creditAmount"'+label+'>'+E(amount)+toggle+'</span></div>'+
+    '<div class="creditMeta"><small'+(info?'':' hidden')+'>'+requirement+info+'</small>'+state+'</div></div>'+progress+facts
+   const key=' data-module-id="'+index+'" data-need="'+credits(r.need)+'" data-got="'+credits(r.got)+
+    '" data-taking="'+credits(r.taking)+'" data-left="'+credits(r.left)+'" data-count="'+count+'"'
    if(!courses.length)return '<article class="studyCard creditBox"'+key+'>'+title+'</article>'
    const open=expanded.get(String(index))===true||narrowed&&(autoRows===0||autoRows+courses.length<=48)
    if(open)autoRows+=courses.length
-   return '<details class="studyCard creditBox"'+key+' data-start-open="'+(open?1:0)+'"'+(open?' open':'')+'><summary>'+title+
-    '<span class="creditToggle">'+I('chevron-down',16)+'课程明细</span></summary>'+
+   return '<details class="studyCard creditBox"'+key+' data-start-open="'+(open?1:0)+'"'+(open?' open':'')+'><summary>'+title+'</summary>'+
     courses.map(c=>'<div class="moduleLine" data-course-id="'+r.courses.indexOf(c)+'">'+head(c.name,join(c.term,c.code,c.credit?c.credit+' 学分':'',c.attr,c.nature,c.degree==='是'?'学位课':'',c.score?'成绩 '+c.score:''),chip(c.status||'待核对','enrollment e'+GKStatus.enrollment(c.status)))+'</div>').join('')+'</details>'
   }).join('')
   return div('progressOverview',statsRow)+bar+cards+(!narrowed&&a.length<=limit?graph('credits'):'')+

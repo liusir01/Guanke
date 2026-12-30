@@ -60,8 +60,9 @@ test('考试 · 错峰课临界点、单双周、真实重叠与 ICS 导出',()=
  assert.equal(main.minute.lanes,1)
  assert.equal(main.hasEvent,false)
  const edge=grid.placements(monday.filter(x=>x.key!=='over'),K.TIMES)
- assert.ok(edge.minuteBands.some(b=>b.after===4))
- close(edge.cells.find(g=>!g.main.event).minute.to,8+5/150)
+ const lunch=edge.minuteBands.find(b=>b.after===4)
+ close(lunch.scale,10/45)
+ close((edge.cells.find(g=>!g.main.event).minute.to-8)*lunch.scale*45,5)
  const exported=K.toICS(monday,15)
  assert.match(exported,/DTSTART:20260831T040400Z\r\nDTEND:20260831T040500Z/)
  assert.equal((exported.match(/BEGIN:VALARM/g)||[]).length,3)
@@ -79,6 +80,36 @@ test('链式冲突只显示主项，首尾相接和同一时间的其他日期�
  assert.equal(primary.minute.duration,6)
  assert.equal(primary.minute.summary,true)
  assert.ok(visible.some(g=>g.main===d&&g.count===1)&&visible.some(g=>g.main===e&&g.count===1))
+})
+test('考试 · 只有长休息中全周无人使用的空段折叠，考试与相邻日课程仍按分钟对齐',()=>{
+ const cut=exam(2,'11:55','12:05','cut'),late=exam(3,'14:25','14:40','late')
+ const middle=exam(5,'13:00','13:20','middle'),shared=exam(1,'13:15','13:25','shared')
+ const normal={day:4,begin:'14:30',end:'15:15',first:5,last:5,key:'normal'}
+ const plan=grid.placements([middle,late,normal,shared,cut],K.TIMES)
+ const minute=key=>[...plan.cells,...plan.gaps].find(g=>g.main.key===key).minute
+ const span=plan.minuteBands.find(b=>b.after===4).scale*45
+ // 5 occupied + 5 idle + 25 occupied + 5 idle + 5 occupied.
+ close(span,45)
+ close((minute('cut').to-8)*span,5)
+ close((minute('middle').from-8)*span,10)
+ close((minute('middle').to-minute('middle').from)*span,20)
+ close((minute('shared').to-minute('shared').from)*span,10)
+ close((minute('middle').to-minute('shared').from)*span,5)
+ close((9-minute('late').from)*span,5)
+ close((minute('late').to-9)*45,10)
+ assert.equal(minute('normal'),undefined)
+ const short=grid.placements([exam(3,'12:35','12:36','one')],K.TIMES)
+ close(short.minuteBands[0].scale,11/45)
+ close((short.gaps[0].minute.to-short.gaps[0].minute.from)*11,1)
+ const evening=grid.placements([exam(1,'18:00','18:10','edge')],K.TIMES)
+ close(evening.minuteBands.find(b=>b.after===8).scale,10/45)
+ const mixed=grid.placements([exam(1,'08:55','09:40','cross'),
+  {...exam(2,'09:16','09:18','task'),kind:'作业'}],K.TIMES)
+ assert.equal(mixed.minuteBands[0].occupied,false)
+ close(mixed.minuteBands[0].scale,10/45)
+ assert.equal(mixed.gaps[0].minute.duration,2)
+ assert.equal(mixed.gaps[0].minute.summary,true)
+ assert.equal(mixed.cells[0].minute.duration,45)
 })
 test('考试 · 全日每个一分钟区间都在同一条连续时间轴上',()=>{
  const clock=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')
@@ -265,6 +296,26 @@ if(process.env.GK_MINUTE_UI)for(const engine of ['chromium','webkit'])test(engin
      return times
     })
     for(const x of sample)assert.ok(clocks.some(t=>t.includes(x.begin+'–'+x.end)))
+    const lines=await page.evaluate(()=>{
+     const canvas=document.createElement('canvas')
+     const course={first:1,last:2,day:1,title:'连续课',room:'',color:1}
+     const opt={days:7,week:1,frame:1,dates:range(1,7).map(i=>dateOf(t,1,i)),courses:[course]}
+     const capture=events=>{
+      drawWeek(canvas,{...opt,events})
+      const c=canvas.getContext('2d')
+      const px=(x,y)=>Array.from(c.getImageData(x,y,1,1).data).join('/')
+      return {blank:px(55,320),header:px(345,324),axis:px(55,492),line:px(345,492),
+       tile:px(275,492),interior:px(275,491)}
+     }
+     return [capture([]),capture(items.map(x=>({...x,title:x.name})))]
+    })
+    const [baseline,withExams]=lines
+    assert.deepEqual(withExams,baseline)
+    assert.equal(baseline.header,baseline.blank)
+    assert.equal(baseline.axis,baseline.blank)
+    assert.notEqual(baseline.line,baseline.blank)
+    assert.equal(baseline.tile,baseline.interior)
+    assert.notEqual(baseline.tile,baseline.line)
     await page.setViewportSize({width:390,height:844})
     await page.evaluate(()=>{
      t.events=t.events.filter(x=>x.day<=5)

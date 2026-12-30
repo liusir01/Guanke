@@ -19,9 +19,10 @@ test('顶栏 · 主内容与导航分层，面板操作读滚动底图，宽屏�
 
 test('操作栏 · 面板、选择器和系统返回不会把点击或读屏传给被遮挡页面', () => {
   assert.match(root,/visible get\(\) = page != null && modal == null/)
-  assert.match(root,/if \(visible && !covered\) drawContent\(\)/)
-  assert.match(root,/exit = ExitTransition.None/)
-  assert.match(root,/enter = fadeIn\(tween\(ms\)\)/)
+  assert.match(root,/if \(visible && !covered\) Modifier else Modifier.clearAndSetSemantics \{\}/)
+  assert.match(root,/if \(!covered\) drawContent\(\)/)
+  assert.match(root,/exit = fadeOut\(tween\(ms\)\)/)
+  assert.match(root,/enter = fadeIn\(tween\(ms, delayMillis = if \(animate\) 80 else 0\)\)/)
   assert.match(root,/panel != null \|\| covered\) Modifier.clearAndSetSemantics/)
   assert.match(root,/overlay\) Modifier.clearAndSetSemantics/)
   assert.equal(root.match(/current === picker && current.panelKey == modal\?\.optString\("key"\)/g)?.length, 2)
@@ -39,7 +40,7 @@ test('控件 · 主要与次要操作使用 Mochi 玻璃，工具组无双层背
   assert.match(controls,/Choice\(Color\(ui.fieldBg\), Modifier.fillMaxWidth\(\), 48.dp, \{ ui.scene.choose\(field\)/)
   assert.match(controls,/MochiSwitch\(checked, update/)
   assert.doesNotMatch(design + controls, /MochiButtonStyle\.(Filled|Tonal)/)
-  assert.equal(kt('CampusPicker').match(/MochiIconButton\(onClick = dismiss, size = 44.dp, style = MochiButtonStyle.Glass\)/g)?.length, 2)
+  assert.equal(kt('CampusPicker').match(/IwAction\(ui, "关闭", "x", iconOnly = true, onClick = dismiss\)/g)?.length, 2)
   const dashboard = kt('DashboardPages') + kt('DashboardCenters')
   assert.doesNotMatch(dashboard,/IwText\((?:week|badge|state|status|title),.*\.background\(/)
   assert.match(dashboard,/IwText\(title, ui.ink,.*heading\(\)/)

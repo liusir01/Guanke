@@ -20,7 +20,7 @@ const grid = window.GKGrid
 test('Compose 课表 · 主页面、日课表、平板、预览和工具没有复用旧 View 层', () => {
   const all = [page, board, pager, tile, preview, special, paper, colors].join('\n')
   assert.doesNotMatch(all, /\b(AndroidView|WebView|WeekPager|TermViews|PaperTray|GridEditor|EventTile)\b/)
-  for (const action of ['weeks', 'today', 'view:week', 'view:day', 'tableMenu', 'syncMain',
+  for (const action of ['weeks', 'view:week', 'view:day', 'tableMenu', 'syncMain',
     'syncPanel', 'dismissWelcome', 'changes', 'sideDay:', 'study:classroom', 'add']) {
     assert.ok(page.includes('"' + action + '"'), action)
   }
@@ -40,6 +40,20 @@ test('Compose 课表 · 主页面、日课表、平板、预览和工具没有�
   assert.match(preview, /detectTapGestures\(onDoubleTap/)
   assert.match(preview, /ScheduleBoard\(ui, grid, split = false, active = false/)
   assert.match(preview, /ScheduleTile\(ui, spec, cell, thin = false, active = false/)
+})
+
+test('Compose 课表 · 返回本周只在周次选择页出现，日视图同时恢复今天', () => {
+  const heading = page.slice(page.indexOf('private fun ScheduleHeading('), page.indexOf('private fun SyncNotice('))
+  assert.match(heading, /ui\.send\("weeks"\)/)
+  assert.doesNotMatch(heading, /canToday|回到今天|ui\.send\("today"\)/)
+  assert.match(special, /if \(current > 0\) IwAction\(ui, "回到本周"[\s\S]*?ui\.send\("today"\)/)
+  const handler = read('web/app.js').match(/case 'today':([^\n]+)/)[1]
+  for (const view of ['day', 'week']) for (const w of [4, 7]) {
+    const state = {view, w, d: 1, t: {count: 18}, actual: () => 4,
+      today: () => '2026-09-24', day: date => new Date(date).getUTCDay(), finish: () => true}
+    assert.equal(vm.runInNewContext('(function(){' + handler + '})()', state), true)
+    assert.deepEqual([state.view, state.w, state.d], [view, 4, 4])
+  }
 })
 
 test('Compose 课表菜单 · 仅在侧栏或变动横幅已经提供入口时移除对应动作', () => {

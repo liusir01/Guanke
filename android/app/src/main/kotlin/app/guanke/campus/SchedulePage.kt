@@ -91,7 +91,6 @@ private fun ScheduleHeading(ui: NativeUI, model: JSONObject, week: JSONObject, w
     val title = model.optString("title")
     val dates = model.optString("sub")
     val daily = week.optBoolean("daily")
-    val today = week.optBoolean("canToday")
     val center = week.optJSONArray("boards")?.optJSONObject(1)
     val busy = week.optBoolean("busy")
     val sync = center == null || !week.optBoolean("demo") && !busy
@@ -99,7 +98,7 @@ private fun ScheduleHeading(ui: NativeUI, model: JSONObject, week: JSONObject, w
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = if (wide) 18.dp else 10.dp)) {
         // Keep both hit regions completely outside the centered 420 dp tablet dock.
         val free = if (wide) (maxWidth - 420.dp) / 2 else maxWidth
-        val compactWidth = (16 + (2 + (if (sync) 1 else 0) + (if (today) 1 else 0)) * 48).dp
+        val compactWidth = (16 + (2 + (if (sync) 1 else 0)) * 48).dp
         val below = if (wide) free < compactWidth else free < compactWidth + 95.dp
         val area = if (below) maxWidth else free
 
@@ -119,9 +118,6 @@ private fun ScheduleHeading(ui: NativeUI, model: JSONObject, week: JSONObject, w
             }
             if (wide && !below) Spacer(Modifier.weight(1f))
             IwBar(ui) {
-                if (today) {
-                    IwAction(ui, "回到今天", "calendar-clock", iconOnly = true) { ui.send("today") }
-                }
                 val target = if (daily) "周课表" else "日课表"
                 val mode = if (daily) "日课表" else "周课表"
                 IwAction(ui, "切换到$target", if (daily) "list" else "columns-3",

@@ -19,8 +19,8 @@ for(const engine of ['chromium','webkit'])test(engine+' · 面板可中断、成
  const course=await p.evaluate(()=>{
   const c=items.find(x=>!x.event)
   action('detail:'+c.key)
-  const swatch=document.querySelector('.courseSwatch')
-  const matches=swatch.classList.contains('c'+c.color)&&swatch.offsetWidth===15
+  const swatch=document.querySelector('.courseHero')
+  const matches=swatch.classList.contains('c'+c.color)&&swatch.offsetWidth>220&&swatch.querySelector('b').textContent.includes(c.begin)&&swatch.querySelector('strong').textContent.includes(c.room||'地点待定')&&getComputedStyle(swatch).backgroundColor!=='rgba(0, 0, 0, 0)'
   const entered=SHEET.getAnimations().some(x=>x.playState==='running')
   gkBack()
   const exiting=SHADE.hidden&&SHADE.inert&&SHADE.classList.contains('retiring')
@@ -29,7 +29,7 @@ for(const engine of ['chromium','webkit'])test(engine+' · 面板可中断、成
  })
  assert.deepEqual(course,{matches:true,entered:true,exiting:true})
  await p.evaluate(()=>Promise.all(SHEET.getAnimations().map(a=>a.finished)))
- assert.equal(await p.evaluate(()=>!SHADE.hidden&&!SHADE.inert&&!!SHEET.querySelector('.courseSwatch')),true)
+ assert.equal(await p.evaluate(()=>!SHADE.hidden&&!SHADE.inert&&!!SHEET.querySelector('.courseHero')),true)
  assert.equal(await p.evaluate(()=>{
   show('列表','<div style="height:105px">列表内容</div>','about')
   show('详情','<div style="height:260px">详情内容</div>','aboutLog')

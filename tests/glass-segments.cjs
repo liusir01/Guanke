@@ -45,19 +45,20 @@ test('二级选项 · 受控状态、单次派发、被拒后的恢复和大字�
 
 test('二级页面 · 方向仅在换页时使用，退出中的页面不可点击、不可提交',()=>{
  const panels=kotlin('CampusPanels')
- assert.match(panels,/targetState = panel, contentKey = \{ it\?\.optString\("key"\)\?\.startsWith\("gridPaper\|"\) \}/)
+ assert.match(panels,/updateTransition\(targetState = panel, label = "panel-host"\)[\s\S]*?host.AnimatedContent\(\s*contentKey = \{ it\?\.optString\("key"\)\?\.startsWith\("gridPaper\|"\) \}/)
  assert.match(panels,/targetState\.optInt\("direction"\) < 0\) -1 else 1/)
  const ordinary=panels.slice(panels.indexOf('fun CampusSheet('),panels.indexOf('fun CampusPrompt('))
  assert.equal(ordinary.match(/MochiGlassSurface\(/g).length,1)
  assert.match(ordinary,/MochiGlassSurface\([\s\S]*?AnimatedContent\([\s\S]*?contentKey = \{ it\.optString\("key"\) \}[\s\S]*?\.using\(SizeTransform\(clip = true\)[\s\S]*?tween\(ms, easing = settle\)[\s\S]*?CampusSheetPage\(ui, page/)
- assert.doesNotMatch(ordinary,/slide(In|Out)Vertically/)
+ assert.doesNotMatch(ordinary.slice(ordinary.indexOf('MochiGlassSurface(')),/slide(In|Out)Vertically|\.animateItem\(/)
  assert.match(ordinary,/if \(!motion\) \(EnterTransition.None togetherWith ExitTransition.None\).using\(null\)/)
- assert.match(panels,/initialState == null -> [\s\S]*?slideInVertically\(tween\(260, easing = settle\)\) \{ travel \}/)
- assert.match(panels,/targetState == null -> [\s\S]*?slideOutVertically\(tween\(190, easing = settle\)\) \{ travel \}/)
+ assert.match(panels,/visibility, host.currentState == null, host.targetState == null/)
+ assert.match(ordinary,/Modifier.animateEnterExit\(\s*enter = if \(motion && entering\) slideInVertically\([\s\S]*?initialOffsetY = fromBottom[\s\S]*?if \(motion && leaving\) slideOutVertically\([\s\S]*?targetOffsetY = fromBottom/)
+ assert.match(ordinary,/val surface = Modifier.align\(edge\).*then\(slide\)[\s\S]*?MochiGlassSurface\(modifier = surface/)
  assert.match(panels,/slideInHorizontally\(tween\(ms, easing = settle\)\) \{ direction \* travel/)
- assert.match(panels,/!animate -> EnterTransition.None togetherWith ExitTransition.None/)
+ assert.match(panels,/if \(animate && paper\)[^\n]*\n\s*else \(EnterTransition.None togetherWith ExitTransition.None\).using\(null\)/)
  assert.match(panels,/AnimatedVisibility\([\s\S]*?background\(shadeColor\(ui\)\)[\s\S]*?AnimatedContent\(/)
- assert.match(panels,/LocalMochiGlassShadow provides \{ \.18f \}/)
+ assert.match(panels,/LocalMochiGlassShadow provides \{ \.10f \}/)
  assert.match(kotlin('CampusDesign'),/campusPress\(\) = copy\(pressScale = 1\.018f, follow = 1\.dp, maxGrow = 1\.5\.dp\)/)
  assert.match(panels,/val activeKey by rememberUpdatedState\(key\)/)
  assert.match(panels,/if \(active\) Modifier else Modifier\.clearAndSetSemantics \{\}/)
@@ -65,6 +66,24 @@ test('二级页面 · 方向仅在换页时使用，退出中的页面不可点�
  assert.match(panels,/awaitPointerEvent\(PointerEventPass\.Initial\)\.changes\.forEach \{ it\.consume\(\) \}/)
  assert.match(panels,/Box\(panelGuard\(current\)\.fillMaxSize\(\)\)[\s\S]*?SchedulePaperEditor[\s\S]*?CampusSheet/)
  assert.doesNotMatch(panels,/\.capture\(|AndroidView|WebView|PixelCopy/)
+})
+
+test('弹层进退 · 玻璃从底边完整出入，手机及居中平板保留系统栏余量',()=>{
+ const panels=kotlin('CampusPanels')
+ assert.match(panels,/insets.calculateBottomPadding\(\) \+ inset/)
+ assert.match(panels,/val available = .*maxHeight - inset \* 2/)
+ assert.match(panels,/if \(centered\) \(\(available - height \+ 1\) \/ 2\).coerceAtLeast\(0\) else 0\s*height \+ bottom \+ gap/)
+ for(const [window,top,system,inset,centered] of [[844,30,24,8,false],[390,20,18,14,true],[768,24,36,14,true],[640,24,335,2,false]]){
+  const room=window-top-system-2*inset
+  for(let h=1;h<=room;h++){
+   const y=top+inset+(centered?Math.floor((room-h)/2):room-h)
+   const fromBottom=h+system+inset+(centered?Math.floor((room-h+1)/2):0)
+   assert.equal(y+fromBottom,window)
+  }
+ }
+ assert.match(kotlin('CampusPicker'),/val scrim = pickerShade\(ui\)/)
+ assert.match(panels,/if \(standalone\) pickerShade\(ui\) else Color.Transparent/)
+ assert.doesNotMatch(root.slice(root.indexOf('AnimatedContent(targetState = request'),root.indexOf('if (help && !covered)')),/slide(In|Out)Vertically/)
 })
 
 test('Compose 选项面板 · 避开键盘和系统栏，搜索保留原记录，取消、认证或离开后不提交',()=>{

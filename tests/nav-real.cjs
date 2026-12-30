@@ -8,11 +8,13 @@ const kt = name => source('kotlin', name, '.kt')
 const {spawnSync} = require('node:child_process'), os = require('node:os')
 const root = kt('CampusRoot'), page = java('NativeUI')
 
-test('导航 · 横屏顶部与手机底部反向进入，按可见性拦截失焦及越界点击，释放后不再绘制', () => {
+test('导航 · 横屏顶部与手机底部原位淡变，按可见性拦截失焦及越界点击，认证时停止绘制', () => {
   assert.match(root,/Placement\(wide, left, right, if \(wide\) top else bottom, top, ime, bottom\)/)
-  assert.match(root,/val edge = if \(spot.wide\) -1 else 1/)
+  const dock = root.slice(root.indexOf('fun BoxScope.Dock()'))
+  assert.match(dock,/if \(animate\) 140 else 0/)
   assert.match(root,/align\(if \(spot.wide\) Alignment.TopCenter else Alignment.BottomCenter\)/)
-  assert.match(root,/slideInVertically\(tween\(ms\)\) \{ edge \* it \/ 2 \}/)
+  assert.match(dock,/if \(!covered\) drawContent\(\)[\s\S]*?enter = fadeIn\([\s\S]*?exit = fadeOut\(/)
+  assert.doesNotMatch(dock,/slide(In|Out)Vertically|ExitTransition.None/)
   assert.match(root,/MochiTabBar\([\s\S]*enabled = visible && !covered[\s\S]*if \(index in ui.tabs.indices && visible && !covered\) ui.send\("tab:" \+ ui.tabs\[index\]\)/)
   assert.match(root,/if \(value\) \{ picker = null; help = false \}/)
   assert.match(root,/fun dispose\(\)[\s\S]*page = null; modal = null; picker = null[\s\S]*disposeComposition\(\)/)

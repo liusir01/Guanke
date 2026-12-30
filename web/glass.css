@@ -284,20 +284,17 @@ button.secondary,.weekSteps button{border-radius:22px}
  @media not (prefers-reduced-transparency:reduce) {
   #sheet{background:rgba(239,246,255,.74)}
   .dark #sheet{background:rgba(19,34,56,.8)}
-  #sheet :is(button.secondary,button.actionTile,button.studyTile,.sheethead button,.segment,label.studyChoice,select,.creditToggle){
+  #sheet :is(button.secondary,button.actionTile,button.studyTile,.sheethead button,.segment,label.studyChoice,select){
    -webkit-backdrop-filter:saturate(135%) blur(13px);backdrop-filter:saturate(135%) blur(13px)
   }
  }
 }
 #sheet .studyCard.creditBox{
- background:transparent;border:0;box-shadow:none;border-radius:0;padding:10px 4px;
+ background:transparent;border:0;border-top:1px solid var(--line);box-shadow:none;border-radius:0;margin:0;padding:14px 4px;
  -webkit-backdrop-filter:none;backdrop-filter:none
 }
-#sheet .studyCard.creditBox+.creditBox{border-top:1px solid var(--line);padding-top:16px}
-#sheet .creditBox .creditToggle{width:fit-content;min-height:42px;padding:4px 13px;
- border-radius:17px;background:var(--sheen),var(--glass);box-shadow:var(--lens-edge)}
-#sheet .creditBox summary:active{transform:none;box-shadow:none}
-#sheet .creditBox summary:active .creditToggle{background:var(--selected)}
+#sheet .creditBox summary{min-height:44px}
+#sheet .creditBox summary:active{transform:none;box-shadow:none;opacity:.72}
 
 #shade{background:rgba(16,34,60,.12);-webkit-backdrop-filter:blur(9px) saturate(112%);backdrop-filter:blur(9px) saturate(112%)}
 #sheet{box-shadow:0 5px 22px -14px #0c1f473b}

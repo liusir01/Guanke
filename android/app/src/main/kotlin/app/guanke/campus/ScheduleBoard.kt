@@ -87,6 +87,7 @@ internal class ScheduleGrid(val board: JSONObject, val spec: ScheduleSpec, val w
     val bands = TimetableBands(cols, spec.header, spec.line, spec.gapHeight)
     private val cards = board.scheduleItems("courses")
     val cells = mutableListOf<ScheduleCell>()
+    val rules: List<TimetableBands.Rule>
     val height: Int
     fun edge(i: Int) = TimetableMetrics.edge(boardWidth, spec.axis, cols, i)
     fun dayAt(x: Float) = TimetableMetrics.dayAt(x, boardWidth, spec.axis, cols)
@@ -149,6 +150,13 @@ internal class ScheduleGrid(val board: JSONObject, val spec: ScheduleSpec, val w
             }
         }
         height = if (spec.daily) spec.header else bands.bottom() + footer + spec.px(4)
+        // Resolve line masks only after the last band and cell are in place.
+        // Translucent tiles must never reveal a divider behind their text.
+        rules = if (spec.daily) emptyList() else bands.rules()
+        for (cell in cells) if (!cell.summary) {
+            val day = cell.card.optInt("day")
+            for (rule in rules) rule.cover(day, cell.top, cell.top + cell.height)
+        }
     }
     private fun add(card: JSONObject, day: Int, start: Int, span: Int, continuation: Boolean) {
         val gap = spec.style.optInt("gap", 5)
@@ -195,7 +203,7 @@ internal fun ScheduleBoard(ui: NativeUI, grid: ScheduleGrid, split: Boolean, act
             val c = drawContext.canvas.nativeCanvas
             val bands = grid.bands
             val pad = .75.dp.toPx()
-            for ((i, day) in grid.days.withIndex()) {
+            for ((i, day) in grid.days.take(grid.cols).withIndex()) {
                 val today = day.optBoolean("today")
                 val selected = split && i + 1 == b.optInt("day")
                 val ink = when {
@@ -205,17 +213,23 @@ internal fun ScheduleBoard(ui: NativeUI, grid: ScheduleGrid, split: Boolean, act
                     else -> continue
                 }
                 drawRoundRect(Color(ink), Offset(grid.edge(i) + pad, 4.dp.toPx()),
-                    Size(grid.edge(i + 1) - grid.edge(i) - 2 * pad, size.height - 8.dp.toPx()),
+                    Size(grid.edge(i + 1) - grid.edge(i) - 2 * pad, bands.bottom() - 8.dp.toPx()),
                     CornerRadius(14.dp.toPx()))
             }
+            val checkpoint = c.save()
+            c.clipRect(s.axis, s.header, grid.edge(grid.cols), bands.bottom())
             for (i in 1 until grid.cols) theme.divider(c, false, grid.edge(i).toFloat(),
                 s.header.toFloat(), bands.bottom().toFloat(), false)
-            for (i in 0..11) {
-                if (i > 0 && (i < 11 || bands.hasGap(i))) theme.divider(c, true, s.axis.toFloat(),
-                    bands.gapTop(i).toFloat(), grid.edge(grid.cols).toFloat(), i == 4 || i == 8)
-                if (i < 11 && bands.hasGap(i)) theme.divider(c, true, s.axis.toFloat(),
-                    bands.periodTop(i + 1).toFloat(), grid.edge(grid.cols).toFloat(), false)
+            for (rule in grid.rules) {
+                var start = 0
+                for (day in 1..grid.cols + 1) {
+                    if (day <= grid.cols && rule.visible(day)) continue
+                    if (day - 1 > start) theme.divider(c, true, grid.edge(start).toFloat(),
+                        rule.y.toFloat(), grid.edge(day - 1).toFloat(), rule.cut)
+                    start = day
+                }
             }
+            c.restoreToCount(checkpoint)
         }
         fun rect(x: Int, y: Int, width: Int, height: Int) = with(s.density) {
             Modifier.absoluteOffset { IntOffset(x, y) }.size(width.coerceAtLeast(1).toDp(), height.toDp())

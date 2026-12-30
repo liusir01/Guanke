@@ -69,7 +69,8 @@ test('An unmatched comparison group preserves disclosure and courses without inv
   assert.deepEqual([out[0].credit,out[0].action,out[0].progress,out[0].choices.length],[true,'nativeExpand:0',-1,0])
   assert.equal(fields[0],module)
   assert.deepEqual([out[1].course,out[1].rowKey,out[1].value],[true,'module-9-course-8','已修'])
-  assert.match(base,/if \(fields\.isNotEmpty\(\)\) \{\s+Column\([^{}]*\) \{\s+ServiceMeter\(ui, item, 1\)\s+ServiceStats\(ui, item\)/)
+  assert.match(base,/DashPair\(title, amount[\s\S]*?ServiceMeter\(ui, item, 1, 4\)\s*CreditBalance\(ui, taking, left, 13\)/)
+  assert.doesNotMatch(base.slice(base.indexOf('fun ServiceCredit('),base.indexOf('fun ServiceEntry(')),/ServiceButton\(|MochiGlassSurface\(/)
 })
 test('Only eligible mutually exclusive groups use the Mochi segmented selector',()=>{
   assert.match(choice,/MochiSegmentedControl\(/)

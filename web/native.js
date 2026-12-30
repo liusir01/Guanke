@@ -97,6 +97,7 @@
   })
   const signal=GKStatus.enrollment(state)
   out.push({...block('meter',title,sub,action,state),credit:true,rowKey:id,glyph:'book-open-check',symbol:'book.closed',
+   need:node.dataset.need||'',got:node.dataset.got||'',taking:node.dataset.taking||'',left:node.dataset.left||'',count:node.dataset.count||'',
    choices,signal,open:!!node.open,progress:progress?progress.value/progress.max:-1})
   if(!node.open)return
   for(const line of node.querySelectorAll('.moduleLine')){
@@ -120,7 +121,7 @@
    for(const ctl of node.querySelectorAll('input,textarea,select'))describe(ctl,out)
    return
   }
-  if(c.contains('pill')&&node.nextElementSibling?.hasAttribute('data-course-key'))return
+  if(c.contains('details')&&node.previousElementSibling?.hasAttribute('data-course-key'))return
   if(c.contains('conflictSlot')){
    const q=items.find(x=>'detail:'+x.key===node.dataset.a)
    if(!q)return
@@ -130,6 +131,16 @@
     begin:q.begin,end:q.end,meta,style:style.palette==='custom'?{palette:'custom',colors:style.colors}:{}})
    return
   }
+  if(node.hasAttribute('data-course-rule')){
+   const rule=t.courses.find(x=>String(x.id)===node.dataset.courseRule)
+   if(rule){
+    const style=gridValue(),tone=GKGrid.tone(style,rule.color)
+    out.push({...block('classHero',fmtParts(rule),nameOf(rule.day)+' · '+weekText(rule.weeks),'','课程',tone),
+     place:rule.room||'地点待定',style:detailColors(style)})
+    if(rule.teacher)out.push({type:'facts',choices:[{title:'任课教师',value:rule.teacher}]})
+    return
+   }
+  }
   if(node.hasAttribute('data-course-key')){
    const course=items.find(x=>x.key===node.dataset.courseKey)
    if(course){
@@ -138,7 +149,7 @@
     const dayCaption=pretty(course.date)+' · 第 '+course.week+' 周'
     const style=gridValue(),tone=GKGrid.tone(style,course.color)
     out.push({...block('classHero',course.begin+' – '+course.end,dayCaption,'',tag,tone),place,signal:GKStatus.status(tag),
-     style:style.palette==='custom'?{palette:style.palette,colors:style.colors}:{},
+     style:detailColors(style),
      ...editLink(course),period:course.event?'':fmtParts(course)})
     const facts=[]
     if(!course.event){
@@ -181,7 +192,7 @@
    const overview=!!node.closest('.progressOverview')
    const choices=Array.from(node.children,x=>{
     const title=txt(x.querySelector('small')),value=txt(x.querySelector('b,strong'))
-    return overview?{title,value,signal:({'已修':1,'正修读':0,'未修':2,'未修满的体系':2})[title]??7}:{title,value}
+    return overview?{title,value,signal:({'已修':1,'正修读':0,'修读中':0,'未修':2,'未修满的体系':2})[title]??7}:{title,value}
    })
    if(c.contains('analysisSummary'))out.push({type:'stats',rowKey:'analysis-summary',emphasis:true,choices})
    else out.push(overview?{type:'stats',rowKey:'credit-overview',choices}:{type:'stats',choices})
@@ -517,6 +528,9 @@
    ]}
   ]
  }
+ function detailColors(style){
+  return {palette:style.palette,depth:style.depth,...(style.palette==='custom'?{colors:style.colors}:{})}
+ }
  function gridValue(){
   const style=GKGrid.normalize(db.grid)
   if(db.size==='small'&&db.grid?.stretch===undefined)style.stretch=-1
@@ -694,7 +708,6 @@
    for(const [name,keys] of GKCampusGroups)nodes.push(heading(name),tiles(keys.map(k=>[GKLinks[k][0],'official:'+k,'',GKLinks[k][3]]),true))
   }else if(modal==='unscheduled'){
    if(t.notes.length){
-    nodes.push(heading('无课表课程'))
     for(const note of t.notes)nodes.push({...info(note),glyph:'book-open',symbol:'book'})
     nodes.push({...button('添加课程','newCourse'),glyph:'calendar-plus',symbol:'calendar.badge.plus'})
    }else nodes.push({...info('暂时没有记录','教务课表中的课程备注会出现在这里。'),glyph:'notebook-text',symbol:'note.text'})

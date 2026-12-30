@@ -181,7 +181,17 @@ p{line-height:1.62}
 .sheethead .icon{width:44px;height:44px;background:var(--bg);color:var(--soft)}
 #sheet .group{box-shadow:none;padding:0}
 #shade.retiring[hidden]{display:flex!important;pointer-events:none}
-#sheet .courseSwatch{display:inline-block;width:15px;height:15px;margin-right:8px;vertical-align:-2px;border-radius:4px;background:var(--solid);box-shadow:inset 0 0 0 1px var(--line)}
+#sheet .courseHero{display:grid;gap:7px;padding:16px;margin:4px 0 16px;border-radius:19px;color:var(--q);background:var(--p);line-height:1.42;overflow-wrap:anywhere}
+.courseHero>div{display:flex;gap:6px 14px;flex-wrap:wrap;justify-content:space-between}
+.courseHero span{font-size:.875rem}
+.courseHero>b{font-size:1.6rem;font-variant-numeric:tabular-nums;line-height:1.25}
+.courseHero>strong{display:flex;align-items:center;gap:7px}
+.courseHero>strong svg{flex:none}
+#sheet .courseHero.depth0{background:color-mix(in srgb,var(--p) 42%,var(--surface))}
+#sheet .courseHero.depth2{background:color-mix(in srgb,var(--p) 80%,var(--solid))}
+#sheet .courseHero.custom{color:color-mix(in srgb,var(--class-ink) 17%,var(--text,#142237));background:color-mix(in srgb,var(--class-ink) 19%,var(--surface))}
+.dark #sheet .courseHero.custom{color:color-mix(in srgb,var(--class-ink) 17%,white)}
+#sheet .courseHero+.details{padding:0 5px;margin-bottom:17px}
 #sheet .box{background:var(--bg);box-shadow:none}
 #sheet .box .line{border-color:var(--hair)}
 #sheet .primary[type=submit]{margin-top:20px}

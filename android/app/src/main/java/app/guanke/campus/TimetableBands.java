@@ -1,5 +1,8 @@
 package app.guanke.campus;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** Geometry for a single week. Each break has at most one (possibly grouped)
  * card per day. Days sharing a break share its height, not its occupied cells. */
 final class TimetableBands {
@@ -49,6 +52,31 @@ final class TimetableBands {
     int gapTop(int after){return top[after];}
     int periodTop(int period){return top[period]-line;}
     int height(int first,int last){return top[last]-periodTop(first);}
+    // A reserved clock interval is spacing, not an extra timetable row.
+    // Only an independently inserted break row needs two horizontal edges.
+    static final class Rule {
+        final int y;
+        final boolean cut;
+        private int hidden;
+        Rule(int y,boolean cut){this.y=y;this.cut=cut;}
+        void cover(int day,int top,int bottom){
+            if(top<y&&y<bottom)hidden|=1<<(day-1);
+        }
+        boolean visible(int day){return (hidden&(1<<(day-1)))==0;}
+    }
+    List<Rule> rules(){
+        List<Rule> lines=new ArrayList<>(LAST+1);
+        if(hasGap(0))lines.add(new Rule(periodTop(1),false));
+        for(int i=1;i<LAST;i++){
+            boolean cut=i==4||i==8;
+            if(occupied[i]!=0){
+                lines.add(new Rule(gapTop(i),cut));
+                lines.add(new Rule(periodTop(i+1),false));
+            }else lines.add(new Rule(gapTop(i)+gapSize(i)/2,cut));
+        }
+        if(hasGap(LAST))lines.add(new Rule(gapTop(LAST),false));
+        return lines;
+    }
     int periodAt(float y){
         for(int period=1;period<=LAST;period++)
             if(y<top[period])return y>=periodTop(period)?period:0;

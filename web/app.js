@@ -311,6 +311,10 @@ if(!window.GKNative){
  }
  for(const name of ['pointerup','pointercancel','lostpointercapture'])SHEET.addEventListener(name,release)
 }
+function sheetDistance(){
+ // Include the space under a compact, vertically centred tablet sheet.
+ return Math.max(SHEET.offsetHeight,Math.ceil(SHADE.getBoundingClientRect().bottom-SHEET.getBoundingClientRect().top))+1
+}
 function moveSheet(direction,height=0){
  sheetSpring?.cancel()
  sheetTravel?.cancel()
@@ -318,7 +322,8 @@ function moveSheet(direction,height=0){
  if(!sheetMotion())return
  const timing={duration:direction<0?210:240,easing:'cubic-bezier(.22,.74,.25,1)'}
  if(!direction){
-  sheetTravel=SHEET.animate([{opacity:.22,transform:'translateY(24px)'},{opacity:1,transform:'none'}],timing)
+  sheetTravel=SHEET.animate([{transform:'translateY('+sheetDistance()+'px)'},{transform:'translateY(0px)'}],
+   {duration:310,easing:timing.easing})
   return
  }
  // Keep the glass in place. Only move the visible contents and follow the
@@ -336,13 +341,13 @@ function retireSheet(){
  sheetSpring?.cancel()
  sheetTravel?.cancel()
  for(const motion of pageTravel.splice(0))motion.cancel()
- if(!sheetMotion()||SHEET.querySelector('form')){SHEET.replaceChildren();return}
+ if(!sheetMotion()){SHEET.replaceChildren();return}
  // Synchronously end the modal and release focus. The outgoing visual is
  // inert and can be interrupted by another open in the same event loop.
  SHADE.inert=true;SHADE.classList.add('retiring')
- sheetTravel=SHEET.animate([{transform:'translateY(0)'},{transform:'translateY(22px)'}],
-  {duration:170,easing:'ease-in',fill:'forwards'})
- sheetExit=SHADE.animate([{opacity:1},{opacity:0}],{duration:170,easing:'ease-in'})
+ sheetTravel=SHEET.animate([{transform:'translateY(0)'},{transform:'translateY('+sheetDistance()+'px)'}],
+  {duration:235,easing:'cubic-bezier(.4,0,.8,.5)',fill:'forwards'})
+ sheetExit=SHADE.animate([{opacity:1},{opacity:1,offset:.72},{opacity:0}],{duration:235})
  sheetExit.onfinish=e=>{
   if(!SHADE.hidden||sheetExit!==e.target)return
   SHADE.classList.remove('retiring');SHEET.replaceChildren();sheetTravel.cancel();sheetExit=null
@@ -518,11 +523,10 @@ function tablePage(){
  const startDate=dateOf(t,w,1),endDate=dateOf(t,w,7)
  const dateLabel=md(startDate)+' – '+md(endDate)
  const picker=btn('weeks','<b>'+I('calendar-days',15)+' 第 '+w+' 周</b><small>'+dateLabel+'</small>','weekPick','选择教学周，当前第 '+w+' 周')
- const jump=(!isHere&&actual()>=1&&actual()<=t.count||view==='day'&&d!==day(today()))?btn('today','今天','jumpWeek'):''
  const syncFlag=GKLink.isBusy()?'syncing':db.campus?.error||GKLink.entry(t.id)?.issue?'problem':GKLink.active()?'ready':''
  const opener=btn('overview',I(expanded?'chevron-up':'chevron-down',18)+'<i class="'+syncFlag+'"></i>','overview',expanded?'收起课表概览':'展开课表概览与同步状态','aria-expanded="'+expanded+'"')
  const ctrls='<div class="weekHead">'+
-   '<div class="weekSteps">'+btn('week:'+(w-1),I('chevron-left',18),'prevWeek','上一周',w===1?'disabled':'')+picker+btn('week:'+(w+1),I('chevron-right',18),'nextWeek','下一周',w===t.count?'disabled':'')+jump+'</div>'+
+   '<div class="weekSteps">'+btn('week:'+(w-1),I('chevron-left',18),'prevWeek','上一周',w===1?'disabled':'')+picker+btn('week:'+(w+1),I('chevron-right',18),'nextWeek','下一周',w===t.count?'disabled':'')+'</div>'+
    '<div class="weekTools">'+'<div class="segment">'+['week','day'].map(v=>btn('view:'+v,I(v==='week'?'columns-3':'list',18),view===v?'on':'',v==='week'?'周课表':'日课表','aria-pressed="'+(view===v)+'"')).join('')+'</div>'+ib('add','plus','添加课程或日程','quickAdd')+opener+'</div></div>'
  const overview=expanded?'<div class="weekOverview">'+header+(demo?'':hero())+GKLink.status()+'<div class="weekLinks">'+btn('find',I('search',16)+'查课')+btn('free',I('calendar-search',16)+'空闲')+(changesBar?'':btn('changes',I('calendar-clock',16)+'调停课'))+btn('summaryPanel',I('chart-column',16)+'统计')+'</div></div>':''
  const note=demo?`<div class="compactInfo"><span class="pill">示例课表</span>${btn('newCourse','手动添加课程')}</div>`:''
@@ -555,7 +559,13 @@ function matrix(list,cols){
  for(let i=0;i<=TIMES.length;i++){
   if(i){
    rowIndex[i]=tracks.push('var(--tick)')
-   out+='<div class="tick" style="grid-area:'+rowIndex[i]+'/1"><b>'+i+'</b><span>'+TIMES[i-1][0]+'</span><span>'+TIMES[i-1][1]+'</span></div><div class="band '+([4,8].includes(i)?'split':'')+'" style="grid-row:'+rowIndex[i]+'"></div>'
+   out+='<div class="tick" style="grid-area:'+rowIndex[i]+'/1"><b>'+i+'</b><span>'+TIMES[i-1][0]+'</span><span>'+TIMES[i-1][1]+'</span></div>'
+   const crossing=new Set(layout.cells.filter(g=>g.minute?g.minute.from<2*i&&g.minute.to>2*i:g.first<=i&&g.last>i).map(g=>g.day))
+   let start=1
+   for(let col=1;col<=cols+1;col++)if(col>cols||crossing.has(col)){
+    if(start<col)out+='<div class="band '+([4,8].includes(i)?'split':'')+'" style="grid-row:'+rowIndex[i]+';grid-column:'+(start+1)+'/'+(col+1)+'"></div>'
+    start=col+1
+   }
   }
   if(breaks.has(i)){
    const band=minuteBands.get(i),size=band&&'calc(var(--tick) * '+band.scale+')'
@@ -634,7 +644,7 @@ function agendaItem(x){
 }
 
 function weeksSheet(){
- show('选择教学周',`<div class="spread"><p class="muted">${E(t.title)} · ${t.count} 周</p>${actual()>0&&actual()<=t.count?btn('today','回到本周'):''}</div><div class="gridWeeks">${range(1,t.count).map(i=>btn('week:'+i,`${i}<small>${md(dateOf(t,i,1))}</small>`,(i===w?'chosen ':'')+(i===actual()?'actual':''),'第 '+i+' 周，'+md(dateOf(t,i,1),true)+'起')).join('')}</div><p class="hint">日期为每周一。${demo?'当前为示例课表。':'左右滑动课表可切换周次。'}</p>`+btn('terms',I('calendar-range')+'切换学期','secondary block'))
+ show('选择教学周',`<div class="spread"><p class="muted">${E(t.title)} · ${t.count} 周</p>${actual()>0&&actual()<=t.count?btn('today',view==='day'?'回到今天':'回到本周'):''}</div><div class="gridWeeks">${range(1,t.count).map(i=>btn('week:'+i,`${i}<small>${md(dateOf(t,i,1))}</small>`,(i===w?'chosen ':'')+(i===actual()?'actual':''),'第 '+i+' 周，'+md(dateOf(t,i,1),true)+'起')).join('')}</div><p class="hint">日期为每周一。${demo?'当前为示例课表。':'左右滑动课表可切换周次。'}</p>`+btn('terms',I('calendar-range')+'切换学期','secondary block'))
 }
 // Keep each entry in one section. Future events come first, with past
 // entries one tap away and recent dates nearest the top.
@@ -759,11 +769,17 @@ const searchBox=(id,ph)=>`<div class="searchBox">${I('search',19)}<input id="${i
 function searchSheet(){
  show('课程与日程',searchBox('find','课程、老师、教室')+`<div id="results">${rules()}</div>`)
 }
+function courseSurface(course){
+ const style=GKGrid.normalize(db.grid),tone=GKGrid.tone(style,course.color)
+ // Custom colours are validated as RRGGBB by GKGrid.normalize.
+ const custom=style.palette==='custom'?' style="--class-ink:#'+style.colors[tone]+'"':''
+ return 'class="courseHero c'+tone+' depth'+style.depth+(custom?' custom':'')+'"'+custom
+}
 function courseRule(id){
  const c=t.courses.find(x=>x.id===id)
  if(!c)return close()
  let rows=items.filter(x=>x.id===id)
- show(c.name,`<p>${nameOf(c.day)} · ${fmtParts(c)} · ${weekText(c.weeks)}</p><p class="muted">${E(c.room||'地点待定')}　${E(c.teacher)}</p>${c.note?`<p class="note">${E(c.note)}</p>`:''}${demo?'':`<div class="btns">${btn('edit:'+id,'编辑课程','secondary')}${btn('export:'+id,'导出到日历','primary')}</div>`}${section('上课日期',`<small>${rows.length} 次</small>`)}${rows.map(o=>row('detail:'+o.key,'calendar',pretty(o.date)+' · 第 '+o.week+' 周',label(o)+' · '+shortRoom(o.room)+(o.change?' · 已调课':''),c.color)).join('')}${t.overrides.some(a=>a.id===id)?row('changes','rotate-ccw','查看调停课记录'):''}`,'courseDates')
+ show(c.name,`<section ${courseSurface(c)} data-course-rule="${E(c.id)}"><span>${nameOf(c.day)} · ${weekText(c.weeks)}</span><b>${fmtParts(c)}</b><strong>${I('map-pin',18)}${E(c.room||'地点待定')}</strong>${c.teacher?'<span>'+E(c.teacher)+'</span>':''}</section>${c.note?`<p class="note">${E(c.note)}</p>`:''}${demo?'':`<div class="btns">${btn('edit:'+id,'编辑课程','secondary')}${btn('export:'+id,'导出到日历','primary')}</div>`}${section('上课日期',`<small>${rows.length} 次</small>`)}${rows.map(o=>row('detail:'+o.key,'calendar',pretty(o.date)+' · 第 '+o.week+' 周',label(o)+' · '+shortRoom(o.room)+(o.change?' · 已调课':''),c.color)).join('')}${t.overrides.some(a=>a.id===id)?row('changes','rotate-ccw','查看调停课记录'):''}`,'courseDates')
 }
 function detail(key){
  const o=items.find(x=>x.key===key)
@@ -776,7 +792,9 @@ function detail(key){
  const conflict=items.filter(x=>x!==o&&x.date===o.date&&x.begin<o.end&&x.end>o.begin)
  const tips=conflict.length?`<div class="note warn">与 ${conflict.map(x=>E(x.name)).join('、')} 时间冲突</div>`:''
  const links=demo?`<p class="hint">示例课程</p>`+(GKLink.available?btn('syncNow','登录教务并同步','primary block'):btn('import','导入我的课表','primary block')):o.event?row('editEvent:'+o.id,'pencil','编辑日程')+row('export:'+o.key,'bell','导出到日历'):row('change:'+key,'calendar-clock','只调整这一次','调时间、地点或停课',2)+row('rule:'+o.id,'list','本学期上课日期','可为这门课设置日历提醒',3)+row('edit:'+o.id,'pencil','修改整条排课','',1)
- show(o.name,`<span class="pill"><i aria-hidden="true" class="courseSwatch c${E(o.color)}"></i>${o.extra?'学校补课':o.change?'已调课':o.kind||'课程'}</span><div class="box details" data-course-key="${E(o.key)}">${details.map(([a,b])=>`<span>${a}</span><span>${E(b)}</span>`).join('')}</div>`+tips+links,'itemDetail')
+ const more=details.slice(3)
+ const hero=`<section ${courseSurface(o)} data-course-key="${E(o.key)}"><div><span>${E(details[0][1])}</span><span>${E(o.extra?'学校补课':o.change?'已调课':o.kind||'课程')}</span></div><b>${E(label(o))}</b>${o.event?'':'<span>'+fmtParts(o)+'</span>'}<strong>${I('map-pin',18)}${E(details[2][1])}</strong></section>`
+ show(o.name,hero+(more.length?`<div class="details">${more.map(([a,b])=>`<span>${a}</span><span>${E(b)}</span>`).join('')}</div>`:'')+tips+links,'itemDetail')
 }
 function overlaps(key,page=0){
  const x=items.find(a=>a.key===key)
@@ -1238,9 +1256,9 @@ const aboutGroups=[
   ['aboutSite','external-link','i莞大官网',0],['aboutGitHub','book-open','GitHub 源码',3],
   ['aboutGitee','cloud-download','Gitee 下载',1],['aboutCredits','file-text','开源许可',5]]]
 ]
-const localChanges=Object.freeze([[GKUpdate.version,["首页聚合当天课程、日程和近期考试，学分与绩点集中到教务。", "考试按实际时间排布，冲突时只显示一项，点开查看全部。", "改进学业对比的院系联动、报表加载和明细识别。", "个人中心显示本人学号，优化学期信息和同步提示。", "成绩默认双列，课程详情保留色块，优化玻璃控件和转场。"]],
- ["3.2.7",["首页与教务优先显示本机数据，登录后自动刷新学业概览和个人资料。","课表同屏显示课程和日程，修复切周及长表单编辑问题。","合并重复入口，统一成绩、学分和绩点的排版。","改进学业对比的院系、年级与专业联动。","安卓界面迁移至 Mochi Compose，优化玻璃控件、平板和大字号布局。","改进小米桌面组件添加与刷新，忙碌时延后更新提示。"]],
- ["3.2.6",["莞课更名为 i莞大，安卓接入 Mochi Compose。","学期和筛选选项随内容展开，较长的列表支持搜索。","修复学业对比中院系、年级和专业的联动。","改进桌面小组件的添加提示和课次刷新。","修正单双周排课、调课搜索和已修学分统计，改善备份恢复。"]]])
+const localChanges=Object.freeze([[GKUpdate.version,["二级面板从底部滑入，关闭时向下收起。", "课程详情恢复同色信息块，切周时工具栏保持固定。", "修正跨课间考试的格线与午休留白。", "重排学业进度和课程明细，精简无课表课程提示。"]],
+ ["3.2.8",["首页聚合当天课程、日程和近期考试，学分与绩点集中到教务。", "考试按实际时间排布，冲突时只显示一项，点开查看全部。", "改进学业对比的院系联动、报表加载和明细识别。", "个人中心显示本人学号，优化学期信息和同步提示。", "成绩默认双列，课程详情保留色块，优化玻璃控件和转场。"]],
+ ["3.2.7",["首页与教务优先显示本机数据，登录后自动刷新学业概览和个人资料。","课表同屏显示课程和日程，修复切周及长表单编辑问题。","合并重复入口，统一成绩、学分和绩点的排版。","改进学业对比的院系、年级与专业联动。","安卓界面迁移至 Mochi Compose，优化玻璃控件、平板和大字号布局。","改进小米桌面组件添加与刷新，忙碌时延后更新提示。"]]])
 function about(){
  const header='<div class="brandHead"><img alt="" width="54" height="54" src="icon-192.png"><div><h2>i莞大 '+E(GKUpdate.version)+'</h2><small>非官方个人课表与教务助手</small></div></div>'
  show('关于i莞大',header+aboutGroups.map(([key,title,items])=>section(title)+actionGrid(key,items)).join(''),'about')
@@ -1330,7 +1348,7 @@ function action(code){
  case 'pick':$('#file').value='';return $('#file').click()
  case 'paste':return pasteSheet()
  case 'find':return searchSheet()
- case 'notes':return show('无课表课程',t.notes.length?'<p class="hint">以下课程没有固定上课时间。</p>'+t.notes.map(n=>`<div class="box">${I('book-open',18)} ${E(n)}</div>`).join('')+btn('newCourse','添加课程','secondary block'):empty('notebook-text','暂时没有记录','教务课表中的课程备注会出现在这里。'),'unscheduled')
+ case 'notes':return show('无课表课程',t.notes.length?t.notes.map(n=>`<div class="box">${I('book-open',18)} ${E(n)}</div>`).join('')+btn('newCourse','添加课程','secondary block'):empty('notebook-text','暂时没有记录','教务课表中的课程备注会出现在这里。'),'unscheduled')
  case 'bells':return bells()
  case 'summaryPanel':return summaryPanel()
  case 'free':return freeSheet()

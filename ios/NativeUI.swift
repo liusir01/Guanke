@@ -2868,30 +2868,43 @@ private struct WallpaperRaster:View {
 }
 
 private struct CourseSurface: ViewModifier {
+    @Environment(\.campusOpaque) private var opaque
+    let item:Entry
+    let style:Entry
+    let thin:Bool
+    func body(content:Content) -> some View {
+        let radius=min(style.int("radius"),thin ? 16:20)
+        let shape=RoundedRectangle(cornerRadius:CGFloat(radius),style:.continuous)
+        content.clipShape(shape).modifier(CampusControl(shape:shape,interactive:true,colored:opaque)).background {
+            CourseFill(item:item,style:style,shape:shape)
+        }
+        .interactionContour(shape)
+    }
+}
+
+// Course details use the same palette, background and depth as the grid.
+// The read-only header needs no second interactive layer.
+private struct CourseFill:View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.campusOpaque) private var opaque
-    let item: Entry
-    let style: Entry
-    let thin: Bool
-    func body(content:Content) -> some View {
+    let item:Entry
+    let style:Entry
+    let shape:RoundedRectangle
+    var body:some View {
         let muted = style.int("past")==1 && item.flag("past")
         let color = muted ? Color.gray:style.courseColor(item)
         let live = item.flag("live")
-        let radius = min(style.int("radius"),thin ? 16:20)
-        let shape = RoundedRectangle(cornerRadius:CGFloat(radius),style:.continuous)
-        let tint = [0.075,0.155,0.28][max(0,min(2,style.int("depth")))]
+        let depth=style.raw["depth"] == nil ? 1:style.int("depth")
+        let tint = [0.075,0.155,0.28][max(0,min(2,depth))]
         let dark=scheme == .dark
         let maxTint:Double=dark ? 0.28:0.37
         let limit=style.hasGridWall ? maxTint-(1-style.courseOpacity)*0.48:maxTint
         let strength=muted ? 0.085:min(limit,tint+(live ? 0.09:0))
         let neutral:Color=dark ? .black:.white
         let base=style.hasGridWall ? neutral:Color(uiColor:.secondarySystemGroupedBackground)
-        content.clipShape(shape).modifier(CampusControl(shape:shape,interactive:true,colored:opaque)).background {
-            base.opacity(opaque ? 1:0.38)
-                .overlay(color.opacity(strength))
-                .compositingGroup().clipShape(shape).opacity(opaque ? 1:style.courseOpacity)
-        }
-        .interactionContour(shape)
+        base.opacity(opaque ? 1:0.38)
+            .overlay(color.opacity(strength))
+            .compositingGroup().clipShape(shape).opacity(opaque ? 1:style.courseOpacity)
     }
 }
 
@@ -3046,6 +3059,29 @@ private struct BoardPlan {
         if track.isMultiple(of:2) {return ends[index]+fraction*breakHeights[index]}
         return starts[index+1]+fraction*(ends[index+1]-starts[index+1])
     }
+    // A break used solely to position an exam is a time interval, not a
+    // second lesson. Put a single rule between the actual lesson edges.
+    func fixedBreak(_ index:Int) -> Bool {
+        gaps.contains { $0.int("after")==index }
+    }
+    func separator(after index:Int) -> CGFloat {
+        if timed.isEmpty || fixedBreak(index) { return starts[index+1] }
+        return (ends[index]+starts[index+1])/2
+    }
+    func crossingDays(at y:CGFloat) -> Set<Int> {
+        guard !timed.isEmpty else {return []}
+        var days=Set<Int>()
+        for part in pieces where starts[part.first]<y && y<ends[part.last] {
+            days.insert(part.row.int("day"))
+        }
+        for row in timed {
+            let minute=row.group("minute")
+            if position(minute.number("from"))<y && y<position(minute.number("to")) {
+                days.insert(row.int("day"))
+            }
+        }
+        return days
+    }
     func period(at y:CGFloat)->Int? {
         (1...11).first { y>=starts[$0] && y<ends[$0] }
     }
@@ -3076,16 +3112,20 @@ private struct CalendarGrid: View {
                     context.fill(Path(CGRect(x:x,y:head,width:0.55,height:plan.gridHeight)),with:.color(Color.secondary.opacity(style.flag("lines") ? 0.31:0.18)))
                 }
             }
-            for after in 0...11 where plan.breakHeights[after]>0 {
+            for after in 0...11 where plan.breakHeights[after]>0 && plan.fixedBreak(after) {
                 let rect=CGRect(x:side,y:head+plan.ends[after],width:CGFloat(days.count)*cell,height:plan.breakHeights[after])
                 context.fill(Path(rect),with:.color(Color.secondary.opacity(0.065)))
             }
             if style.horizontalRules {
                 for i in 1..<11 {
                     let key=i==4 || i==8
-                    let line=CGRect(x:side,y:head+plan.starts[i+1],width:CGFloat(days.count)*cell,height:key ? 0.8:0.55)
+                    let y=plan.separator(after:i)
+                    let covered=plan.crossingDays(at:y)
                     let alpha=style.flag("lines") ? (key ? 0.39:0.26):(key ? 0.23:0.14)
-                    context.fill(Path(line),with:.color(Color.secondary.opacity(alpha)))
+                    for day in days.indices where !covered.contains(day+1) {
+                        let line=CGRect(x:side+CGFloat(day)*cell,y:head+y,width:cell,height:key ? 0.8:0.55)
+                        context.fill(Path(line),with:.color(Color.secondary.opacity(alpha)))
+                    }
                 }
             }
         }
@@ -3323,7 +3363,7 @@ private struct Board: View {
         .accessibilityElement(children:.combine)
     }
     private func breakLabel(_ after:Int)->some View {
-        let text=after==0 ? "课前":after==11 ? "课后":"课间"
+        let text=after==0 ? "课前":after==11 ? "课后":after==4 ? "午间":after==8 ? "傍晚":"课间"
         return Text(text)
             .font(.system(size:wide ? 12:11,weight:.medium))
             .foregroundStyle(Color.primary.opacity(style.hasGridWall ? 1:0.7))
@@ -3866,7 +3906,7 @@ private struct TermCalendar: View {
                 if textSize <= .xLarge { Spacer(minLength:0) }
                 if data.int("current")>0 {
                     Button { app.tap("today") } label: {
-                        Label("回到本周",systemImage:"calendar.badge.clock")
+                        Label(app.scene.group("week").flag("daily") ? "回到今天":"回到本周",systemImage:"calendar.badge.clock")
                             .font(.subheadline.weight(.medium)).foregroundStyle(accent)
                             .padding(.horizontal,12).frame(minHeight:44).interactionContour(Capsule())
                     }.buttonStyle(.plain).bubble()
@@ -3928,27 +3968,21 @@ private struct ClassHero: View {
     }
     @ViewBuilder private var period:some View {
         if !data["period"].isEmpty {
-            Text(data["period"]).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+            Text(data["period"]).font(.subheadline.weight(.medium))
                 .monospacedDigit().fixedSize(horizontal:false,vertical:true)
         }
     }
     var body: some View {
-        let color = data.signal ?? data.accent
+        let style=data.group("style")
         let stacked=type > .xLarge
         let header=stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:7)):
             AnyLayout(HStackLayout(alignment:.center,spacing:6))
         VStack(alignment:.leading,spacing:13) {
             header {
-                HStack(alignment:.center,spacing:8) {
-                    RoundedRectangle(cornerRadius:4,style:.continuous)
-                        .fill(data.group("style").courseColor(data))
-                        .overlay(RoundedRectangle(cornerRadius:4).stroke(Color.primary.opacity(0.16),lineWidth:1))
-                        .frame(width:15,height:15).accessibilityHidden(true)
-                    Text(data["sub"]).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                        .monospacedDigit().fixedSize(horizontal:false,vertical:true)
-                }
+                Text(data["sub"]).font(.subheadline.weight(.medium))
+                    .monospacedDigit().fixedSize(horizontal:false,vertical:true)
                 if !stacked { Spacer(minLength:0) }
-                Text(data["value"]).font(.caption.weight(.semibold)).foregroundStyle(color)
+                Text(data["value"]).font(.caption.weight(.semibold)).foregroundStyle(data.signal ?? .primary)
             }
             ViewThatFits(in:.horizontal) {
                 HStack(alignment:.firstTextBaseline,spacing:10) { time; period }.fixedSize()
@@ -3958,10 +3992,16 @@ private struct ClassHero: View {
             Label {
                 Text(data["place"]).font(.body.weight(.semibold)).textSelection(.enabled)
             } icon: {
-                Image(systemName:"mappin.and.ellipse").foregroundStyle(color)
-            }
-        }.padding(.horizontal,19).padding(.vertical,17)
-        .background(color.opacity(0.09),in:RoundedRectangle(cornerRadius:22,style:.continuous))
+                Image(systemName:"mappin.and.ellipse")
+            }.foregroundStyle(Color.primary.opacity(style.hasGridWall ? 0.96:0.84))
+        }
+        .foregroundStyle(.primary).lineLimit(nil)
+        .fixedSize(horizontal:false,vertical:true)
+        .padding(.horizontal,19).padding(.vertical,17)
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .background {
+            CourseFill(item:data,style:style,shape:RoundedRectangle(cornerRadius:22,style:.continuous))
+        }
     }
 }
 private struct FactList: View {
@@ -5450,91 +5490,124 @@ private struct WeekImagePreview: View {
 
 // The header owns its credit bar. Disclosing a course never changes the
 // identity of a neighbour, even with duplicate course names in different plans.
-private struct CreditRow: View {
-    @EnvironmentObject var app: Campus
-    @Environment(\.campusReducedMotion) private var reduced
-    @Environment(\.dynamicTypeSize) private var textSize
-    @State private var visible=false
+private struct CreditRow:View {
+    @EnvironmentObject private var app:Campus
     let item:Entry
-    private var tint:Color { item.signal ?? .secondary }
     private var course:Bool { item.flag("course") }
     private var open:Bool { item.flag("open") }
+    private var expandable:Bool { !course && !item["action"].isEmpty }
+    private func field(_ key:String,_ label:String) -> String {
+        if item.raw[key] != nil { return item[key] }
+        return item.items("choices").first(where:{ $0["title"]==label })?["value"] ?? ""
+    }
+    private var taking:String { field("taking","修读中") }
+    private var left:String { field("left","未修") }
+    private var amount:String {
+        if course { return item["value"] }
+        let earned=field("got","已修"), target=item["need"]
+        if !earned.isEmpty && !target.isEmpty { return "已修 "+earned+" / "+target+" 学分" }
+        if !earned.isEmpty { return "已修 "+earned+" 学分" }
+        if !target.isEmpty { return "要求 "+target+" 学分" }
+        return ""
+    }
+    private var caption:String {
+        if course {return item["sub"]}
+        let repeats=item["value"]=="修读中" && (Double(taking) ?? 0)>0
+        var parts:[String]=repeats ? []:[item["value"]]
+        if !item["count"].isEmpty {
+            parts.append(item["count"]+(item["sub"].contains("匹配") ? " 门匹配课程":" 门课程"))
+        } else if item["need"].isEmpty {
+            parts.append(item["sub"])
+        }
+        return parts.filter { !$0.isEmpty }.joined(separator:" · ")
+    }
     var body:some View {
-        if course {
-            content.padding(12)
-                .background(tint.opacity(0.065),in:RoundedRectangle(cornerRadius:16,style:.continuous))
-                .accessibilityElement(children:.combine)
-                .opacity(visible || reduced ? 1:0.42)
-                .onAppear {
-                    if !visible { withAnimation(reduced ? nil:.easeOut(duration:0.16)) { visible=true } }
-                }
-        } else if item["action"].isEmpty {
-            content.padding(15).surface(20).accessibilityElement(children:.combine)
-        } else {
+        if expandable {
             Button { app.tap(item["action"]) } label: {
-                content.padding(15).cardContour(20)
+                content.frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+                    .interactionContour(Rectangle())
             }
-            .buttonStyle(.plain).glassCard(20)
+            .buttonStyle(.plain)
             .accessibilityValue(open ? "已展开":"已收起")
             .accessibilityHint(open ? "收起课程明细":"展开课程明细")
+        } else {
+            content.accessibilityElement(children:.combine)
+        }
+    }
+    private var heading:some View {
+        let title=Text(item["title"]).font(course ? .subheadline.weight(.medium):.headline)
+        let value=Text(amount).font(.subheadline.weight(.medium)).monospacedDigit()
+            .foregroundStyle(course ? (item.signal ?? .secondary):Color.primary)
+        return HStack(alignment:.firstTextBaseline,spacing:8) {
+            ViewThatFits(in:.horizontal) {
+                HStack(alignment:.firstTextBaseline,spacing:8) {
+                    title.fixedSize()
+                    Spacer(minLength:0)
+                    if !amount.isEmpty { value.fixedSize() }
+                }
+                VStack(alignment:.leading,spacing:5) {
+                    title
+                    if !amount.isEmpty { value }
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            if expandable {
+                Image(systemName:open ? "chevron.up":"chevron.down")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
         }
     }
     private var content:some View {
-        VStack(alignment:.leading,spacing:9) {
-            HStack(alignment:.firstTextBaseline,spacing:8) {
-                Image(systemName:item.icon).font(.body.weight(.medium))
-                    .foregroundStyle(course ? tint:Color.accentColor).accessibilityHidden(true)
-                Text(item["title"]).font(course ? .subheadline.weight(.semibold):.headline)
-                    .foregroundStyle(.primary).multilineTextAlignment(.leading)
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                    .fixedSize(horizontal:false,vertical:true)
-                if !item["value"].isEmpty {
-                    Text(item["value"]).font(.caption.weight(.semibold)).foregroundStyle(tint)
-                        .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
-                }
-            }
-            if !item["sub"].isEmpty || !item["action"].isEmpty {
-                HStack(spacing:6) {
-                    Text(item["sub"]).font(.footnote).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.leading).lineSpacing(2)
-                        .fixedSize(horizontal:false,vertical:true)
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                    if !item["action"].isEmpty {
-                        HStack(spacing:4) {
-                            Text(open ? "收起":"明细")
-                            Image(systemName:"chevron.down")
-                                .rotationEffect(.degrees(open ? 180:0))
-                                .animation(reduced ? nil:.easeOut(duration:0.18),value:open)
-                        }
-                        .font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
-                        .accessibilityHidden(true)
-                    }
-                }
-            }
-            if item.number("progress")>=0 {
+        VStack(alignment:.leading,spacing:7) {
+            if !course { Divider().padding(.bottom,5) }
+            heading
+            if !course && item.number("progress")>=0 {
                 ProgressView(value:min(1,item.number("progress"))).tint(.teal)
                     .progressViewStyle(.linear).accessibilityHidden(true)
             }
-            if !item.items("choices").isEmpty { credits }
-        }.frame(maxWidth:.infinity,alignment:.leading)
-    }
-    private var credits:some View {
-        let values=item.items("choices")
-        let columns=textSize.isAccessibilitySize ? 1:min(values.count,4)
-        return MetricGrid(columns:columns,gap:6) {
-            ForEach(values.indices,id:\.self) { i in
-                let value=values[i]
-                VStack(spacing:4) {
-                    Label(value["title"],systemImage:value.icon).font(.campusMetricLabel)
-                    Text(value["value"]).font(.campusMetric).monospacedDigit()
-                }
-                .foregroundStyle(value.signal ?? Color.primary)
-                .lineLimit(nil).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
-                .frame(maxWidth:.infinity,alignment:.top)
-                .accessibilityElement(children:.ignore)
-                .accessibilityLabel(value["title"]+value["value"]+" 学分")
+            if !course && (!taking.isEmpty || !left.isEmpty) {
+                MetricGrid(columns:2,gap:12) {
+                    if !taking.isEmpty {
+                        Text("修读中 "+taking+" 学分").foregroundStyle(.secondary)
+                    }
+                    if !left.isEmpty {
+                        Text("未修 "+left+" 学分").foregroundStyle(.secondary)
+                    }
+                }.font(.subheadline).monospacedDigit()
+            }
+            if !caption.isEmpty {
+                Text(caption).font(.footnote).foregroundStyle(.secondary).lineSpacing(2)
             }
         }
+        .lineLimit(nil).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
+        .padding(.leading,course ? 12:0).padding(.vertical,course ? 3:5)
+        .frame(maxWidth:.infinity,alignment:.leading)
+    }
+}
+
+private struct CreditOverview:View {
+    @Environment(\.dynamicTypeSize) private var type
+    let values:[Entry]
+    var body:some View {
+        let credits=values.contains { $0["title"]=="已修" || $0["title"]=="要求" }
+        let columns=type.isAccessibilitySize ? 1:min(4,max(1,values.count))
+        VStack(alignment:.leading,spacing:12) {
+            Text(credits ? "学分概览":"体系概览").font(.headline).accessibilityAddTraits(.isHeader)
+            MetricGrid(columns:columns,gap:6) {
+                ForEach(values.indices,id:\.self) { i in
+                    let item=values[i]
+                    VStack(spacing:4) {
+                        Text(item["value"]).font(.campusMetric).monospacedDigit()
+                            .foregroundStyle(item.signal ?? Color.primary)
+                        Text(item["title"]=="正修读" ? "修读中":item["title"])
+                            .font(.campusMetricLabel).foregroundStyle(.secondary)
+                    }
+                    .lineLimit(nil).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+                    .frame(maxWidth:.infinity,alignment:.top)
+                    .accessibilityElement(children:.combine)
+                }
+            }
+        }.padding(.vertical,8)
     }
 }
 
@@ -5657,6 +5730,8 @@ private struct ListRows: View {
                     ConflictSlot(row:row)
                     if cell.id != entries.last?.id { Divider() }
                 case "aboutBrand": AboutBrand(row:row)
+                case "stats" where row["rowKey"]=="credit-overview":
+                    CreditOverview(values:row.items("choices"))
                 case "commands" where ["about-services","about-project"].contains(row["rowKey"]):
                     CenterList(group:row).padding(.top,8)
                 case "avatarEditor": AvatarEditor(icon:row.group("iconField"),tone:row.group("toneField"))
@@ -6177,6 +6252,23 @@ private struct PanelLayout {
     var rows:[Entry]
     var actions:[Entry] = []
     let arrangement:Bool
+    // The system presents the sheet before the first ScrollView measurement.
+    // Seed its detent from the rows already in memory, without building a
+    // second, hidden form or temporarily selecting the largest detent.
+    var initialContentHeight:CGFloat {
+        var height:CGFloat=40+(actions.isEmpty ? 0:64)
+        for row in rows.prefix(12) {
+            switch row["type"] {
+            case "classHero": height+=165
+            case "facts": height+=CGFloat(row.items("choices").count)*50
+            case "preferenceGroup": height+=CGFloat(row.items("choices").count)*58
+            case "heading","note","warning","loading": height+=48
+            case "grade","metric","stats","meter": height+=88
+            default: height+=64
+            }
+        }
+        return height
+    }
     var hasDismissButton:Bool {
         if actions.contains(where: {["close","grid:paperCancel","grid:section:main"].contains($0["action"])}) {return true}
         return rows.contains { row in
@@ -6318,8 +6410,8 @@ private struct PanelSizing:ViewModifier {
         // Keep space for the inline navigation bar and drag handle. UIKit
         // accounts for the bottom safe area outside a custom detent.
         let available=window.height>0 ? max(1,window.height-24):CGFloat(640)
-        guard measured>0 else {return available}
-        let wanted=measured+(vertical == .compact ? 52:72)
+        let bodyHeight=measured>0 ? measured:min(available*0.45,320)
+        let wanted=bodyHeight+(vertical == .compact ? 52:72)
         return min(available,max(130,wanted))
     }
     @ViewBuilder func body(content:Content)->some View {
@@ -6331,7 +6423,7 @@ private struct PanelSizing:ViewModifier {
             content.frame(idealWidth:width,idealHeight:height)
                 .presentationSizing(.fitted)
         } else {
-            let fits=measured>0 && height<window.height-24 && vertical != .compact
+            let fits=height<(window.height>0 ? window.height-24:640) && vertical != .compact
             let selected=Binding<PresentationDetent>(get:{
                 fits && !expanded ? .height(height):.large
             },set:{ next in
@@ -6465,7 +6557,12 @@ private struct FormPanel: View {
         let scrollActions=type.isAccessibilitySize || vertical == .compact ||
             (window.height>0 && window.height<480)
         let pinned=scrollActions || panel.actions.isEmpty ? 0:footer
-        let panelHeight=choices.isEmpty ? bodyHeight+pinned:choiceHeight
+        let parentHeight=bodyHeight>0 ? bodyHeight+pinned:panel.initialContentHeight
+        let searchable=(choices.last?.resolve(data)?.items("choices").count ?? 0)>10
+        // Short option lists inherit the current detent while being measured.
+        // Long, searchable lists deliberately use the large detent.
+        let panelHeight=choices.isEmpty ? parentHeight:
+            (searchable ? max(640,window.height):(choiceHeight>0 ? choiceHeight:parentHeight))
         NavigationStack(path:$choices) {
             ScrollView {
                 VStack(spacing:0) {

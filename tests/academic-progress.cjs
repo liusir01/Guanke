@@ -72,6 +72,7 @@ async function run(engine){
   assert.equal(before.filter(r=>r.action==='studyMore').length,1)
   assert.ok(before.indexOf(cards.at(-1))<before.findIndex(r=>r.action==='studyMore'))
   assert.deepEqual(cards[0].choices.map(c=>[c.title,c.signal]),[['已修',1],['修读中',0],['未修',2]])
+  assert.deepEqual(['need','got','taking','left','count'].map(k=>cards[0][k]),['10.5','5.5','2','3','8'])
   const query=before.find(r=>r.input==='search')
   const expand=cards[2].action
   await tap(expand)

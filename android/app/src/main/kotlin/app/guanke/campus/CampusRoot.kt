@@ -10,9 +10,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -203,9 +200,8 @@ internal class CampusRoot(private val ui: NativeUI) {
                 }
                 AnimatedContent(targetState = request, label = "choices",
                     modifier = Modifier.matchParentSize(), transitionSpec = {
-                        val ms = if (animate) 165 else 0
-                        (fadeIn(tween(ms)) + slideInVertically(tween(ms)) { it / 35 }) togetherWith
-                            (fadeOut(tween(ms)) + slideOutVertically(tween(ms)) { it / 40 })
+                        val ms = if (animate) 145 else 0
+                        (fadeIn(tween(ms)) togetherWith fadeOut(tween(ms))).using(null)
                     }) { current ->
                     if (current != null && current.field.optString("input") in setOf("date", "time")) {
                         ClockPicker(ui, current, insets) { text ->
@@ -295,19 +291,19 @@ internal class CampusRoot(private val ui: NativeUI) {
                 tab("我的", R.drawable.gk_user_round)
             )
         }
-        val edge = if (spot.wide) -1 else 1
-        val ms = if (animate) 185 else 0
+        val ms = if (animate) 140 else 0
         AnimatedVisibility(
             visible = visible && !covered,
-            modifier = Modifier.then(underlay(help, 6)).drawWithContent {
-                if (visible && !covered) drawContent()
-            }.align(if (spot.wide) Alignment.TopCenter else Alignment.BottomCenter)
+            modifier = Modifier.then(underlay(help, 6))
+                .then(if (visible && !covered) Modifier else Modifier.clearAndSetSemantics {})
+                .drawWithContent { if (!covered) drawContent() }
+                .align(if (spot.wide) Alignment.TopCenter else Alignment.BottomCenter)
                 .padding(start = with(density) { spot.left.toDp() } + 9.dp,
                          end = with(density) { spot.right.toDp() } + 9.dp,
                          bottom = if (spot.wide) 0.dp else gap,
                          top = if (spot.wide) gap else 0.dp),
-            enter = fadeIn(tween(ms)) + slideInVertically(tween(ms)) { edge * it / 2 },
-            exit = ExitTransition.None
+            enter = fadeIn(tween(ms, delayMillis = if (animate) 80 else 0)),
+            exit = fadeOut(tween(ms))
         ) {
             BoxWithConstraints(Modifier.widthIn(max = if (spot.wide) 384.dp else 432.dp)) {
                 val cell = (maxWidth / count).coerceIn(48.dp, 100.dp)

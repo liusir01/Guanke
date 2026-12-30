@@ -50,6 +50,33 @@ test('iOS 周课表 · 各周独立布局，预览复用课间高度，第一周
   assert.match(swift,/Board\(app:app,data:board,cards:board\.items\("courses"\),\s*plan:BoardPlan\(/)
 })
 
+test('iOS 跨课间考试 · 分隔线和色块共用实际坐标，只绕开该日列的跨线安排',()=>{
+  const window={}
+  vm.runInNewContext(source('web/grid.js'),{window})
+  const {TIMES}=require('../web/core.js')
+  const regular={day:1,first:3,last:4,begin:TIMES[2][0],end:TIMES[3][1],name:'按节次'}
+  const exam={day:2,begin:'11:55',end:'12:10',kind:'考试',event:true,name:'跨午间'}
+  const projected=window.GKGrid.placements([regular,exam],TIMES)
+  assert.equal(projected.cells[0].minute,undefined)
+  assert.equal(projected.cells[0].first,3)
+  assert.equal(projected.cells[0].last,4)
+  const band=projected.minuteBands.find(x=>x.after===4)
+  const minute=projected.cells[1].minute
+  assert.ok(band.scale<1 && minute.from<8.5 && minute.to>8.5)
+  assert.ok(Math.abs((minute.to-8)*band.scale*45-10)<1e-6)
+  assert.equal(window.GKGrid.placements([regular],TIMES).minuteBands,undefined)
+  const plan=section('private struct BoardPlan {','private struct CalendarGrid:')
+  const grid=section('private struct CalendarGrid:','private struct EmptySlotPress:')
+  const card=section('private func minuteCard(','func dayLabel(')
+  assert.match(plan,/inserts\[band.int\("after"\)\]=step\*CGFloat\(band.number\("scale"\)\)/)
+  assert.match(plan,/if timed.isEmpty \|\| fixedBreak\(index\) \{ return starts\[index\+1\] \}\s+return \(ends\[index\]\+starts\[index\+1\]\)\/2/)
+  assert.match(plan,/starts\[part.first\]<y && y<ends\[part.last\][\s\S]*days.insert\(part.row.int\("day"\)\)/)
+  assert.match(plan,/position\(minute.number\("from"\)\)<y && y<position\(minute.number\("to"\)\)[\s\S]*days.insert\(row.int\("day"\)\)/)
+  assert.match(grid,/plan.breakHeights\[after\]>0 && plan.fixedBreak\(after\)/)
+  assert.match(grid,/let y=plan.separator\(after:i\)\s+let covered=plan.crossingDays\(at:y\)[\s\S]*days.indices where !covered.contains\(day\+1\)[\s\S]*y:head\+y,width:cell/)
+  assert.match(card,/let top=plan.position\(m.number\("from"\)\)[\s\S]*plan.position\(m.number\("to"\)\)-top[\s\S]*y:head\+y/)
+})
+
 test('iOS 课表 · 冲突只显示主项、数量及真实时间，轻点展开全组',()=>{
   const event=section('private struct EventMetrics {','private struct BoardPlan {')
   assert.match(swift,/var includesEvent:Bool \{flag\("event"\) \|\| flag\("hasEvent"\)\}/)

@@ -135,22 +135,54 @@
 .study{--earned:#00634f;--taking:#0a4fa8;--needed:#904000;--failed:#aa1535}
 .dark .study{--earned:#77ebc4;--taking:#a5d7ff;--needed:#ffc785;--failed:#ffadb8}
 .progressOverview .studyStats{grid-template-columns:repeat(auto-fit,minmax(56px,1fr))}
+.progressOverview .creditSummary{grid-template-columns:minmax(0,1fr) minmax(0,max-content) minmax(0,max-content);gap:10px 7px;padding:13px 14px;align-items:center;
+ text-align:start;border:0;border-radius:18px;background:color-mix(in srgb,var(--blue) 7%,transparent);box-shadow:none}
+.creditSummary>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 6px}
+.creditSummary small{order:-1;font-size:.85rem;color:inherit}
+.creditSummary b{font-size:1rem;color:inherit}
+.creditSummary>div:nth-child(1){grid-column:3;grid-row:1;justify-content:end;align-items:center}
+.creditSummary>div:nth-child(1)::before{content:"/";font-size:1.16rem;color:var(--soft)}
+.creditSummary>div:nth-child(2){display:contents}
+.creditSummary>div:nth-child(2) b{grid-column:2;grid-row:1;text-align:end}
+.creditSummary>div:nth-child(2) span{grid-column:1;grid-row:1;font-size:.88rem;color:var(--soft);font-weight:600;
+ word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance}
+.creditSummary>div:nth-child(-n+2) b{font-size:1.36rem;color:var(--ink)}
+.creditSummary>div:nth-child(3){color:var(--taking);grid-column:1}
+.creditSummary>div:nth-child(4){color:var(--needed);justify-content:end;grid-column:2/4}
+.creditSummary[style]::after{content:"";grid-column:1/-1;grid-row:2;height:4px;border-radius:2px;
+ background:linear-gradient(to right,#079d83 var(--earned-share),var(--selected) var(--earned-share))}
 .progressFilter{margin:10px 0}
+.progressFilter button svg{display:none}
 .progressFilter button{display:flex;align-items:center;justify-content:center;gap:4px;padding:5px 2px;flex-wrap:wrap;font-size:.8rem;min-height:44px}
 .study .enrollment{color:var(--soft);background:var(--secondary)}
 .study .enrollment.e1,.creditFacts [data-signal="1"],.progressFilter [data-a="studyStatus:done"]{color:var(--earned)}
 .study .enrollment.e0,.creditFacts [data-signal="0"],.progressFilter [data-a="studyStatus:active"]{color:var(--taking)}
 .study .enrollment.e2,.creditFacts [data-signal="2"],.progressFilter [data-a="studyStatus:remaining"]{color:var(--needed)}
 .study .enrollment.e4{color:var(--failed)}
-.creditFacts{display:flex;gap:6px;margin-top:9px}
-.creditFacts span{display:grid;justify-items:center;gap:3px;flex:1;min-width:0}
+.creditBox .studyTop{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
+.creditBox .studyTop>.creditHeading,.creditBox .studyTop>.creditMeta,.creditFacts{
+ display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px}
+.creditHeading b{flex:1 1 7rem;font-size:1rem;line-height:1.4}
+.creditAmount{display:inline-flex;align-items:center;gap:8px;font-size:1.06rem;line-height:1.4;font-weight:650;
+ font-variant-numeric:tabular-nums;max-width:100%;margin-left:auto;overflow-wrap:anywhere}
+.creditMeta small,.creditBox .tag{font-size:.82rem;line-height:1.45}
+.creditMeta small,.creditMeta .tag{margin-top:4px}
+.creditMeta .repeated{display:none}
+.study .creditBox .tag{padding:0;background:none;border-radius:0;max-width:100%;margin-left:auto}
+.creditFacts span:not([hidden]){display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;margin-top:7px}
+.creditFacts [data-signal="2"]{margin-left:auto}
 .creditFacts small{color:inherit}
-.creditFacts b{font-size:1.02rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.creditBox progress{accent-color:var(--earned)}
+.creditFacts b{font-size:.94rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.studyCard.creditBox progress{margin:9px 0 0;height:4px;accent-color:var(--earned)}
 .creditBox progress::-webkit-progress-value{background:#079d83}
-.creditToggle{display:flex;gap:4px;align-items:center;justify-content:center;color:var(--blue);font-size:.8rem;margin-top:10px}
+.creditToggle{display:inline-flex;color:var(--blue)}
 .creditToggle svg{transition:transform .16s ease-out}
 .creditBox[open] .creditToggle svg{transform:rotate(180deg)}
-.creditBox .moduleLine:first-of-type{margin-top:10px}
+.creditBox .moduleLine{margin-left:14px;padding:10px 0;border-top:0}
+.creditBox .moduleLine:first-of-type{margin-top:9px;border-top:1px solid var(--line)}
+.creditBox .moduleLine .studyTop{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px}
+.creditBox .moduleLine .studyTop>div{display:contents}
+.creditBox .moduleLine .studyTop b{flex:1 1 8rem;font-size:.93rem;overflow-wrap:anywhere}
+.creditBox .moduleLine .studyTop small{order:1;flex-basis:100%;overflow-wrap:anywhere}
 .study>.hint,.study #studyResults>.hint{padding:10px 13px;background:var(--secondary);border-radius:14px;line-height:1.55}
 @media(prefers-reduced-motion:reduce){.studyLoading i{animation:none}.creditToggle svg{transition:none}}

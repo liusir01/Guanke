@@ -35,7 +35,7 @@ final class GridTheme {
             value=NativeUI.mix(value,night?Color.WHITE:0xff041022,night?.57f:.64f);
         return value;
     }
-    static GradientDrawable paint(NativeUI ui,JSONObject style,int tone,boolean live,boolean past,float maxRadius){
+    static int baseColor(NativeUI ui,JSONObject style,int tone,boolean live,boolean past){
         boolean night=ui.night(),custom="custom".equals(style.optString("palette"));
         int accent=custom?custom(ui,style,tone):ui.tint(tone);
         int depth=style.optInt("depth",1),paper=night?0xff142037:Color.WHITE;
@@ -50,6 +50,11 @@ final class GridTheme {
             if(live)base=NativeUI.mix(base,accent,.10f);
         }
         if(past)base=NativeUI.mix(base,night?0xff26354b:0xffedf1f7,.74f);
+        return base;
+    }
+    static GradientDrawable paint(NativeUI ui,JSONObject style,int tone,boolean live,boolean past,float maxRadius){
+        int base=baseColor(ui,style,tone,live,past);
+        int accent="custom".equals(style.optString("palette"))?custom(ui,style,tone):ui.tint(tone);
         int fill=Math.max(60,Math.min(100,style.optInt("fill",100)));
         return ui.round(NativeUI.alpha(base,Math.round(fill*2.55f)),Math.min(maxRadius,style.optInt("radius",10)),live?NativeUI.alpha(accent,116):0);
     }

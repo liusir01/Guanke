@@ -88,6 +88,7 @@ internal fun ServiceCell(ui: NativeUI, item: JSONObject) {
         type == "classHero" -> ServiceClass(ui, item)
         type == "facts" -> ServiceFacts(ui, item, null)
         type == "stats" && item.serviceText("rowKey") == "analysis-summary" -> DashboardSummary(ui, item, null)
+        type == "stats" && item.serviceText("rowKey") == "credit-overview" -> ServiceCreditOverview(ui, item)
         type == "stats" -> ServiceStats(ui, item)
         type == "meter" -> ServiceMeter(ui, item)
         (type == "note" || type == "warning") && item.serviceText("action").isBlank() -> ServiceNote(ui, item)
@@ -171,11 +172,11 @@ private fun ServiceLoading(ui: NativeUI, title: String) {
 }
 
 @Composable
-private fun ServiceMeter(ui: NativeUI, item: JSONObject, tone: Int = item.optInt("tone")) {
+private fun ServiceMeter(ui: NativeUI, item: JSONObject, tone: Int = item.optInt("tone"), thickness: Int = 6) {
     val fraction = item.optDouble("progress", -1.0)
     if (!fraction.isFinite() || fraction < 0) return
     val ratio = fraction.coerceAtMost(1.0).toFloat()
-    Box(Modifier.fillMaxWidth().height(6.dp).semantics {
+    Box(Modifier.fillMaxWidth().height(thickness.dp).semantics {
         progressBarRangeInfo = ProgressBarRangeInfo(ratio, 0f..1f)
     }.background(Color(ui.muted).copy(alpha = .14f), RoundedCornerShape(3.dp))) {
         if (ratio > 0f) Box(Modifier.fillMaxWidth(ratio).fillMaxHeight()
@@ -185,37 +186,28 @@ private fun ServiceMeter(ui: NativeUI, item: JSONObject, tone: Int = item.optInt
 
 @Composable
 private fun ServiceClass(ui: NativeUI, item: JSONObject) {
-    // Edit/export are already provided by the accompanying tools group.
+    // Share the timetable palette and contrast rules. A detail always uses the
+    // course's own colour, even if the original tile was dimmed as past.
     val tone = item.optInt("tone")
-    val style = item.optJSONObject("style")
-    val swatch = if (style != null && style.optString("palette") == "custom")
-        GridTheme.custom(ui, style, tone) else ui.tint(tone)
-    Column(Modifier.fillMaxWidth().padding(6.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            val shape = RoundedCornerShape(4.dp)
-            Spacer(Modifier.size(15.dp).background(Color(swatch), shape)
-                .border(1.dp, Color(ui.ink).copy(alpha = .16f), shape))
-            ServicePair(ui, item.serviceText("sub"), item.serviceText("value"), ui.statusInk(item, ui.front(tone)))
-        }
-        IwText(item.serviceText("title"), ui.ink, 25, true, numeric = true)
+    val style = item.optJSONObject("style") ?: JSONObject()
+    val ink = GridTheme.ink(ui, style, tone, false)
+    val base = GridTheme.baseColor(ui, style, tone, false, false)
+    val date = item.serviceText("sub")
+    val kind = item.serviceText("value")
+    Column(Modifier.fillMaxWidth().background(Color(base), RoundedCornerShape(19.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        DashPair(date, kind, 14, 14,
+            first = { IwText(date, ink, 14) },
+            second = { IwText(kind, ink, 14, true) })
+        IwText(item.serviceText("title"), ink, 25, true, numeric = true)
         val period = item.serviceText("period")
-        if (period.isNotBlank()) IwText(period, ui.front(tone), 14)
+        if (period.isNotBlank()) IwText(period, ink, 14)
         val place = item.serviceText("place")
         if (place.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            IwIcon("map-pin", ui.front(tone), 19)
-            SelectionContainer { IwText(place, ui.ink, 16, true) }
+            IwIcon("map-pin", ink, 19)
+            SelectionContainer { IwText(place, ink, 16, true) }
         }
-    }
-}
-
-@Composable
-private fun ServicePair(ui: NativeUI, title: String, value: String, accent: Int) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        IwText(title, ui.muted, 13, modifier = Modifier.weight(1f))
-        if (value.isNotBlank()) IwText(value, accent, 14, true, Modifier.weight(.65f), align = TextAlign.End)
     }
 }
 
@@ -407,36 +399,107 @@ internal fun ServiceStatsBand(ui: NativeUI, fields: List<JSONObject>, columns: I
 }
 
 @Composable
+private fun ServiceCreditOverview(ui: NativeUI, item: JSONObject) {
+    val fields = item.serviceEntries()
+    // A search may return group and match counts instead of the school total.
+    // These must never appear as a fraction of the credits required.
+    val values = fields.associate { it.serviceText("title") to it.serviceText("value") }
+    val need = values["要求"]
+    val got = values["已修"]
+    Column(Modifier.fillMaxWidth().background(Color(ui.blue).copy(alpha = if (ui.night()) .09f else .055f),
+        RoundedCornerShape(18.dp)).padding(horizontal = 15.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (need == null || got == null || fields.size != 4) {
+            ServiceStats(ui, item)
+        } else {
+            val amount = "$got / $need"
+            DashPair("已修 / 要求学分", amount, 14, 23,
+                first = { IwText("已修 / 要求学分", ui.muted, 14, true) },
+                second = { IwText(amount, ui.ink, 23, true, numeric = true) })
+            val target = need.toDoubleOrNull()
+            val earned = got.toDoubleOrNull()
+            if (target != null && target > 0 && earned != null) DashProgress(earned / target, ui.tint(1))
+            CreditBalance(ui, values["正修读"] ?: values["修读中"].orEmpty(), values["未修"].orEmpty(), 14)
+        }
+    }
+}
+
+@Composable
+private fun CreditBalance(ui: NativeUI, taking: String, left: String, size: Int) {
+    val active = if (taking.isBlank()) "" else "修读中  $taking"
+    val remaining = if (left.isBlank()) "" else "未修  $left"
+    if (active.isBlank() && remaining.isBlank()) return
+    DashPair(active, remaining, size, size,
+        first = { IwText(active, ui.blue, size, numeric = true) },
+        second = { IwText(remaining, ui.front(2), size, numeric = true) })
+}
+
+@Composable
 private fun ServiceCredit(ui: NativeUI, item: JSONObject) {
-    val course = item.optBoolean("course")
-    val open = item.optBoolean("open")
-    val active = item.serviceText("action").isNotBlank()
-    val accent = ui.statusInk(item, ui.muted)
+    val title = item.serviceText("title")
     val state = item.serviceText("value")
     val sub = item.serviceText("sub")
+    val accent = ui.statusInk(item, ui.muted)
+    if (item.optBoolean("course")) {
+        // Keep disclosed courses subordinate to their parent, without a
+        // button surface or any action that could toggle the group again.
+        Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 5.dp, top = 3.dp, bottom = 3.dp)
+            .semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            DashPair(title, state, 15, 13,
+                first = { IwText(title, ui.ink, 15, true) },
+                second = { IwText(state, accent, 13, true) })
+            if (sub.isNotBlank()) IwText(sub, ui.muted, 13)
+        }
+        return
+    }
+    val action = item.serviceText("action")
+    val open = item.optBoolean("open")
+    val active = action.isNotBlank() && !item.optBoolean("disabled")
+    val target = if (!active) Modifier else Modifier.iwTap(if (open) "收起课程明细" else "展开课程明细") {
+        ui.send(action)
+    }.semantics { stateDescription = if (open) "已展开" else "已收起" }
     val fields = item.serviceEntries()
-    val label = serviceLabel(item.serviceText("title"), state,
-        if (!active) "" else if (open) "收起课程明细" else "展开课程明细")
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        ServiceButton(ui, item, Modifier.fillMaxWidth(), label = label,
-            padding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                IwIcon(item.serviceText("glyph").ifBlank { "book-open" }, if (course) accent else ui.blue, 19)
-                IwText(item.serviceText("title"), ui.ink, if (course) 15 else 16, true, Modifier.weight(1f))
-                if (state.isNotBlank()) IwText(state, accent, 13, true, Modifier.fillMaxWidth(.32f), align = TextAlign.End)
-                if (active) IwIcon(if (open) "chevron-up" else "chevron-down", ui.blue, 16)
+    fun read(key: String, signal: Int) = item.serviceText(key).ifBlank {
+        fields.firstOrNull { it.optInt("signal", -1) == signal }?.serviceText("value").orEmpty()
+    }
+    val got = read("got", 1)
+    val need = item.serviceText("need")
+    val taking = read("taking", 0)
+    val left = read("left", 2)
+    val amount = when {
+        got.isNotBlank() && need.isNotBlank() -> "$got / $need"
+        got.isNotBlank() -> "已修 $got"
+        need.isNotBlank() -> "要求 $need"
+        else -> ""
+    }
+    // Without summary fields a standalone detail group can still expand.
+    val count = item.serviceText("count")
+    val meta = when {
+        need.isBlank() -> sub
+        count.isBlank() -> ""
+        sub.contains("匹配课程") -> "$count 门匹配课程"
+        else -> "$count 门课程"
+    }
+    // A positive in-progress amount already carries this exact label.
+    // Keep warnings and all other school statuses, including zero-credit ones.
+    val status = if (state == "修读中" && (taking.toDoubleOrNull() ?: 0.0) > 0) "" else state
+    Column(Modifier.fillMaxWidth().then(target).heightIn(min = 48.dp)
+        .padding(horizontal = 5.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        DashRule(ui)
+        Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) {
+                DashPair(title, amount, 16, 16,
+                    first = { IwText(title, ui.ink, 16, true) },
+                    second = { IwText(amount, ui.ink, 16, true, numeric = true) })
             }
+            if (active) IwIcon(if (open) "chevron-up" else "chevron-down", ui.blue, 16)
         }
-        // Values are read-only. Only the expandable heading is a glass control.
-        if (sub.isNotBlank()) IwText(sub, ui.muted, 13, modifier = Modifier.padding(horizontal = 5.dp))
-        if (fields.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 5.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                ServiceMeter(ui, item, 1)
-                ServiceStats(ui, item)
-            }
-        }
+        if (meta.isNotBlank() || status.isNotBlank()) DashPair(meta, status, 13, 13,
+            first = { IwText(meta, ui.muted, 13) },
+            second = { IwText(status, accent, 13) })
+        ServiceMeter(ui, item, 1, 4)
+        CreditBalance(ui, taking, left, 13)
     }
 }
 
