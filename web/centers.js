@@ -38,7 +38,7 @@ window.GKCenters=(()=>{
   const schoolName=safe(school?.name,20)
   const tail=/^•••• [0-9]{4}$/.test(school?.account)?school.account:''
   const local=GKLink.available&&!demo&&state.editable&&!state.linked&&state.status==='本机课表'
-  const status=local?(linkedTerm(state)?'切回已同步学期查看学籍':'同步课表后显示学籍资料'):state.status==='已同步'?'':state.status
+  const status=GKLink.canRetryRecord?.()?'学籍暂未读取，点管理账号重试':local?(linkedTerm(state)?'切回已同步学期查看学籍':'同步课表后显示学籍资料'):state.status==='已同步'?'':state.status
   const studentNumber=!demo&&!broken&&state.linked&&state.editable&&/^(?!1[3-9][0-9]{9}$)[0-9]{8,13}$/.test(school?.studentNumber)?school.studentNumber:''
   const icon=index(user.icon,badges),tone=index(user.tone,colors)
   const [,glyph,symbol]=badges[icon]
@@ -95,7 +95,7 @@ window.GKCenters=(()=>{
   const a=account(),state=GKLink.accountState()
   const steps=[]
   if(GKLink.available){
-   if(state.linked&&state.editable)steps.push(row('study:record','user-round','查看学籍卡片','可刷新学校提供的个人资料'))
+   if(state.linked&&state.editable&&GKLink.canRetryRecord?.())steps.push(row('study:record','refresh-cw','重新读取学籍','更新个人中心的资料'))
    const linked=linkedTerm(state)
    if(linked)steps.push(row('terms','calendar-range','切回已同步学期',linked.title))
    else if(!state.linked)steps.push(row('syncNow','calendar-check',state.editable?'同步课表并查看学籍':'登录教务并同步',GKLink.brief()))

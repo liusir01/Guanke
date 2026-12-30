@@ -98,7 +98,7 @@ for(const ios of [false,true])test((ios?'iOS':'Android')+' · 学期外或调停
   a.equal(x.poll().cmd,'finish')
   a.doesNotMatch(x.output(),/009900006789|模拟同学|示例学院|示例专业|模拟二班/)
   g.modal='centerAccount';g.GKCenters.action('centerAccount')
-  a.match(g.content,/study:record/);a.ok(!g.content.includes(student));a.equal(x.account().studentNumber,'')
+  a.doesNotMatch(g.content,/study:record/);a.ok(!g.content.includes(student));a.equal(x.account().studentNumber,'')
   g.modal='';g.tab='school';a.equal(g.GKStudyUI.schoolSummary().studentNumber,undefined)
   g.tab='me';g.gkSyncPause();a.equal(x.account().studentNumber,'');a.equal(g.GKStudyUI.schoolSummary(),null)
   g.gkSyncResume();a.equal(x.account().studentNumber,student)
@@ -202,5 +202,27 @@ test('系统先恢复而 WebView 仍隐藏时，等可见后重画本人资料�
   a.equal(g.link.isPaused(),false)
   a.deepEqual(paint,[student])
   a.equal(x.calls.length,started)
+ }
+})
+
+test('管理账号仅在自动读取学籍失败后提供重试，成功后收起入口',()=>{
+ for(const code of ['network','invalid','incomplete']){
+  const x=app(),{g}=x
+  const panel=()=>{g.GKCenters.action('centerAccount');return g.content}
+  a.doesNotMatch(panel(),/study:record/)
+  x.reply(x.poll(),{type:code})
+  a.match(x.account().status,/重试/)
+  a.match(panel(),/study:record/)
+  Object.assign(g,{day:()=>1,today:()=>'',TIMES:[],now:()=>({time:'09:00'}),I:()=>'',btn:k=>k,
+   $:()=>null,SHEET:{scrollTop:0},md:()=>''})
+  g.GKStudyUI.open('record')
+  g.modal='study'
+  const req=x.poll(),s=school()
+  a.equal(req.interactive,true)
+  s.poll(req)
+  x.reply(req,s.poll(req))
+  g.modal=''
+  a.doesNotMatch(panel(),/study:record/)
+  a.equal(x.account().studentNumber,student)
  }
 })

@@ -257,6 +257,7 @@ function error(job,code){
  if(job.study){
   if(job.homeSheet){
    end(job)
+   if(job.phase==='record'&&['network','offline','timeout','invalid','incomplete'].includes(code))failedRecord=job.homeSheet
    if(code==='offline'||code==='network'||code==='timeout')retryOnConnection=job.phase
    else if(!['invalid','incomplete'].includes(code))skipHome()
    if(code==='login')expiredSheet=job.homeSheet
@@ -533,6 +534,7 @@ function report(ticket,reply){
     if(job.phase==='record')job.pages=[]
     if(!GKStudy.valid(job.phase,snapshot))return error(job,'incomplete')
     end(job)
+    if(job.phase==='record')failedRecord=null
     if(!job.homeSheet&&loginExpired())expiredSheet=null
     if(job.homeSheet)GKStudyUI.acceptHome(job.phase,snapshot)
     else{
@@ -583,11 +585,15 @@ function report(ticket,reply){
 // One foreground pass per linked sheet. All main tabs share the same ticket.
 // Grades alone supply both GPA and earned credits, so read them first.
 const overviewKinds=['grade','completion','exam','record']
-let idleTimer=0,overviewSheet=null,overviewTab='',overviewBlocked=false,retryOnConnection=''
+let idleTimer=0,overviewSheet=null,overviewTab='',overviewBlocked=false,retryOnConnection='',failedRecord=null
+function canRetryRecord(){
+ return !!failedRecord&&failedRecord===entry(t.id)&&tab==='me'&&!document.hidden&&!paused&&
+  !current&&!!recordOwner()&&GKStudyUI.homeNeeds('record')
+}
 const overviewTried=new Set(),overviewReady=new Set(),interrupted=new Set()
 function resetOverview(sheet){
  clearTimeout(idleTimer);idleTimer=0
- overviewSheet=sheet;overviewBlocked=false;retryOnConnection=''
+ overviewSheet=sheet;overviewBlocked=false;retryOnConnection='';failedRecord=null
  overviewTried.clear();overviewReady.clear();interrupted.clear()
 }
 function nextOverview(){
@@ -778,5 +784,5 @@ function init(){
 function homeReading(){
  return current?.homeSheet?current.phase:idleTimer&&linkedHome()?nextOverview()||'':''
 }
-return {available,init,handle,queryStudy,cancelStudy,onTermSelection,cancelIdentity,canAttach,archived,status,welcome,preview,weekChanges,brief,profileStatus,accountState,restartLogin,entry,active,warmHome,skipHome,homeReading,isPaused:()=>paused,isBusy:()=>!!current&&!current.homeSheet}
+return {available,init,handle,queryStudy,cancelStudy,onTermSelection,cancelIdentity,canAttach,archived,status,welcome,preview,weekChanges,brief,profileStatus,accountState,restartLogin,entry,active,warmHome,skipHome,homeReading,canRetryRecord,isPaused:()=>paused,isBusy:()=>!!current&&!current.homeSheet}
 })()
