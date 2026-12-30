@@ -1261,8 +1261,8 @@ const aboutGroups=[
   ['aboutGitee','cloud-download','Gitee 下载',1],['aboutCredits','file-text','开源许可',5]]]
 ]
 const localChanges=Object.freeze([[GKUpdate.version,["教务首页新增学期绩点趋势，常用查询和办理服务可直接进入。", "在学业进度中可直接查看学业对比和毕业预检。"]],
- ["3.2.8",["首页聚合当天课程、日程和近期考试，学分与绩点集中到教务。", "考试按实际时间排布，冲突时只显示一项，点开查看全部。", "改进学业对比的院系联动、报表加载和明细识别。", "个人中心显示本人学号，优化学期信息和同步提示。", "成绩默认双列，课程详情保留色块，优化玻璃控件和转场。"]],
- ["3.2.7",["首页与教务优先显示本机数据，登录后自动刷新学业概览和个人资料。","课表同屏显示课程和日程，修复切周及长表单编辑问题。","合并重复入口，统一成绩、学分和绩点的排版。","改进学业对比的院系、年级与专业联动。","安卓界面迁移至 Mochi Compose，优化玻璃控件、平板和大字号布局。","改进小米桌面组件添加与刷新，忙碌时延后更新提示。"]]])
+ ["3.2.8",["首页集中显示当天课程、日程和近期考试，绩点和学分移至教务。", "课表按考试的实际起止时间排布，点开冲突项可查看全部安排。"]],
+ ["3.2.7",["课程和日程可以在同一张课表上查看。", "登录后自动刷新学业概览和个人资料，打开应用时先显示本机记录。"]]])
 function about(){
  const header='<div class="brandHead"><img alt="" width="54" height="54" src="icon-192.png"><div><h2>i莞大 '+E(GKUpdate.version)+'</h2><small>非官方个人课表与教务助手</small></div></div>'
  show('关于i莞大',header+aboutGroups.map(([key,title,items])=>section(title)+actionGrid(key,items)).join(''),'about')
